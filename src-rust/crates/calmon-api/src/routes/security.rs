@@ -15,15 +15,30 @@
 //! | 9 | `GET /security/sentinel` | sessão | flags + incidentes + constantes | payload da Sentinela | **migrada** |
 //! | 10 | `POST /security/sentinel/scan` | sessão | inspeção pura + pode gravar incidente + WS | `{scan,incident,vault_locked}` | adiada (muta estado do Node + WebSocket) |
 //! | 11 | `POST /security/sentinel/incidents/:id/playbook` | sessão | muta incidente/estado + auditoria + WS | `{incident,state}` | adiada (WebSocket + estado do Node) |
-//! | 12 | `POST /security/sentinel/vault` | sessão + admin + rate limit | PIN do cofre, lockout, muta estado | payload da Sentinela; 429 | adiada (cofre/PIN: contrato próprio) |
+//! | 12 | `POST /security/sentinel/vault` | sessão + admin + rate limit | PIN do cofre, lockout, muta flags/matriz | payload da Sentinela; 403/429 | **migrada sob flag** |
 //!
 //! ## Fronteira declarada
 //!
-//! As 4 adiadas dependem de disco/cwd do processo Node (`package.json`), de
-//! mutação do estado em memória com WebSocket (`sentinel/scan`, `playbook`) ou
-//! do cofre/PIN com lockout (`sentinel/vault`). O PIN do cofre é verificado em
-//! tempo constante no Express (`node:crypto`); reimplementá-lo aqui exigiria um
-//! contrato de segurança próprio, então o domínio do cofre permanece no Node.
+//! As 3 adiadas dependem de disco/cwd do processo Node (`package.json`) ou de
+//! mutação do estado em memória com WebSocket (`sentinel/scan`, `playbook`).
+//!
+//! ## Cofre da Sentinela (`POST /security/sentinel/vault`)
+//!
+//! - O PIN segue `vaultSecret.ts`: `calmon_VAULT_PIN` > arquivo
+//!   `vault-pin.secret` (em `SQLITE_DATA_DIR`, ou `.calmon-brain`) > 16 bytes
+//!   aleatórios persistidos. A verificação é SHA-256 dos dois lados comparado
+//!   em tempo constante; o PIN nunca é logado nem ecoado.
+//! - O lockout do Express (`vaultFailuresByActor`: 5 falhas → 15 min) é em
+//!   memória. Aqui ele vive numa extensão por instância de router: em produção
+//!   há um router por processo (mesmo escopo do `Map` de módulo do Node) e nos
+//!   testes cada app tem o próprio estado.
+//! - O rate limit (`expressRateLimit('security/vault', 10, 60_000)`) usa o
+//!   bucket por sessão do `AppState`.
+//! - Cada ação bem-sucedida regrava `security_flags` sob o lease `security`;
+//!   `release_quarantine` também regrava `permissions_matrix` (única ação que
+//!   a muta). Diferença declarada: o `persistSecurity()` do Node regrava
+//!   sempre `permissions_matrix` e `sentinel_incidents`; aqui só o namespace
+//!   que a ação muda (os incidentes nunca mudam nesta rota).
 //!
 //! ## Leitura
 //!
@@ -38,6 +53,11 @@
 //! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
 //! rotas de escrita não existem aqui e o Express atende como hoje.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -45,8 +65,12 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use calmon_contracts::DetailCodeError;
-use calmon_storage::{js_string, js_truthy, SecurityRepository, StorageError};
+use calmon_storage::{
+    js_string, js_trim, js_truthy, SecurityRepository, StorageError, PERMISSIONS_MATRIX_NAMESPACE,
+    SECURITY_FLAGS_NAMESPACE,
+};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
@@ -86,6 +110,12 @@ pub const PROTECTED_PATHS: [&str; 5] = [
 pub const DEFAULT_PIN_HINT: &str = "PIN padrão local: 2026";
 
 pub fn router(state: AppState) -> Router<AppState> {
+    router_with_vault(state, VaultState::default())
+}
+
+/// Núcleo do router com o estado do cofre injetável: os testes passam um PIN
+/// conhecido sem tocar no ambiente do processo.
+fn router_with_vault(state: AppState, vault: VaultState) -> Router<AppState> {
     let writes_enabled = state.security_writer.is_some();
 
     // Rotas sem papel exigido: leituras + red-team (requireAuth apenas).
@@ -114,7 +144,10 @@ pub fn router(state: AppState) -> Router<AppState> {
                 "/api/v1/security/permissions-matrix/{agent_role}",
                 put(update_permission_matrix),
             )
-            .route_layer(middleware::from_fn(require_admin_role));
+            .route("/api/v1/security/sentinel/vault", post(sentinel_vault))
+            .route_layer(middleware::from_fn(require_admin_role))
+            // Estado do cofre (PIN resolvido sob demanda + lockout em memória).
+            .layer(Extension(vault));
         let role_routes = Router::new()
             .route("/api/v1/security/apply-policy", post(apply_policy))
             .route_layer(middleware::from_fn(require_admin_or_developer_role));
@@ -649,6 +682,491 @@ fn body_string_or(body: &Value, key: &str, fallback: &str) -> String {
     match body.get(key) {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
+    }
+}
+
+// ------------------------------------------------------- cofre da Sentinela
+
+/// `expressRateLimit('security/vault', 10, 60_000)`.
+const VAULT_RATE_LIMIT: u32 = 10;
+const VAULT_RATE_WINDOW_MS: u64 = 60_000;
+/// `VAULT_MAX_FAILURES`/`VAULT_LOCKOUT_MS` do Express.
+const VAULT_MAX_FAILURES: u32 = 5;
+const VAULT_LOCKOUT_MS: u128 = 15 * 60_000;
+/// `calmon_VAULT_PIN`/`VAULT_PIN_FILE_NAME` de `vaultSecret.ts`.
+const VAULT_PIN_ENV: &str = "calmon_VAULT_PIN";
+const VAULT_PIN_FILE_NAME: &str = "vault-pin.secret";
+
+/// `persistStateNamespace` (`maintenanceRepo.ts:31-38`), o mesmo UPSERT que o
+/// `SecurityRepository` usa; aqui porque gravar um namespace arbitrário não é
+/// exposto como método público.
+const SAVE_STATE_SQL: &str = "INSERT INTO app_state_snapshots \
+     (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3) \
+     ON CONFLICT(namespace) DO UPDATE SET \
+     payload_json = excluded.payload_json, updated_at = excluded.updated_at";
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0)
+}
+
+/// Entrada de `vaultFailuresByActor` do Express.
+#[derive(Debug, Clone, Copy, Default)]
+struct VaultFailure {
+    count: u32,
+    locked_until_ms: u128,
+}
+
+/// Estado em memória do cofre da Sentinela.
+///
+/// O Express guarda as falhas num `Map` de módulo e resolve o PIN uma vez no
+/// boot; aqui o mesmo estado vive numa extensão por instância de router (em
+/// produção há um router por processo, então o escopo é o mesmo) e o PIN é
+/// resolvido na primeira tentativa de desbloqueio.
+#[derive(Clone, Default)]
+struct VaultState {
+    secret: Arc<OnceLock<String>>,
+    failures: Arc<Mutex<HashMap<String, VaultFailure>>>,
+}
+
+/// Debug sem o PIN: o segredo nunca aparece em log.
+impl std::fmt::Debug for VaultState {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("VaultState").finish_non_exhaustive()
+    }
+}
+
+/// Resultado de uma tentativa de desbloqueio (mesmos caminhos do Express).
+enum UnlockOutcome {
+    /// 429: lockout de 5 falhas ainda vigente, com o restante em ms.
+    LockedOut { retry_ms: u128 },
+    /// 403: PIN inválido (incrementou o contador).
+    InvalidPin,
+    /// PIN certo: contador zerado e cofre liberado.
+    Unlocked,
+}
+
+impl VaultState {
+    /// Estado com um PIN conhecido (testes): não lê ambiente nem arquivo.
+    #[cfg(test)]
+    fn with_secret(secret: &str) -> Self {
+        let state = Self::default();
+        let _ = state.secret.set(secret.to_owned());
+        state
+    }
+
+    /// `INSTALLATION_VAULT_SECRET` de `vaultSecret.ts`, resolvido uma vez.
+    fn secret(&self) -> Result<&str, ApiError> {
+        if let Some(secret) = self.secret.get() {
+            return Ok(secret);
+        }
+        let secret = resolve_vault_secret()?;
+        Ok(self.secret.get_or_init(|| secret))
+    }
+
+    /// Checagem de lockout + verificação do PIN + contador, atomicamente (o
+    /// Express é single-thread; aqui a seção crítica é o mutex).
+    fn attempt_unlock(&self, actor: &str, pin: &str, secret: &str) -> UnlockOutcome {
+        let now = now_ms();
+        let mut failures = self
+            .failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(failure) = failures.get(actor) {
+            if failure.locked_until_ms > now {
+                return UnlockOutcome::LockedOut {
+                    retry_ms: failure.locked_until_ms - now,
+                };
+            }
+        }
+        if !verify_vault_pin(pin, secret) {
+            let next = failures
+                .get(actor)
+                .map(|failure| failure.count)
+                .unwrap_or(0)
+                + 1;
+            let locked_until_ms = if next >= VAULT_MAX_FAILURES {
+                now + VAULT_LOCKOUT_MS
+            } else {
+                0
+            };
+            failures.insert(
+                actor.to_owned(),
+                VaultFailure {
+                    count: next,
+                    locked_until_ms,
+                },
+            );
+            return UnlockOutcome::InvalidPin;
+        }
+        failures.remove(actor);
+        UnlockOutcome::Unlocked
+    }
+}
+
+/// `verifyVaultPinConstantTime` do Express: SHA-256 dos dois lados e
+/// comparação sem saída antecipada (o PIN não vaza pelo tempo).
+fn verify_vault_pin(candidate: &str, expected: &str) -> bool {
+    if candidate.is_empty() {
+        return false;
+    }
+    let expected = Sha256::digest(expected.as_bytes());
+    let actual = Sha256::digest(candidate.as_bytes());
+    let mut diff = 0u8;
+    for (left, right) in expected.iter().zip(actual.iter()) {
+        diff |= left ^ right;
+    }
+    std::hint::black_box(diff) == 0
+}
+
+/// `resolveVaultSecret()`: env > arquivo persistido > geração (16 bytes hex
+/// gravados). Falha de escrita não derruba o servidor, como no Node.
+fn resolve_vault_secret() -> Result<String, ApiError> {
+    if let Ok(value) = std::env::var(VAULT_PIN_ENV) {
+        let pin = js_trim(&value);
+        if !pin.is_empty() {
+            return Ok(pin.to_owned());
+        }
+    }
+    let path = vault_secret_path();
+    if let Ok(persisted) = std::fs::read_to_string(&path) {
+        let pin = js_trim(&persisted);
+        if !pin.is_empty() {
+            return Ok(pin.to_owned());
+        }
+    }
+    let mut bytes = [0u8; 16];
+    getrandom::getrandom(&mut bytes).map_err(|_| {
+        ApiError::internal("Falha ao gerar o PIN do cofre (entropia indisponível).")
+    })?;
+    let secret = bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, &secret);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(secret)
+}
+
+/// `resolveVaultDataDir()`/`resolveVaultSecretPath()` de `vaultSecret.ts`.
+fn vault_secret_path() -> PathBuf {
+    let configured = std::env::var("SQLITE_DATA_DIR").unwrap_or_default();
+    let configured = js_trim(&configured);
+    let dir = if configured.is_empty() {
+        std::env::current_dir()
+            .unwrap_or_default()
+            .join(".calmon-brain")
+    } else if configured == "~" {
+        home_dir()
+    } else if let Some(rest) = configured
+        .strip_prefix("~/")
+        .or_else(|| configured.strip_prefix("~\\"))
+    {
+        home_dir().join(rest)
+    } else {
+        let path = PathBuf::from(configured);
+        if path.is_absolute() {
+            path
+        } else {
+            std::env::current_dir().unwrap_or_default().join(path)
+        }
+    };
+    dir.join(VAULT_PIN_FILE_NAME)
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// `BEGIN IMMEDIATE` + `COMMIT`, com `ROLLBACK` no Drop (ADR-008).
+///
+/// `calmon_storage::write_support::ImmediateTx` não é público; esta guarda
+/// reproduz o mesmo protocolo sobre a conexão do repositório.
+struct SecurityTx<'a> {
+    repo: &'a SecurityRepository,
+    finished: bool,
+}
+
+impl<'a> SecurityTx<'a> {
+    fn begin(repo: &'a SecurityRepository) -> Result<Self, StorageError> {
+        repo.connection().execute_batch("BEGIN IMMEDIATE")?;
+        Ok(Self {
+            repo,
+            finished: false,
+        })
+    }
+
+    fn commit(mut self) -> Result<(), StorageError> {
+        self.repo.connection().execute_batch("COMMIT")?;
+        self.finished = true;
+        Ok(())
+    }
+}
+
+impl Drop for SecurityTx<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            let _ = self.repo.connection().execute_batch("ROLLBACK");
+        }
+    }
+}
+
+fn save_snapshot(
+    repo: &SecurityRepository,
+    namespace: &str,
+    payload: &Value,
+    now: &str,
+) -> Result<(), StorageError> {
+    let raw = serde_json::to_string(payload)?;
+    repo.connection()
+        .execute(SAVE_STATE_SQL, (namespace, raw, now))?;
+    Ok(())
+}
+
+/// `obj[key] = value` quando o alvo é objeto (as flags são validadas antes).
+fn set_flag(target: &mut Value, key: &str, value: Value) {
+    if let Value::Object(map) = target {
+        map.insert(key.to_owned(), value);
+    }
+}
+
+/// `Boolean(flags[key])` para o toggle do Express.
+fn flag_of(flags: &Value, key: &str) -> bool {
+    flags.get(key).map(js_truthy).unwrap_or(false)
+}
+
+fn flag_value(flags: &Value, key: &str) -> Value {
+    flags.get(key).cloned().unwrap_or(Value::Bool(false))
+}
+
+/// `getSentinelStatePayload()` com as flags já mutadas: mesmas chaves e ordem
+/// do Express.
+fn vault_payload(flags: &Value, incidents: Vec<Value>) -> Value {
+    let mut out = Map::new();
+    out.insert("vault_locked".to_owned(), flag_value(flags, "vaultLocked"));
+    out.insert(
+        "kill_switch_active".to_owned(),
+        flag_value(flags, "killSwitchActive"),
+    );
+    out.insert(
+        "pii_shield_enabled".to_owned(),
+        flag_value(flags, "piiShieldEnabled"),
+    );
+    out.insert(
+        "quarantined_agents".to_owned(),
+        flags
+            .get("quarantinedAgents")
+            .cloned()
+            .unwrap_or_else(|| Value::Array(Vec::new())),
+    );
+    out.insert(
+        "protected_paths".to_owned(),
+        Value::Array(
+            PROTECTED_PATHS
+                .iter()
+                .map(|path| Value::String((*path).to_owned()))
+                .collect(),
+        ),
+    );
+    out.insert(
+        "incidents".to_owned(),
+        Value::Array(incidents.into_iter().take(30).collect()),
+    );
+    out.insert(
+        "default_pin_hint".to_owned(),
+        Value::String(DEFAULT_PIN_HINT.to_owned()),
+    );
+    Value::Object(out)
+}
+
+/// Grava as flags (e a matriz, na liberação de quarentena) sob o lease
+/// `security` e devolve o payload da Sentinela já com as mutações.
+async fn persist_vault_state(
+    state: &AppState,
+    headers: &HeaderMap,
+    flags: Value,
+    matrix: Option<(Vec<Value>, String)>,
+) -> Result<Value, SecurityRouteError> {
+    // Mesmo corte do GET /security/sentinel: 30 incidentes no payload.
+    let incidents = json_array_header(
+        headers,
+        SENTINEL_INCIDENTS_HEADER,
+        MAX_SENTINEL_INCIDENTS_HEADER_BYTES,
+        "invalid_sentinel_incidents_header",
+    )?;
+    let response_flags = flags.clone();
+    run_security_write(state, move |repo| {
+        let now = repo.now_iso()?;
+        let tx = SecurityTx::begin(repo)?;
+        save_snapshot(repo, SECURITY_FLAGS_NAMESPACE, &flags, &now)?;
+        if let Some((mut rules, role)) = matrix {
+            if let Some(rule) = rules
+                .iter_mut()
+                .find(|rule| rule.get("agent_role").and_then(Value::as_str) == Some(role.as_str()))
+            {
+                // `targetRule.mode === 'blocked'` → `ask_approval`.
+                if rule.get("mode").and_then(Value::as_str) == Some("blocked") {
+                    set_flag(rule, "mode", Value::String("ask_approval".to_owned()));
+                    set_flag(rule, "updated_at", Value::String(now.clone()));
+                }
+            }
+            save_snapshot(
+                repo,
+                PERMISSIONS_MATRIX_NAMESPACE,
+                &Value::Array(rules),
+                &now,
+            )?;
+        }
+        tx.commit()
+    })
+    .await?;
+    Ok(vault_payload(&response_flags, incidents))
+}
+
+/// 12. `POST /security/sentinel/vault` (admin; rate limit de 10/min).
+///
+/// Ações do Express: `lock_vault`, `unlock_vault` (PIN + lockout),
+/// `toggle_kill_switch`, `toggle_pii_shield` e `release_quarantine`.
+async fn sentinel_vault(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Extension(vault): Extension<VaultState>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, SecurityRouteError> {
+    // `expressRateLimit` roda depois de requireAuth/requireRole, chaveado
+    // pela sessão (`session:${session_id}`).
+    let decision = state.rate_limiter.check(
+        "security/vault",
+        &format!("session:{}", session.session_id),
+        VAULT_RATE_LIMIT,
+        VAULT_RATE_WINDOW_MS,
+    );
+    if !decision.allowed {
+        let seconds = decision.retry_after_ms.div_ceil(1000);
+        return Err(SecurityRouteError::detail(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!(
+                "Limite de requisições atingido em security/vault. Tente novamente em {seconds}s."
+            ),
+            "rate_limited",
+        ));
+    }
+
+    let body = body_value(body);
+    let action = body_string_or(&body, "action", "");
+    let actor = session.username;
+    match action.as_str() {
+        "lock_vault" => {
+            let mut flags = security_flags_header(&headers)?;
+            set_flag(&mut flags, "vaultLocked", Value::Bool(true));
+            Ok(Json(
+                persist_vault_state(&state, &headers, flags, None).await?,
+            ))
+        }
+        "unlock_vault" => {
+            let secret = vault.secret()?;
+            let pin = js_trim(&body_string_or(&body, "pin", "")).to_owned();
+            match vault.attempt_unlock(&actor, &pin, secret) {
+                UnlockOutcome::LockedOut { retry_ms } => {
+                    let retry_sec = retry_ms.div_ceil(1000);
+                    Err(SecurityRouteError::detail(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        format!(
+                            "Muitas tentativas inválidas de desbloqueio. Aguarde {retry_sec}s."
+                        ),
+                        "rate_limited",
+                    ))
+                }
+                UnlockOutcome::InvalidPin => Err(SecurityRouteError::detail(
+                    StatusCode::FORBIDDEN,
+                    "PIN inválido para desbloqueio do Vault Lock.",
+                    "forbidden",
+                )),
+                UnlockOutcome::Unlocked => {
+                    let mut flags = security_flags_header(&headers)?;
+                    set_flag(&mut flags, "vaultLocked", Value::Bool(false));
+                    Ok(Json(
+                        persist_vault_state(&state, &headers, flags, None).await?,
+                    ))
+                }
+            }
+        }
+        "toggle_kill_switch" => {
+            let mut flags = security_flags_header(&headers)?;
+            let enabled = match body.get("enabled") {
+                Some(Value::Bool(enabled)) => *enabled,
+                _ => !flag_of(&flags, "killSwitchActive"),
+            };
+            set_flag(&mut flags, "killSwitchActive", Value::Bool(enabled));
+            if enabled {
+                set_flag(&mut flags, "vaultLocked", Value::Bool(true));
+            }
+            Ok(Json(
+                persist_vault_state(&state, &headers, flags, None).await?,
+            ))
+        }
+        "toggle_pii_shield" => {
+            let mut flags = security_flags_header(&headers)?;
+            let enabled = match body.get("enabled") {
+                Some(Value::Bool(enabled)) => *enabled,
+                _ => !flag_of(&flags, "piiShieldEnabled"),
+            };
+            set_flag(&mut flags, "piiShieldEnabled", Value::Bool(enabled));
+            Ok(Json(
+                persist_vault_state(&state, &headers, flags, None).await?,
+            ))
+        }
+        "release_quarantine" => {
+            let mut flags = security_flags_header(&headers)?;
+            let role = body_string_or(&body, "agent_role", "");
+            let quarantined = if role.is_empty() {
+                Vec::new()
+            } else {
+                match flags.get("quarantinedAgents") {
+                    Some(Value::Array(items)) => items
+                        .iter()
+                        .filter(|item| item.as_str() != Some(role.as_str()))
+                        .cloned()
+                        .collect(),
+                    _ => Vec::new(),
+                }
+            };
+            set_flag(&mut flags, "quarantinedAgents", Value::Array(quarantined));
+            // A matriz só é necessária (e regravada) quando há papel: é a
+            // única ação do cofre que a muta.
+            let matrix = if role.is_empty() {
+                None
+            } else {
+                let rules = json_array_header(
+                    &headers,
+                    PERMISSIONS_MATRIX_HEADER,
+                    MAX_PERMISSIONS_MATRIX_HEADER_BYTES,
+                    "invalid_permissions_matrix_header",
+                )?;
+                Some((rules, role))
+            };
+            Ok(Json(
+                persist_vault_state(&state, &headers, flags, matrix).await?,
+            ))
+        }
+        _ => Err(SecurityRouteError::detail(
+            StatusCode::BAD_REQUEST,
+            "Ação de controle da Sentinela não reconhecida.",
+            "api_error",
+        )),
     }
 }
 
@@ -1193,5 +1711,311 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
             assert_eq!(response.json["code"], "not_found", "{method} {uri}");
         }
+    }
+
+    // --------------------------------------------------- cofre da Sentinela
+
+    const VAULT_PIN: &str = "pin-de-teste-1234";
+    const VAULT_URI: &str = "/api/v1/security/sentinel/vault";
+
+    /// App do cofre com o PIN injetado e o lease vivo enquanto o `TempDir`
+    /// existir. Cada teste tem app/estado próprios (o lockout é por router).
+    async fn vault_app(pin: &str) -> (axum::Router, Fixture, tempfile::TempDir) {
+        let (state, fixture) = security_app().await;
+        let (writer, lease) = security_writer(fixture.db.path(), 500);
+        let state = state.with_security_writer(writer);
+        let app = super::router_with_vault(state.clone(), super::VaultState::with_secret(pin))
+            .with_state(state);
+        (app, fixture, lease)
+    }
+
+    fn vault_headers() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("x-calmon-session", SESSION),
+            ("x-calmon-security-flags", FLAGS),
+            ("x-calmon-sentinel-incidents", r#"[{"id":"inc_1"}]"#),
+            ("x-calmon-permissions-matrix", MATRIX),
+        ]
+    }
+
+    async fn request_app(
+        app: &axum::Router,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = match body {
+            Some(raw) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(raw.to_owned()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.to_str().unwrap().to_owned());
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        let json = serde_json::from_str(&body).unwrap_or(Value::Null);
+        Response {
+            status,
+            content_type,
+            json,
+        }
+    }
+
+    #[tokio::test]
+    async fn cofre_sem_sessao_responde_401() {
+        let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
+        let response = request_app(
+            &app,
+            Method::POST,
+            VAULT_URI,
+            &[],
+            Some(r#"{"action":"lock_vault"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
+        assert!(response.json.get("error").is_none());
+    }
+
+    #[tokio::test]
+    async fn cofre_exige_admin() {
+        let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
+        let response = request_app(
+            &app,
+            Method::POST,
+            VAULT_URI,
+            &[("x-calmon-session", "sess-carla")],
+            Some(r#"{"action":"lock_vault"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            response.json,
+            json!({
+                "detail": "Permissão insuficiente. Esta ação requer perfil: admin.",
+                "code": "forbidden"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn cofre_pin_certo_desbloqueia_e_persiste() {
+        let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
+        let body = format!(r#"{{"action":"unlock_vault","pin":"{VAULT_PIN}"}}"#);
+        let response =
+            request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(&body)).await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["vault_locked"], false);
+        assert_eq!(response.json["kill_switch_active"], false);
+        assert_eq!(response.json["pii_shield_enabled"], true);
+        assert_eq!(response.json["incidents"][0]["id"], "inc_1");
+        assert_eq!(response.json["protected_paths"][0], ".env");
+        assert_eq!(response.json["default_pin_hint"], "PIN padrão local: 2026");
+        // O PIN nunca aparece no corpo da resposta.
+        assert!(!response.json.to_string().contains(VAULT_PIN));
+
+        let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
+        let saved = repo.load_namespace("security_flags").unwrap().unwrap();
+        assert_eq!(saved["vaultLocked"], false);
+        assert_eq!(saved["piiShieldEnabled"], true);
+        assert_eq!(saved["brainAutoDistill"], true);
+    }
+
+    #[tokio::test]
+    async fn cofre_pin_errado_responde_403_sem_persistir() {
+        let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
+        let response = request_app(
+            &app,
+            Method::POST,
+            VAULT_URI,
+            &vault_headers(),
+            Some(r#"{"action":"unlock_vault","pin":"errado"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            response.json,
+            json!({
+                "detail": "PIN inválido para desbloqueio do Vault Lock.",
+                "code": "forbidden"
+            })
+        );
+        let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
+        assert!(repo.load_namespace("security_flags").unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn cofre_lockout_apos_cinco_falhas_responde_429() {
+        let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
+        let wrong = r#"{"action":"unlock_vault","pin":"errado"}"#;
+        for attempt in 1..=5 {
+            let response =
+                request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(wrong)).await;
+            assert_eq!(
+                response.status,
+                StatusCode::FORBIDDEN,
+                "tentativa {attempt}"
+            );
+        }
+        let locked =
+            request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(wrong)).await;
+        assert_eq!(locked.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(locked.json["code"], "rate_limited");
+        let detail = locked.json["detail"].as_str().unwrap();
+        assert!(
+            detail.starts_with("Muitas tentativas inválidas de desbloqueio. Aguarde "),
+            "{detail}"
+        );
+        assert!(detail.ends_with("s."), "{detail}");
+
+        // O lockout vem antes da verificação: nem o PIN certo passa.
+        let body = format!(r#"{{"action":"unlock_vault","pin":"{VAULT_PIN}"}}"#);
+        let correct =
+            request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(&body)).await;
+        assert_eq!(correct.status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn cofre_pin_certo_zera_o_contador() {
+        let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
+        let wrong = r#"{"action":"unlock_vault","pin":"errado"}"#;
+        for _ in 0..4 {
+            let response =
+                request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(wrong)).await;
+            assert_eq!(response.status, StatusCode::FORBIDDEN);
+        }
+        let body = format!(r#"{{"action":"unlock_vault","pin":"{VAULT_PIN}"}}"#);
+        let ok = request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(&body)).await;
+        assert_eq!(ok.status, StatusCode::OK);
+        // Contador zerado: 4 novas falhas ainda não travam.
+        for index in 0..4 {
+            let response =
+                request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(wrong)).await;
+            assert_eq!(
+                response.status,
+                StatusCode::FORBIDDEN,
+                "falha {}",
+                index + 1
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn cofre_acao_desconhecida_responde_400() {
+        let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
+        let response = request_app(
+            &app,
+            Method::POST,
+            VAULT_URI,
+            &vault_headers(),
+            Some(r#"{"action":"abrir_tudo"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response.json,
+            json!({
+                "detail": "Ação de controle da Sentinela não reconhecida.",
+                "code": "api_error"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn cofre_lock_vault_grava_a_flag() {
+        let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
+        let headers = vault_headers()
+            .into_iter()
+            .map(|(name, value)| {
+                if name == "x-calmon-security-flags" {
+                    (
+                        name,
+                        r#"{"networkIsolated":false,"killSwitchActive":false,"vaultLocked":false,"piiShieldEnabled":true,"quarantinedAgents":[],"onboardingCompleted":false,"brainAutoDistill":true}"#,
+                    )
+                } else {
+                    (name, value)
+                }
+            })
+            .collect::<Vec<_>>();
+        let response = request_app(
+            &app,
+            Method::POST,
+            VAULT_URI,
+            &headers,
+            Some(r#"{"action":"lock_vault"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["vault_locked"], true);
+
+        let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
+        let saved = repo.load_namespace("security_flags").unwrap().unwrap();
+        assert_eq!(saved["vaultLocked"], true);
+        assert_eq!(saved["piiShieldEnabled"], true);
+    }
+
+    #[tokio::test]
+    async fn cofre_release_quarantine_atualiza_flags_e_matriz() {
+        let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
+        let flags = r#"{"networkIsolated":false,"killSwitchActive":false,"vaultLocked":true,"piiShieldEnabled":true,"quarantinedAgents":["coding_agent","other_agent"],"onboardingCompleted":false,"brainAutoDistill":true}"#;
+        let matrix = r#"[{"agent_role":"coding_agent","proper_name":"Dante","folder_scope":"workspace/src","mode":"blocked","updated_at":"2026-01-01T00:00:00.000Z"}]"#;
+        let response = request_app(
+            &app,
+            Method::POST,
+            VAULT_URI,
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-security-flags", flags),
+                ("x-calmon-sentinel-incidents", "[]"),
+                ("x-calmon-permissions-matrix", matrix),
+            ],
+            Some(r#"{"action":"release_quarantine","agent_role":"coding_agent"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["quarantined_agents"], json!(["other_agent"]));
+
+        let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
+        let saved_flags = repo.load_namespace("security_flags").unwrap().unwrap();
+        assert_eq!(saved_flags["quarantinedAgents"], json!(["other_agent"]));
+        let saved_matrix = repo.load_namespace("permissions_matrix").unwrap().unwrap();
+        assert_eq!(saved_matrix[0]["mode"], "ask_approval");
+        assert_ne!(saved_matrix[0]["updated_at"], "2026-01-01T00:00:00.000Z");
+    }
+
+    #[tokio::test]
+    async fn cofre_rate_limit_apos_dez_requisicoes() {
+        let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
+        let wrong = r#"{"action":"unlock_vault","pin":"errado"}"#;
+        for index in 0..10 {
+            let response =
+                request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(wrong)).await;
+            // 1..5: PIN errado; 6..10: lockout do PIN (também 429).
+            let expected = if index < 5 {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::TOO_MANY_REQUESTS
+            };
+            assert_eq!(response.status, expected, "requisição {}", index + 1);
+        }
+        let limited =
+            request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(wrong)).await;
+        assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+        let detail = limited.json["detail"].as_str().unwrap();
+        assert!(
+            detail.starts_with("Limite de requisições atingido em security/vault."),
+            "{detail}"
+        );
     }
 }

@@ -369,19 +369,13 @@ pub trait AutomationExecutorDeps {
     ) -> Result<String, AutomationExecutorError>;
 
     /// `SELECT COUNT(*) FROM assistant_automations WHERE user_id = ? AND status = 'approved'`.
-    fn count_approved_automations(
-        &self,
-        user_id: &str,
-    ) -> Result<u64, AutomationExecutorError>;
+    fn count_approved_automations(&self, user_id: &str) -> Result<u64, AutomationExecutorError>;
 
     /// `SELECT COUNT(*) FROM assistant_automation_outbox WHERE user_id = ? AND status = 'pending'`.
     fn count_pending_outbox(&self, user_id: &str) -> Result<u64, AutomationExecutorError>;
 
     /// `SELECT COUNT(*) FROM offline_sync_queue WHERE user_id = ? AND status = 'pending'`.
-    fn count_pending_offline_queue(
-        &self,
-        user_id: &str,
-    ) -> Result<u64, AutomationExecutorError>;
+    fn count_pending_offline_queue(&self, user_id: &str) -> Result<u64, AutomationExecutorError>;
 
     /// `UPDATE assistant_automation_outbox SET status = ?, updated_at = ?
     ///  WHERE id = ? AND user_id = ? AND status = 'pending'`.
@@ -422,8 +416,7 @@ const MEDIA_HINT: &str =
     r"(?-u:\b)(musica|tocar|toca|playlist|spotify|youtube|podcast|media|pausar|pausa)(?-u:\b)";
 const REMINDER_HINT: &str =
     r"(?-u:\b)(lembrar|lembre|lembrete|avise|avisar|notifique|notificar|alarme)(?-u:\b)";
-const TASK_HINT: &str =
-    r"(?-u:\b)(tarefa|tarefas|to-?do|afazer|lista de compras|adicionar na lista|por na lista)(?-u:\b)";
+const TASK_HINT: &str = r"(?-u:\b)(tarefa|tarefas|to-?do|afazer|lista de compras|adicionar na lista|por na lista)(?-u:\b)";
 const NOTE_HINT: &str = r"(?-u:\b)(anotar|anote|anota|nota|bloco de notas|salve)(?-u:\b)";
 const MEMORY_HINT: &str =
     r"(?-u:\b)(memorize|memorizar|memoria|guardar na memoria|lembre-se disso)(?-u:\b)";
@@ -774,9 +767,9 @@ fn is_valid_outbox_id(id: &str) -> bool {
     };
     !rest.is_empty()
         && rest.len() <= 96
-        && rest
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+        && rest.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '-'
+        })
 }
 
 /// `ackAutomationOutboxItem(db, userId, id, status)`.
@@ -1034,10 +1027,16 @@ mod tests {
 
     #[test]
     fn extrai_tecla_de_midia() {
-        assert_eq!(extract_automation_media_key("próxima música"), MediaKey::Next);
+        assert_eq!(
+            extract_automation_media_key("próxima música"),
+            MediaKey::Next
+        );
         assert_eq!(extract_automation_media_key("pular faixa"), MediaKey::Next);
         assert_eq!(extract_automation_media_key("avançar"), MediaKey::Next);
-        assert_eq!(extract_automation_media_key("faixa anterior"), MediaKey::Prev);
+        assert_eq!(
+            extract_automation_media_key("faixa anterior"),
+            MediaKey::Prev
+        );
         assert_eq!(extract_automation_media_key("voltar"), MediaKey::Prev);
         assert_eq!(
             extract_automation_media_key("tocar música"),
@@ -1403,14 +1402,8 @@ mod tests {
 
         // Dono vazio vira admin; dono longo é cortado em 64.
         let mut deps = FakeDeps::default();
-        ack_automation_outbox_item(
-            &mut deps,
-            &clock,
-            "",
-            "aout_x",
-            OutboxAckStatus::Delivered,
-        )
-        .unwrap();
+        ack_automation_outbox_item(&mut deps, &clock, "", "aout_x", OutboxAckStatus::Delivered)
+            .unwrap();
         let long_owner = "u".repeat(70);
         ack_automation_outbox_item(
             &mut deps,

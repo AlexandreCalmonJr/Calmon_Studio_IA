@@ -278,7 +278,10 @@ pub fn passes_csrf_origin_guard(
     }
 
     let cookies = parse_cookies(headers);
-    let cookie_csrf = cookies.get(CSRF_COOKIE).map(|value| value.trim()).unwrap_or("");
+    let cookie_csrf = cookies
+        .get(CSRF_COOKIE)
+        .map(|value| value.trim())
+        .unwrap_or("");
     let header_csrf = header_str(headers, CSRF_HEADER).unwrap_or("").trim();
     let token_ok = constant_time_eq(cookie_csrf.as_bytes(), header_csrf.as_bytes());
 
@@ -406,10 +409,17 @@ pub(crate) fn normalize_origin(raw: &str) -> Option<String> {
         return None;
     }
 
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").trim().to_ascii_lowercase();
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     if authority.is_empty()
         || authority.contains('@')
-        || authority.chars().any(|c| c.is_whitespace() || c.is_control())
+        || authority
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
     {
         return None;
     }
@@ -785,8 +795,8 @@ mod tests {
 
     use super::test_support::fixture;
     use super::{
-        allowed_csrf_origins, csrf_origin_guard, normalize_origin,
-        require_password_change_cleared, require_session, role_guard, Role, SessionUser,
+        allowed_csrf_origins, csrf_origin_guard, normalize_origin, require_password_change_cleared,
+        require_session, role_guard, Role, SessionUser,
     };
     use crate::state::AppState;
 
@@ -806,7 +816,10 @@ mod tests {
             .route("/protegida", get(session_handler))
             .route("/escrita", post(|| async { StatusCode::NO_CONTENT }))
             .route("/api/v1/auth/me", get(|| async { StatusCode::NO_CONTENT }))
-            .route("/api/v1/auth/logout", post(|| async { StatusCode::NO_CONTENT }))
+            .route(
+                "/api/v1/auth/logout",
+                post(|| async { StatusCode::NO_CONTENT }),
+            )
             .route(
                 "/admin",
                 get(|| async { StatusCode::NO_CONTENT })
@@ -1001,10 +1014,7 @@ mod tests {
             &app(fixture.db),
             Method::POST,
             "/escrita",
-            &[
-                ("authorization", "Basic abc"),
-                ("cookie", pair.as_str()),
-            ],
+            &[("authorization", "Basic abc"), ("cookie", pair.as_str())],
         )
         .await;
 
@@ -1025,7 +1035,10 @@ mod tests {
 
         assert_eq!(status, StatusCode::FORBIDDEN);
         // requireAuth do Express responde apenas `detail` no bloqueio CSRF.
-        assert_eq!(json, json!({ "detail": CSRF_BLOCKED_DETAIL, "code": "forbidden" }));
+        assert_eq!(
+            json,
+            json!({ "detail": CSRF_BLOCKED_DETAIL, "code": "forbidden" })
+        );
     }
 
     #[tokio::test]
@@ -1045,7 +1058,10 @@ mod tests {
         .await;
 
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(json, json!({ "detail": CSRF_BLOCKED_DETAIL, "code": "forbidden" }));
+        assert_eq!(
+            json,
+            json!({ "detail": CSRF_BLOCKED_DETAIL, "code": "forbidden" })
+        );
     }
 
     #[tokio::test]
@@ -1127,10 +1143,7 @@ mod tests {
             &router,
             Method::POST,
             "/escrita",
-            &[
-                ("cookie", pair.as_str()),
-                ("x-csrf-token", CSRF_TOKEN),
-            ],
+            &[("cookie", pair.as_str()), ("x-csrf-token", CSRF_TOKEN)],
         )
         .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
@@ -1232,8 +1245,14 @@ mod tests {
             normalize_origin("HTTPS://Calmon.Example.com/path?x=1").as_deref(),
             Some("https://calmon.example.com")
         );
-        assert_eq!(normalize_origin("http://host:80").as_deref(), Some("http://host"));
-        assert_eq!(normalize_origin("https://host:443").as_deref(), Some("https://host"));
+        assert_eq!(
+            normalize_origin("http://host:80").as_deref(),
+            Some("http://host")
+        );
+        assert_eq!(
+            normalize_origin("https://host:443").as_deref(),
+            Some("https://host")
+        );
         assert_eq!(
             normalize_origin("http://host:3000").as_deref(),
             Some("http://host:3000")
@@ -1242,7 +1261,10 @@ mod tests {
             normalize_origin("http://[::1]:3099").as_deref(),
             Some("http://[::1]:3099")
         );
-        assert_eq!(normalize_origin("tauri://localhost").as_deref(), Some("tauri://localhost"));
+        assert_eq!(
+            normalize_origin("tauri://localhost").as_deref(),
+            Some("tauri://localhost")
+        );
         assert_eq!(normalize_origin("null"), None);
         assert_eq!(normalize_origin("*"), None);
         assert_eq!(normalize_origin(""), None);

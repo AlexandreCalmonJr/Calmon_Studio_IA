@@ -153,7 +153,9 @@ fn run(repo: &StudioExtensionsRepository, op: &Op) -> Result<Value, calmon_stora
     match op {
         Op::ListFolders { owner } => repo.list_folders(owner),
         Op::CreateFolder { owner, input } => repo.create_folder(owner, input),
-        Op::UpdateFolder { owner, id, patch } => Ok(optional(repo.update_folder(owner, id, patch)?)),
+        Op::UpdateFolder { owner, id, patch } => {
+            Ok(optional(repo.update_folder(owner, id, patch)?))
+        }
         Op::DeleteFolder { owner, id } => Ok(json!(repo.delete_folder(owner, id)?)),
         Op::ListProjects { owner } => repo.list_projects(owner),
         Op::GetProject {
@@ -170,17 +172,22 @@ fn run(repo: &StudioExtensionsRepository, op: &Op) -> Result<Value, calmon_stora
             owner,
             project_id,
             doc_id,
-        } => Ok(json!(repo.delete_project_document(owner, project_id, doc_id)?)),
+        } => Ok(json!(
+            repo.delete_project_document(owner, project_id, doc_id)?
+        )),
         Op::ListPrompts { owner } => repo.list_prompts(owner),
         Op::CreatePrompt { owner, input } => repo.create_prompt(owner, input),
-        Op::UpdatePrompt { owner, id, patch } => Ok(optional(repo.update_prompt(owner, id, patch)?)),
+        Op::UpdatePrompt { owner, id, patch } => {
+            Ok(optional(repo.update_prompt(owner, id, patch)?))
+        }
         Op::DeletePrompt { owner, id } => Ok(json!(repo.delete_prompt(owner, id)?)),
-        Op::IncrementPromptUsage { owner, id } => Ok(json!(repo.increment_prompt_usage(owner, id)?)),
+        Op::IncrementPromptUsage { owner, id } => {
+            Ok(json!(repo.increment_prompt_usage(owner, id)?))
+        }
         Op::ListPromptVersions { owner, prompt_id } => repo.list_prompt_versions(owner, prompt_id),
-        Op::ListArtifactVersions {
-            owner,
-            artifact_id,
-        } => repo.list_artifact_versions(owner, artifact_id),
+        Op::ListArtifactVersions { owner, artifact_id } => {
+            repo.list_artifact_versions(owner, artifact_id)
+        }
         Op::SaveArtifactVersion {
             owner,
             artifact_id,
@@ -238,6 +245,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    std::fs::write(out_file, serde_json::to_string_pretty(&json!({ "results": results }))?)?;
+    std::fs::write(
+        out_file,
+        serde_json::to_string_pretty(&json!({ "results": results }))?,
+    )?;
     Ok(())
 }

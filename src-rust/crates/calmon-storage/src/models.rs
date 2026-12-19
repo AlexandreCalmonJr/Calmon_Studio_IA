@@ -14,8 +14,9 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
+use crate::vault::{sanitize_model_list, EncryptedVaultRecord, ProviderVaultKeyRecord};
 use crate::StorageError;
 
 /// `vaultRepo.ts:41-49` — metadados do cofre do dono, default primeiro e
@@ -26,6 +27,35 @@ SELECT id, owner_user_id, provider, label, masked_key, base_url, default_model,
 FROM provider_vault_keys
 WHERE owner_user_id = ?1
 ORDER BY is_default DESC, updated_at DESC";
+
+/// Linha completa do cofre usada por `GET /settings/provider-keys` (inclui
+/// modelos detectados/habilitados e o último teste; nunca a chave cifrada).
+const LIST_PROVIDER_VAULT_RECORDS_SQL: &str = "\
+SELECT id, owner_user_id, provider, label, masked_key, base_url, default_model,
+       detected_models_json, enabled_models_json, is_active, is_default,
+       last_tested_at, last_test_status, last_test_message, last_latency_ms,
+       last_status_code, created_at, updated_at
+FROM provider_vault_keys
+WHERE owner_user_id = ?1
+ORDER BY is_default DESC, updated_at DESC";
+
+/// `getEncryptedProviderVaultRecord(owner, keyIdOrProvider)`.
+const GET_ENCRYPTED_PROVIDER_VAULT_RECORD_SQL: &str = "\
+SELECT id, owner_user_id, provider, label, encrypted_api_key, masked_key, base_url,
+       default_model, detected_models_json, enabled_models_json, is_active, is_default
+FROM provider_vault_keys
+WHERE owner_user_id = ?1 AND (id = ?2 OR provider = ?2)
+ORDER BY is_default DESC, updated_at DESC
+LIMIT 1";
+
+/// `getDefaultEncryptedProviderVaultRecord(owner)`.
+const GET_DEFAULT_ENCRYPTED_PROVIDER_VAULT_RECORD_SQL: &str = "\
+SELECT id, owner_user_id, provider, label, encrypted_api_key, masked_key, base_url,
+       default_model, detected_models_json, enabled_models_json, is_active, is_default
+FROM provider_vault_keys
+WHERE owner_user_id = ?1 AND is_active = 1 AND is_default = 1
+ORDER BY updated_at DESC
+LIMIT 1";
 
 /// Linha do cofre no subconjunto consumido por `GET /models/vault`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +104,10 @@ pub struct ExternalProviderMeta {
     pub env_var: &'static str,
     pub key_prefix_hint: &'static str,
     pub protocol: &'static str,
+    /// `suggestedModels` do Node (array serializado no payload de settings).
+    pub suggested_models: &'static [&'static str],
+    /// `docsHint` do Node (texto exibido no painel de provedores).
+    pub docs_hint: &'static str,
 }
 
 /// Ordem de `EXTERNAL_PROVIDER_IDS` (usada pelo payload de settings).
@@ -99,6 +133,12 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "ANTHROPIC_API_KEY",
         key_prefix_hint: "sk-ant-...",
         protocol: "anthropic",
+        suggested_models: &[
+            "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-latest",
+            "claude-3-5-haiku-latest",
+        ],
+        docs_hint: "Ideal para arquitetura de código, raciocínio longo e revisão técnica.",
     },
     ExternalProviderMeta {
         id: "openai",
@@ -110,6 +150,8 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "OPENAI_API_KEY",
         key_prefix_hint: "sk-proj-... ou sk-...",
         protocol: "openai_compatible",
+        suggested_models: &["gpt-4o-mini", "gpt-4o", "o3-mini"],
+        docs_hint: "Ecossistema amplo compatível com ferramentas, JSON estruturado e raciocínio rápido.",
     },
     ExternalProviderMeta {
         id: "deepseek",
@@ -121,6 +163,8 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "DEEPSEEK_API_KEY",
         key_prefix_hint: "sk-...",
         protocol: "openai_compatible",
+        suggested_models: &["deepseek-chat", "deepseek-reasoner"],
+        docs_hint: "Excelente relação custo/desempenho para engenharia de software e raciocínio passo a passo.",
     },
     ExternalProviderMeta {
         id: "nvidia",
@@ -132,6 +176,13 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "NVIDIA_API_KEY",
         key_prefix_hint: "nvapi-...",
         protocol: "openai_compatible",
+        suggested_models: &[
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "mistralai/mistral-large-4-1t-a52b",
+            "moonshotai/kimi-k3.1-pro",
+            "minimaxai/minimax-m3.1-flash",
+        ],
+        docs_hint: "Inferência acelerada NVIDIA NIM (Nemotron, MiniMax, Kimi, Mistral).",
     },
     ExternalProviderMeta {
         id: "groq",
@@ -143,6 +194,12 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "GROQ_API_KEY",
         key_prefix_hint: "gsk_...",
         protocol: "openai_compatible",
+        suggested_models: &[
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "qwen-qwq-32b",
+        ],
+        docs_hint: "Inferência ultrarrápida em LPU para modelos abertos Llama e Qwen.",
     },
     ExternalProviderMeta {
         id: "openrouter",
@@ -154,6 +211,12 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "OPENROUTER_API_KEY",
         key_prefix_hint: "sk-or-v1-...",
         protocol: "openai_compatible",
+        suggested_models: &[
+            "anthropic/claude-3.5-sonnet",
+            "openai/gpt-4o-mini",
+            "deepseek/deepseek-r1",
+        ],
+        docs_hint: "Roteador unificado com acesso a dezenas de modelos sob uma única chave.",
     },
     ExternalProviderMeta {
         id: "xai",
@@ -165,6 +228,8 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "XAI_API_KEY",
         key_prefix_hint: "xai-...",
         protocol: "openai_compatible",
+        suggested_models: &["grok-2-latest", "grok-beta"],
+        docs_hint: "Modelos Grok com protocolo compatível OpenAI.",
     },
     ExternalProviderMeta {
         id: "custom",
@@ -176,6 +241,8 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
         env_var: "CUSTOM_LLM_API_KEY",
         key_prefix_hint: "sk-...",
         protocol: "openai_compatible",
+        suggested_models: &[],
+        docs_hint: "Qualquer gateway HTTPS compatível com /v1/chat/completions (vLLM, LiteLLM, Together, Mistral).",
     },
 ];
 
@@ -268,9 +335,8 @@ pub fn validate_provider_base_url(provider: &str, raw_url: &str) -> Result<Strin
         return Err("Informe uma URL HTTPS válida para o endpoint personalizado.");
     }
 
-    let parsed = url::Url::parse(candidate).map_err(|_| {
-        "URL de endpoint inválida. Utilize o formato https://api.exemplo.com/v1."
-    })?;
+    let parsed = url::Url::parse(candidate)
+        .map_err(|_| "URL de endpoint inválida. Utilize o formato https://api.exemplo.com/v1.")?;
     if parsed.scheme() != "https" {
         return Err("Por segurança, endpoints de provedores externos devem usar HTTPS.");
     }
@@ -293,7 +359,8 @@ pub fn validate_provider_base_url(provider: &str, raw_url: &str) -> Result<Strin
 #[derive(Debug)]
 pub struct ModelsRepository {
     conn: Connection,
-}impl ModelsRepository {
+}
+impl ModelsRepository {
     /// Abre a cópia do banco em modo READ-ONLY (mesma postura do runtime).
     pub fn read_only(path: impl AsRef<Path>) -> Result<Self, StorageError> {
         let conn = Connection::open_with_flags(
@@ -340,6 +407,130 @@ pub struct ModelsRepository {
         }
         Ok(out)
     }
+
+    /// `listProviderVaultKeys(owner)` com todos os campos do payload de
+    /// settings (a chave cifrada não é selecionada).
+    pub fn list_provider_vault_key_records(
+        &self,
+        owner_user_id: &str,
+    ) -> Result<Vec<ProviderVaultKeyRecord>, StorageError> {
+        let mut statement = self.conn.prepare_cached(LIST_PROVIDER_VAULT_RECORDS_SQL)?;
+        let rows = statement.query_map(params![owner_user_id], |row| {
+            let optional_text = |column: &str| -> rusqlite::Result<Option<String>> {
+                Ok(row
+                    .get::<_, Option<String>>(column)?
+                    .filter(|value| !value.is_empty()))
+            };
+            Ok(ProviderVaultKeyRecord {
+                key_id: row.get("id")?,
+                owner_user_id: row.get("owner_user_id")?,
+                provider: row.get("provider")?,
+                label: row.get("label")?,
+                masked_key: row.get("masked_key")?,
+                base_url: row
+                    .get::<_, Option<String>>("base_url")?
+                    .unwrap_or_default(),
+                default_model: row
+                    .get::<_, Option<String>>("default_model")?
+                    .unwrap_or_default(),
+                detected_models: parse_models_json(row.get("detected_models_json")?),
+                enabled_models: parse_models_json(row.get("enabled_models_json")?),
+                is_active: row.get::<_, i64>("is_active")? != 0,
+                is_default: row.get::<_, i64>("is_default")? != 0,
+                last_tested_at: optional_text("last_tested_at")?,
+                last_test_status: optional_text("last_test_status")?,
+                last_test_message: optional_text("last_test_message")?,
+                last_latency_ms: rounded_metric(row.get("last_latency_ms")?),
+                last_status_code: rounded_metric(row.get("last_status_code")?),
+                created_at: row.get("created_at")?,
+                updated_at: row.get("updated_at")?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// `getEncryptedProviderVaultRecord(owner, keyIdOrProvider)`.
+    pub fn get_encrypted_provider_vault_record(
+        &self,
+        owner_user_id: &str,
+        key_id_or_provider: &str,
+    ) -> Result<Option<EncryptedVaultRecord>, StorageError> {
+        let mut statement = self
+            .conn
+            .prepare_cached(GET_ENCRYPTED_PROVIDER_VAULT_RECORD_SQL)?;
+        Ok(statement
+            .query_row(
+                params![owner_user_id, key_id_or_provider],
+                encrypted_from_row,
+            )
+            .optional()?)
+    }
+
+    /// `getDefaultEncryptedProviderVaultRecord(owner)`.
+    pub fn get_default_encrypted_provider_vault_record(
+        &self,
+        owner_user_id: &str,
+    ) -> Result<Option<EncryptedVaultRecord>, StorageError> {
+        let mut statement = self
+            .conn
+            .prepare_cached(GET_DEFAULT_ENCRYPTED_PROVIDER_VAULT_RECORD_SQL)?;
+        Ok(statement
+            .query_row(params![owner_user_id], encrypted_from_row)
+            .optional()?)
+    }
+
+    /// `nowIso()`: `new Date().toISOString()` com milissegundos, pelo SQLite.
+    pub fn now_iso(&self) -> Result<String, StorageError> {
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
+    }
+}
+
+/// `sanitizeModelList(safeJsonParse(raw, []))` das colunas `*_models_json`.
+fn parse_models_json(raw: Option<String>) -> Vec<String> {
+    match raw
+        .as_deref()
+        .map(serde_json::from_str::<serde_json::Value>)
+    {
+        Some(Ok(serde_json::Value::Array(items))) => sanitize_model_list(&items, 250),
+        _ => Vec::new(),
+    }
+}
+
+/// `Math.round` de um número finito; `null` fora disso.
+fn rounded_metric(value: Option<f64>) -> Option<i64> {
+    value
+        .filter(|value| value.is_finite())
+        .map(|value| value.round() as i64)
+}
+
+/// Mesmo mapeamento de `listProviderVaultKeys` para a linha cifrada.
+fn encrypted_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedVaultRecord> {
+    Ok(EncryptedVaultRecord {
+        key_id: row.get("id")?,
+        owner_user_id: row.get("owner_user_id")?,
+        provider: row.get("provider")?,
+        label: row.get("label")?,
+        encrypted_api_key: row.get("encrypted_api_key")?,
+        masked_key: row.get("masked_key")?,
+        base_url: row
+            .get::<_, Option<String>>("base_url")?
+            .unwrap_or_default(),
+        default_model: row
+            .get::<_, Option<String>>("default_model")?
+            .unwrap_or_default(),
+        detected_models: parse_models_json(row.get("detected_models_json")?),
+        enabled_models: parse_models_json(row.get("enabled_models_json")?),
+        is_active: row.get::<_, i64>("is_active")? != 0,
+        is_default: row.get::<_, i64>("is_default")? != 0,
+    })
 }
 
 #[cfg(test)]
@@ -359,21 +550,43 @@ mod tests {
                 masked_key TEXT NOT NULL,
                 base_url TEXT NOT NULL DEFAULT '',
                 default_model TEXT NOT NULL DEFAULT '',
+                detected_models_json TEXT NOT NULL DEFAULT '[]',
+                enabled_models_json TEXT NOT NULL DEFAULT '[]',
                 is_active INTEGER NOT NULL DEFAULT 1,
                 is_default INTEGER NOT NULL DEFAULT 0,
                 last_tested_at TEXT,
                 last_test_status TEXT,
                 last_test_message TEXT,
+                last_latency_ms REAL,
+                last_status_code REAL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
              );",
         )
         .unwrap();
         for (id, owner, provider, is_default, updated) in [
-            ("session_openai", "ana", "openai", 1, "2026-01-03T00:00:00.000Z"),
+            (
+                "session_openai",
+                "ana",
+                "openai",
+                1,
+                "2026-01-03T00:00:00.000Z",
+            ),
             ("session_groq", "ana", "groq", 0, "2026-01-02T00:00:00.000Z"),
-            ("session_xai", "ana", "desconhecido", 0, "2026-01-01T00:00:00.000Z"),
-            ("session_de_outro", "beto", "openai", 1, "2026-01-04T00:00:00.000Z"),
+            (
+                "session_xai",
+                "ana",
+                "desconhecido",
+                0,
+                "2026-01-01T00:00:00.000Z",
+            ),
+            (
+                "session_de_outro",
+                "beto",
+                "openai",
+                1,
+                "2026-01-04T00:00:00.000Z",
+            ),
         ] {
             conn.execute(
                 "INSERT INTO provider_vault_keys
@@ -383,7 +596,14 @@ mod tests {
                  VALUES (?1, ?2, ?3, ?4, 'cifrado', 'sk-***', 'https://api.exemplo', 'modelo-x',
                          1, ?5, '2026-01-05T00:00:00.000Z', 'ok', 'conectado',
                          '2026-01-01T00:00:00.000Z', ?6)",
-                rusqlite::params![id, owner, provider, format!("Rótulo {id}"), is_default, updated],
+                rusqlite::params![
+                    id,
+                    owner,
+                    provider,
+                    format!("Rótulo {id}"),
+                    is_default,
+                    updated
+                ],
             )
             .unwrap();
         }
@@ -410,9 +630,92 @@ mod tests {
     #[test]
     fn nome_do_provedor_usa_chave_exata_com_fallback_para_o_id() {
         assert_eq!(external_provider_name("openai"), "OpenAI (GPT)");
-        assert_eq!(external_provider_name("custom"), "Endpoint Compatível OpenAI");
+        assert_eq!(
+            external_provider_name("custom"),
+            "Endpoint Compatível OpenAI"
+        );
         assert_eq!(external_provider_name("desconhecido"), "desconhecido");
         assert_eq!(external_provider_name("OpenAI"), "OpenAI");
         assert_eq!(external_provider_name(""), "");
+    }
+
+    #[test]
+    fn metadados_completos_do_cofre_alimentam_o_payload_de_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = seeded_db(dir.path());
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "UPDATE provider_vault_keys
+             SET detected_models_json = '[\"m1\",\"m1\",\" m2 \"]',
+                 enabled_models_json = '[\"e1\"]',
+                 last_latency_ms = 12.4,
+                 last_status_code = 200.9
+             WHERE id = 'session_openai'",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let repo = ModelsRepository::read_only(&path).unwrap();
+        let rows = repo.list_provider_vault_key_records("ana").unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].key_id, "session_openai");
+        assert_eq!(rows[0].detected_models, vec!["m1", "m2"]);
+        assert_eq!(rows[0].enabled_models, vec!["e1"]);
+        assert_eq!(rows[0].last_latency_ms, Some(12));
+        assert_eq!(rows[0].last_status_code, Some(201));
+        assert_eq!(rows[0].last_test_status.as_deref(), Some("ok"));
+        assert_eq!(rows[2].provider, "desconhecido");
+    }
+
+    #[test]
+    fn registro_cifrado_e_default_respeitam_dono_e_atividade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = seeded_db(dir.path());
+        let repo = ModelsRepository::read_only(&path).unwrap();
+
+        let by_id = repo
+            .get_encrypted_provider_vault_record("ana", "session_groq")
+            .unwrap()
+            .unwrap();
+        assert_eq!(by_id.provider, "groq");
+        let by_provider = repo
+            .get_encrypted_provider_vault_record("ana", "openai")
+            .unwrap()
+            .unwrap();
+        assert_eq!(by_provider.key_id, "session_openai");
+        assert_eq!(by_provider.encrypted_api_key, "cifrado");
+        assert!(repo
+            .get_encrypted_provider_vault_record("beto", "groq")
+            .unwrap()
+            .is_none());
+
+        let default = repo
+            .get_default_encrypted_provider_vault_record("ana")
+            .unwrap()
+            .unwrap();
+        assert_eq!(default.key_id, "session_openai");
+        assert!(default.is_default && default.is_active);
+        assert_eq!(
+            repo.get_default_encrypted_provider_vault_record("beto")
+                .unwrap()
+                .unwrap()
+                .key_id,
+            "session_de_outro"
+        );
+        assert!(repo
+            .get_default_encrypted_provider_vault_record("ninguem")
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn now_iso_segue_o_formato_do_to_iso_string() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = seeded_db(dir.path());
+        let repo = ModelsRepository::read_only(&path).unwrap();
+        let now = repo.now_iso().unwrap();
+        assert_eq!(now.len(), "2026-01-01T00:00:00.000Z".len());
+        assert!(now.contains('T') && now.ends_with('Z'), "{now}");
     }
 }

@@ -69,15 +69,17 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use calmon_storage::{
-    agent_memory_key, is_gemini_model_id, is_valid_agent_role_slug,
-    infer_external_provider_from_model, js_string, js_truthy, normalize_agent_role_slug,
+    agent_memory_key, infer_external_provider_from_model, is_gemini_model_id,
+    is_valid_agent_role_slug, js_string, js_truthy, normalize_agent_role_slug,
     normalize_persisted_agent_memory_entries, normalize_reference_path, AgentReference,
     AgentsRepository, StorageError,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -119,10 +121,7 @@ pub fn router(state: AppState) -> Router<AppState> {
 
     if state.agents_writer.is_some() {
         routes = routes
-            .route(
-                "/api/v1/agents/{role}/memories",
-                post(add_agent_memory),
-            )
+            .route("/api/v1/agents/{role}/memories", post(add_agent_memory))
             .route(
                 "/api/v1/agents/{role}/memories/{memoryId}",
                 axum::routing::delete(delete_agent_memory),
@@ -340,8 +339,12 @@ fn decode_uri_component(raw: &str) -> Option<String> {
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' {
-            let high = bytes.get(index + 1).and_then(|b| (*b as char).to_digit(16))?;
-            let low = bytes.get(index + 2).and_then(|b| (*b as char).to_digit(16))?;
+            let high = bytes
+                .get(index + 1)
+                .and_then(|b| (*b as char).to_digit(16))?;
+            let low = bytes
+                .get(index + 2)
+                .and_then(|b| (*b as char).to_digit(16))?;
             out.push(((high << 4) | low) as u8);
             index += 3;
             continue;
@@ -390,9 +393,7 @@ async fn get_agent(
         .into_iter()
         .find(|agent| agent.get("role") == Some(&Value::String(role.clone())))
         .map(Json)
-        .ok_or_else(|| {
-            AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado.")
-        })
+        .ok_or_else(|| AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado."))
 }
 
 /// 10. `GET /agents/:role/versions`.
@@ -414,7 +415,9 @@ async fn agent_versions(
     for entry in entries {
         if let Some(pair) = entry.as_array() {
             if pair.first().and_then(Value::as_str) == Some(role.as_str()) {
-                return Ok(Json(pair.get(1).cloned().unwrap_or(Value::Array(Vec::new()))));
+                return Ok(Json(
+                    pair.get(1).cloned().unwrap_or(Value::Array(Vec::new())),
+                ));
             }
         }
     }
@@ -489,7 +492,10 @@ async fn list_references(
     let role = read_package_role(&role)?;
     let owner = session.username;
     let role_for_read = role.clone();
-    let references = run_read(&state, move |repo| repo.list_references(&owner, &role_for_read)).await?;
+    let references = run_read(&state, move |repo| {
+        repo.list_references(&owner, &role_for_read)
+    })
+    .await?;
     let references: Vec<Value> = references
         .iter()
         .map(AgentReference::summary_json)
@@ -514,9 +520,9 @@ async fn get_reference(
         repo.get_reference(&owner, &role, &reference_path)
     })
     .await?;
-    reference.map(|reference| Json(reference.full_json())).ok_or_else(|| {
-        AgentsError::detail(StatusCode::NOT_FOUND, "Referência não encontrada.")
-    })
+    reference
+        .map(|reference| Json(reference.full_json()))
+        .ok_or_else(|| AgentsError::detail(StatusCode::NOT_FOUND, "Referência não encontrada."))
 }
 
 #[derive(Debug, Deserialize)]
@@ -591,7 +597,9 @@ async fn add_agent_memory(
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), AgentsError> {
     let owner = session.username;
-    let body = body.map(|Json(value)| value).unwrap_or_else(|| Value::Object(Map::new()));
+    let body = body
+        .map(|Json(value)| value)
+        .unwrap_or_else(|| Value::Object(Map::new()));
     let item = run_write(&state, move |repo| {
         repo.add_agent_memory(&owner, &role, &body)
     })
@@ -669,7 +677,10 @@ async fn upsert_agent_route(
     entry.insert("agent_role".to_owned(), Value::String(role.clone()));
     entry.insert("key_id".to_owned(), Value::String(key_id));
     entry.insert("model".to_owned(), Value::String(target_model));
-    entry.insert("key_label".to_owned(), Value::String("Roteador Híbrido".to_owned()));
+    entry.insert(
+        "key_label".to_owned(),
+        Value::String("Roteador Híbrido".to_owned()),
+    );
     entry.insert("provider".to_owned(), Value::String(provider));
     entry.insert("key_available".to_owned(), Value::Bool(true));
     entry.insert("updated_at".to_owned(), Value::String(now));
@@ -703,8 +714,18 @@ async fn apply_model_recommendations(
     let mut assignments: Vec<(String, String)> = Vec::new();
     if let Some(items) = body.get("assignments").and_then(Value::as_array) {
         for item in items {
-            let role = item.get("role").map(js_string).unwrap_or_default().trim().to_owned();
-            let model = item.get("model").map(js_string).unwrap_or_default().trim().to_owned();
+            let role = item
+                .get("role")
+                .map(js_string)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let model = item
+                .get("model")
+                .map(js_string)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
             if role.is_empty() || model.is_empty() {
                 continue;
             }
@@ -833,16 +854,18 @@ async fn agent_stream(
     };
     let history_messages: Vec<crate::control_plane::turn_context::HistoryMessage> = history
         .iter()
-        .map(|message| crate::control_plane::turn_context::HistoryMessage {
-            role: message
-                .get("role")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            content: message
-                .get("content")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        })
+        .map(
+            |message| crate::control_plane::turn_context::HistoryMessage {
+                role: message
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                content: message
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            },
+        )
         .collect();
 
     let (sender, receiver) = mpsc::unbounded_channel::<Value>();
@@ -852,9 +875,7 @@ async fn agent_stream(
         use crate::control_plane::assistant_loop::{
             run_assistant_turn, AssistantEvent, AssistantLoopOptions,
         };
-        use crate::control_plane::turn_context::{
-            build_turn_context, BuildTurnContextInput,
-        };
+        use crate::control_plane::turn_context::{build_turn_context, BuildTurnContextInput};
 
         let send = |payload: Value| {
             let _ = sender.send(payload);
@@ -1037,7 +1058,10 @@ async fn agent_stream(
         task_map.insert("status".to_owned(), Value::String("completed".to_owned()));
         task_map.insert("is_completed".to_owned(), Value::Bool(true));
         task_map.insert("final_summary".to_owned(), Value::String(text.clone()));
-        task_map.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+        task_map.insert(
+            "execution_mode".to_owned(),
+            Value::String("CLOUD".to_owned()),
+        );
         task_map.insert(
             "requested_model".to_owned(),
             Value::String(requested_model.clone()),
@@ -1163,10 +1187,10 @@ async fn load_agent_turn(
         Ok(Ok(catalog)) => catalog,
         Ok(Err(error)) => return Err(storage_error(error).into_response()),
         Err(error) => {
-            return Err(
-                ApiError::internal(format!("Tarefa de snapshots do agente falhou: {error}"))
-                    .into_response(),
-            )
+            return Err(ApiError::internal(format!(
+                "Tarefa de snapshots do agente falhou: {error}"
+            ))
+            .into_response())
         }
     };
     let Some(agent) = catalog
@@ -1200,7 +1224,10 @@ async fn load_agent_turn(
     let history_messages: Vec<HistoryMessage> = history
         .iter()
         .map(|message| HistoryMessage {
-            role: message.get("role").and_then(Value::as_str).map(str::to_owned),
+            role: message
+                .get("role")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             content: message
                 .get("content")
                 .and_then(Value::as_str)
@@ -1232,8 +1259,10 @@ async fn load_agent_turn(
     let runtime = match state.assistant_loop.clone() {
         Some(runtime) => runtime,
         None => {
-            return Err(ApiError::service_unavailable("Runtime do assistente não configurado.")
-                .into_response())
+            return Err(
+                ApiError::service_unavailable("Runtime do assistente não configurado.")
+                    .into_response(),
+            )
         }
     };
     let model = if requested_model.trim().is_empty() {
@@ -1257,9 +1286,7 @@ async fn run_agent_inference(
     prompt: &str,
     session_id: &str,
 ) -> Result<crate::control_plane::assistant_loop::AssistantTurnResult, String> {
-    use crate::control_plane::assistant_loop::{
-        run_assistant_turn, AssistantLoopOptions,
-    };
+    use crate::control_plane::assistant_loop::{run_assistant_turn, AssistantLoopOptions};
 
     let runtime = state
         .assistant_loop
@@ -1271,10 +1298,7 @@ async fn run_agent_inference(
         .history
         .iter()
         .map(|item| {
-            calmon_services::provider::ChatMessage::new(
-                item.role.as_str(),
-                item.content.as_str(),
-            )
+            calmon_services::provider::ChatMessage::new(item.role.as_str(), item.content.as_str())
         })
         .collect();
     let ctx = crate::routes::control_plane::tool_context(
@@ -1368,7 +1392,10 @@ async fn agent_playground(
     {
         Ok(result) => result,
         Err(message) => {
-            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "detail": message })))
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "detail": message })),
+            )
                 .into_response()
         }
     };
@@ -1391,7 +1418,10 @@ async fn agent_playground(
         "requested_model".to_owned(),
         Value::String(agent_turn.requested_model.clone()),
     );
-    out.insert("model_used".to_owned(), Value::String(agent_turn.model.clone()));
+    out.insert(
+        "model_used".to_owned(),
+        Value::String(agent_turn.model.clone()),
+    );
     out.insert("fallback_occurred".to_owned(), Value::Bool(false));
     out.insert(
         "routing_note".to_owned(),
@@ -1399,9 +1429,13 @@ async fn agent_playground(
     );
     out.insert(
         "skills_used".to_owned(),
-        serde_json::to_value(&agent_turn.turn.runtime.skills_used).unwrap_or(Value::Array(Vec::new())),
+        serde_json::to_value(&agent_turn.turn.runtime.skills_used)
+            .unwrap_or(Value::Array(Vec::new())),
     );
-    out.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+    out.insert(
+        "execution_mode".to_owned(),
+        Value::String("CLOUD".to_owned()),
+    );
     out.insert("latency_ms".to_owned(), Value::from(latency_ms));
     out.insert("reasoning".to_owned(), Value::String(String::new()));
     out.insert("sources".to_owned(), Value::Array(Vec::new()));
@@ -1484,14 +1518,8 @@ async fn agent_task(
     }
 
     let started = std::time::Instant::now();
-    let result = match run_agent_inference(
-        &state,
-        &session,
-        &agent_turn,
-        &prompt,
-        &session_id,
-    )
-    .await
+    let result = match run_agent_inference(&state, &session, &agent_turn, &prompt, &session_id)
+        .await
     {
         Ok(result) => result,
         Err(message) => {
@@ -1543,12 +1571,18 @@ async fn agent_task(
     task_map.insert("status".to_owned(), Value::String("completed".to_owned()));
     task_map.insert("is_completed".to_owned(), Value::Bool(true));
     task_map.insert("final_summary".to_owned(), Value::String(text.clone()));
-    task_map.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+    task_map.insert(
+        "execution_mode".to_owned(),
+        Value::String("CLOUD".to_owned()),
+    );
     task_map.insert(
         "requested_model".to_owned(),
         Value::String(agent_turn.requested_model.clone()),
     );
-    task_map.insert("model_used".to_owned(), Value::String(agent_turn.model.clone()));
+    task_map.insert(
+        "model_used".to_owned(),
+        Value::String(agent_turn.model.clone()),
+    );
     task_map.insert("fallback_occurred".to_owned(), Value::Bool(false));
     task_map.insert(
         "routing_note".to_owned(),
@@ -1556,7 +1590,8 @@ async fn agent_task(
     );
     task_map.insert(
         "skills_used".to_owned(),
-        serde_json::to_value(&agent_turn.turn.runtime.skills_used).unwrap_or(Value::Array(Vec::new())),
+        serde_json::to_value(&agent_turn.turn.runtime.skills_used)
+            .unwrap_or(Value::Array(Vec::new())),
     );
     task_map.insert("latency_ms".to_owned(), Value::from(latency_ms));
     task_map.insert("created_at".to_owned(), Value::String(created_at.clone()));
@@ -1570,8 +1605,20 @@ async fn agent_task(
     let write_task = task_value.clone();
     let write_task_id = task_id.clone();
     let _ = run_write(&state, move |repo| {
-        repo.append_history_message(&write_owner, &write_role, &write_session, "user", &write_prompt)?;
-        repo.append_history_message(&write_owner, &write_role, &write_session, "assistant", &write_text)?;
+        repo.append_history_message(
+            &write_owner,
+            &write_role,
+            &write_session,
+            "user",
+            &write_prompt,
+        )?;
+        repo.append_history_message(
+            &write_owner,
+            &write_role,
+            &write_session,
+            "assistant",
+            &write_text,
+        )?;
         repo.upsert_task_record(calmon_storage::UpsertTaskRecordInput {
             task_id: &write_task_id,
             session_id: Some(&write_session),
@@ -1684,7 +1731,10 @@ mod tests {
             scripts: Arc::new(std::sync::Mutex::new(scripts.into())),
         };
         let app = axum::Router::new()
-            .route("/v1/chat/completions", axum::routing::post(provider_handler))
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(provider_handler),
+            )
             .with_state(fake);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -1720,11 +1770,8 @@ mod tests {
             agent.name = "Tutor".to_owned();
             agent.proper_name = "Tutor".to_owned();
             agent.handle = "@tutor".to_owned();
-            repo.save_namespace(
-                "agents_list",
-                &serde_json::to_value(vec![agent]).unwrap(),
-            )
-            .unwrap();
+            repo.save_namespace("agents_list", &serde_json::to_value(vec![agent]).unwrap())
+                .unwrap();
             calmon_storage::ChatRepository::writable(fixture.db.path())
                 .unwrap()
                 .connection()
@@ -1858,7 +1905,10 @@ mod tests {
         assert_eq!(playground.json["response"], "Resposta do playground.");
         assert_eq!(playground.json["agent_role"], "tutor");
         assert_eq!(playground.json["agent_name"], "Tutor · Tutor");
-        assert_eq!(playground.json["model_used"], playground.json["requested_model"]);
+        assert_eq!(
+            playground.json["model_used"],
+            playground.json["requested_model"]
+        );
         assert!(playground.json["tokens_prompt"].as_i64().unwrap() >= 24);
 
         let task = send(
@@ -1895,11 +1945,16 @@ mod tests {
             ("X-Calmon-Agent-Versions", VERSIONS_RAW),
             ("X-Calmon-Agent-Routes", ROUTES_RAW),
             ("X-Calmon-Agent-Memories", MEMORIES_RAW),
-            ("X-Calmon-Hybrid-Config", r#"{"default_model":"modelo-padrao"}"#),
+            (
+                "X-Calmon-Hybrid-Config",
+                r#"{"default_model":"modelo-padrao"}"#,
+            ),
         ]
     }
 
-    fn with_auth(mut headers: Vec<(&'static str, &'static str)>) -> Vec<(&'static str, &'static str)> {
+    fn with_auth(
+        mut headers: Vec<(&'static str, &'static str)>,
+    ) -> Vec<(&'static str, &'static str)> {
         headers.insert(0, ("x-calmon-session", SESSION));
         headers
     }
@@ -1942,7 +1997,13 @@ mod tests {
         for (owner, role, session, content, created) in [
             ("ana", "tutor", "s1", "primeira", "2026-01-01T00:00:01.000Z"),
             ("ana", "tutor", "s1", "segunda", "2026-01-01T00:00:02.000Z"),
-            ("beto", "tutor", "s1", "de outro", "2026-01-01T00:00:03.000Z"),
+            (
+                "beto",
+                "tutor",
+                "s1",
+                "de outro",
+                "2026-01-01T00:00:03.000Z",
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO agent_conversation_history
@@ -1982,7 +2043,11 @@ mod tests {
             Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
             Duration::from_millis(200),
         );
-        (state.with_agents_writer(Arc::new(writer)), fixture, lease_dir)
+        (
+            state.with_agents_writer(Arc::new(writer)),
+            fixture,
+            lease_dir,
+        )
     }
 
     #[tokio::test]
@@ -2046,7 +2111,10 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(versions.json, serde_json::json!([{"version":2,"summary":"v2"}]));
+        assert_eq!(
+            versions.json,
+            serde_json::json!([{"version":2,"summary":"v2"}])
+        );
 
         let empty = send(
             state.clone(),
@@ -2077,7 +2145,10 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(memories.json, serde_json::json!([{"id":"mem_1","title":"nota"}]));
+        assert_eq!(
+            memories.json,
+            serde_json::json!([{"id":"mem_1","title":"nota"}])
+        );
     }
 
     #[tokio::test]
@@ -2167,7 +2238,10 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         let tools = response.json.as_array().unwrap();
-        assert_eq!(tools[0], serde_json::json!({"id":"read_file","name":"Leitura de Arquivo","category":"filesystem"}));
+        assert_eq!(
+            tools[0],
+            serde_json::json!({"id":"read_file","name":"Leitura de Arquivo","category":"filesystem"})
+        );
         assert_eq!(tools[8]["id"], "request_approval");
         assert!(tools.len() > 9);
         assert!(tools[9].get("input_schema").is_some());
@@ -2238,9 +2312,7 @@ mod tests {
         assert_eq!(create.json["title"], "nova");
         let id = create.json["id"].as_str().unwrap().to_owned();
 
-        let memories_payload = format!(
-            r#"[["ana\u0000tutor",[{{"id":"{id}","title":"nova"}}]]]"#
-        );
+        let memories_payload = format!(r#"[["ana\u0000tutor",[{{"id":"{id}","title":"nova"}}]]]"#);
         let list = send(
             state.clone(),
             Method::GET,
@@ -2269,7 +2341,10 @@ mod tests {
             state.clone(),
             Method::PUT,
             "/api/v1/agent-routes/tutor",
-            &with_auth(vec![("X-Calmon-Hybrid-Config", r#"{"default_model":"modelo-padrao"}"#)]),
+            &with_auth(vec![(
+                "X-Calmon-Hybrid-Config",
+                r#"{"default_model":"modelo-padrao"}"#,
+            )]),
             Some(serde_json::json!({})),
         )
         .await;
@@ -2281,7 +2356,10 @@ mod tests {
             state.clone(),
             Method::PUT,
             "/api/v1/agent-routes/tutor",
-            &with_auth(vec![("X-Calmon-Hybrid-Config", r#"{"default_model":"gemini-2.5-flash"}"#)]),
+            &with_auth(vec![(
+                "X-Calmon-Hybrid-Config",
+                r#"{"default_model":"gemini-2.5-flash"}"#,
+            )]),
             Some(serde_json::json!({"model":"gemini-2.5-pro"})),
         )
         .await;

@@ -196,7 +196,11 @@ pub fn start_run(
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| "hybrid".to_owned()),
         ),
-        checkpoint: Some(input.checkpoint.unwrap_or_else(|| json!({ "stage": "started" }))),
+        checkpoint: Some(
+            input
+                .checkpoint
+                .unwrap_or_else(|| json!({ "stage": "started" })),
+        ),
         ..CreateAgentRunInput::default()
     })
 }
@@ -342,7 +346,11 @@ pub fn resume_target(from_step_index: Option<i64>, steps_len: usize) -> usize {
 /// Título do passo de plano: `Retomado do checkpoint #N (título)`.
 pub fn plan_step_title(resume_target: usize, target_step: Option<&AgentRunStep>) -> String {
     match target_step {
-        Some(step) => format!("Retomado do checkpoint #{} ({})", resume_target + 1, step.title),
+        Some(step) => format!(
+            "Retomado do checkpoint #{} ({})",
+            resume_target + 1,
+            step.title
+        ),
         None => format!("Retomado do checkpoint #{}", resume_target + 1),
     }
 }
@@ -828,16 +836,22 @@ mod tests {
         assert_eq!(completed.final_summary, "pronto");
         assert!(completed.finished_at.is_some());
 
-        let failed = fail_run(&repo, &run.id, "erro").expect("falhar").expect("existe");
+        let failed = fail_run(&repo, &run.id, "erro")
+            .expect("falhar")
+            .expect("existe");
         assert_eq!(failed.status, "failed");
         assert_eq!(failed.error_message.as_deref(), Some("erro"));
 
         let listed = list_runs(&repo, "ana", None, 25).expect("listar");
         assert_eq!(listed.len(), 1);
-        let detail = get_run_detail(&repo, &run.id, "ana").expect("detalhe").expect("existe");
+        let detail = get_run_detail(&repo, &run.id, "ana")
+            .expect("detalhe")
+            .expect("existe");
         assert_eq!(detail.steps.len(), 1);
         assert!(detail.artifacts.is_empty());
-        assert!(get_run_detail(&repo, &run.id, "bia").expect("detalhe").is_none());
+        assert!(get_run_detail(&repo, &run.id, "bia")
+            .expect("detalhe")
+            .is_none());
     }
 
     #[test]
@@ -849,7 +863,10 @@ mod tests {
             .expect("existe");
         assert_eq!(preparation.resume_target, 1);
         assert_eq!(preparation.prior_steps.len(), 2);
-        assert_eq!(preparation.plan_step.title, "Retomado do checkpoint #2 (Passo 1)");
+        assert_eq!(
+            preparation.plan_step.title,
+            "Retomado do checkpoint #2 (Passo 1)"
+        );
         assert_eq!(preparation.next_step_index, 3);
 
         let detail = finish_resume_without_continuation(&repo, preparation).expect("finalizar");
@@ -910,10 +927,7 @@ mod tests {
         assert_eq!(detail.steps[4].duration_ms, 2);
         assert_eq!(detail.artifacts.len(), 1);
         assert_eq!(detail.artifacts[0].title, "Relatório");
-        assert_eq!(
-            detail.artifacts[0].preview_text,
-            "# Relatório"
-        );
+        assert_eq!(detail.artifacts[0].preview_text, "# Relatório");
         let saved = storage
             .get_object(&detail.artifacts[0].storage_key)
             .expect("ler")
@@ -969,12 +983,14 @@ mod tests {
         assert!(prompt.starts_with("Retomada de execução durável a partir do checkpoint #2."));
         assert!(prompt.contains("Solicitação original: faça o relatório"));
         assert!(prompt.contains("#1 [plan] Passo 0: saída"));
-        assert!(prompt.ends_with("Continue e conclua a entrega de forma clara e objetiva em português."));
+        assert!(prompt
+            .ends_with("Continue e conclua a entrega de forma clara e objetiva em português."));
         assert_eq!(
             continuation_system_instruction(&run),
             "Você é Maestro (@maestro) retomando uma execução interrompida a partir de um checkpoint persistido no banco do Calmon Studio."
         );
         assert!(local_replay_output(&run, 0, 2).contains("configure GEMINI_API_KEY"));
-        assert!(local_fallback_output(0, 2, "timeout").contains("não pôde ser concluída agora (timeout)"));
+        assert!(local_fallback_output(0, 2, "timeout")
+            .contains("não pôde ser concluída agora (timeout)"));
     }
 }

@@ -132,7 +132,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/brain/scheduler/status", get(scheduler_status))
         .route("/api/v1/brain/scheduler/toggle", post(toggle_scheduler))
         .route("/api/v1/brain/scheduler/jobs", get(list_scheduler_jobs))
-        .route("/api/v1/brain/channels/bindings", get(list_channel_bindings))
+        .route(
+            "/api/v1/brain/channels/bindings",
+            get(list_channel_bindings),
+        )
         .route("/api/v1/brain/backups", get(list_backups));
     if writes_enabled {
         routes = routes
@@ -247,11 +250,7 @@ impl IntoResponse for BrainRouteError {
                 status,
                 error,
                 code,
-            } => (
-                status,
-                Json(json!({ "error": error, "code": code })),
-            )
-                .into_response(),
+            } => (status, Json(json!({ "error": error, "code": code }))).into_response(),
             Self::Body { status, body } => (status, Json(body)).into_response(),
         }
     }
@@ -290,10 +289,7 @@ where
 
 /// Executa uma escrita sob lease. O `Err` externo cobre lease/join (503/409);
 /// o `Err` interno é o erro de regra de negócio do handler.
-async fn run_write<T, F>(
-    state: &AppState,
-    op: F,
-) -> Result<Result<T, BrainError>, BrainRouteError>
+async fn run_write<T, F>(state: &AppState, op: F) -> Result<Result<T, BrainError>, BrainRouteError>
 where
     T: Send + 'static,
     F: FnOnce(&BrainRepository) -> Result<T, BrainError> + Send + 'static,
@@ -387,8 +383,7 @@ async fn list_lanes(
     State(state): State<AppState>,
     Query(query): Query<LanesQuery>,
 ) -> Result<Json<Value>, BrainRouteError> {
-    let snapshot =
-        serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
+    let snapshot = serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
     let limit = lane_jobs_limit(query.limit.as_deref());
     let jobs = run_read(&state, move |repo| repo.list_lane_jobs(limit)).await?;
     Ok(Json(json!({ "snapshot": snapshot, "jobs": jobs })))
@@ -453,7 +448,8 @@ async fn create_mcp_server(
         .await?
         .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
     let servers = run_read(&state, |repo| {
-        repo.list_mcp_servers().map(|value| value["servers"].clone())
+        repo.list_mcp_servers()
+            .map(|value| value["servers"].clone())
     })
     .await?;
     let mut out = Map::new();
@@ -478,7 +474,8 @@ async fn approve_mcp_server(
     .await?
     .map_err(|err| operation_error(err, StatusCode::NOT_FOUND))?;
     let servers = run_read(&state, |repo| {
-        repo.list_mcp_servers().map(|value| value["servers"].clone())
+        repo.list_mcp_servers()
+            .map(|value| value["servers"].clone())
     })
     .await?;
     let mut out = Map::new();
@@ -513,7 +510,9 @@ async fn run_workspace_registry<T, F>(
 ) -> Result<Result<T, calmon_storage::WorkspaceRegistryError>, BrainRouteError>
 where
     T: Send + 'static,
-    F: FnOnce(&calmon_storage::WorkspaceRegistry) -> Result<T, calmon_storage::WorkspaceRegistryError>
+    F: FnOnce(
+            &calmon_storage::WorkspaceRegistry,
+        ) -> Result<T, calmon_storage::WorkspaceRegistryError>
         + Send
         + 'static,
 {
@@ -634,9 +633,10 @@ async fn create_workspace(
     // `store.getActiveWorkspace()` antes de enfileirar (só o slug do job).
     let active_slug = {
         let owner = owner.clone();
-        let outcome =
-            run_workspace_registry(&state, move |registry| registry.get_active_workspace(&owner))
-                .await?;
+        let outcome = run_workspace_registry(&state, move |registry| {
+            registry.get_active_workspace(&owner)
+        })
+        .await?;
         match outcome {
             Ok(active) => active.slug,
             Err(error) => {
@@ -816,7 +816,8 @@ fn body_text(value: Option<&Value>) -> String {
 
 async fn read_mcp_server_rows(state: &AppState) -> Result<Vec<Value>, BrainRouteError> {
     let value = run_read(state, |repo| {
-        repo.list_mcp_servers().map(|value| value["servers"].clone())
+        repo.list_mcp_servers()
+            .map(|value| value["servers"].clone())
     })
     .await?;
     Ok(value.as_array().cloned().unwrap_or_default())
@@ -883,7 +884,10 @@ fn elapsed_ms(started: std::time::Instant) -> i64 {
 
 /// `(bytes / 1024).toFixed(1)`.
 fn size_kb(value: &Value) -> String {
-    let bytes = value.get("size_bytes").and_then(Value::as_f64).unwrap_or(0.0);
+    let bytes = value
+        .get("size_bytes")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
     format!("{:.1}", bytes / 1024.0)
 }
 
@@ -1077,10 +1081,7 @@ async fn dispatch_mcp_tool(
                 .unwrap_or("wal")
                 .to_uppercase();
             let integrity = db.get("integrity").and_then(Value::as_str).unwrap_or("ok");
-            let chunks = workspace
-                .get("chunks")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
+            let chunks = workspace.get("chunks").and_then(Value::as_i64).unwrap_or(0);
             Ok((
                 json!({ "db": db, "workspace": workspace, "lanes": lanes }),
                 format!("SQLite {journal} ({integrity}) · {chunks} chunks indexados"),
@@ -1109,10 +1110,7 @@ async fn dispatch_mcp_tool(
                 .with_summarize(|backup: &Value| {
                     format!(
                         "Backup MCP \"{}\" gerado ({} KB)",
-                        backup
-                            .get("filename")
-                            .and_then(Value::as_str)
-                            .unwrap_or(""),
+                        backup.get("filename").and_then(Value::as_str).unwrap_or(""),
                         size_kb(backup)
                     )
                 }),
@@ -1121,10 +1119,7 @@ async fn dispatch_mcp_tool(
             let result = outcome.result;
             let summary = format!(
                 "Snapshot \"{}\" gerado ({} KB)",
-                result
-                    .get("filename")
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
+                result.get("filename").and_then(Value::as_str).unwrap_or(""),
                 size_kb(&result)
             );
             Ok((result, summary))
@@ -1241,11 +1236,7 @@ async fn invoke_mcp_server(
 fn clamp_weight(value: Option<&Value>, default: f64) -> f64 {
     match value {
         None | Some(Value::Null) => default,
-        Some(Value::Number(number)) => number
-            .as_f64()
-            .unwrap_or(default)
-            .max(0.0)
-            .min(1.0),
+        Some(Value::Number(number)) => number.as_f64().unwrap_or(default).max(0.0).min(1.0),
         Some(_) => default,
     }
 }
@@ -1376,10 +1367,7 @@ async fn memory_search(
     };
 
     let mut out = Map::new();
-    out.insert(
-        "workspace_slug".to_owned(),
-        Value::String(workspace_slug),
-    );
+    out.insert("workspace_slug".to_owned(), Value::String(workspace_slug));
     out.insert("query".to_owned(), Value::String(query));
     out.insert(
         "weights".to_owned(),
@@ -1483,9 +1471,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa do workspace ativo falhou: {err}")))?;
     match outcome {
         Ok(value) => Ok(value),
-        Err(crate::writer::DomainWriteError::Domain(message)) => {
-            Err(worker_error(message))
-        }
+        Err(crate::writer::DomainWriteError::Domain(message)) => Err(worker_error(message)),
         Err(crate::writer::DomainWriteError::Write(err)) => {
             Err(BrainRouteError::Api(err.into_api_error("brain")))
         }
@@ -1626,9 +1612,7 @@ async fn python_extract_facts(
                             .map_err(|error| error.to_string())?;
                         saved.push(serde_json::to_value(entry).unwrap_or(Value::Null));
                     }
-                    let index_stats = store
-                        .get_index_stats()
-                        .map_err(|error| error.to_string())?;
+                    let index_stats = store.get_index_stats().map_err(|error| error.to_string())?;
                     Ok(json!({
                         "saved": saved,
                         "index_stats": serde_json::to_value(index_stats).unwrap_or(Value::Null),
@@ -1653,9 +1637,7 @@ async fn python_extract_facts(
             )
         }),
     );
-    let outcome = handle
-        .await
-        .map_err(|error| worker_error(error.message))?;
+    let outcome = handle.await.map_err(|error| worker_error(error.message))?;
 
     Ok(Json(json!({
         "facts": facts,
@@ -1817,34 +1799,38 @@ async fn python_reindex(
     let task_state = state.clone();
     let task_owner = owner.clone();
     let handle = state.lane_queue.enqueue(
-        crate::lane_queue::LaneJobOptions::new(session_id, "python.hybrid_reindex", move || async move {
-            run_active_workspace_store(&task_state, &task_owner, move |store| {
-                let mut total_chunks = 0_usize;
-                for (filename, chunks) in prepared_markdown {
-                    total_chunks += store
-                        .replace_chunks_for_source(SourceType::Markdown, &filename, &chunks)
-                        .map_err(|error| error.to_string())?;
-                }
-                for (entry_id, _, chunks) in prepared_entries {
-                    total_chunks += store
-                        .replace_chunks_for_source(
-                            SourceType::MemoryEntry,
-                            &format!("entry:{entry_id}"),
-                            &chunks,
-                        )
-                        .map_err(|error| error.to_string())?;
-                }
-                let stats = store.get_index_stats().map_err(|error| error.to_string())?;
-                Ok(json!({
-                    "chunks_reindexed": total_chunks,
-                    "markdown_files": markdown_count,
-                    "entries_reindexed": entries_count,
-                    "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
-                }))
-            })
-            .await
-            .map_err(brain_error_message)
-        })
+        crate::lane_queue::LaneJobOptions::new(
+            session_id,
+            "python.hybrid_reindex",
+            move || async move {
+                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                    let mut total_chunks = 0_usize;
+                    for (filename, chunks) in prepared_markdown {
+                        total_chunks += store
+                            .replace_chunks_for_source(SourceType::Markdown, &filename, &chunks)
+                            .map_err(|error| error.to_string())?;
+                    }
+                    for (entry_id, _, chunks) in prepared_entries {
+                        total_chunks += store
+                            .replace_chunks_for_source(
+                                SourceType::MemoryEntry,
+                                &format!("entry:{entry_id}"),
+                                &chunks,
+                            )
+                            .map_err(|error| error.to_string())?;
+                    }
+                    let stats = store.get_index_stats().map_err(|error| error.to_string())?;
+                    Ok(json!({
+                        "chunks_reindexed": total_chunks,
+                        "markdown_files": markdown_count,
+                        "entries_reindexed": entries_count,
+                        "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
+                    }))
+                })
+                .await
+                .map_err(brain_error_message)
+            },
+        )
         .with_workspace_slug(workspace_slug)
         .with_summarize(|result: &Value| {
             format!(
@@ -2148,11 +2134,10 @@ async fn list_scheduler_jobs(
     Extension(session): Extension<SessionUser>,
 ) -> Result<Json<Value>, BrainRouteError> {
     let user_id = session.username;
-    let jobs = run_read(&state, move |repo| {
-        repo.list_scheduled_jobs(Some(&user_id))
-    })
-    .await?;
-    Ok(Json(json!({ "jobs": jobs, "daemon": scheduler_daemon_status() })))
+    let jobs = run_read(&state, move |repo| repo.list_scheduled_jobs(Some(&user_id))).await?;
+    Ok(Json(
+        json!({ "jobs": jobs, "daemon": scheduler_daemon_status() }),
+    ))
 }
 
 /// `req.body?.id ? String(req.body.id) : undefined`.
@@ -2170,7 +2155,10 @@ fn scheduler_job_input(body: &Value, user_id: String) -> Value {
         out.insert("id".to_owned(), Value::String(id));
     }
     out.insert("user_id".to_owned(), Value::String(user_id));
-    out.insert("name".to_owned(), Value::String(body_text(body.get("name"))));
+    out.insert(
+        "name".to_owned(),
+        Value::String(body_text(body.get("name"))),
+    );
     out.insert(
         "cron_expr".to_owned(),
         Value::String(body_text(body.get("cron_expr"))),
@@ -2269,7 +2257,11 @@ fn channel_webhook_hint(provider: &str) -> String {
         .unwrap_or(false);
     format!(
         "{env_key} {}",
-        if configured { "configurada" } else { "pendente" }
+        if configured {
+            "configurada"
+        } else {
+            "pendente"
+        }
     )
 }
 
@@ -2306,7 +2298,10 @@ async fn upsert_channel_binding(
         Value::String(session.username.clone()),
     );
     input.insert("provider".to_owned(), Value::String(provider.clone()));
-    input.insert("label".to_owned(), Value::String(body_text(body.get("label"))));
+    input.insert(
+        "label".to_owned(),
+        Value::String(body_text(body.get("label"))),
+    );
     input.insert(
         "external_chat_id".to_owned(),
         Value::String(body_text(body.get("external_chat_id"))),
@@ -2321,8 +2316,7 @@ async fn upsert_channel_binding(
     input.insert(
         "workspace_slug".to_owned(),
         Value::String(
-            optional_body_text(body.get("workspace_slug"))
-                .unwrap_or_else(|| "default".to_owned()),
+            optional_body_text(body.get("workspace_slug")).unwrap_or_else(|| "default".to_owned()),
         ),
     );
     input.insert(
@@ -2334,11 +2328,9 @@ async fn upsert_channel_binding(
         Value::Bool(!matches!(body.get("enabled"), Some(Value::Bool(false)))),
     );
     let input = Value::Object(input);
-    let binding = run_write(&state, move |repo| {
-        repo.upsert_channel_binding(&input)
-    })
-    .await?
-    .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+    let binding = run_write(&state, move |repo| repo.upsert_channel_binding(&input))
+        .await?
+        .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
     Ok((StatusCode::CREATED, Json(json!({ "binding": binding }))))
 }
 
@@ -2518,7 +2510,10 @@ mod tests {
     async fn brain_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         sqlx::query(
             "INSERT INTO brain_identity (id, name, assistant_name, created_at, updated_at)
@@ -2542,7 +2537,10 @@ mod tests {
         .await
         .unwrap();
         let fixture = builder.finish().await;
-        (AppState::new("4.3.0").with_storage(fixture.db.clone()), fixture)
+        (
+            AppState::new("4.3.0").with_storage(fixture.db.clone()),
+            fixture,
+        )
     }
 
     #[tokio::test]
@@ -2606,10 +2604,7 @@ mod tests {
         )
         .await;
         assert_eq!(short.status, StatusCode::BAD_REQUEST);
-        assert!(short.json["error"]
-            .as_str()
-            .unwrap()
-            .contains("mínimo 15"));
+        assert!(short.json["error"].as_str().unwrap().contains("mínimo 15"));
 
         let no_bridge = send(
             state,
@@ -2643,7 +2638,10 @@ mod tests {
     fn brain_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "brain",
@@ -2673,7 +2671,14 @@ mod tests {
     async fn leituras_devolvem_perfis_e_mcp() {
         let (state, _fixture) = brain_app().await;
         let auth = [("x-calmon-session", SESSION)];
-        let profiles = send(state.clone(), Method::GET, "/api/v1/brain/profiles", &auth, None).await;
+        let profiles = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/profiles",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(profiles.status, StatusCode::OK);
         assert_eq!(profiles.json["activeProfileId"], "brain_local_primary");
         assert_eq!(profiles.json["profiles"][0]["isLocalCurrent"], true);
@@ -2712,7 +2717,11 @@ mod tests {
         let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         for (id, job_type, created_at) in [
             ("lane_1", "workspace.create", "2026-01-01T00:00:01.000Z"),
-            ("lane_2", "python.hybrid_reindex", "2026-01-01T00:00:03.000Z"),
+            (
+                "lane_2",
+                "python.hybrid_reindex",
+                "2026-01-01T00:00:03.000Z",
+            ),
             ("lane_3", "mcp.invoke", "2026-01-01T00:00:02.000Z"),
         ] {
             chat.connection()
@@ -2786,23 +2795,25 @@ mod tests {
 
         let gate = std::sync::Arc::new(tokio::sync::Notify::new());
         let started = std::sync::Arc::new(tokio::sync::Notify::new());
-        let handle = state.lane_queue.enqueue(crate::lane_queue::LaneJobOptions::new(
-            "sess-lanes",
-            "job_longo",
-            {
-                let gate = gate.clone();
-                let started = started.clone();
-                move || {
+        let handle = state
+            .lane_queue
+            .enqueue(crate::lane_queue::LaneJobOptions::new(
+                "sess-lanes",
+                "job_longo",
+                {
                     let gate = gate.clone();
                     let started = started.clone();
-                    async move {
-                        started.notify_one();
-                        gate.notified().await;
-                        Ok::<_, String>(())
+                    move || {
+                        let gate = gate.clone();
+                        let started = started.clone();
+                        async move {
+                            started.notify_one();
+                            gate.notified().await;
+                            Ok::<_, String>(())
+                        }
                     }
-                }
-            },
-        ));
+                },
+            ));
         // O job só termina quando o gate liberar: o snapshot é determinístico.
         started.notified().await;
 
@@ -3122,10 +3133,7 @@ mod tests {
         )
         .await;
         assert_eq!(builtin.status, StatusCode::BAD_REQUEST);
-        assert!(builtin.json["error"]
-            .as_str()
-            .unwrap()
-            .contains("nativos"));
+        assert!(builtin.json["error"].as_str().unwrap().contains("nativos"));
     }
 
     #[tokio::test]
@@ -3837,20 +3845,16 @@ mod tests {
         .await;
         assert_eq!(created.status, StatusCode::CREATED);
         let backup = &created.json["backup"];
-        assert!(backup["filename"].as_str().unwrap().starts_with("brain-backup-"));
+        assert!(backup["filename"]
+            .as_str()
+            .unwrap()
+            .starts_with("brain-backup-"));
         assert!(backup["size_bytes"].as_u64().unwrap() > 0);
         assert!(std::path::Path::new(backup["path"].as_str().unwrap()).exists());
         assert_eq!(created.json["backups"].as_array().unwrap().len(), 1);
         assert!(created.json["message"].as_str().unwrap().contains("KB"));
 
-        let listed = send(
-            state,
-            Method::GET,
-            "/api/v1/brain/backups",
-            &auth,
-            None,
-        )
-        .await;
+        let listed = send(state, Method::GET, "/api/v1/brain/backups", &auth, None).await;
         assert_eq!(listed.json["backups"].as_array().unwrap().len(), 1);
         assert_eq!(listed.json["backups"][0]["filename"], backup["filename"]);
     }

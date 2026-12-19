@@ -106,7 +106,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/companion/script", get(companion_script))
         .route("/api/v1/devices", get(devices_get));
     if writes_enabled {
-        routes = routes.route("/api/v1/devices/{id}", axum::routing::delete(devices_delete));
+        routes = routes.route(
+            "/api/v1/devices/{id}",
+            axum::routing::delete(devices_delete),
+        );
     }
 
     routes
@@ -163,11 +166,7 @@ impl IntoResponse for VoiceError {
                 status,
                 detail,
                 code,
-            } => (
-                status,
-                Json(json!({ "detail": detail, "code": code })),
-            )
-                .into_response(),
+            } => (status, Json(json!({ "detail": detail, "code": code }))).into_response(),
         }
     }
 }
@@ -205,8 +204,9 @@ fn json_header(
     invalid_code: &'static str,
 ) -> Result<Value, ApiError> {
     let raw = state_header(headers, name, max_bytes, invalid_code)?;
-    serde_json::from_str(raw)
-        .map_err(|_| ApiError::bad_request(invalid_code, format!("Header {name} deve ser JSON válido.")))
+    serde_json::from_str(raw).map_err(|_| {
+        ApiError::bad_request(invalid_code, format!("Header {name} deve ser JSON válido."))
+    })
 }
 
 fn object_header(
@@ -266,8 +266,8 @@ async fn briefing(
         "invalid_assistant_name_header",
     )?
     .to_owned();
-    let user_name = state_header(&headers, USER_NAME_HEADER, 256, "invalid_user_name_header")?
-        .to_owned();
+    let user_name =
+        state_header(&headers, USER_NAME_HEADER, 256, "invalid_user_name_header")?.to_owned();
     let hour: i64 = state_header(&headers, LOCAL_HOUR_HEADER, 8, "invalid_local_hour_header")?
         .parse()
         .ok()
@@ -388,10 +388,7 @@ pub struct LocalModelsResponse {
 }
 
 /// 5. `POST /voice/tts/sentences` (função pura, sem estado).
-async fn tts_sentences(
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Json<Value>, VoiceError> {
+async fn tts_sentences(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, VoiceError> {
     let value = parse_json_body(&headers, &body)?;
     let raw = match value.get("text") {
         Some(text) if js_truthy(text) => js_string(text),
@@ -548,10 +545,7 @@ async fn devices_delete(
     run_voice_write(&state, move |repo| repo.revoke_paired_device(&revoked_id)).await?;
 
     let mut out = Map::new();
-    out.insert(
-        "deleted".to_owned(),
-        Value::Bool(remaining.len() < before),
-    );
+    out.insert("deleted".to_owned(), Value::Bool(remaining.len() < before));
     out.insert("devices".to_owned(), Value::Array(remaining));
     Ok(Json(Value::Object(out)))
 }
@@ -635,10 +629,14 @@ pub fn build_contextual_greeting(
         parts.push(format!("{pending_approvals} aprovação(ões) pendente(s)"));
     }
     if open_incidents > 0 {
-        parts.push(format!("{open_incidents} alerta(s) aberto(s) na Kira Sentinela"));
+        parts.push(format!(
+            "{open_incidents} alerta(s) aberto(s) na Kira Sentinela"
+        ));
     }
     if active_workflows > 0 {
-        parts.push(format!("{active_workflows} rotina(s) automatizada(s) ativa(s)"));
+        parts.push(format!(
+            "{active_workflows} rotina(s) automatizada(s) ativa(s)"
+        ));
     }
     let briefing_line = if parts.is_empty() {
         "Tudo tranquilo no seu ecossistema agora — nenhum alerta crítico e nenhuma pendência bloqueando seu dia."
@@ -842,10 +840,7 @@ fn replace_markdown_headings(text: &str) -> String {
             while index + hashes < chars.len() && chars[index + hashes] == '#' && hashes < 6 {
                 hashes += 1;
             }
-            if hashes > 0
-                && index + hashes < chars.len()
-                && is_js_space(chars[index + hashes])
-            {
+            if hashes > 0 && index + hashes < chars.len() && is_js_space(chars[index + hashes]) {
                 let mut next = index + hashes;
                 while next < chars.len() && is_js_space(chars[next]) {
                     next += 1;
@@ -1186,7 +1181,10 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["manifest"].as_array().unwrap().len(), 2);
         assert_eq!(response.json["manifest"][0]["id"], "kokoro-82m");
-        assert_eq!(response.json["manifest"][0]["labelPt"], "Kokoro-82M PT-BR (ONNX Apache 2.0)");
+        assert_eq!(
+            response.json["manifest"][0]["labelPt"],
+            "Kokoro-82M PT-BR (ONNX Apache 2.0)"
+        );
         assert_eq!(response.json["manifest"][0]["sizeHintMb"], 82);
         assert_eq!(response.json["piperConfigured"], false);
     }
@@ -1547,8 +1545,7 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "api_error");
-        assert!(response
-            .json["detail"]
+        assert!(response.json["detail"]
             .as_str()
             .unwrap()
             .starts_with("URL de webhook inválida:"));
@@ -1596,7 +1593,10 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["deleted"], true);
-        assert_eq!(response.json["devices"], json!([{ "id": "dev_2", "name": "Tablet" }]));
+        assert_eq!(
+            response.json["devices"],
+            json!([{ "id": "dev_2", "name": "Tablet" }])
+        );
 
         let repo = calmon_storage::VoiceRepository::writable(fixture.db.path()).unwrap();
         let revoked: Option<String> = repo

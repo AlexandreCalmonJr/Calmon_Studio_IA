@@ -181,9 +181,7 @@ fn main() {
                     project_id.as_deref(),
                     *pinned,
                 )
-                .map(|rows| {
-                    Value::Array(calmon_storage::chat_session_list_response(&rows))
-                }),
+                .map(|rows| Value::Array(calmon_storage::chat_session_list_response(&rows))),
             Op::SessionDetail { session_id, owner } => repo
                 .get_chat_session_for_user(session_id, owner)
                 .map(|detail| match detail {

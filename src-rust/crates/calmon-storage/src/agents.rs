@@ -181,9 +181,9 @@ pub fn is_valid_agent_role_slug(role: &str) -> bool {
     if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
         return false;
     }
-    bytes[1..]
-        .iter()
-        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_' || *byte == b'-')
+    bytes[1..].iter().all(|byte| {
+        byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_' || *byte == b'-'
+    })
 }
 
 /// `normalizeReferencePath`: `references/<slug>.md` em minúsculas.
@@ -201,7 +201,9 @@ pub fn normalize_reference_path(raw: &str) -> Option<String> {
         return None;
     }
     if stem.len() > 64
-        || !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-')
+        || !chars.all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-'
+        })
     {
         return None;
     }
@@ -227,7 +229,9 @@ pub fn infer_external_provider_from_model(model: &str) -> Option<&'static str> {
     {
         return Some("openai");
     }
-    if m.starts_with("deepseek-chat") || m.starts_with("deepseek-reasoner") || m.starts_with("deepseek/")
+    if m.starts_with("deepseek-chat")
+        || m.starts_with("deepseek-reasoner")
+        || m.starts_with("deepseek/")
     {
         return Some("deepseek");
     }
@@ -274,10 +278,19 @@ impl AgentReference {
         let mut out = Map::new();
         out.insert("path".to_owned(), Value::String(self.path.clone()));
         out.insert("title".to_owned(), Value::String(self.title.clone()));
-        out.insert("when_to_load".to_owned(), Value::String(self.when_to_load.clone()));
+        out.insert(
+            "when_to_load".to_owned(),
+            Value::String(self.when_to_load.clone()),
+        );
         out.insert("size_bytes".to_owned(), Value::from(self.size_bytes));
-        out.insert("content_hash".to_owned(), Value::String(self.content_hash.clone()));
-        out.insert("updated_at".to_owned(), Value::String(self.updated_at.clone()));
+        out.insert(
+            "content_hash".to_owned(),
+            Value::String(self.content_hash.clone()),
+        );
+        out.insert(
+            "updated_at".to_owned(),
+            Value::String(self.updated_at.clone()),
+        );
         Value::Object(out)
     }
 
@@ -390,7 +403,11 @@ impl AgentsRepository {
     ) -> Result<Vec<Value>, StorageError> {
         let owner = js_slice(&normalize_owner_user_id(owner_user_id), 64);
         let role = normalize_agent_role_slug(agent_role);
-        let session = if session_id.is_empty() { "default" } else { session_id };
+        let session = if session_id.is_empty() {
+            "default"
+        } else {
+            session_id
+        };
         let mut statement = self.conn.prepare_cached(
             "SELECT id, owner_user_id, agent_role, session_id, role, content, created_at \
              FROM agent_conversation_history \
@@ -585,7 +602,10 @@ impl AgentsRepository {
             "id".to_owned(),
             Value::String(format!("mem_{}", self.now_ms()?)),
         );
-        item.insert("agent_role".to_owned(), Value::String(agent_role.to_owned()));
+        item.insert(
+            "agent_role".to_owned(),
+            Value::String(agent_role.to_owned()),
+        );
         item.insert(
             "owner_user_id".to_owned(),
             Value::String(normalize_owner_user_id(owner_user_id)),
@@ -627,9 +647,7 @@ impl AgentsRepository {
             _ => Vec::new(),
         };
         // `m.id !== memoryId` no JS é estrito: número nunca é igual a string.
-        list.retain(|memory| {
-            memory.get("id") != Some(&Value::String(memory_id.to_owned()))
-        });
+        list.retain(|memory| memory.get("id") != Some(&Value::String(memory_id.to_owned())));
 
         let mut entries: Vec<Value> = normalized
             .into_iter()
@@ -729,24 +747,19 @@ impl AgentsRepository {
         let now = self.now_iso()?;
         let mut updated: u64 = 0;
         for (role, model) in assignments {
-            if let Some(agent) = agents.iter_mut().find(|agent| {
-                agent.get("role") == Some(&Value::String(role.clone()))
-            }) {
+            if let Some(agent) = agents
+                .iter_mut()
+                .find(|agent| agent.get("role") == Some(&Value::String(role.clone())))
+            {
                 if let Value::Object(object) = agent {
-                    object.insert(
-                        "preferred_model".to_owned(),
-                        Value::String(model.clone()),
-                    );
+                    object.insert("preferred_model".to_owned(), Value::String(model.clone()));
                     object.insert("updated_at".to_owned(), Value::String(now.clone()));
                     updated += 1;
                 }
             }
         }
         if updated > 0 {
-            self.write_namespace(
-                crate::packs::AGENTS_LIST_NAMESPACE,
-                &Value::Array(agents),
-            )?;
+            self.write_namespace(crate::packs::AGENTS_LIST_NAMESPACE, &Value::Array(agents))?;
         }
         tx.commit()?;
         Ok(Some(updated))
@@ -824,8 +837,20 @@ mod tests {
         for (owner, role, session, content, created) in [
             ("ana", "tutor", "s1", "primeira", "2026-01-01T00:00:01.000Z"),
             ("ana", "tutor", "s1", "segunda", "2026-01-01T00:00:02.000Z"),
-            ("ana", "tutor", "s2", "outra sessão", "2026-01-01T00:00:03.000Z"),
-            ("beto", "tutor", "s1", "de outro dono", "2026-01-01T00:00:04.000Z"),
+            (
+                "ana",
+                "tutor",
+                "s2",
+                "outra sessão",
+                "2026-01-01T00:00:03.000Z",
+            ),
+            (
+                "beto",
+                "tutor",
+                "s1",
+                "de outro dono",
+                "2026-01-01T00:00:04.000Z",
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO agent_conversation_history
@@ -864,7 +889,10 @@ mod tests {
             .unwrap()
             .expect("normalização de caminho");
         assert_eq!(found.title, "references/a.md");
-        assert!(repo.get_reference("ana", "tutor", "../x.md").unwrap().is_none());
+        assert!(repo
+            .get_reference("ana", "tutor", "../x.md")
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
@@ -886,9 +914,20 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            vec!["id", "owner_user_id", "agent_role", "session_id", "role", "content", "created_at"]
+            vec![
+                "id",
+                "owner_user_id",
+                "agent_role",
+                "session_id",
+                "role",
+                "content",
+                "created_at"
+            ]
         );
-        assert!(repo.list_history_messages("beto", "tutor", "s2").unwrap().is_empty());
+        assert!(repo
+            .list_history_messages("beto", "tutor", "s2")
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]
@@ -906,13 +945,19 @@ mod tests {
         assert_eq!(item["title"], "nota");
         assert!(item["id"].as_str().unwrap().starts_with("mem_"));
 
-        let saved: Value = repo.load_namespace(AGENT_MEMORIES_NAMESPACE).unwrap().unwrap();
+        let saved: Value = repo
+            .load_namespace(AGENT_MEMORIES_NAMESPACE)
+            .unwrap()
+            .unwrap();
         assert_eq!(saved[0][0], "ana\u{0}tutor");
         assert_eq!(saved[0][1][0]["title"], "nota");
 
         repo.delete_agent_memory("ana", "tutor", item["id"].as_str().unwrap())
             .unwrap();
-        let saved: Value = repo.load_namespace(AGENT_MEMORIES_NAMESPACE).unwrap().unwrap();
+        let saved: Value = repo
+            .load_namespace(AGENT_MEMORIES_NAMESPACE)
+            .unwrap()
+            .unwrap();
         assert_eq!(saved[0][1], serde_json::json!([]));
 
         repo.upsert_agent_route(
@@ -933,12 +978,18 @@ mod tests {
             serde_json::json!({"owner_user_id":"beto","agent_role":"tutor","model":"c"}),
         )
         .unwrap();
-        let routes: Value = repo.load_namespace(AGENT_ROUTES_NAMESPACE).unwrap().unwrap();
+        let routes: Value = repo
+            .load_namespace(AGENT_ROUTES_NAMESPACE)
+            .unwrap()
+            .unwrap();
         assert_eq!(routes.as_array().unwrap().len(), 2);
         assert_eq!(routes[0]["model"], "b");
 
         repo.delete_agent_route("ana", "tutor").unwrap();
-        let routes: Value = repo.load_namespace(AGENT_ROUTES_NAMESPACE).unwrap().unwrap();
+        let routes: Value = repo
+            .load_namespace(AGENT_ROUTES_NAMESPACE)
+            .unwrap()
+            .unwrap();
         assert_eq!(routes.as_array().unwrap().len(), 1);
         assert_eq!(routes[0]["owner_user_id"], "beto");
     }
@@ -951,7 +1002,10 @@ mod tests {
         let repo = AgentsRepository::writable(&path).unwrap();
 
         let assignments = vec![("tutor".to_owned(), "modelo-x".to_owned())];
-        assert_eq!(repo.apply_model_recommendations(&assignments).unwrap(), None);
+        assert_eq!(
+            repo.apply_model_recommendations(&assignments).unwrap(),
+            None
+        );
 
         repo.save_namespace(
             AGENTS_LIST_NAMESPACE,
@@ -972,7 +1026,10 @@ mod tests {
 
     #[test]
     fn normalizacao_de_papel_caminho_e_provedor_espelha_o_node() {
-        assert_eq!(normalize_agent_role_slug("  Nutrição & Saúde "), "nutricao_saude");
+        assert_eq!(
+            normalize_agent_role_slug("  Nutrição & Saúde "),
+            "nutricao_saude"
+        );
         assert_eq!(normalize_agent_role_slug("Tutor"), "tutor");
         assert!(is_valid_agent_role_slug("tutor"));
         assert!(is_valid_agent_role_slug("a1"));
@@ -984,13 +1041,25 @@ mod tests {
             normalize_reference_path("./References\\Guia.MD"),
             Some("references/guia.md".to_owned())
         );
-        assert_eq!(normalize_reference_path("references/a.b_c-d.md"), Some("references/a.b_c-d.md".to_owned()));
+        assert_eq!(
+            normalize_reference_path("references/a.b_c-d.md"),
+            Some("references/a.b_c-d.md".to_owned())
+        );
         assert_eq!(normalize_reference_path("../segredo.md"), None);
         assert_eq!(normalize_reference_path("references/.md"), None);
 
-        assert_eq!(infer_external_provider_from_model("gpt-4.1-mini"), Some("openai"));
-        assert_eq!(infer_external_provider_from_model("claude-sonnet"), Some("anthropic"));
-        assert_eq!(infer_external_provider_from_model("meta/llama"), Some("openrouter"));
+        assert_eq!(
+            infer_external_provider_from_model("gpt-4.1-mini"),
+            Some("openai")
+        );
+        assert_eq!(
+            infer_external_provider_from_model("claude-sonnet"),
+            Some("anthropic")
+        );
+        assert_eq!(
+            infer_external_provider_from_model("meta/llama"),
+            Some("openrouter")
+        );
         assert_eq!(infer_external_provider_from_model("hf.co/modelo"), None);
         assert!(is_gemini_model_id("Gemini-2.5-Flash"));
         assert!(is_gemini_model_id("online"));

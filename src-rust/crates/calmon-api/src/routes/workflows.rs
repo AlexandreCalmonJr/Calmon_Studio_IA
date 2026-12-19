@@ -352,9 +352,7 @@ where
         })
     })
     .await
-    .map_err(|err| {
-        ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}"))
-    })?;
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}")))?;
 
     match outcome {
         Ok(Ok(value)) => Ok(value),
@@ -426,9 +424,7 @@ where
     let domain = writer.domain();
     tokio::task::spawn_blocking(move || writer.with_lease(op))
         .await
-        .map_err(|err| {
-            ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}"))
-        })?
+        .map_err(|err| ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}")))?
         .map_err(|err| WorkflowRouteError::from(err.into_api_error(domain)))
 }
 
@@ -554,7 +550,11 @@ async fn run_workflow(
                         .and_then(|config| config.get("prompt"))
                         .and_then(Value::as_str)
                         .filter(|prompt| !prompt.is_empty())
-                        .unwrap_or(if description.is_empty() { &title } else { &description })
+                        .unwrap_or(if description.is_empty() {
+                            &title
+                        } else {
+                            &description
+                        })
                 );
                 match (runtime.as_ref(), agent) {
                     (Some(runtime), Some(agent)) => {
@@ -697,10 +697,7 @@ async fn run_workflow(
             .unwrap_or_default();
         runs.insert(0, run_record);
         runs.truncate(calmon_storage::MAX_PERSISTED_RUNS);
-        agents.save_namespace(
-            calmon_storage::WORKFLOW_RUNS_NAMESPACE,
-            &Value::Array(runs),
-        )?;
+        agents.save_namespace(calmon_storage::WORKFLOW_RUNS_NAMESPACE, &Value::Array(runs))?;
         if !memories.is_empty() {
             let mut brain: Vec<Value> = agents
                 .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)?
@@ -874,8 +871,7 @@ async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
     if let Some(bridge) = state.event_bridge.as_ref() {
         let _ = bridge
             .send(&crate::event_bridge::RealtimeEvent::broadcast(
-                event_type,
-                payload,
+                event_type, payload,
             ))
             .await;
     }
@@ -1220,11 +1216,11 @@ mod tests {
     use crate::{build_app, state::AppState};
 
     const SESSION: &str = "sess-ana";
-    const WORKFLOWS_RAW: &str = r#"[{"id":"wf_b","title":"Fluxo B"},{"id":"wf_a","title":"Fluxo A"}]"#;
+    const WORKFLOWS_RAW: &str =
+        r#"[{"id":"wf_b","title":"Fluxo B"},{"id":"wf_a","title":"Fluxo A"}]"#;
     const STATUSES_RAW: &str =
         r#"[{"agent_role":"software_architect","agent_name":"Atlas","mood":"debating"}]"#;
-    const ACTIVE_RAW: &str =
-        r#"{"id":"rt_abc","topic":"Arquitetura","turns":[],"verdict":"Cache local.","action_items":["Medir p95"]}"#;
+    const ACTIVE_RAW: &str = r#"{"id":"rt_abc","topic":"Arquitetura","turns":[],"verdict":"Cache local.","action_items":["Medir p95"]}"#;
 
     struct Response {
         status: StatusCode,
@@ -1436,10 +1432,7 @@ mod tests {
             state,
             Method::GET,
             "/api/v1/workflows",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Workflows", "[]"),
-            ],
+            &[("x-calmon-session", SESSION), ("X-Calmon-Workflows", "[]")],
         )
         .await;
 
@@ -1596,11 +1589,7 @@ mod tests {
                 "/api/v1/workflows",
                 StatusCode::METHOD_NOT_ALLOWED,
             ),
-            (
-                Method::PUT,
-                "/api/v1/workflows/wf_1",
-                StatusCode::NOT_FOUND,
-            ),
+            (Method::PUT, "/api/v1/workflows/wf_1", StatusCode::NOT_FOUND),
             (
                 Method::DELETE,
                 "/api/v1/workflows/wf_1",
@@ -1752,7 +1741,10 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("concluiu a etapa"));
-        assert!(steps[2]["output"].as_str().unwrap().contains("Segundo Cérebro"));
+        assert!(steps[2]["output"]
+            .as_str()
+            .unwrap()
+            .contains("Segundo Cérebro"));
         assert!(run.json["summary"].as_str().unwrap().contains("3/3 etapas"));
 
         let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
@@ -1777,7 +1769,10 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
-        assert_eq!(missing.json["detail"], "Fluxo não encontrado para execução.");
+        assert_eq!(
+            missing.json["detail"],
+            "Fluxo não encontrado para execução."
+        );
     }
 
     #[tokio::test]
@@ -2021,9 +2016,7 @@ mod tests {
         serde_json::json!([atlas, kira])
     }
 
-    fn roundtable_runtime(
-        base_url: String,
-    ) -> Arc<AssistantRuntime> {
+    fn roundtable_runtime(base_url: String) -> Arc<AssistantRuntime> {
         let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
             .build()
             .expect("cliente");
@@ -2085,9 +2078,14 @@ mod tests {
         // O prompt levou o roster do catálogo semeado.
         let requests = captured.lock().expect("captura").clone();
         let sent = requests.first().expect("pedido ao provedor");
-        assert_eq!(sent["response_format"], serde_json::json!({ "type": "json_object" }));
+        assert_eq!(
+            sent["response_format"],
+            serde_json::json!({ "type": "json_object" })
+        );
         let prompt = sent["messages"][1]["content"].as_str().expect("prompt");
-        assert!(prompt.contains("Atlas (Arquiteto de Software, role=software_architect, depto=dev)"));
+        assert!(
+            prompt.contains("Atlas (Arquiteto de Software, role=software_architect, depto=dev)")
+        );
         assert!(prompt.contains("Kira (Segurança & SOC, role=sentinel_security, depto=security)"));
 
         // Veredito no Segundo Cérebro, no mesmo formato do `verdictMem`.
@@ -2099,7 +2097,10 @@ mod tests {
         assert_eq!(brain.len(), 1);
         let memory = &brain[0];
         assert!(memory["id"].as_str().unwrap().starts_with("mem_rt_"));
-        assert_eq!(memory["title"], "Veredito da Mesa Redonda: Arquitetura segura");
+        assert_eq!(
+            memory["title"],
+            "Veredito da Mesa Redonda: Arquitetura segura"
+        );
         assert_eq!(memory["layer"], "household");
         assert_eq!(memory["owner_user_id"], "ana");
         assert_eq!(memory["owner_name"], "ana");
@@ -2150,7 +2151,10 @@ mod tests {
         )
         .await;
         assert_eq!(without_runtime.status, StatusCode::BAD_GATEWAY);
-        assert_eq!(without_runtime.json["detail"], "Falha ao conduzir Mesa Redonda.");
+        assert_eq!(
+            without_runtime.json["detail"],
+            "Falha ao conduzir Mesa Redonda."
+        );
         assert!(without_runtime.json.get("code").is_none());
     }
 

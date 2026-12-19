@@ -120,8 +120,11 @@ impl RealtimeHub {
 
     /// Cópia ordenada por id da identidade dos clientes registrados.
     pub fn clients_snapshot(&self) -> Vec<RealtimeClientInfo> {
-        let mut snapshot: Vec<RealtimeClientInfo> =
-            self.lock().values().map(|client| client.info.clone()).collect();
+        let mut snapshot: Vec<RealtimeClientInfo> = self
+            .lock()
+            .values()
+            .map(|client| client.info.clone())
+            .collect();
         snapshot.sort_by_key(|info| info.id);
         snapshot
     }
@@ -142,12 +145,7 @@ impl RealtimeHub {
         self.deliver(Some(target), event_type, &payload)
     }
 
-    fn deliver(
-        &self,
-        target: Option<&RealtimeTarget>,
-        event_type: &str,
-        payload: &Value,
-    ) -> usize {
+    fn deliver(&self, target: Option<&RealtimeTarget>, event_type: &str, payload: &Value) -> usize {
         let frame = realtime_frame(event_type, payload);
         let mut clients = self.lock();
         let mut closed = Vec::new();
@@ -178,11 +176,7 @@ fn target_matches(target: &RealtimeTarget, info: &RealtimeClientInfo) -> bool {
     {
         return info.session_id.as_deref() == Some(session_id);
     }
-    match target
-        .username
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    {
+    match target.username.as_deref().filter(|value| !value.is_empty()) {
         Some(username) => info.username.as_deref() == Some(username),
         None => false,
     }
@@ -218,9 +212,7 @@ fn iso8601_from_millis(millis: i64) -> String {
     let hour = second_of_day / 3_600;
     let minute = (second_of_day % 3_600) / 60;
     let second = second_of_day % 60;
-    format!(
-        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis_part:03}Z"
-    )
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis_part:03}Z")
 }
 
 /// Data civil (ano, mês, dia) a partir dos dias desde 1970-01-01.

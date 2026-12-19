@@ -222,11 +222,7 @@ pub fn build_simple_unified_diff(file_path: &str, before_text: &str, after_text:
         format!("diff --git a/{file_path} b/{file_path}"),
         format!("--- a/{file_path}"),
         format!("+++ b/{file_path}"),
-        format!(
-            "@@ -1,{} +1,{} @@",
-            before_lines.len(),
-            after_lines.len()
-        ),
+        format!("@@ -1,{} +1,{} @@", before_lines.len(), after_lines.len()),
     ];
     for index in 0..max_len {
         let before = before_lines.get(index);
@@ -330,13 +326,23 @@ mod tests {
         assert!(!denied.allowed);
         assert!(denied.reason.contains("desabilitada para Dante"));
 
-        let read_only =
-            evaluate_agent_folder_permission(&rule("read_only"), "modify_diff", "src/a.ts", false, false);
+        let read_only = evaluate_agent_folder_permission(
+            &rule("read_only"),
+            "modify_diff",
+            "src/a.ts",
+            false,
+            false,
+        );
         assert!(!read_only.allowed);
         assert!(read_only.requires_approval);
 
-        let ask =
-            evaluate_agent_folder_permission(&rule("ask_approval"), "modify_diff", "src/a.ts", false, false);
+        let ask = evaluate_agent_folder_permission(
+            &rule("ask_approval"),
+            "modify_diff",
+            "src/a.ts",
+            false,
+            false,
+        );
         assert!(ask.allowed);
         assert!(ask.requires_approval);
 
@@ -368,7 +374,9 @@ mod tests {
 
         let generic =
             build_deterministic_ide_proposal("src/main.ts", "let a = 1;\n", "ajuste", "19/12/2026");
-        assert!(generic.proposed.ends_with("// [Dante IDE] Alteração aplicada: ajuste\n"));
+        assert!(generic
+            .proposed
+            .ends_with("// [Dante IDE] Alteração aplicada: ajuste\n"));
         assert!(generic.proposed.starts_with("let a = 1;"));
 
         let audit = build_deterministic_ide_proposal(
@@ -377,8 +385,12 @@ mod tests {
             "revisar o audit",
             "19/12/2026",
         );
-        assert!(audit.proposed.starts_with("// [Dante IDE] Alteração aplicada: revisar o audit"));
-        assert!(audit.proposed.ends_with("// Verificado pelo fluxo Diff + Checkpoint\n"));
+        assert!(audit
+            .proposed
+            .starts_with("// [Dante IDE] Alteração aplicada: revisar o audit"));
+        assert!(audit
+            .proposed
+            .ends_with("// Verificado pelo fluxo Diff + Checkpoint\n"));
 
         let session_guard = build_deterministic_ide_proposal(
             "src/sessionGuard.ts",

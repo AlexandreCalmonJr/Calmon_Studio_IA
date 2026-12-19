@@ -68,7 +68,10 @@ struct Shared {
 impl Shared {
     /// Falha todas as pendências com `message` (processo saiu/encerrado).
     fn fail_pending(&self, message: &str) {
-        let mut pending = self.pending.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         for (_, sender) in pending.drain() {
             let _ = sender.send(Err(message.to_owned()));
         }
@@ -339,7 +342,10 @@ rl.on('line', (line) => {
     #[tokio::test]
     async fn erro_do_worker_vira_err() {
         let bridge = bridge(5_000);
-        assert_eq!(bridge.call("fail", json!({})).await, Err("quebrou".to_owned()));
+        assert_eq!(
+            bridge.call("fail", json!({})).await,
+            Err("quebrou".to_owned())
+        );
         bridge.close();
     }
 

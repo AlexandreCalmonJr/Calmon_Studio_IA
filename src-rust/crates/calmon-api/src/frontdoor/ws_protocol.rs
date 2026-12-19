@@ -705,15 +705,12 @@ impl WsCodec {
     }
 
     /// Atalho para um frame de Close com código (sem razão).
-    pub async fn write_close<S>(
-        &mut self,
-        stream: &mut S,
-        code: CloseCode,
-    ) -> Result<(), WsError>
+    pub async fn write_close<S>(&mut self, stream: &mut S, code: CloseCode) -> Result<(), WsError>
     where
         S: AsyncWrite + Unpin,
     {
-        self.write_frame(stream, &WsFrame::close(Some(code), "")).await
+        self.write_frame(stream, &WsFrame::close(Some(code), ""))
+            .await
     }
 
     /// Lê o próximo evento, remontando fragmentos e validando o UTF-8 do texto
@@ -976,17 +973,16 @@ mod tests {
     /// Codificadores cliente/servidor ligados por um par de streams.
     fn codec_pair(max: usize) -> (WsCodec, DuplexStream, WsCodec, DuplexStream) {
         let (client_io, server_io) = duplex_pair();
-        (WsCodec::client(max), client_io, WsCodec::new(max), server_io)
+        (
+            WsCodec::client(max),
+            client_io,
+            WsCodec::new(max),
+            server_io,
+        )
     }
 
     /// Frame cru, com RSV/opcode/máscara arbitrários, para casos inválidos.
-    fn raw_frame(
-        fin: bool,
-        rsv: u8,
-        opcode: u8,
-        payload: &[u8],
-        mask: Option<[u8; 4]>,
-    ) -> Vec<u8> {
+    fn raw_frame(fin: bool, rsv: u8, opcode: u8, payload: &[u8], mask: Option<[u8; 4]>) -> Vec<u8> {
         let mut out = Vec::new();
         out.push((if fin { 0x80 } else { 0 }) | rsv | opcode);
         let len = payload.len();
@@ -1376,19 +1372,13 @@ mod tests {
     async fn oversized_control_frame_is_rejected() {
         let payload = vec![0u8; 126];
         let result = read_raw(raw_frame(true, 0, 0x9, &payload, Some(TEST_MASK))).await;
-        assert!(matches!(
-            result,
-            Err(WsError::ControlFrameTooLarge(126))
-        ));
+        assert!(matches!(result, Err(WsError::ControlFrameTooLarge(126))));
     }
 
     #[tokio::test]
     async fn fragmented_control_frame_is_rejected() {
         let result = read_raw(raw_frame(false, 0, 0x9, b"x", Some(TEST_MASK))).await;
-        assert!(matches!(
-            result,
-            Err(WsError::FragmentedControlFrame)
-        ));
+        assert!(matches!(result, Err(WsError::FragmentedControlFrame)));
     }
 
     #[tokio::test]
@@ -1455,21 +1445,17 @@ mod tests {
         assert!(matches!(result, Err(WsError::InvalidClosePayload)));
 
         // Close válido com razão.
-        let frame = read_raw(raw_frame(
-            true,
-            0,
-            0x8,
-            b"\x03\xe8tchau",
-            Some(TEST_MASK),
-        ))
-        .await
-        .unwrap();
+        let frame = read_raw(raw_frame(true, 0, 0x8, b"\x03\xe8tchau", Some(TEST_MASK)))
+            .await
+            .unwrap();
         assert_eq!(frame.opcode, OpCode::Close);
     }
 
     #[test]
     fn close_code_ranges() {
-        for code in [1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 3000, 4999] {
+        for code in [
+            1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 3000, 4999,
+        ] {
             assert!(CloseCode::is_valid(code), "{code} deveria ser válido");
         }
         for code in [0, 999, 1004, 1005, 1006, 1015, 2999, 5000, 65535] {
@@ -1582,8 +1568,7 @@ mod tests {
         );
         socket.write_all(request.as_bytes()).await.unwrap();
 
-        let head =
-            String::from_utf8_lossy(&read_http_head(&mut socket).await).to_ascii_lowercase();
+        let head = String::from_utf8_lossy(&read_http_head(&mut socket).await).to_ascii_lowercase();
         assert!(head.starts_with("http/1.1 101"), "{head}");
         assert!(
             head.contains("sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo="),

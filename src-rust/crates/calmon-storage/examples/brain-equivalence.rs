@@ -154,6 +154,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    std::fs::write(out_file, serde_json::to_string_pretty(&json!({ "results": results }))?)?;
+    std::fs::write(
+        out_file,
+        serde_json::to_string_pretty(&json!({ "results": results }))?,
+    )?;
     Ok(())
 }

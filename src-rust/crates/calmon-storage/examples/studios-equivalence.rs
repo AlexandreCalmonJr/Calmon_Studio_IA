@@ -12,7 +12,9 @@
 
 use std::path::PathBuf;
 
-use calmon_storage::{CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE};
+use calmon_storage::{
+    CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -102,7 +104,9 @@ fn run(repo: &StudiosRepository, op: &Op) -> Result<Value, calmon_storage::Stora
         Op::ListCodingMessages { session_id } => {
             Ok(Value::Array(repo.list_coding_messages(session_id)?))
         }
-        Op::ClearCodingMessages { session_id } => Ok(json!(repo.clear_coding_messages(session_id)?)),
+        Op::ClearCodingMessages { session_id } => {
+            Ok(json!(repo.clear_coding_messages(session_id)?))
+        }
         Op::CreateMockEndpoint { body, now } => repo.create_mock_endpoint(body, now),
         Op::DeleteMockEndpoint { id, now } => {
             repo.delete_mock_endpoint(id, now)?;
@@ -115,7 +119,9 @@ fn run(repo: &StudiosRepository, op: &Op) -> Result<Value, calmon_storage::Stora
             repo.decide_approval(id, action, now)?;
             Ok(json!({ "status": action, "id": id }))
         }
-        Op::LoadApprovals => Ok(repo.load_snapshot(APPROVALS_NAMESPACE)?.unwrap_or(Value::Null)),
+        Op::LoadApprovals => Ok(repo
+            .load_snapshot(APPROVALS_NAMESPACE)?
+            .unwrap_or(Value::Null)),
         Op::ListMcpServers => Ok(Value::Array(repo.list_mcp_servers()?)),
     }
 }
@@ -155,6 +161,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    std::fs::write(out_file, serde_json::to_string_pretty(&json!({ "results": results }))?)?;
+    std::fs::write(
+        out_file,
+        serde_json::to_string_pretty(&json!({ "results": results }))?,
+    )?;
     Ok(())
 }

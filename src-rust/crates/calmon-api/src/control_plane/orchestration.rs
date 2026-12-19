@@ -385,11 +385,9 @@ pub fn detect_invoked_agents(prompt: &str, catalog: &[TurnAgent]) -> Vec<Orchest
             push_unique_agent(
                 &mut matched,
                 &mut seen,
-                catalog
-                    .iter()
-                    .find(|agent| {
-                        agent.role == "sentinel_security" || agent.role == "cybersecurity_engineer"
-                    }),
+                catalog.iter().find(|agent| {
+                    agent.role == "sentinel_security" || agent.role == "cybersecurity_engineer"
+                }),
             );
         }
         if regex_matches!(r"\b(slides?|powerpoint|pptx|apresentacao)\b", norm_prompt) {
@@ -477,7 +475,10 @@ pub fn plan_multi_agent_execution(
     }
 
     if is_deep_research && invoked.is_empty() {
-        if let Some(research) = catalog.iter().find(|agent| agent.role == "research_analyst") {
+        if let Some(research) = catalog
+            .iter()
+            .find(|agent| agent.role == "research_analyst")
+        {
             invoked = vec![OrchestratorAgentRef::from_turn_agent(research)];
         }
     }
@@ -514,10 +515,7 @@ pub fn plan_multi_agent_execution(
     } else if is_deep_research {
         OrchestrationMode::DeepResearch
     } else if invoked.len() >= 2 {
-        if regex_matches!(
-            r"\b(paralelo|simultaneo|ao mesmo tempo|enquanto)\b",
-            norm
-        ) {
+        if regex_matches!(r"\b(paralelo|simultaneo|ao mesmo tempo|enquanto)\b", norm) {
             OrchestrationMode::Parallel
         } else {
             OrchestrationMode::Sequential
@@ -551,10 +549,10 @@ pub fn plan_multi_agent_execution(
         }
         OrchestrationMode::DeepResearch => {
             steps.push("Decomposição da pesquisa em 3 frentes investigativas".to_owned());
-            steps.push(format!("Varredura web verificada com citações ({names_list})"));
-            steps.push(
-                "Síntese estruturada e destilação automática no Segundo Cérebro".to_owned(),
-            );
+            steps.push(format!(
+                "Varredura web verificada com citações ({names_list})"
+            ));
+            steps.push("Síntese estruturada e destilação automática no Segundo Cérebro".to_owned());
         }
         OrchestrationMode::Sequential | OrchestrationMode::Parallel => {
             steps.push(if mode == OrchestrationMode::Parallel {
@@ -1152,420 +1150,776 @@ const fn with_excludes(mut rule: IntentRule, pattern: &'static str) -> IntentRul
 /// Regras na ordem do Node: a primeira que casar vence.
 const INTENT_RULES: &[IntentRule] = &[
     // ── Saúde / bem-estar ────────────────────────────────────────────────────
-    rule("log_symptom_or_vital", 0.86, &[
-        r"\b(registrar?|anotar?|marcar?|medir?|medi)\b.*\b(sintoma|dor|febre|pressao|glicemia|batimentos|frequencia cardiaca|exame)\b",
-        r"\b(estou com|sinto)\b.*\b(dor|febre|tontura|nausea|falta de ar)\b",
-        r"\b(minha|meu)\b.*\b(pressao|glicemia|frequencia cardiaca)\b.*\b(esta|foi|deu|mediu)\b",
-    ]),
-    rule("query_health_history", 0.82, &[
-        r"\b(historico|registros?|consultas?|vacinas?|exames?)\b.*\b(saude|sintomas?|pressao|medicamentos?|vitais)\b",
-        r"\b(quais|mostre|liste|ver)\b.*\b(meus|minhas)\b.*\b(registros|exames|vacinas|consultas|sintomas)\b",
-        r"\b(como (esta|foi|estao|foram)|resumo|evolucao)\b.*\b(sono|humor|energia|sintomas?|pressao|glicose|peso|exercicio|medicacao|vitais)\b",
-        r"\b(meus|minhas)\s+(registros?|dados|historicos?)\b.*\b(saude|sono|humor|sintomas?)\b",
-    ]),
-    rule("manage_health_appointment", 0.84, &[
-        r"\b(agendar|marcar|remarcar|desmarcar|cancelar|consultar)\b.*\b(consulta|exame|retorno|especialidade|medico|medica|dentista|clinica)\b",
-        r"\b(consulta|exame|retorno)\b.*\b(com|no|na)\b.*\b(medico|medica|dentista|clinica|hospital)\b",
-    ]),
-    rule("general_health_info", 0.76, &[
-        r"\b(o que e|informacoes|prevencao|cuidados|sintomas de|tratamento|como evitar|como prevenir)\b.*\b(saude|doenca|exame|vacina|diabetes|hipertensao|colesterol|gripe|fadiga|dor)\b",
-        r"\b(como prevenir|prevencao de|cuidados com)\b",
-    ]),
-    rule("manage_medication", 0.86, &[
-        r"\b(comprimido|medicamento|remedio|medicacao|dose|tomei|tomar)\b",
-        r"\b(a que horas|qual o horario|proxima dose|horarios? de (dose|medicacao))\b",
-    ]),
-    rule("track_habit", 0.82, &[
-        r"\b(habito|habitos|sequencia|streak|rotina diaria)\b",
-        r"\b(marcar?|concluir?|fiz|fazer?)\b.*\b(leitura|exercicio|meditacao|agua|estudo)\b.*\b(hoje|feito|concluido|como)\b",
-    ]),
-    rule("log_health_metric", 0.84, &[
-        r"\b(bebi|tomar? agua|litros? de agua|ml de agua)\b",
-        r"\b(dormi|sono de|horas de sono|acordei)\b",
-        r"\b(meu )?(peso|massa muscular|gordura corporal)\b",
-        r"\b(treino|exercicio fisico|academia|caminhada|corrida)\b.*\b(fiz|completei|registrar?|anotar?)\b",
-        r"\b(registrar?|anotar?|marcar?)\b.*\b(agua|sono|peso|treino|refeicao)\b",
-        r"\b(refeicao|almoco|jantar|cafe da manha)\b.*\b(registrar?|anotar?|comi)\b",
-    ]),
-    rule("log_mood_and_energy", 0.82, &[
-        r"\b(registrar?|anotar?|marcar?)\b.*\b(humor|energia|estresse|cansaco|motivacao|ansiedade)\b",
-        r"\b(estou|me sinto|hoje eu estou)\b.*\b(feliz|triste|cansado|cansada|ansioso|ansiosa|estressado|estressada|motivado|desanimado|com energia|sem energia)\b",
-        r"\b(nivel de|minha|meu)\b.*\b(humor|energia|estresse)\b.*\b(esta|foi|e)\b",
-    ]),
-    rule("start_wellbeing_exercise", 0.8, &[
-        r"\b(respiracao|alongamento|relaxamento|pausa ativa|meditacao|exercicio de respiracao|higiene do sono|mindfulness)\b",
-        r"\b(me guie|guiar|iniciar|comecar)\b.*\b(respiracao|alongamento|meditacao|relaxamento)\b",
-    ]),
-    rule("suggest_wind_down_routine", 0.78, &[
-        r"\b(rotina|sugestao|sugere|sugira)\b.*\b(descanso|dormir|sono|desconexao|desacelerar|relaxar|recuperacao)\b",
-        r"\b(como|quero)\b.*\b(dormir melhor|desacelerar|desconectar|relaxar antes de dormir)\b",
-    ]),
+    rule(
+        "log_symptom_or_vital",
+        0.86,
+        &[
+            r"\b(registrar?|anotar?|marcar?|medir?|medi)\b.*\b(sintoma|dor|febre|pressao|glicemia|batimentos|frequencia cardiaca|exame)\b",
+            r"\b(estou com|sinto)\b.*\b(dor|febre|tontura|nausea|falta de ar)\b",
+            r"\b(minha|meu)\b.*\b(pressao|glicemia|frequencia cardiaca)\b.*\b(esta|foi|deu|mediu)\b",
+        ],
+    ),
+    rule(
+        "query_health_history",
+        0.82,
+        &[
+            r"\b(historico|registros?|consultas?|vacinas?|exames?)\b.*\b(saude|sintomas?|pressao|medicamentos?|vitais)\b",
+            r"\b(quais|mostre|liste|ver)\b.*\b(meus|minhas)\b.*\b(registros|exames|vacinas|consultas|sintomas)\b",
+            r"\b(como (esta|foi|estao|foram)|resumo|evolucao)\b.*\b(sono|humor|energia|sintomas?|pressao|glicose|peso|exercicio|medicacao|vitais)\b",
+            r"\b(meus|minhas)\s+(registros?|dados|historicos?)\b.*\b(saude|sono|humor|sintomas?)\b",
+        ],
+    ),
+    rule(
+        "manage_health_appointment",
+        0.84,
+        &[
+            r"\b(agendar|marcar|remarcar|desmarcar|cancelar|consultar)\b.*\b(consulta|exame|retorno|especialidade|medico|medica|dentista|clinica)\b",
+            r"\b(consulta|exame|retorno)\b.*\b(com|no|na)\b.*\b(medico|medica|dentista|clinica|hospital)\b",
+        ],
+    ),
+    rule(
+        "general_health_info",
+        0.76,
+        &[
+            r"\b(o que e|informacoes|prevencao|cuidados|sintomas de|tratamento|como evitar|como prevenir)\b.*\b(saude|doenca|exame|vacina|diabetes|hipertensao|colesterol|gripe|fadiga|dor)\b",
+            r"\b(como prevenir|prevencao de|cuidados com)\b",
+        ],
+    ),
+    rule(
+        "manage_medication",
+        0.86,
+        &[
+            r"\b(comprimido|medicamento|remedio|medicacao|dose|tomei|tomar)\b",
+            r"\b(a que horas|qual o horario|proxima dose|horarios? de (dose|medicacao))\b",
+        ],
+    ),
+    rule(
+        "track_habit",
+        0.82,
+        &[
+            r"\b(habito|habitos|sequencia|streak|rotina diaria)\b",
+            r"\b(marcar?|concluir?|fiz|fazer?)\b.*\b(leitura|exercicio|meditacao|agua|estudo)\b.*\b(hoje|feito|concluido|como)\b",
+        ],
+    ),
+    rule(
+        "log_health_metric",
+        0.84,
+        &[
+            r"\b(bebi|tomar? agua|litros? de agua|ml de agua)\b",
+            r"\b(dormi|sono de|horas de sono|acordei)\b",
+            r"\b(meu )?(peso|massa muscular|gordura corporal)\b",
+            r"\b(treino|exercicio fisico|academia|caminhada|corrida)\b.*\b(fiz|completei|registrar?|anotar?)\b",
+            r"\b(registrar?|anotar?|marcar?)\b.*\b(agua|sono|peso|treino|refeicao)\b",
+            r"\b(refeicao|almoco|jantar|cafe da manha)\b.*\b(registrar?|anotar?|comi)\b",
+        ],
+    ),
+    rule(
+        "log_mood_and_energy",
+        0.82,
+        &[
+            r"\b(registrar?|anotar?|marcar?)\b.*\b(humor|energia|estresse|cansaco|motivacao|ansiedade)\b",
+            r"\b(estou|me sinto|hoje eu estou)\b.*\b(feliz|triste|cansado|cansada|ansioso|ansiosa|estressado|estressada|motivado|desanimado|com energia|sem energia)\b",
+            r"\b(nivel de|minha|meu)\b.*\b(humor|energia|estresse)\b.*\b(esta|foi|e)\b",
+        ],
+    ),
+    rule(
+        "start_wellbeing_exercise",
+        0.8,
+        &[
+            r"\b(respiracao|alongamento|relaxamento|pausa ativa|meditacao|exercicio de respiracao|higiene do sono|mindfulness)\b",
+            r"\b(me guie|guiar|iniciar|comecar)\b.*\b(respiracao|alongamento|meditacao|relaxamento)\b",
+        ],
+    ),
+    rule(
+        "suggest_wind_down_routine",
+        0.78,
+        &[
+            r"\b(rotina|sugestao|sugere|sugira)\b.*\b(descanso|dormir|sono|desconexao|desacelerar|relaxar|recuperacao)\b",
+            r"\b(como|quero)\b.*\b(dormir melhor|desacelerar|desconectar|relaxar antes de dormir)\b",
+        ],
+    ),
     // ── Finanças ─────────────────────────────────────────────────────────────
     with_excludes(
-        rule("log_expense", 0.86, &[
-            r"\b(gastei|paguei|comprei|gasto de|despesa de|registrar? (uma )?despesa|anotar? (um )?gasto)\b",
-            r"\b(despesa|gasto)\b.*\b(no|na|com|de)\b.*\b(supermercado|farmacia|restaurante|uber|combustivel|mercado|loja)\b",
-        ]),
+        rule(
+            "log_expense",
+            0.86,
+            &[
+                r"\b(gastei|paguei|comprei|gasto de|despesa de|registrar? (uma )?despesa|anotar? (um )?gasto)\b",
+                r"\b(despesa|gasto)\b.*\b(no|na|com|de)\b.*\b(supermercado|farmacia|restaurante|uber|combustivel|mercado|loja)\b",
+            ],
+        ),
         r"\b(recebi|ganhei|entrada de dinheiro)\b",
     ),
-    rule("log_income", 0.84, &[
-        r"\b(recebi|ganhei|entrou|entrada de|registrar? (uma )?receita|pagamento recebido)\b.*\b(reais|euros|dolares|r\$|valor|salario|servico|freela|cliente)\b",
-        r"\b(receita|renda|salario)\b.*\b(de|do|da)\b",
-    ]),
-    rule("check_budget", 0.82, &[
-        r"\b(quanto|qual)\b.*\b(ja )?(gastei|gasto|gastando)\b",
-        r"\b(orcamento|saldo|resumo (de )?gastos|limite de gastos|fatura pendente|quanto tenho|meus gastos|minhas despesas|balanco)\b",
-    ]),
+    rule(
+        "log_income",
+        0.84,
+        &[
+            r"\b(recebi|ganhei|entrou|entrada de|registrar? (uma )?receita|pagamento recebido)\b.*\b(reais|euros|dolares|r\$|valor|salario|servico|freela|cliente)\b",
+            r"\b(receita|renda|salario)\b.*\b(de|do|da)\b",
+        ],
+    ),
+    rule(
+        "check_budget",
+        0.82,
+        &[
+            r"\b(quanto|qual)\b.*\b(ja )?(gastei|gasto|gastando)\b",
+            r"\b(orcamento|saldo|resumo (de )?gastos|limite de gastos|fatura pendente|quanto tenho|meus gastos|minhas despesas|balanco)\b",
+        ],
+    ),
     with_excludes(
-        rule("track_bill", 0.84, &[
-            r"\b(fatura|boleto|conta de (luz|agua|internet|telefone|gas)|contas recorrentes)\b",
-            r"\b(marcar?|pagar?|quitar?)\b.*\b(conta|fatura|boleto)\b.*\b(paga|pago|quitada)\b",
-            r"\b(quando vence|vencimento)\b.*\b(conta|fatura|boleto)\b",
-        ]),
+        rule(
+            "track_bill",
+            0.84,
+            &[
+                r"\b(fatura|boleto|conta de (luz|agua|internet|telefone|gas)|contas recorrentes)\b",
+                r"\b(marcar?|pagar?|quitar?)\b.*\b(conta|fatura|boleto)\b.*\b(paga|pago|quitada)\b",
+                r"\b(quando vence|vencimento)\b.*\b(conta|fatura|boleto)\b",
+            ],
+        ),
         r"\b(lembra|lembrar|lembrete|me lembre)\b",
     ),
     // ── Estudo / foco ────────────────────────────────────────────────────────
-    rule("review_spaced_repetition", 0.86, &[
-        r"\b(revisao espacada|revisao espacada|spaced repetition|revisar? (os )?(cartoes|flashcards|conteudos pendentes))\b",
-        r"\b(revisar?|revisao)\b.*\b(deck|cartoes|flashcards|pendentes de fixacao)\b",
-    ]),
-    rule("generate_flashcards", 0.84, &[
-        r"\b(flashcards?|cartoes de revisao|cartoes de estudo|perguntas de pratica)\b",
-        r"\b(gerar?|criar?|montar?)\b.*\b(cartoes|flashcards)\b",
-    ]),
-    rule("quiz_me", 0.82, &[
-        r"\b(quiz|me (pergunte|teste|avalie)|teste rapido|perguntas? (de|sobre)|pratique|simulado)\b",
-        r"\b(faca|fazer|aplicar?)\b.*\b(perguntas|teste|quiz)\b",
-    ]),
-    rule("plan_study_schedule", 0.86, &[
-        r"\b(plano de estudos|cronograma de estudos|rotina de estudos|planejar? (os )?estudos|agenda de estudos)\b",
-    ]),
-    rule("log_study_session", 0.84, &[
-        r"\b(estudei|sessao de estudo|tempo estudado|exercicios feitos|progredi nos estudos|registrar? estudo)\b",
-        r"\b(estudei|estudando)\b.*\b(por|durante|horas?|minutos?)\b",
-    ]),
-    rule("build_study_guide", 0.82, &[
-        r"\b(resumo estruturado|mapa mental|glossario|ficha de revisao|guia de estudo|material de estudo)\b",
-        r"\b(gerar?|montar?|criar?)\b.*\b(guia|resumo|ficha|mapa mental|glossario)\b.*\b(estudo|prova|entrevista)\b",
-    ]),
-    rule("start_focus_session", 0.84, &[
-        r"\b(pomodoro|sessao de foco|temporizador de foco|modo foco|iniciar? foco|pausar? o temporizador|pausa o foco)\b",
-        r"\b(concentrar|focar)\b.*\b(estudar?|trabalhar?|por \d+)\b",
-    ]),
+    rule(
+        "review_spaced_repetition",
+        0.86,
+        &[
+            r"\b(revisao espacada|revisao espacada|spaced repetition|revisar? (os )?(cartoes|flashcards|conteudos pendentes))\b",
+            r"\b(revisar?|revisao)\b.*\b(deck|cartoes|flashcards|pendentes de fixacao)\b",
+        ],
+    ),
+    rule(
+        "generate_flashcards",
+        0.84,
+        &[
+            r"\b(flashcards?|cartoes de revisao|cartoes de estudo|perguntas de pratica)\b",
+            r"\b(gerar?|criar?|montar?)\b.*\b(cartoes|flashcards)\b",
+        ],
+    ),
+    rule(
+        "quiz_me",
+        0.82,
+        &[
+            r"\b(quiz|me (pergunte|teste|avalie)|teste rapido|perguntas? (de|sobre)|pratique|simulado)\b",
+            r"\b(faca|fazer|aplicar?)\b.*\b(perguntas|teste|quiz)\b",
+        ],
+    ),
+    rule(
+        "plan_study_schedule",
+        0.86,
+        &[
+            r"\b(plano de estudos|cronograma de estudos|rotina de estudos|planejar? (os )?estudos|agenda de estudos)\b",
+        ],
+    ),
+    rule(
+        "log_study_session",
+        0.84,
+        &[
+            r"\b(estudei|sessao de estudo|tempo estudado|exercicios feitos|progredi nos estudos|registrar? estudo)\b",
+            r"\b(estudei|estudando)\b.*\b(por|durante|horas?|minutos?)\b",
+        ],
+    ),
+    rule(
+        "build_study_guide",
+        0.82,
+        &[
+            r"\b(resumo estruturado|mapa mental|glossario|ficha de revisao|guia de estudo|material de estudo)\b",
+            r"\b(gerar?|montar?|criar?)\b.*\b(guia|resumo|ficha|mapa mental|glossario)\b.*\b(estudo|prova|entrevista)\b",
+        ],
+    ),
+    rule(
+        "start_focus_session",
+        0.84,
+        &[
+            r"\b(pomodoro|sessao de foco|temporizador de foco|modo foco|iniciar? foco|pausar? o temporizador|pausa o foco)\b",
+            r"\b(concentrar|focar)\b.*\b(estudar?|trabalhar?|por \d+)\b",
+        ],
+    ),
     with_excludes(
-        rule("explain_concept", 0.78, &[
-            r"^(explique|explica|explicar|me explique|me explica)\b",
-            r"\b(explique|explica|explicar)\b.*\b(conceito|como funciona|de forma simples|para (criancas|iniciantes|leigos)|com analogia|em niveis?)\b",
-        ]),
+        rule(
+            "explain_concept",
+            0.78,
+            &[
+                r"^(explique|explica|explicar|me explique|me explica)\b",
+                r"\b(explique|explica|explicar)\b.*\b(conceito|como funciona|de forma simples|para (criancas|iniciantes|leigos)|com analogia|em niveis?)\b",
+            ],
+        ),
         r"\b(erro|log|stack|bug|codigo)\b",
     ),
     // ── Trabalho / documentos ────────────────────────────────────────────────
-    rule("manage_project_task", 0.82, &[
-        r"\b(projeto|issue|sprint|backlog)\b.*\b(tarefa|criar?|adicionar?|atualizar?|listar?|concluir?|status|prioridade)\b",
-        r"\b(tarefa|issue)\b.*\b(do|no|para o)\b.*\b(projeto|sprint|backlog)\b",
-    ]),
+    rule(
+        "manage_project_task",
+        0.82,
+        &[
+            r"\b(projeto|issue|sprint|backlog)\b.*\b(tarefa|criar?|adicionar?|atualizar?|listar?|concluir?|status|prioridade)\b",
+            r"\b(tarefa|issue)\b.*\b(do|no|para o)\b.*\b(projeto|sprint|backlog)\b",
+        ],
+    ),
     with_excludes(
-        rule("summarize_content", 0.78, &[
-            r"\b(resuma|resumir|sintetize|sintetizar|resumo de|fazer? (um )?resumo)\b",
-            r"\b(extrair?|extraia|liste? os principais)\b.*\b(pontos|problemas|topicos|ideias)\b",
-        ]),
+        rule(
+            "summarize_content",
+            0.78,
+            &[
+                r"\b(resuma|resumir|sintetize|sintetizar|resumo de|fazer? (um )?resumo)\b",
+                r"\b(extrair?|extraia|liste? os principais)\b.*\b(pontos|problemas|topicos|ideias)\b",
+            ],
+        ),
         r"\b(mensagens|emails|e-mails|caixa de entrada|noticias|dia)\b",
     ),
-    rule("draft_content", 0.8, &[
-        r"\b(escreva|escrever|redija|redigir|rascunho|draft|componha|elabore|monte)\b.*\b(email|e-mail|mensagem|relatorio|documentacao|post|comunicado|proposta|texto)\b",
-        r"\b(preciso de|quero)\b.*\b(um|uma)\b.*\b(email|e-mail|rascunho|relatorio|post|comunicado|proposta)\b",
-    ]),
-    rule("search_files", 0.82, &[
-        r"\b(procurar?|buscar?|localizar?|encontrar?|achar?|onde esta|onde estao)\b.*\b(arquivo|ficheiro|documento|anexo|pasta|pdf|planilha)\b",
-    ]),
+    rule(
+        "draft_content",
+        0.8,
+        &[
+            r"\b(escreva|escrever|redija|redigir|rascunho|draft|componha|elabore|monte)\b.*\b(email|e-mail|mensagem|relatorio|documentacao|post|comunicado|proposta|texto)\b",
+            r"\b(preciso de|quero)\b.*\b(um|uma)\b.*\b(email|e-mail|rascunho|relatorio|post|comunicado|proposta)\b",
+        ],
+    ),
+    rule(
+        "search_files",
+        0.82,
+        &[
+            r"\b(procurar?|buscar?|localizar?|encontrar?|achar?|onde esta|onde estao)\b.*\b(arquivo|ficheiro|documento|anexo|pasta|pdf|planilha)\b",
+        ],
+    ),
     // ── Compras / casa ───────────────────────────────────────────────────────
-    rule("track_pantry_inventory", 0.84, &[
-        r"\b(despensa|estoque|stock|inventario|suprimentos|acabou o|acabou a|tem na despensa)\b",
-        r"\b(adicionar?|reduzir?|remover?|consultar?)\b.*\b(item|produto)\b.*\b(despensa|estoque)\b",
-    ]),
-    rule("get_recipe", 0.8, &[
-        r"\b(receita|como (fazer|cozinhar|preparar)|sugerir? (um )?prato|o que (posso )?(fazer|cozinhar) com)\b",
-        r"\b(ingredientes|porcoes|adaptar? (a )?receita)\b",
-    ]),
-    rule("compare_products", 0.82, &[
-        r"\b(comparar?|comparacao|qual (e )?(o )?melhor|vale mais a pena)\b.*\b(produto|celular|iphone|galaxy|notebook|tv|tablet|opcoes?|modelo|ssd|placa)\b",
-        r"\b(preco|especificacoes)\b.*\b(comparar?|melhor|opcoes?)\b",
-    ]),
+    rule(
+        "track_pantry_inventory",
+        0.84,
+        &[
+            r"\b(despensa|estoque|stock|inventario|suprimentos|acabou o|acabou a|tem na despensa)\b",
+            r"\b(adicionar?|reduzir?|remover?|consultar?)\b.*\b(item|produto)\b.*\b(despensa|estoque)\b",
+        ],
+    ),
+    rule(
+        "get_recipe",
+        0.8,
+        &[
+            r"\b(receita|como (fazer|cozinhar|preparar)|sugerir? (um )?prato|o que (posso )?(fazer|cozinhar) com)\b",
+            r"\b(ingredientes|porcoes|adaptar? (a )?receita)\b",
+        ],
+    ),
+    rule(
+        "compare_products",
+        0.82,
+        &[
+            r"\b(comparar?|comparacao|qual (e )?(o )?melhor|vale mais a pena)\b.*\b(produto|celular|iphone|galaxy|notebook|tv|tablet|opcoes?|modelo|ssd|placa)\b",
+            r"\b(preco|especificacoes)\b.*\b(comparar?|melhor|opcoes?)\b",
+        ],
+    ),
     // ── Viagens ──────────────────────────────────────────────────────────────
     with_excludes(
-        rule("check_booking", 0.78, &[
-            r"\b(reserva|reservas|check-?in|voo|hotel|passagem|booking|hospedagem)\b",
-        ]),
+        rule(
+            "check_booking",
+            0.78,
+            &[r"\b(reserva|reservas|check-?in|voo|hotel|passagem|booking|hospedagem)\b"],
+        ),
         r"\b(quero|gostaria|preciso)\b.*\b(planejar|montar|roteiro)\b",
     ),
-    rule("plan_itinerary", 0.84, &[
-        r"\b(roteiro|itinerario|planejar? (uma )?viagem|montar? (uma )?viagem|passeios?|agenda de viagem)\b",
-    ]),
+    rule(
+        "plan_itinerary",
+        0.84,
+        &[
+            r"\b(roteiro|itinerario|planejar? (uma )?viagem|montar? (uma )?viagem|passeios?|agenda de viagem)\b",
+        ],
+    ),
     // ── Localização ──────────────────────────────────────────────────────────
-    rule("set_location_reminder", 0.86, &[
-        r"\b(quando (eu )?(chegar|sair|estiver perto)|lembrete de local|lembrar? (quando|ao) (chegar|sair))\b",
-        r"\b(ao (chegar|sair))\b.*\b(me )?(avise|lembre|faca)\b",
-    ]),
-    rule("share_location", 0.82, &[
-        r"\b(compartilhar?|partilhar?|enviar?|manda)\b.*\b(localizacao|onde estou|chegada|eta)\b",
-    ]),
-    rule("check_distance_and_eta", 0.8, &[
-        r"\b(distancia|quao longe|tempo estimado|eta|quanto tempo (ate|para chegar)|previsao de chegada)\b",
-    ]),
-    rule("get_current_location", 0.88, &[
-        r"\b(onde (eu )?estou|minha localizacao|localizacao atual|meu endereco|minhas coordenadas|em que lugar estou)\b",
-    ]),
-    rule("save_place", 0.8, &[
-        r"\b(salvar?|guardar?|adicionar?|renomear?|apagar?|remover?)\b.*\b(lugar|local|endereco|casa|trabalho|ginasio|favorito|frequente)\b",
-    ]),
+    rule(
+        "set_location_reminder",
+        0.86,
+        &[
+            r"\b(quando (eu )?(chegar|sair|estiver perto)|lembrete de local|lembrar? (quando|ao) (chegar|sair))\b",
+            r"\b(ao (chegar|sair))\b.*\b(me )?(avise|lembre|faca)\b",
+        ],
+    ),
+    rule(
+        "share_location",
+        0.82,
+        &[
+            r"\b(compartilhar?|partilhar?|enviar?|manda)\b.*\b(localizacao|onde estou|chegada|eta)\b",
+        ],
+    ),
+    rule(
+        "check_distance_and_eta",
+        0.8,
+        &[
+            r"\b(distancia|quao longe|tempo estimado|eta|quanto tempo (ate|para chegar)|previsao de chegada)\b",
+        ],
+    ),
+    rule(
+        "get_current_location",
+        0.88,
+        &[
+            r"\b(onde (eu )?estou|minha localizacao|localizacao atual|meu endereco|minhas coordenadas|em que lugar estou)\b",
+        ],
+    ),
+    rule(
+        "save_place",
+        0.8,
+        &[
+            r"\b(salvar?|guardar?|adicionar?|renomear?|apagar?|remover?)\b.*\b(lugar|local|endereco|casa|trabalho|ginasio|favorito|frequente)\b",
+        ],
+    ),
     // ── Trader / mercado ─────────────────────────────────────────────────────
-    rule("calculate_position_size", 0.9, &[
-        r"\b(tamanho (da|de) posicao|position size|risco por operacao|stop loss|take profit|alavancagem|lote|relacao risco.retorno)\b",
-    ]),
-    rule("set_price_alert", 0.86, &[
-        r"\b(alerta|aviso|avisar?)\b.*\b(preco|cotacao|ativo|acao|bitcoin|dolar|abaixo de|acima de)\b",
-    ]),
-    rule("track_portfolio", 0.82, &[
-        r"\b(carteira|portfolio|minhas acoes|meus ativos|posicao atual|registrar? (uma )?operacao|ordem)\b",
-    ]),
+    rule(
+        "calculate_position_size",
+        0.9,
+        &[
+            r"\b(tamanho (da|de) posicao|position size|risco por operacao|stop loss|take profit|alavancagem|lote|relacao risco.retorno)\b",
+        ],
+    ),
+    rule(
+        "set_price_alert",
+        0.86,
+        &[
+            r"\b(alerta|aviso|avisar?)\b.*\b(preco|cotacao|ativo|acao|bitcoin|dolar|abaixo de|acima de)\b",
+        ],
+    ),
+    rule(
+        "track_portfolio",
+        0.82,
+        &[
+            r"\b(carteira|portfolio|minhas acoes|meus ativos|posicao atual|registrar? (uma )?operacao|ordem)\b",
+        ],
+    ),
     with_requires(
-        rule("analyze_chart_or_setup", 0.84, &[
-            r"\b(analisar?|analise|setup|grafico|suporte|resistencia|tendencia|indicadores? tecnicos?|padrao de velas)\b",
-        ]),
+        rule(
+            "analyze_chart_or_setup",
+            0.84,
+            &[
+                r"\b(analisar?|analise|setup|grafico|suporte|resistencia|tendencia|indicadores? tecnicos?|padrao de velas)\b",
+            ],
+        ),
         r"\b(ativo|acao|bitcoin|btc|ethereum|dolar|mercado|trade|trading|petr4|vale3|ibovespa)\b",
     ),
-    rule("check_market_price", 0.86, &[
-        r"\b(cotacao|preco|valor|quanto (esta|ta|custa))\b.*\b(dolar|euro|bitcoin|btc|ethereum|acao|acoes|ibovespa|petr4|vale3|ouro|petroleo|nasdaq|sp500)\b",
-        r"^(quanto (esta|ta))\b.*\b(dolar|euro|bitcoin|ibovespa)\b",
-    ]),
+    rule(
+        "check_market_price",
+        0.86,
+        &[
+            r"\b(cotacao|preco|valor|quanto (esta|ta|custa))\b.*\b(dolar|euro|bitcoin|btc|ethereum|acao|acoes|ibovespa|petr4|vale3|ouro|petroleo|nasdaq|sp500)\b",
+            r"^(quanto (esta|ta))\b.*\b(dolar|euro|bitcoin|ibovespa)\b",
+        ],
+    ),
     with_excludes(
-        rule("check_economic_calendar", 0.78, &[
-            r"\b(calendario economico|eventos? macro\w*|agenda macro|eventos? economic\w*|decisao de juros|copom|payroll|pib|inflacao|selic)\b",
-        ]),
+        rule(
+            "check_economic_calendar",
+            0.78,
+            &[
+                r"\b(calendario economico|eventos? macro\w*|agenda macro|eventos? economic\w*|decisao de juros|copom|payroll|pib|inflacao|selic)\b",
+            ],
+        ),
         r"\b(cotacao|preco|bitcoin|dolar agora)\b",
     ),
-    rule("explain_macro_or_market_event", 0.8, &[
-        r"\b(explique|explica|por que|porque|o que (aconteceu|significa))\b.*\b(mercado|economia|juros|inflacao|dolar|selic|liquidez|monetaria|bolsa|crise)\b",
-    ]),
+    rule(
+        "explain_macro_or_market_event",
+        0.8,
+        &[
+            r"\b(explique|explica|por que|porque|o que (aconteceu|significa))\b.*\b(mercado|economia|juros|inflacao|dolar|selic|liquidez|monetaria|bolsa|crise)\b",
+        ],
+    ),
     // ── Comunicação ──────────────────────────────────────────────────────────
-    rule("read_notifications", 0.84, &[
-        r"\b(notificacoes|nao lidas|mensagens nao lidas|ler (as )?mensagens|tenho mensagens|caixa de entrada)\b",
-    ]),
-    rule("summarize_messages", 0.86, &[
-        r"\b(resumir?|resumo|sintetizar?)\b.*\b(mensagens|emails|e-mails|caixa de entrada|conversas)\b",
-    ]),
-    rule("send_email", 0.88, &[
-        r"\b(envie|enviar|mande|mandar|escreva|compor?)\b.*\b(email|e-mail)\b",
-        r"\b(email|e-mail)\b.*\b(para|com assunto)\b",
-    ]),
+    rule(
+        "read_notifications",
+        0.84,
+        &[
+            r"\b(notificacoes|nao lidas|mensagens nao lidas|ler (as )?mensagens|tenho mensagens|caixa de entrada)\b",
+        ],
+    ),
+    rule(
+        "summarize_messages",
+        0.86,
+        &[
+            r"\b(resumir?|resumo|sintetizar?)\b.*\b(mensagens|emails|e-mails|caixa de entrada|conversas)\b",
+        ],
+    ),
+    rule(
+        "send_email",
+        0.88,
+        &[
+            r"\b(envie|enviar|mande|mandar|escreva|compor?)\b.*\b(email|e-mail)\b",
+            r"\b(email|e-mail)\b.*\b(para|com assunto)\b",
+        ],
+    ),
     // ── Produtividade (alarmes e lembretes antes de chamadas/mensagens) ──────
     rule("set_alarm", 0.9, &[r"\b(alarme|despertador)\b"]),
-    rule("create_reminder", 0.9, &[
-        r"\b(lembra(-me)? de|lembrete|me lembra|me lembre|criar? (um )?lembrete)\b",
-    ]),
-    rule("send_message", 0.82, &[
-        r"\b(envie|enviar|mande|mandar)\b.*\b(mensagem|whatsapp|telegram|sms)\b",
-        r"\b(mensagem|whatsapp|telegram|sms)\b.*\b(para|ao|a)\b.*\b[a-z]",
-    ]),
-    rule("make_call", 0.84, &[
-        r"\b(ligar?|ligue|chamada|videochamada|call)\b.*\b(para|com)\b",
-        r"\b(faca|iniciar?)\b.*\b(chamada|videochamada)\b",
-    ]),
-    rule("search_notes", 0.86, &[
-        r"\b(pesquisar?|buscar?|procurar?|encontrar?)\b.*\b(notas?|anotacoes?)\b",
-    ]),
-    rule("take_note", 0.84, &[
-        r"\b(anote|anota|anotar|guardar? (uma )?nota|salvar? (uma )?nota|criar? (uma )?nota)\b",
-    ]),
-    rule("manage_calendar", 0.86, &[
-        r"\b(agenda|calendario|evento|compromisso|reuniao)\b.*\b(criar?|marcar?|agendar?|cancelar?|alterar?|remarcar?|consultar?|o que tenho|listar?)\b",
-        r"\b(criar?|marcar?|agendar?|cancelar?|remarcar?|consultar?)\b.*\b(agenda|calendario|evento|compromisso|reuniao)\b",
-        r"\b(o que tenho|minha agenda|meus compromissos)\b",
-    ]),
-    rule("manage_tasks", 0.84, &[
-        r"\b(tarefas?|to[\s-]do|pendencias?)\b.*\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?|prioridade|status)\b",
-        r"\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?)\b.*\b(tarefas?|to[\s-]do|pendencias?)\b",
-        r"\b(minhas tarefas|lista de tarefas|tarefas pendentes)\b",
-    ]),
-    rule("todo_list", 0.84, &[
-        r"\b(lista de compras|lista de tarefas|lista de pendencias|adicionar? a lista|tirar? da lista)\b",
-    ]),
-    rule("manage_memory", 0.84, &[
-        r"\b(lembra(-me)? que|guarda? (que|isso)|memoriza|esqueca|o que voce sabe sobre|minhas preferencias|salvar? (na|como) memoria)\b",
-        r"\b(atualizar?|apagar?|remover?)\b.*\b(memoria|preferencia|fato)\b",
-    ]),
-    rule("toggle_privacy_mode", 0.84, &[
-        r"\b(privacidade|modo local|air.?gapped|modo privado|historico|microfone|camera)\b.*\b(ativar?|desativar?|ligar?|desligar?|mudar?|toggle)\b",
-        r"\b(ativar?|desativar?|ligar?|desligar?)\b.*\b(privacidade|modo local|modo privado|microfone|camera)\b",
-    ]),
-    rule("confirm_action", 0.8, &[
-        r"\b(confirmo|confirmar|autorizo|aprovado|pode executar|pode prosseguir|sim,? (pode|confirma))\b",
-        r"\b(recuso|recusar|nao autorizo|nao confirmo|cancela a acao)\b",
-    ]),
+    rule(
+        "create_reminder",
+        0.9,
+        &[r"\b(lembra(-me)? de|lembrete|me lembra|me lembre|criar? (um )?lembrete)\b"],
+    ),
+    rule(
+        "send_message",
+        0.82,
+        &[
+            r"\b(envie|enviar|mande|mandar)\b.*\b(mensagem|whatsapp|telegram|sms)\b",
+            r"\b(mensagem|whatsapp|telegram|sms)\b.*\b(para|ao|a)\b.*\b[a-z]",
+        ],
+    ),
+    rule(
+        "make_call",
+        0.84,
+        &[
+            r"\b(ligar?|ligue|chamada|videochamada|call)\b.*\b(para|com)\b",
+            r"\b(faca|iniciar?)\b.*\b(chamada|videochamada)\b",
+        ],
+    ),
+    rule(
+        "search_notes",
+        0.86,
+        &[r"\b(pesquisar?|buscar?|procurar?|encontrar?)\b.*\b(notas?|anotacoes?)\b"],
+    ),
+    rule(
+        "take_note",
+        0.84,
+        &[r"\b(anote|anota|anotar|guardar? (uma )?nota|salvar? (uma )?nota|criar? (uma )?nota)\b"],
+    ),
+    rule(
+        "manage_calendar",
+        0.86,
+        &[
+            r"\b(agenda|calendario|evento|compromisso|reuniao)\b.*\b(criar?|marcar?|agendar?|cancelar?|alterar?|remarcar?|consultar?|o que tenho|listar?)\b",
+            r"\b(criar?|marcar?|agendar?|cancelar?|remarcar?|consultar?)\b.*\b(agenda|calendario|evento|compromisso|reuniao)\b",
+            r"\b(o que tenho|minha agenda|meus compromissos)\b",
+        ],
+    ),
+    rule(
+        "manage_tasks",
+        0.84,
+        &[
+            r"\b(tarefas?|to[\s-]do|pendencias?)\b.*\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?|prioridade|status)\b",
+            r"\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?)\b.*\b(tarefas?|to[\s-]do|pendencias?)\b",
+            r"\b(minhas tarefas|lista de tarefas|tarefas pendentes)\b",
+        ],
+    ),
+    rule(
+        "todo_list",
+        0.84,
+        &[
+            r"\b(lista de compras|lista de tarefas|lista de pendencias|adicionar? a lista|tirar? da lista)\b",
+        ],
+    ),
+    rule(
+        "manage_memory",
+        0.84,
+        &[
+            r"\b(lembra(-me)? que|guarda? (que|isso)|memoriza|esqueca|o que voce sabe sobre|minhas preferencias|salvar? (na|como) memoria)\b",
+            r"\b(atualizar?|apagar?|remover?)\b.*\b(memoria|preferencia|fato)\b",
+        ],
+    ),
+    rule(
+        "toggle_privacy_mode",
+        0.84,
+        &[
+            r"\b(privacidade|modo local|air.?gapped|modo privado|historico|microfone|camera)\b.*\b(ativar?|desativar?|ligar?|desligar?|mudar?|toggle)\b",
+            r"\b(ativar?|desativar?|ligar?|desligar?)\b.*\b(privacidade|modo local|modo privado|microfone|camera)\b",
+        ],
+    ),
+    rule(
+        "confirm_action",
+        0.8,
+        &[
+            r"\b(confirmo|confirmar|autorizo|aprovado|pode executar|pode prosseguir|sim,? (pode|confirma))\b",
+            r"\b(recuso|recusar|nao autorizo|nao confirmo|cancela a acao)\b",
+        ],
+    ),
     // ── Busca / conhecimento ─────────────────────────────────────────────────
     with_excludes(
-        rule("get_weather", 0.88, &[
-            r"\b(clima|previsao do tempo|temperatura|vai chover|vai fazer sol|como esta o tempo)\b",
-        ]),
+        rule(
+            "get_weather",
+            0.88,
+            &[
+                r"\b(clima|previsao do tempo|temperatura|vai chover|vai fazer sol|como esta o tempo)\b",
+            ],
+        ),
         r"\bservidor\s+mcp\b|\bferramenta\b.*\bmcp\b|\bmcp\b.*\bferramenta\b|\b(cpu|processador|ram|memoria|disco|gpu|hardware|placa de video)\b",
     ),
-    rule("get_news", 0.86, &[
-        r"\b(noticias?|manchetes|ultimas noticias|jornal de hoje|novidades de hoje)\b",
-    ]),
-    rule("convert_units", 0.86, &[
-        r"\b(converter?|converta|converte|equivalente|equivale a)\b",
-        r"\b(quantos?|quantas?)\b.*\b(km|quilometros|milhas|metros|centimetros|celsius|fahrenheit|quilos|kg|libras|litros|dolares|euros|reais)\b.*\b(em|para)\b",
-    ]),
-    rule("calculate", 0.84, &[
-        r"\b(calcular?|calcule|resultado de|quanto (e|da|fica))\b",
-        r"^[0-9\s+\-*/%().,]+$",
-        r"\b\d+\s*%\s*(de|do|da)\s*\d+",
-    ]),
+    rule(
+        "get_news",
+        0.86,
+        &[r"\b(noticias?|manchetes|ultimas noticias|jornal de hoje|novidades de hoje)\b"],
+    ),
+    rule(
+        "convert_units",
+        0.86,
+        &[
+            r"\b(converter?|converta|converte|equivalente|equivale a)\b",
+            r"\b(quantos?|quantas?)\b.*\b(km|quilometros|milhas|metros|centimetros|celsius|fahrenheit|quilos|kg|libras|litros|dolares|euros|reais)\b.*\b(em|para)\b",
+        ],
+    ),
+    rule(
+        "calculate",
+        0.84,
+        &[
+            r"\b(calcular?|calcule|resultado de|quanto (e|da|fica))\b",
+            r"^[0-9\s+\-*/%().,]+$",
+            r"\b\d+\s*%\s*(de|do|da)\s*\d+",
+        ],
+    ),
     with_excludes(
-        rule("web_search", 0.78, &[
-            r"\b(pesquisar?|buscar?|procurar?|google|procure na web|busque na internet)\b",
-            r"\b(o que (esta|ta) acontecendo|ultimas informacoes|informacoes atualizadas)\b",
-        ]),
+        rule(
+            "web_search",
+            0.78,
+            &[
+                r"\b(pesquisar?|buscar?|procurar?|google|procure na web|busque na internet)\b",
+                r"\b(o que (esta|ta) acontecendo|ultimas informacoes|informacoes atualizadas)\b",
+            ],
+        ),
         r"\b(minhas?|meus?)\b.*\b(notas?|tarefas?|mensagens|arquivos?)\b",
     ),
-    rule("get_answer", 0.76, &[
-        r"\b(o que (e|sao)|quem (e|foi)|defina|definicao de|significado de|traduzir?|traducao)\b",
-    ]),
+    rule(
+        "get_answer",
+        0.76,
+        &[
+            r"\b(o que (e|sao)|quem (e|foi)|defina|definicao de|significado de|traduzir?|traducao)\b",
+        ],
+    ),
     // ── Mídia ────────────────────────────────────────────────────────────────
-    rule("identify_media", 0.86, &[
-        r"\b(que musica|qual musica|identificar? (uma )?musica|shazam|sugerir? (uma )?(musica|filme|serie|podcast))\b",
-    ]),
-    rule("control_media", 0.88, &[
-        r"\b(pausar?|pausa|proxima|proximo|pular?|avancar?|voltar?|continuar?|retomar?)\b.*\b(musica|video|faixa|playback|som)\b",
-        r"\b(aumentar?|abaixar?|diminuir?|silenciar?|mutar?)\b.*\b(volume|som)\b",
-        r"\b(pausa a musica|para a musica|proxima musica|volta a musica)\b",
-    ]),
+    rule(
+        "identify_media",
+        0.86,
+        &[
+            r"\b(que musica|qual musica|identificar? (uma )?musica|shazam|sugerir? (uma )?(musica|filme|serie|podcast))\b",
+        ],
+    ),
+    rule(
+        "control_media",
+        0.88,
+        &[
+            r"\b(pausar?|pausa|proxima|proximo|pular?|avancar?|voltar?|continuar?|retomar?)\b.*\b(musica|video|faixa|playback|som)\b",
+            r"\b(aumentar?|abaixar?|diminuir?|silenciar?|mutar?)\b.*\b(volume|som)\b",
+            r"\b(pausa a musica|para a musica|proxima musica|volta a musica)\b",
+        ],
+    ),
     with_excludes(
-        rule("play_media", 0.78, &[
-            r"\b(tocar?|toque|reproduzir?|ouvir|escutar|colocar?|play)\b",
-            r"\b(spotify|youtube|playlist|podcast)\b",
-        ]),
+        rule(
+            "play_media",
+            0.78,
+            &[
+                r"\b(tocar?|toque|reproduzir?|ouvir|escutar|colocar?|play)\b",
+                r"\b(spotify|youtube|playlist|podcast)\b",
+            ],
+        ),
         r"\b(noticias|radio|mensagem|audio|livro)\b",
     ),
     // ── Navegação ────────────────────────────────────────────────────────────
-    rule("get_directions", 0.86, &[
-        r"\b(rota|como chegar|caminho ate|direcoes|distancia ate|trajeto)\b",
-        r"\b(quanto tempo)\b.*\b(chegar|levar)\b.*\b(ate|para)\b",
-    ]),
-    rule("find_places", 0.8, &[
-        r"\b(onde (tem|fica|encontrar)|perto de mim|proximos?|proximas?)\b",
-        r"\b(posto|farmacia|mercado|restaurante|academia|banco|cafe|padaria)\b.*\b(perto|proximo|aqui|aberto)\b",
-    ]),
+    rule(
+        "get_directions",
+        0.86,
+        &[
+            r"\b(rota|como chegar|caminho ate|direcoes|distancia ate|trajeto)\b",
+            r"\b(quanto tempo)\b.*\b(chegar|levar)\b.*\b(ate|para)\b",
+        ],
+    ),
+    rule(
+        "find_places",
+        0.8,
+        &[
+            r"\b(onde (tem|fica|encontrar)|perto de mim|proximos?|proximas?)\b",
+            r"\b(posto|farmacia|mercado|restaurante|academia|banco|cafe|padaria)\b.*\b(perto|proximo|aqui|aberto)\b",
+        ],
+    ),
     with_requires(
-        rule("check_transit", 0.8, &[
-            r"\b(onibus|metro|trem|transporte publico|linha|horario do onibus|atraso)\b",
-        ]),
+        rule(
+            "check_transit",
+            0.8,
+            &[r"\b(onibus|metro|trem|transporte publico|linha|horario do onibus|atraso)\b"],
+        ),
         r"\b(horario|linha|atraso|onibus|metro|trem|transporte)\b",
     ),
     // ── Casa inteligente ─────────────────────────────────────────────────────
-    rule("control_device", 0.86, &[
-        r"\b(ligar?|liga|ligue|desligar?|desliga|acender?|apagar?|ajustar?|ajuste)\b.*\b(luz|lampada|ar.condicionado|ventilador|tv|televisao|dispositivo|tomada|cortina|aquecedor)\b",
-    ]),
-    rule("trigger_scene", 0.86, &[
-        r"\b(cena|scene)\b.*\b(ativar?|ligar?|acionar?|iniciar?)\b",
-        r"\b(modo|cena) (cinema|leitura|festa|relax|jantar|trabalho)\b",
-    ]),
-    rule("run_routine", 0.84, &[
-        r"\b(rotina|routine)\b.*\b(ativar?|executar?|rodar?|acionar?)\b",
-        r"\b(boa noite|bom dia)\b.*\b(rotina|modo)\b",
-    ]),
-    rule("check_device_status", 0.82, &[
-        r"\b(status|estado|temperatura|bateria|sensor)\b.*\b(dispositivo|luz|ar.condicionado|camera|sensor|tomada)\b",
-        r"\b(como esta|verificar?)\b.*\b(dispositivo|sensor|camera|ar.condicionado)\b",
-    ]),
+    rule(
+        "control_device",
+        0.86,
+        &[
+            r"\b(ligar?|liga|ligue|desligar?|desliga|acender?|apagar?|ajustar?|ajuste)\b.*\b(luz|lampada|ar.condicionado|ventilador|tv|televisao|dispositivo|tomada|cortina|aquecedor)\b",
+        ],
+    ),
+    rule(
+        "trigger_scene",
+        0.86,
+        &[
+            r"\b(cena|scene)\b.*\b(ativar?|ligar?|acionar?|iniciar?)\b",
+            r"\b(modo|cena) (cinema|leitura|festa|relax|jantar|trabalho)\b",
+        ],
+    ),
+    rule(
+        "run_routine",
+        0.84,
+        &[
+            r"\b(rotina|routine)\b.*\b(ativar?|executar?|rodar?|acionar?)\b",
+            r"\b(boa noite|bom dia)\b.*\b(rotina|modo)\b",
+        ],
+    ),
+    rule(
+        "check_device_status",
+        0.82,
+        &[
+            r"\b(status|estado|temperatura|bateria|sensor)\b.*\b(dispositivo|luz|ar.condicionado|camera|sensor|tomada)\b",
+            r"\b(como esta|verificar?)\b.*\b(dispositivo|sensor|camera|ar.condicionado)\b",
+        ],
+    ),
     // ── Sistema ──────────────────────────────────────────────────────────────
-    rule("execute_command", 0.9, &[
-        r"\b(executar?|rode|rodar?|comando)\b.*\b(shell|terminal|cmd|powershell|comando do sistema)\b",
-        r"^(exec|sudo)\s+",
-    ]),
-    rule("run_script", 0.86, &[
-        r"\b(script|fluxo automatizado|automacao)\b.*\b(rodar?|executar?|correr?|run)\b",
-        r"\b(rodar?|executar?|correr?)\b.*\b(script|fluxo)\b",
-    ]),
-    rule("network_diagnostics", 0.84, &[
-        r"\b(ping|latencia|dns|wi-?fi|rede|dispositivos conectados|velocidade da internet|diagnostico de rede)\b",
-    ]),
-    rule("system_monitoring", 0.82, &[
-        r"\b(cpu|memoria ram|memoria|disco|hardware|recursos|servicos|containers|desempenho do (pc|computador)|saude do (pc|sistema))\b",
-        r"\b(saude|estado|desempenho|uso de (cpu|memoria|disco))\b.*\b(pc|computador|notebook|maquina|servidor|sistema)\b",
-        r"\b(pc|computador|notebook|maquina|servidor)\b.*\b(saude|estado|desempenho|memoria|cpu|disco)\b",
-    ]),
+    rule(
+        "execute_command",
+        0.9,
+        &[
+            r"\b(executar?|rode|rodar?|comando)\b.*\b(shell|terminal|cmd|powershell|comando do sistema)\b",
+            r"^(exec|sudo)\s+",
+        ],
+    ),
+    rule(
+        "run_script",
+        0.86,
+        &[
+            r"\b(script|fluxo automatizado|automacao)\b.*\b(rodar?|executar?|correr?|run)\b",
+            r"\b(rodar?|executar?|correr?)\b.*\b(script|fluxo)\b",
+        ],
+    ),
+    rule(
+        "network_diagnostics",
+        0.84,
+        &[
+            r"\b(ping|latencia|dns|wi-?fi|rede|dispositivos conectados|velocidade da internet|diagnostico de rede)\b",
+        ],
+    ),
+    rule(
+        "system_monitoring",
+        0.82,
+        &[
+            r"\b(cpu|memoria ram|memoria|disco|hardware|recursos|servicos|containers|desempenho do (pc|computador)|saude do (pc|sistema))\b",
+            r"\b(saude|estado|desempenho|uso de (cpu|memoria|disco))\b.*\b(pc|computador|notebook|maquina|servidor|sistema)\b",
+            r"\b(pc|computador|notebook|maquina|servidor)\b.*\b(saude|estado|desempenho|memoria|cpu|disco)\b",
+        ],
+    ),
     // ── Conectores: servidores MCP e Calmon Studio ───────────────────────────
-    rule("mcp_call_tool", 0.92, &[
-        r"^/mcp\s+",
-        r"\b(usar?|use|chamar?|chame|executar?|execute|invocar?|invoke)\b.*\b(ferramenta|tool)\b.*\bmcp\b",
-        r"\b(ferramenta|tool)\b.*\bmcp\b.*\b(executa|execute|chama|chame|usa|use)\b",
-    ]),
-    rule("mcp_add_server", 0.92, &[
-        r"\b(adicionar?|adicione|cadastrar?|cadastre|registrar?|registre|conectar?|conecte)\b.*\bservidor\s+mcp\b",
-    ]),
-    rule("mcp_approve", 0.93, &[
-        r"\b(aprova|aprovar|autoriza|autorizar|revoga|revogar|bloqueia|bloquear|libera|liberar)\b.*\b(servidor\s+mcp|mcp)\b",
-    ]),
-    rule("mcp_list_tools", 0.9, &[
-        r"\b(ferramentas|tools|capacidades)\b.*\bmcp\b",
-        r"\bmcp\b.*\b(ferramentas|tools)\b",
-        r"^/mcp$",
-    ]),
-    rule("mcp_status", 0.9, &[
-        r"\b(status|estado|saude|conexao|conectado|diagnostico|servidores)\b.*\bmcp\b",
-        r"\bmcp\b.*\b(status|estado|conexao|servidores|funcionando|conectado)\b",
-    ]),
-    rule("studio_status", 0.9, &[
-        r"\b(status|estado|saude|conexao|conectado|funcionando)\b.*\b(calmon\s+)?studio\b",
-        r"\b(calmon\s+)?studio\b.*\b(status|estado|conexao|conectado|funcionando|comandos|modulos)\b",
-    ]),
-    rule("debug_assistant", 0.8, &[
-        r"\b(erro|stack ?trace|exception|log|logs|falha|crash|debug|traceback)\b.*\b(analisar?|analise|corrigir?|resolver?|explicar?|ver|investigar?)\b",
-        r"\b(analisar?|analise|corrigir?|resolver?|explicar?|investigar?)\b.*\b(erro|stack ?trace|exception|log|logs|falha|crash|debug|traceback)\b",
-    ]),
+    rule(
+        "mcp_call_tool",
+        0.92,
+        &[
+            r"^/mcp\s+",
+            r"\b(usar?|use|chamar?|chame|executar?|execute|invocar?|invoke)\b.*\b(ferramenta|tool)\b.*\bmcp\b",
+            r"\b(ferramenta|tool)\b.*\bmcp\b.*\b(executa|execute|chama|chame|usa|use)\b",
+        ],
+    ),
+    rule(
+        "mcp_add_server",
+        0.92,
+        &[
+            r"\b(adicionar?|adicione|cadastrar?|cadastre|registrar?|registre|conectar?|conecte)\b.*\bservidor\s+mcp\b",
+        ],
+    ),
+    rule(
+        "mcp_approve",
+        0.93,
+        &[
+            r"\b(aprova|aprovar|autoriza|autorizar|revoga|revogar|bloqueia|bloquear|libera|liberar)\b.*\b(servidor\s+mcp|mcp)\b",
+        ],
+    ),
+    rule(
+        "mcp_list_tools",
+        0.9,
+        &[
+            r"\b(ferramentas|tools|capacidades)\b.*\bmcp\b",
+            r"\bmcp\b.*\b(ferramentas|tools)\b",
+            r"^/mcp$",
+        ],
+    ),
+    rule(
+        "mcp_status",
+        0.9,
+        &[
+            r"\b(status|estado|saude|conexao|conectado|diagnostico|servidores)\b.*\bmcp\b",
+            r"\bmcp\b.*\b(status|estado|conexao|servidores|funcionando|conectado)\b",
+        ],
+    ),
+    rule(
+        "studio_status",
+        0.9,
+        &[
+            r"\b(status|estado|saude|conexao|conectado|funcionando)\b.*\b(calmon\s+)?studio\b",
+            r"\b(calmon\s+)?studio\b.*\b(status|estado|conexao|conectado|funcionando|comandos|modulos)\b",
+        ],
+    ),
+    rule(
+        "debug_assistant",
+        0.8,
+        &[
+            r"\b(erro|stack ?trace|exception|log|logs|falha|crash|debug|traceback)\b.*\b(analisar?|analise|corrigir?|resolver?|explicar?|ver|investigar?)\b",
+            r"\b(analisar?|analise|corrigir?|resolver?|explicar?|investigar?)\b.*\b(erro|stack ?trace|exception|log|logs|falha|crash|debug|traceback)\b",
+        ],
+    ),
     with_excludes(
-        rule("code_helper", 0.82, &[
-            r"\b(gerar?|gerar|escrever?|escreva|criar?|crie|refatorar?|refatore|corrigir?|corrija|implementar?|implemente|explicar?)\b.*\b(codigo|funcao|classe|componente|script|snippet|algoritmo)\b",
-            r"\b(codigo|funcao|classe|componente)\b.*\b(typescript|javascript|python|react|sql|java|c#|rust|go)\b",
-        ]),
+        rule(
+            "code_helper",
+            0.82,
+            &[
+                r"\b(gerar?|gerar|escrever?|escreva|criar?|crie|refatorar?|refatore|corrigir?|corrija|implementar?|implemente|explicar?)\b.*\b(codigo|funcao|classe|componente|script|snippet|algoritmo)\b",
+                r"\b(codigo|funcao|classe|componente)\b.*\b(typescript|javascript|python|react|sql|java|c#|rust|go)\b",
+            ],
+        ),
         r"\b(executar?|rodar?)\b.*\b(script|comando)\b",
     ),
     // ── Meta / conversação (por último) ───────────────────────────────────────
-    rule("list_capabilities", 0.92, &[
-        r"\b(o que (voce )?(pode|consegue) fazer|capacidades|lista de (comandos|funcionalidades)|o que voce faz|seus recursos)\b",
-    ]),
-    rule("help", 0.9, &[
-        r"^(ajuda|help|socorro)\b",
-        r"\b(como (usar|funciona) (voce|o assistente)|preciso de ajuda|me ajude a usar)\b",
-        r"\b(comandos disponiveis|mostrar? ajuda)\b",
-    ]),
-    rule("undo", 0.9, &[
-        r"\b(desfazer|desfaz|reverter?|reverta|undo|voltar atras|desfazer a ultima acao)\b",
-    ]),
+    rule(
+        "list_capabilities",
+        0.92,
+        &[
+            r"\b(o que (voce )?(pode|consegue) fazer|capacidades|lista de (comandos|funcionalidades)|o que voce faz|seus recursos)\b",
+        ],
+    ),
+    rule(
+        "help",
+        0.9,
+        &[
+            r"^(ajuda|help|socorro)\b",
+            r"\b(como (usar|funciona) (voce|o assistente)|preciso de ajuda|me ajude a usar)\b",
+            r"\b(comandos disponiveis|mostrar? ajuda)\b",
+        ],
+    ),
+    rule(
+        "undo",
+        0.9,
+        &[r"\b(desfazer|desfaz|reverter?|reverta|undo|voltar atras|desfazer a ultima acao)\b"],
+    ),
     with_excludes(
-        rule("cancel", 0.86, &[
-            r"^(cancelar?|cancele|cancela)\b",
-            r"\b(cancelar?|cancele)\b.*\b(execucao|operacao|acao|fluxo|comando|tarefa pendente)\b",
-        ]),
+        rule(
+            "cancel",
+            0.86,
+            &[
+                r"^(cancelar?|cancele|cancela)\b",
+                r"\b(cancelar?|cancele)\b.*\b(execucao|operacao|acao|fluxo|comando|tarefa pendente)\b",
+            ],
+        ),
         r"\b(consulta|evento|reserva|alarme|lembrete|tarefa agendada)\b",
     ),
-    rule("stop", 0.84, &[
-        r"^(para|pare|parar|stop|silencio|silencia|chega)\b",
-        r"\b(interromper?|interrompa|parar? (a )?(execucao|fala|audio|resposta))\b",
-    ]),
-    rule("farewell", 0.88, &[
-        r"^(tchau|ate mais|ate logo|adeus|falou|bye|encerrar|finalizar)\b",
-        r"^boa noite$",
-        r"\b(boa noite,? (calmon|jarvis)|pode encerrar|por hoje e so)\b",
-    ]),
-    rule("greeting", 0.86, &[
-        r"^(oi|ola|olá|bom dia|boa tarde|boa noite|e ai|eae|hey|salve|opa)\b",
-    ]),
-    rule("small_talk", 0.8, &[
-        r"\b(como (voce )?esta|tudo bem|como vai|o que (voce )?(acha|pensa)|conte (uma )?piada|fale sobre voce|quem e voce)\b",
-        r"^(obrigad[oa]|valeu|agradeco|muito obrigad[oa])\b",
-    ]),
+    rule(
+        "stop",
+        0.84,
+        &[
+            r"^(para|pare|parar|stop|silencio|silencia|chega)\b",
+            r"\b(interromper?|interrompa|parar? (a )?(execucao|fala|audio|resposta))\b",
+        ],
+    ),
+    rule(
+        "farewell",
+        0.88,
+        &[
+            r"^(tchau|ate mais|ate logo|adeus|falou|bye|encerrar|finalizar)\b",
+            r"^boa noite$",
+            r"\b(boa noite,? (calmon|jarvis)|pode encerrar|por hoje e so)\b",
+        ],
+    ),
+    rule(
+        "greeting",
+        0.86,
+        &[r"^(oi|ola|olá|bom dia|boa tarde|boa noite|e ai|eae|hey|salve|opa)\b"],
+    ),
+    rule(
+        "small_talk",
+        0.8,
+        &[
+            r"\b(como (voce )?esta|tudo bem|como vai|o que (voce )?(acha|pensa)|conte (uma )?piada|fale sobre voce|quem e voce)\b",
+            r"^(obrigad[oa]|valeu|agradeco|muito obrigad[oa])\b",
+        ],
+    ),
 ];
 
 /// Regra compilada do detector.
@@ -1668,7 +2022,10 @@ pub fn resolve_assistant_intent(prompt: &str) -> Option<DetectedIntent> {
     if regex_matches!(INTENT_PRIORITY_HARDWARE, normalized)
         && detected_is_any(detected.as_ref(), &["get_weather", "check_device_status"])
     {
-        return Some(priority_intent("system_monitoring", "hardware-over-weather"));
+        return Some(priority_intent(
+            "system_monitoring",
+            "hardware-over-weather",
+        ));
     }
 
     if regex_matches!(INTENT_PRIORITY_DEVICE, normalized)
@@ -1676,7 +2033,10 @@ pub fn resolve_assistant_intent(prompt: &str) -> Option<DetectedIntent> {
         && !regex_matches!(INTENT_PRIORITY_EXPLICIT_WEATHER, normalized)
         && detected_is_any(detected.as_ref(), &["get_weather"])
     {
-        return Some(priority_intent("check_device_status", "device-over-weather"));
+        return Some(priority_intent(
+            "check_device_status",
+            "device-over-weather",
+        ));
     }
 
     if regex_matches!(INTENT_PRIORITY_LIST_NOUNS, normalized)
@@ -1695,7 +2055,10 @@ pub fn resolve_assistant_intent(prompt: &str) -> Option<DetectedIntent> {
 
     if regex_matches!(INTENT_PRIORITY_SUMMARY_VERBS, normalized)
         && regex_matches!(INTENT_PRIORITY_MESSAGE_NOUNS, normalized)
-        && detected_is_any(detected.as_ref(), &["read_notifications", "summarize_messages"])
+        && detected_is_any(
+            detected.as_ref(),
+            &["read_notifications", "summarize_messages"],
+        )
     {
         return Some(priority_intent("summarize_messages", "summary-verb"));
     }
@@ -1708,10 +2071,8 @@ const INTENT_PRIORITY_HARDWARE: &str = r"\b(cpu|processador|gpu|placa de video|r
 const INTENT_PRIORITY_DEVICE: &str = r"\b(dispositivo|luz|lampada|ar.condicionado|ar condicionado|tomada|cortina|sensor|camera|ventilador|televisao|tv)\b";
 const INTENT_PRIORITY_DEVICE_READING: &str =
     r"\b(temperatura|status|estado|bateria|sensor|umidade)\b";
-const INTENT_PRIORITY_EXPLICIT_WEATHER: &str =
-    r"\b(clima|previsao do tempo|vai chover|vai fazer sol|como esta o tempo|tempo em|temperatura ambiente)\b";
-const INTENT_PRIORITY_LIST_NOUNS: &str =
-    r"\b(lista de compras|lista de tarefas|lista de pendencias|minha lista|na lista|da lista|a lista)\b";
+const INTENT_PRIORITY_EXPLICIT_WEATHER: &str = r"\b(clima|previsao do tempo|vai chover|vai fazer sol|como esta o tempo|tempo em|temperatura ambiente)\b";
+const INTENT_PRIORITY_LIST_NOUNS: &str = r"\b(lista de compras|lista de tarefas|lista de pendencias|minha lista|na lista|da lista|a lista)\b";
 const INTENT_PRIORITY_TASK_LIFECYCLE: &str =
     r"\b(concluir?|concluida|feita|finalizar?|prioridade|status|marcar como)\b";
 const INTENT_PRIORITY_TASK_WORD: &str = r"\btarefas?\b";
@@ -1780,12 +2141,32 @@ mod tests {
     /// Catálogo de teste na ordem típica do seed.
     fn catalog() -> Vec<TurnAgent> {
         vec![
-            agent("calmon_master", "Maestro Orquestrador", "Maestro", "@maestro"),
-            agent("software_architect", "Arquiteto de Software", "Vega", "@vega"),
-            agent("sentinel_security", "Segurança & Auditoria", "Kira", "@kira"),
+            agent(
+                "calmon_master",
+                "Maestro Orquestrador",
+                "Maestro",
+                "@maestro",
+            ),
+            agent(
+                "software_architect",
+                "Arquiteto de Software",
+                "Vega",
+                "@vega",
+            ),
+            agent(
+                "sentinel_security",
+                "Segurança & Auditoria",
+                "Kira",
+                "@kira",
+            ),
             agent("ux_ui_designer", "Designer UX/UI", "Lia", "@lia"),
             agent("research_analyst", "Pesquisa & Análise", "Atlas", "@atlas"),
-            agent("presentation_creator", "Slides & Apresentações", "Dante", "@dante"),
+            agent(
+                "presentation_creator",
+                "Slides & Apresentações",
+                "Dante",
+                "@dante",
+            ),
             agent("english_tutor", "Professora de Inglês", "Clara", "@clara"),
         ]
     }
@@ -1989,7 +2370,11 @@ mod tests {
         assert_eq!(sequential.mode, OrchestrationMode::Sequential);
         assert_eq!(
             ref_roles(&sequential.invoked_agents),
-            vec!["software_architect", "sentinel_security", "presentation_creator"]
+            vec![
+                "software_architect",
+                "sentinel_security",
+                "presentation_creator"
+            ]
         );
         assert_eq!(
             sequential.summary,
@@ -1999,20 +2384,14 @@ mod tests {
             sequential.steps[0],
             "Encadeamento sequencial coordenado por Calmon IA: Vega, Kira, Dante"
         );
-        assert_eq!(
-            sequential.steps[1],
-            "Etapa 1: Vega (Arquiteto de Software)"
-        );
+        assert_eq!(sequential.steps[1], "Etapa 1: Vega (Arquiteto de Software)");
 
         let parallel = plan(
             "@vega @kira façam em paralelo",
             &PlanMultiAgentOptions::default(),
         );
         assert_eq!(parallel.mode, OrchestrationMode::Parallel);
-        assert_eq!(
-            parallel.summary,
-            "Multi-Orquestração Paralela (Vega, Kira)"
-        );
+        assert_eq!(parallel.summary, "Multi-Orquestração Paralela (Vega, Kira)");
         assert!(parallel.steps[0].starts_with("Execução paralela acionada por Calmon IA"));
     }
 
@@ -2072,7 +2451,10 @@ mod tests {
         assert!(detect_invoked_agents("@maestro, tudo bem?", &catalog).is_empty());
         // Intenção natural.
         assert_eq!(
-            ref_roles(&detect_invoked_agents("preciso de ajuda com phishing", &catalog)),
+            ref_roles(&detect_invoked_agents(
+                "preciso de ajuda com phishing",
+                &catalog
+            )),
             vec!["sentinel_security"]
         );
         assert_eq!(
@@ -2080,7 +2462,10 @@ mod tests {
             vec!["english_tutor"]
         );
         assert_eq!(
-            ref_roles(&detect_invoked_agents("faça uma pesquisa profunda", &catalog)),
+            ref_roles(&detect_invoked_agents(
+                "faça uma pesquisa profunda",
+                &catalog
+            )),
             vec!["research_analyst"]
         );
         // O `find` de slides escolhe o primeiro do catálogo que casa.
@@ -2152,7 +2537,11 @@ mod tests {
             select_secondary_agents(&plan, "software_architect", DEFAULT_SECONDARY_AGENT_LIMIT);
         assert_eq!(
             ref_roles(&secondary),
-            vec!["sentinel_security", "research_analyst", "presentation_creator"]
+            vec![
+                "sentinel_security",
+                "research_analyst",
+                "presentation_creator"
+            ]
         );
 
         let limited = select_secondary_agents(&plan, "sentinel_security", 1);

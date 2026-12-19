@@ -40,8 +40,8 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::knowledge::{fold_diacritics, js_number};
-use crate::write_support::ImmediateTx;
 use crate::workflows::js_string;
+use crate::write_support::ImmediateTx;
 use crate::StorageError;
 
 /// Playbooks enriquecidos do Maestro (`ENRICHED_AGENT_PLAYBOOKS`), gerados de
@@ -62,21 +62,14 @@ pub fn maestro_playbooks() -> Value {
 pub fn is_js_whitespace(character: char) -> bool {
     matches!(
         character,
-        ' '
-            | '\t'
-            | '\n'
-            | '\u{0b}'
-            | '\u{0c}'
-            | '\r'
-            | '\u{00a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
+        ' ' | '\t' | '\n' | '\u{0b}' | '\u{0c}' | '\r' | '\u{00a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
     )
 }
 
@@ -103,13 +96,88 @@ pub fn normalize_cache_text(text: &str) -> String {
 
 /// Stopwords do cache semântico (já após a dobra de acentos).
 pub const SEMANTIC_CACHE_STOPWORDS: &[&str] = &[
-    "a", "o", "as", "os", "um", "uma", "uns", "umas", "de", "do", "da", "dos", "das", "em", "no",
-    "na", "nos", "nas", "por", "para", "com", "sem", "sobre", "entre", "e", "ou", "mas", "que",
-    "qual", "quais", "como", "quando", "onde", "porque", "se", "ja", "nao", "sim", "mais", "menos",
-    "muito", "pouco", "isso", "isto", "aquilo", "este", "esta", "esse", "essa", "aquele", "aquela",
-    "eu", "voce", "ele", "ela", "nos", "vos", "eles", "elas", "me", "te", "lhe", "meu", "minha",
-    "seu", "sua", "nosso", "nossa", "frase", "frases", "explique", "explicar", "explica",
-    "responda", "responder", "diga", "dizer", "apenas", "favor", "gentileza", "resuma", "resumir",
+    "a",
+    "o",
+    "as",
+    "os",
+    "um",
+    "uma",
+    "uns",
+    "umas",
+    "de",
+    "do",
+    "da",
+    "dos",
+    "das",
+    "em",
+    "no",
+    "na",
+    "nos",
+    "nas",
+    "por",
+    "para",
+    "com",
+    "sem",
+    "sobre",
+    "entre",
+    "e",
+    "ou",
+    "mas",
+    "que",
+    "qual",
+    "quais",
+    "como",
+    "quando",
+    "onde",
+    "porque",
+    "se",
+    "ja",
+    "nao",
+    "sim",
+    "mais",
+    "menos",
+    "muito",
+    "pouco",
+    "isso",
+    "isto",
+    "aquilo",
+    "este",
+    "esta",
+    "esse",
+    "essa",
+    "aquele",
+    "aquela",
+    "eu",
+    "voce",
+    "ele",
+    "ela",
+    "nos",
+    "vos",
+    "eles",
+    "elas",
+    "me",
+    "te",
+    "lhe",
+    "meu",
+    "minha",
+    "seu",
+    "sua",
+    "nosso",
+    "nossa",
+    "frase",
+    "frases",
+    "explique",
+    "explicar",
+    "explica",
+    "responda",
+    "responder",
+    "diga",
+    "dizer",
+    "apenas",
+    "favor",
+    "gentileza",
+    "resuma",
+    "resumir",
     "resumo",
 ];
 
@@ -153,7 +221,9 @@ impl TrigramVec {
     }
 
     fn get(&self, trigram: &str) -> Option<f64> {
-        self.index.get(trigram).map(|position| self.entries[*position].1)
+        self.index
+            .get(trigram)
+            .map(|position| self.entries[*position].1)
     }
 
     fn is_empty(&self) -> bool {
@@ -232,7 +302,10 @@ pub fn js_to_fixed(value: f64, digits: usize) -> String {
             }
         }
     }
-    let mut text: String = digits_vec.iter().map(|digit| char::from(b'0' + digit)).collect();
+    let mut text: String = digits_vec
+        .iter()
+        .map(|digit| char::from(b'0' + digit))
+        .collect();
     if digits > 0 {
         if text.len() <= digits {
             text = format!("{}{}", "0".repeat(digits + 1 - text.len()), text);
@@ -363,11 +436,7 @@ pub struct CacheRow {
 }
 
 /// Núcleo puro de `querySemanticCache` (limiar padrão 0.42).
-pub fn match_semantic_cache(
-    rows: &[CacheRow],
-    question: &str,
-    threshold: f64,
-) -> Option<CacheHit> {
+pub fn match_semantic_cache(rows: &[CacheRow], question: &str, threshold: f64) -> Option<CacheHit> {
     if rows.is_empty() {
         return None;
     }
@@ -403,13 +472,17 @@ pub fn match_semantic_cache(
             continue;
         }
 
-        let trigram_similarity = cosine(&question_vec, &TrigramVec::from_text(&row_content.join(" ")));
-        let token_similarity =
-            overlap as f64 / question_set.len().max(row_set.len()) as f64;
+        let trigram_similarity = cosine(
+            &question_vec,
+            &TrigramVec::from_text(&row_content.join(" ")),
+        );
+        let token_similarity = overlap as f64 / question_set.len().max(row_set.len()) as f64;
         let similarity = trigram_similarity.max((trigram_similarity + token_similarity) / 2.0);
 
         if similarity >= threshold && best.as_ref().is_none_or(|hit| similarity > hit.similarity) {
-            let rounded = js_to_fixed(similarity, 4).parse::<f64>().unwrap_or(similarity);
+            let rounded = js_to_fixed(similarity, 4)
+                .parse::<f64>()
+                .unwrap_or(similarity);
             best = Some(CacheHit {
                 answer: row.answer.clone(),
                 source_label: row.source_label.clone(),
@@ -496,11 +569,11 @@ impl MaestroRepository {
     }
 
     fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     // ---------------------------------------------------------------- leitura
@@ -598,11 +671,9 @@ impl MaestroRepository {
         let payload_sha256 = hex(&Sha256::digest(payload_json.as_bytes()));
         let tx = ImmediateTx::begin(&self.conn)?;
         let now = self.now_iso()?;
-        let random: String = self.conn.query_row(
-            "SELECT lower(hex(randomblob(8)))",
-            [],
-            |row| row.get(0),
-        )?;
+        let random: String =
+            self.conn
+                .query_row("SELECT lower(hex(randomblob(8)))", [], |row| row.get(0))?;
         // Mesma forma de `crypto.randomUUID().slice(0, 12)`: 8 hex + '-' + 3 hex.
         let id = format!("oq_{}-{}", &random[..8], &random[8..11]);
         self.conn.execute(
@@ -655,14 +726,23 @@ fn queue_item(
     let mut out = Map::new();
     out.insert("id".to_owned(), Value::String(id.to_owned()));
     out.insert("user_id".to_owned(), Value::String(user_id.to_owned()));
-    out.insert("entity_type".to_owned(), Value::String(entity_type.to_owned()));
-    out.insert("payload_json".to_owned(), Value::String(payload_json.to_owned()));
+    out.insert(
+        "entity_type".to_owned(),
+        Value::String(entity_type.to_owned()),
+    );
+    out.insert(
+        "payload_json".to_owned(),
+        Value::String(payload_json.to_owned()),
+    );
     out.insert(
         "payload_sha256".to_owned(),
         Value::String(payload_sha256.to_owned()),
     );
     out.insert("status".to_owned(), Value::String(status.to_owned()));
-    out.insert("created_at".to_owned(), Value::String(created_at.to_owned()));
+    out.insert(
+        "created_at".to_owned(),
+        Value::String(created_at.to_owned()),
+    );
     out.insert(
         "synced_at".to_owned(),
         synced_at.map_or(Value::Null, |value| Value::String(value.to_owned())),
@@ -711,7 +791,10 @@ mod tests {
 
     #[test]
     fn normalizacao_e_tokens_espelham_o_js() {
-        assert_eq!(normalize_cache_text("  Qual é a SELIC?\tHoje "), "qual e a selic? hoje");
+        assert_eq!(
+            normalize_cache_text("  Qual é a SELIC?\tHoje "),
+            "qual e a selic? hoje"
+        );
         assert_eq!(normalize_cache_text("JÁ NÃO"), "ja nao");
         assert_eq!(
             content_tokens("Em uma frase, o que é a taxa Selic?"),
@@ -792,7 +875,9 @@ mod tests {
             .unwrap();
         let total: i64 = repo
             .connection()
-            .query_row("SELECT COUNT(*) FROM offline_semantic_cache", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM offline_semantic_cache", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(total, 1);
     }
@@ -804,7 +889,10 @@ mod tests {
             .enqueue_offline_action("ana", "nota", &json!({"titulo":"rascunho","n":2}))
             .unwrap();
         assert!(item["id"].as_str().unwrap().starts_with("oq_"));
-        assert_eq!(item["payload_json"], json!("{\"titulo\":\"rascunho\",\"n\":2}"));
+        assert_eq!(
+            item["payload_json"],
+            json!("{\"titulo\":\"rascunho\",\"n\":2}")
+        );
         assert_eq!(item["status"], json!("pending"));
         assert_eq!(item["synced_at"], json!(null));
 
@@ -812,7 +900,10 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0]["id"], item["id"]);
 
-        let ids = vec![item["id"].as_str().unwrap().to_owned(), "oq_inexistente".to_owned()];
+        let ids = vec![
+            item["id"].as_str().unwrap().to_owned(),
+            "oq_inexistente".to_owned(),
+        ];
         assert_eq!(repo.mark_synced("ana", &ids).unwrap(), 1);
         assert!(repo.list_pending_sync("ana", 100, 0).unwrap().is_empty());
         // Como o Node, o UPDATE casa a linha mesmo já sincronizada (changes=1).
@@ -849,11 +940,26 @@ mod tests {
             "total",
         );
         assert_eq!(dashboard["rowCount"], json!(3));
-        assert_eq!(dashboard["kpis"][0], json!({"label":"Total","value":"12.50"}));
-        assert_eq!(dashboard["kpis"][1], json!({"label":"Média","value":"4.17"}));
-        assert_eq!(dashboard["kpis"][2], json!({"label":"Máximo","value":"10.00"}));
-        assert_eq!(dashboard["kpis"][3], json!({"label":"Registros","value":"3"}));
-        assert_eq!(dashboard["chartSeries"][1], json!({"label":"B","value":2.5}));
+        assert_eq!(
+            dashboard["kpis"][0],
+            json!({"label":"Total","value":"12.50"})
+        );
+        assert_eq!(
+            dashboard["kpis"][1],
+            json!({"label":"Média","value":"4.17"})
+        );
+        assert_eq!(
+            dashboard["kpis"][2],
+            json!({"label":"Máximo","value":"10.00"})
+        );
+        assert_eq!(
+            dashboard["kpis"][3],
+            json!({"label":"Registros","value":"3"})
+        );
+        assert_eq!(
+            dashboard["chartSeries"][1],
+            json!({"label":"B","value":2.5})
+        );
         assert_eq!(dashboard["chartSeries"][2], json!({"label":"C","value":0}));
 
         let empty = build_excel_gen_ui_dashboard("Vazio", &[], "label", "value");

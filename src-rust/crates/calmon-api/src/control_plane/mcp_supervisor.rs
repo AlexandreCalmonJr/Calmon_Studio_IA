@@ -540,7 +540,11 @@ fn parse_http_url(raw: &str) -> Option<McpHttpUrl> {
     let port = if port_text.is_empty() {
         default_port
     } else {
-        if !port_text.chars().all(|character| character.is_ascii_digit()) || port_text.len() > 5 {
+        if !port_text
+            .chars()
+            .all(|character| character.is_ascii_digit())
+            || port_text.len() > 5
+        {
             return None;
         }
         let parsed: u32 = port_text.parse().ok()?;
@@ -844,7 +848,11 @@ async fn call_http_mcp_json_rpc(
     let next_session = header_value(&raw.headers, "mcp-session-id")
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .or_else(|| session_id.filter(|value| !value.is_empty()).map(str::to_owned));
+        .or_else(|| {
+            session_id
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        });
     let raw_text = String::from_utf8_lossy(&raw.body).into_owned();
     if !(200..=299).contains(&raw.status) {
         return Err(format!(
@@ -854,9 +862,8 @@ async fn call_http_mcp_json_rpc(
         ));
     }
     let content_type = header_value(&raw.headers, "content-type").unwrap_or_default();
-    let parsed = parse_sse_or_json_rpc_payload(&raw_text, content_type).ok_or_else(|| {
-        "Resposta MCP inválida (JSON-RPC 2.0 não reconhecido).".to_owned()
-    })?;
+    let parsed = parse_sse_or_json_rpc_payload(&raw_text, content_type)
+        .ok_or_else(|| "Resposta MCP inválida (JSON-RPC 2.0 não reconhecido).".to_owned())?;
     if let Some(error) = parsed.get("error").filter(|error| js_truthy(error)) {
         return Err(format!(
             "MCP JSON-RPC erro {}: {}",
@@ -929,9 +936,7 @@ async fn http_post_json(
 }
 
 /// Lê status, headers e corpo (content-length/chunked/até EOF).
-async fn read_http_response(
-    stream: &mut tokio::net::TcpStream,
-) -> Result<HttpRawResponse, String> {
+async fn read_http_response(stream: &mut tokio::net::TcpStream) -> Result<HttpRawResponse, String> {
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 4096];
     let header_end = loop {
@@ -994,8 +999,8 @@ fn decode_http_body(headers: &[(String, String)], body: Vec<u8>) -> Vec<u8> {
     if transfer.contains("chunked") {
         return decode_chunked(&body).unwrap_or(body);
     }
-    if let Some(length) = header_value(headers, "content-length")
-        .and_then(|value| value.trim().parse::<usize>().ok())
+    if let Some(length) =
+        header_value(headers, "content-length").and_then(|value| value.trim().parse::<usize>().ok())
     {
         return body[..body.len().min(length)].to_vec();
     }
@@ -1091,9 +1096,7 @@ async fn call_stdio_mcp_json_rpc(
             let mut reader = BufReader::new(stderr);
             let mut line = String::new();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
-                let mut guard = excerpt
-                    .lock()
-                    .unwrap_or_else(|poison| poison.into_inner());
+                let mut guard = excerpt.lock().unwrap_or_else(|poison| poison.into_inner());
                 if calmon_storage::js_len(&guard) < 400 {
                     guard.push_str(&line);
                 }
@@ -1198,13 +1201,7 @@ fn map_raw_mcp_tools(raw_tools: Option<&Value>) -> Vec<McpToolDescriptor> {
     };
     items
         .iter()
-        .filter(|item| {
-            item.is_object()
-                && item
-                    .get("name")
-                    .map(Value::is_string)
-                    .unwrap_or(false)
-        })
+        .filter(|item| item.is_object() && item.get("name").map(Value::is_string).unwrap_or(false))
         .take(100)
         .map(|tool| {
             let name = js_slice(tool.get("name").and_then(Value::as_str).unwrap_or(""), 120);
@@ -1293,7 +1290,11 @@ impl<S: McpSupervisorStore> McpRuntimeSupervisor<S> {
             })
     }
 
-    fn current_state(&self, server: &McpServerModel, fallback: &RuntimeSnapshot) -> RuntimeSnapshot {
+    fn current_state(
+        &self,
+        server: &McpServerModel,
+        fallback: &RuntimeSnapshot,
+    ) -> RuntimeSnapshot {
         self.runtime_state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -1364,8 +1365,7 @@ impl<S: McpSupervisorStore> McpRuntimeSupervisor<S> {
         }
 
         if server.transport == McpTransport::Http {
-            let allow_local =
-                options.allow_local_http == Some(true) || allow_local_http_from_env();
+            let allow_local = options.allow_local_http == Some(true) || allow_local_http_from_env();
             let url = match validate_mcp_http_endpoint(&server.endpoint, allow_local) {
                 HttpEndpointValidation::Allowed { url } => url,
                 HttpEndpointValidation::Blocked { reason } => {
@@ -1391,7 +1391,8 @@ impl<S: McpSupervisorStore> McpRuntimeSupervisor<S> {
             // Alguns endpoints HTTP stateless aceitam tools/list direto sem
             // initialize prévio.
             if let Ok(init) =
-                call_http_mcp_json_rpc(&url, "initialize", &initialize_params(), timeout, None).await
+                call_http_mcp_json_rpc(&url, "initialize", &initialize_params(), timeout, None)
+                    .await
             {
                 session_id = init.session_id;
             }
@@ -1431,28 +1432,26 @@ impl<S: McpSupervisorStore> McpRuntimeSupervisor<S> {
                 }
             }
         } else {
-            let (command, command_args) = match validate_mcp_stdio_command(
-                &server.endpoint,
-                &McpStdioEnv::from_env(),
-            ) {
-                StdioCommandValidation::Allowed { command, args } => (command, args),
-                StdioCommandValidation::Blocked { reason } => {
-                    self.set_state(
-                        &server.id,
-                        RuntimeSnapshot {
-                            restart_count: previous.restart_count,
-                            backoff_ms: 0,
-                            last_heartbeat_at: Some(now),
-                            last_error: Some(reason.clone()),
-                        },
-                    );
-                    return DiscoveryOutcome {
-                        status: DiscoveryStatus::Blocked,
-                        tools: server.tools.clone(),
-                        detail: reason,
-                    };
-                }
-            };
+            let (command, command_args) =
+                match validate_mcp_stdio_command(&server.endpoint, &McpStdioEnv::from_env()) {
+                    StdioCommandValidation::Allowed { command, args } => (command, args),
+                    StdioCommandValidation::Blocked { reason } => {
+                        self.set_state(
+                            &server.id,
+                            RuntimeSnapshot {
+                                restart_count: previous.restart_count,
+                                backoff_ms: 0,
+                                last_heartbeat_at: Some(now),
+                                last_error: Some(reason.clone()),
+                            },
+                        );
+                        return DiscoveryOutcome {
+                            status: DiscoveryStatus::Blocked,
+                            tools: server.tools.clone(),
+                            detail: reason,
+                        };
+                    }
+                };
 
             match call_stdio_mcp_json_rpc(
                 &command,
@@ -1516,8 +1515,7 @@ impl<S: McpSupervisorStore> McpRuntimeSupervisor<S> {
         let call_params = json!({ "name": &clean_tool, "arguments": arguments });
 
         let result = if server.transport == McpTransport::Http {
-            let allow_local =
-                options.allow_local_http == Some(true) || allow_local_http_from_env();
+            let allow_local = options.allow_local_http == Some(true) || allow_local_http_from_env();
             match validate_mcp_http_endpoint(&server.endpoint, allow_local) {
                 HttpEndpointValidation::Blocked { reason } => return Err(reason),
                 HttpEndpointValidation::Allowed { url } => {
@@ -1645,10 +1643,9 @@ impl<S: McpSupervisorStore> McpRuntimeSupervisor<S> {
                 };
             }
 
-            if let StdioCommandValidation::Blocked { reason } = validate_mcp_stdio_command(
-                &server.endpoint,
-                &McpStdioEnv::from_env(),
-            ) {
+            if let StdioCommandValidation::Blocked { reason } =
+                validate_mcp_stdio_command(&server.endpoint, &McpStdioEnv::from_env())
+            {
                 self.set_state(
                     &server.id,
                     RuntimeSnapshot {
@@ -1802,10 +1799,7 @@ impl<S: McpSupervisorStore> McpRuntimeSupervisor<S> {
                         .as_ref()
                         .map(|state| state.restart_count)
                         .unwrap_or(0),
-                    backoff_ms: previous
-                        .as_ref()
-                        .map(|state| state.backoff_ms)
-                        .unwrap_or(0),
+                    backoff_ms: previous.as_ref().map(|state| state.backoff_ms).unwrap_or(0),
                     tools_count: server.tools.len(),
                     last_heartbeat_at: previous
                         .as_ref()
@@ -1877,8 +1871,11 @@ mod tests {
                 }
             );
             assert_eq!(
-                validate_mcp_http_endpoint("http://metadata.google.internal/computeMetadata", false)
-                    .reason(),
+                validate_mcp_http_endpoint(
+                    "http://metadata.google.internal/computeMetadata",
+                    false
+                )
+                .reason(),
                 Some(reason)
             );
         };
@@ -1972,10 +1969,8 @@ mod tests {
         assert_eq!(allowed.args(), ["mcp-server.mjs"]);
 
         // npx só em desenvolvimento e com pacote da allowlist.
-        let allowed = validate_mcp_stdio_command(
-            "npx -y @modelcontextprotocol/server-memory",
-            &dev,
-        );
+        let allowed =
+            validate_mcp_stdio_command("npx -y @modelcontextprotocol/server-memory", &dev);
         assert_eq!(allowed.command(), Some("npx"));
         assert_eq!(
             validate_mcp_stdio_command("npx -y @modelcontextprotocol/server-memory", &prod)
@@ -2209,11 +2204,19 @@ mod tests {
             )
             .await;
         assert_eq!(discovery.status, DiscoveryStatus::Online);
-        assert_eq!(discovery.detail, "1 ferramenta(s) descobertas via MCP JSON-RPC 2.0 (HTTP).");
+        assert_eq!(
+            discovery.detail,
+            "1 ferramenta(s) descobertas via MCP JSON-RPC 2.0 (HTTP)."
+        );
         assert_eq!(discovery.tools.len(), 1);
         assert_eq!(discovery.tools[0].name, "weather.lookup");
-        assert_eq!(discovery.tools[0].description, "Consulta clima remoto via HTTP MCP");
-        assert!(discovery.tools[0].input_hint.contains("\"type\":\"object\""));
+        assert_eq!(
+            discovery.tools[0].description,
+            "Consulta clima remoto via HTTP MCP"
+        );
+        assert!(discovery.tools[0]
+            .input_hint
+            .contains("\"type\":\"object\""));
 
         let updates = supervisor.store().updates();
         assert_eq!(updates.len(), 1);
@@ -2258,14 +2261,21 @@ mod tests {
             )
             .await;
         assert_eq!(second.status, DiscoveryStatus::Standby);
-        let statuses = supervisor.list_supervised_status(false).await.expect("status");
+        let statuses = supervisor
+            .list_supervised_status(false)
+            .await
+            .expect("status");
         let m2 = statuses
             .iter()
             .find(|entry| entry.server_id == "m2")
             .expect("m2");
         assert_eq!(m2.restart_count, 2);
         assert_eq!(m2.backoff_ms, 4_000);
-        assert!(m2.last_error.as_deref().unwrap().starts_with("Servidor MCP HTTP respondeu 500:"));
+        assert!(m2
+            .last_error
+            .as_deref()
+            .unwrap()
+            .starts_with("Servidor MCP HTTP respondeu 500:"));
 
         // Resposta SSE também é aceita.
         let sse = server("m3", McpTransport::Http, &format!("{base}/sse"));
@@ -2378,7 +2388,10 @@ rl.on('line', (line) => {
             "{}",
             discovery.detail
         );
-        assert_eq!(discovery.detail, "1 ferramenta(s) descobertas via MCP JSON-RPC 2.0 (stdio).");
+        assert_eq!(
+            discovery.detail,
+            "1 ferramenta(s) descobertas via MCP JSON-RPC 2.0 (stdio)."
+        );
         assert_eq!(discovery.tools[0].name, "math.double");
 
         let invoked = supervisor
@@ -2516,10 +2529,7 @@ rl.on('line', (line) => {
         );
 
         // Workspace ausente deixa o servidor nativo em backoff.
-        let missing = FakeStore::new(
-            workspaces.join("nao_existe"),
-            vec![builtin.clone()],
-        );
+        let missing = FakeStore::new(workspaces.join("nao_existe"), vec![builtin.clone()]);
         let supervisor = make_supervisor(missing);
         let entry = supervisor.probe_server(&builtin).await;
         assert_eq!(entry.runtime_state, RuntimeState::Backoff);
@@ -2533,7 +2543,10 @@ rl.on('line', (line) => {
         // Status sem probes: nativo aprovado aparece online mesmo em backoff
         // (o Node só olha `status === 'online' || is_builtin`), mas o erro do
         // runtime continua exposto.
-        let statuses = supervisor.list_supervised_status(false).await.expect("status");
+        let statuses = supervisor
+            .list_supervised_status(false)
+            .await
+            .expect("status");
         assert_eq!(statuses.len(), 1);
         assert_eq!(statuses[0].runtime_state, RuntimeState::Online);
         assert_eq!(
@@ -2553,12 +2566,12 @@ rl.on('line', (line) => {
         pending.is_approved = false;
         let standby = server("espera", McpTransport::Http, "https://mcp.example.com/2");
 
-        let store = FakeStore::new(
-            workspaces.clone(),
-            vec![builtin, online, pending, standby],
-        );
+        let store = FakeStore::new(workspaces.clone(), vec![builtin, online, pending, standby]);
         let supervisor = make_supervisor(store);
-        let statuses = supervisor.list_supervised_status(false).await.expect("status");
+        let statuses = supervisor
+            .list_supervised_status(false)
+            .await
+            .expect("status");
         let by_id = |id: &str| {
             statuses
                 .iter()

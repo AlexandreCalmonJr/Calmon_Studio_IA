@@ -12,9 +12,7 @@
 
 use std::path::PathBuf;
 
-use calmon_storage::{
-    build_packs_response_payload, official_pack_ids, PacksRepository,
-};
+use calmon_storage::{build_packs_response_payload, official_pack_ids, PacksRepository};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -86,9 +84,7 @@ fn run(repo: &PacksRepository, op: &Op) -> Result<Value, calmon_storage::PackErr
             actor,
             now,
         } => Ok(Value::Bool(repo.delete_custom_pack(actor, pack_id, now)?)),
-        Op::BuildPayload { owner, now } => {
-            Ok(build_packs_response_payload(repo, owner, now)?)
-        }
+        Op::BuildPayload { owner, now } => Ok(build_packs_response_payload(repo, owner, now)?),
         Op::QuickCheck => {
             let value: String = repo
                 .connection()
@@ -101,9 +97,15 @@ fn run(repo: &PacksRepository, op: &Op) -> Result<Value, calmon_storage::PackErr
                 .connection()
                 .prepare("PRAGMA foreign_key_check")
                 .map_err(calmon_storage::StorageError::Rusqlite)?;
-            let mut rows = stmt.query([]).map_err(calmon_storage::StorageError::Rusqlite)?;
+            let mut rows = stmt
+                .query([])
+                .map_err(calmon_storage::StorageError::Rusqlite)?;
             let mut total = 0_usize;
-            while rows.next().map_err(calmon_storage::StorageError::Rusqlite)?.is_some() {
+            while rows
+                .next()
+                .map_err(calmon_storage::StorageError::Rusqlite)?
+                .is_some()
+            {
                 total += 1;
             }
             Ok(json!(total))
@@ -146,6 +148,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    std::fs::write(out_file, serde_json::to_string_pretty(&json!({ "results": results }))?)?;
+    std::fs::write(
+        out_file,
+        serde_json::to_string_pretty(&json!({ "results": results }))?,
+    )?;
     Ok(())
 }

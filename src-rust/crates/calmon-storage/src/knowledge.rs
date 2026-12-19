@@ -119,20 +119,20 @@ impl KnowledgeRepository {
 
     /// Timestamp ISO-8601 com milissegundos (mesmo formato de `nowIso()`).
     pub fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Hex aleatório do próprio SQLite, como `crypto.randomBytes(n)`.
     pub fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT lower(hex(randomblob(?1)))",
-            [bytes],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
+                row.get(0)
+            })?)
     }
 
     // ---------------------------------------------------------------- leitura
@@ -162,9 +162,9 @@ impl KnowledgeRepository {
     /// Flags de segurança persistidas (`{}` quando ausente).
     pub fn load_security_flags(&self) -> Result<Value, StorageError> {
         match self.load_namespace_raw(SECURITY_FLAGS_NAMESPACE)? {
-            Some(raw) if !raw.is_empty() => Ok(
-                serde_json::from_str(&raw).unwrap_or_else(|_| Value::Object(Map::new()))
-            ),
+            Some(raw) if !raw.is_empty() => {
+                Ok(serde_json::from_str(&raw).unwrap_or_else(|_| Value::Object(Map::new())))
+            }
             _ => Ok(Value::Object(Map::new())),
         }
     }
@@ -240,7 +240,10 @@ impl KnowledgeRepository {
         map.insert("name".to_owned(), Value::String(js_slice(name.trim(), 140)));
         map.insert(
             "category".to_owned(),
-            Value::String(js_slice(body_string_or(body, "category", "anotacoes").trim(), 60)),
+            Value::String(js_slice(
+                body_string_or(body, "category", "anotacoes").trim(),
+                60,
+            )),
         );
         map.insert(
             "chunks".to_owned(),
@@ -383,12 +386,7 @@ impl KnowledgeRepository {
 
     /// `DELETE /brain/memories/:id`: só o dono pode apagar, mas o filtro
     /// subsequente remove TODAS as memórias com o mesmo id (como o Node).
-    pub fn delete_memory(
-        &self,
-        id: &str,
-        actor: &str,
-        now: &str,
-    ) -> Result<bool, StorageError> {
+    pub fn delete_memory(&self, id: &str, actor: &str, now: &str) -> Result<bool, StorageError> {
         let tx = ImmediateTx::begin(&self.conn)?;
         let memories = self.load_brain_memories()?;
         let owned = memories.iter().any(|memory| {
@@ -443,8 +441,14 @@ impl KnowledgeRepository {
         map.insert("title".to_owned(), Value::String(title));
         map.insert("content".to_owned(), Value::String(content));
         map.insert("layer".to_owned(), Value::String(layer));
-        map.insert("owner_user_id".to_owned(), Value::String(owner.username.to_owned()));
-        map.insert("owner_name".to_owned(), Value::String(owner.display_name.to_owned()));
+        map.insert(
+            "owner_user_id".to_owned(),
+            Value::String(owner.username.to_owned()),
+        );
+        map.insert(
+            "owner_name".to_owned(),
+            Value::String(owner.display_name.to_owned()),
+        );
         map.insert("agent_role".to_owned(), optional_string(body, "agent_role"));
         map.insert("agent_name".to_owned(), optional_string(body, "agent_name"));
         map.insert(
@@ -463,7 +467,10 @@ impl KnowledgeRepository {
             )),
         );
         map.insert("source_url".to_owned(), optional_string(body, "source_url"));
-        map.insert("tags".to_owned(), Value::Array(tags.into_iter().map(Value::String).collect()));
+        map.insert(
+            "tags".to_owned(),
+            Value::Array(tags.into_iter().map(Value::String).collect()),
+        );
         map.insert(
             "pinned".to_owned(),
             Value::Bool(body.get("pinned").map(js_truthy).unwrap_or(false)),
@@ -489,8 +496,14 @@ impl KnowledgeRepository {
     ) -> Value {
         let prompt = body_string(body, "prompt").trim().to_owned();
         let answer = body_string(body, "answer").trim().to_owned();
-        let agent_role = body.get("agent_role").filter(|value| js_truthy(value)).map(js_string);
-        let agent_name = body.get("agent_name").filter(|value| js_truthy(value)).map(js_string);
+        let agent_role = body
+            .get("agent_role")
+            .filter(|value| js_truthy(value))
+            .map(js_string);
+        let agent_name = body
+            .get("agent_name")
+            .filter(|value| js_truthy(value))
+            .map(js_string);
         let sources = match body.get("sources") {
             Some(Value::Array(items)) => Some(items.clone()),
             _ => None,
@@ -538,8 +551,8 @@ pub struct DistillInput {
 
 const STOPWORDS: &[&str] = &[
     "a", "o", "e", "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "um", "uma",
-    "para", "por", "com", "sem", "que", "se", "como", "mais", "muito", "the", "and", "for",
-    "with", "from", "that", "this", "are", "was", "were",
+    "para", "por", "com", "sem", "que", "se", "como", "mais", "muito", "the", "and", "for", "with",
+    "from", "that", "this", "are", "was", "were",
 ];
 
 /// `tokenizeSemanticText` do `secondBrain.ts`.
@@ -721,9 +734,7 @@ pub fn search_brain_memories(
                 return false;
             }
             if let Some(role) = options.agent_role.as_deref() {
-                if role != "all"
-                    && memory.get("agent_role").and_then(Value::as_str) != Some(role)
-                {
+                if role != "all" && memory.get("agent_role").and_then(Value::as_str) != Some(role) {
                     return false;
                 }
             }
@@ -784,7 +795,11 @@ pub fn search_brain_memories(
         };
         let cosine = cosine_similarity(&query_vector, &memory_vector);
         let full_lower = full_text.to_lowercase();
-        let exact_match = if full_lower.contains(&query_lower) { 0.32 } else { 0.0 };
+        let exact_match = if full_lower.contains(&query_lower) {
+            0.32
+        } else {
+            0.0
+        };
         let token_hits = query_tokens
             .iter()
             .filter(|token| full_lower.contains(token.as_str()))
@@ -806,9 +821,7 @@ pub fn search_brain_memories(
     }
 
     scored.sort_by(|(_, left), (_, right)| {
-        right
-            .partial_cmp(left)
-            .unwrap_or(std::cmp::Ordering::Equal)
+        right.partial_cmp(left).unwrap_or(std::cmp::Ordering::Equal)
     });
     scored
         .into_iter()
@@ -835,7 +848,10 @@ pub fn distill_conversation_to_memory(input: DistillInput) -> Map<String, Value>
         clean_prompt.clone()
     };
     let title = if title_base.is_empty() {
-        format!("Descoberta de {}", input.agent_name.as_deref().unwrap_or("Assistente"))
+        format!(
+            "Descoberta de {}",
+            input.agent_name.as_deref().unwrap_or("Assistente")
+        )
     } else {
         title_base
     };
@@ -845,8 +861,15 @@ pub fn distill_conversation_to_memory(input: DistillInput) -> Map<String, Value>
     } else {
         clean_answer
     };
-    let has_web = input.sources.as_ref().is_some_and(|items| !items.is_empty());
-    let source_kind = if has_web { "web_search" } else { "chat_research" };
+    let has_web = input
+        .sources
+        .as_ref()
+        .is_some_and(|items| !items.is_empty());
+    let source_kind = if has_web {
+        "web_search"
+    } else {
+        "chat_research"
+    };
 
     let mut auto_tags: Vec<String> = Vec::new();
     let mut push_tag = |tag: String| {
@@ -888,7 +911,10 @@ pub fn distill_conversation_to_memory(input: DistillInput) -> Map<String, Value>
     } else {
         Value::Null
     };
-    let assistant = input.agent_name.clone().unwrap_or_else(|| "Assistente".to_owned());
+    let assistant = input
+        .agent_name
+        .clone()
+        .unwrap_or_else(|| "Assistente".to_owned());
 
     let mut map = Map::new();
     map.insert("title".to_owned(), Value::String(title));
@@ -907,7 +933,10 @@ pub fn distill_conversation_to_memory(input: DistillInput) -> Map<String, Value>
         "agent_name".to_owned(),
         input.agent_name.map(Value::String).unwrap_or(Value::Null),
     );
-    map.insert("source_kind".to_owned(), Value::String(source_kind.to_owned()));
+    map.insert(
+        "source_kind".to_owned(),
+        Value::String(source_kind.to_owned()),
+    );
     map.insert(
         "source_label".to_owned(),
         Value::String(if has_web {
@@ -1080,7 +1109,11 @@ pub fn search_knowledge_documents(docs: &[Value], query: &str, limit: usize) -> 
             if query.is_empty() {
                 return true;
             }
-            let name = doc.get("name").map(js_string).unwrap_or_default().to_lowercase();
+            let name = doc
+                .get("name")
+                .map(js_string)
+                .unwrap_or_default()
+                .to_lowercase();
             let content = doc
                 .get("content")
                 .map(js_string)
@@ -1162,9 +1195,9 @@ pub fn js_number(value: &Value) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        can_user_read_memory, compute_text_embedding, distill_conversation_to_memory,
-        json_number, search_brain_memories, tokenize_semantic_text, DistillInput,
-        KnowledgeRepository, MemoryOwner, MemorySearchOptions,
+        can_user_read_memory, compute_text_embedding, distill_conversation_to_memory, json_number,
+        search_brain_memories, tokenize_semantic_text, DistillInput, KnowledgeRepository,
+        MemoryOwner, MemorySearchOptions,
     };
     use crate::test_support::WritableDb;
     use serde_json::{json, Value};
@@ -1298,7 +1331,10 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(value["content"], "[bloco técnico] Use farinha e água.");
         assert_eq!(value["layer"], "private");
         assert_eq!(value["source_kind"], "chat_research");
-        assert_eq!(value["tags"], json!(["calmon-master", "conversa", "fazer", "pao"]));
+        assert_eq!(
+            value["tags"],
+            json!(["calmon-master", "conversa", "fazer", "pao"])
+        );
         assert_eq!(value["confidence"], json!(0.86));
         assert!(value.get("id").is_none());
     }
@@ -1328,22 +1364,28 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         let (_dir, db, repo) = test_db().await;
         let first = doc("a.md", "conteúdo a", "2026-01-01T00:00:00.000Z");
         let second = doc("b.md", "conteúdo b", "2026-01-02T00:00:00.000Z");
-        repo.index_document(&first, "2026-01-01T00:00:00.000Z").unwrap();
-        repo.index_document(&second, "2026-01-02T00:00:00.000Z").unwrap();
+        repo.index_document(&first, "2026-01-01T00:00:00.000Z")
+            .unwrap();
+        repo.index_document(&second, "2026-01-02T00:00:00.000Z")
+            .unwrap();
         let replaced = doc("a.md", "novo a", "2026-01-03T00:00:00.000Z");
-        repo.index_document(&replaced, "2026-01-03T00:00:00.000Z").unwrap();
+        repo.index_document(&replaced, "2026-01-03T00:00:00.000Z")
+            .unwrap();
 
         let docs = repo.load_knowledge_docs().unwrap();
         assert_eq!(docs.len(), 2);
         assert_eq!(docs[0]["name"], "a.md");
         assert_eq!(docs[1]["name"], "b.md");
 
-        repo.delete_document("a.md", "2026-01-04T00:00:00.000Z").unwrap();
+        repo.delete_document("a.md", "2026-01-04T00:00:00.000Z")
+            .unwrap();
         assert_eq!(repo.load_knowledge_docs().unwrap().len(), 1);
         // Espelho upsert-only: a linha removida do snapshot permanece.
         let total: i64 = repo
             .connection()
-            .query_row("SELECT COUNT(*) FROM knowledge_documents", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM knowledge_documents", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(total, 2);
         let _ = db;
@@ -1373,7 +1415,9 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(names, vec!["b.md", "a.md", "existente.md"]);
         let total: i64 = repo
             .connection()
-            .query_row("SELECT COUNT(*) FROM knowledge_documents", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM knowledge_documents", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(total, 3);
     }
@@ -1383,7 +1427,8 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         let (_dir, _db, repo) = test_db().await;
         for index in 0..305 {
             let memory = json!({"id": format!("m{index}"), "owner_user_id": "ana"});
-            repo.create_memory(&memory, "2026-01-01T00:00:00.000Z").unwrap();
+            repo.create_memory(&memory, "2026-01-01T00:00:00.000Z")
+                .unwrap();
         }
         let stored = repo.load_brain_memories().unwrap();
         assert_eq!(stored.len(), 300);
@@ -1394,13 +1439,21 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
     async fn update_e_delete_exigem_dono() {
         let (_dir, _db, repo) = test_db().await;
         let memory = json!({"id":"m1","title":"t","content":"c","tags":["a"],"pinned":false,"owner_user_id":"ana","updated_at":"x"});
-        repo.create_memory(&memory, "2026-01-01T00:00:00.000Z").unwrap();
+        repo.create_memory(&memory, "2026-01-01T00:00:00.000Z")
+            .unwrap();
 
         assert!(repo
-            .update_memory("m1", "beto", &json!({"title":"outro"}), "2026-01-02T00:00:00.000Z")
+            .update_memory(
+                "m1",
+                "beto",
+                &json!({"title":"outro"}),
+                "2026-01-02T00:00:00.000Z"
+            )
             .unwrap()
             .is_none());
-        assert!(!repo.delete_memory("m1", "beto", "2026-01-02T00:00:00.000Z").unwrap());
+        assert!(!repo
+            .delete_memory("m1", "beto", "2026-01-02T00:00:00.000Z")
+            .unwrap());
 
         let updated = repo
             .update_memory(
@@ -1418,7 +1471,9 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(updated["updated_at"], "2026-01-02T00:00:00.000Z");
         assert!(updated["embedding"].as_array().unwrap().len() == 64);
 
-        assert!(repo.delete_memory("m1", "ana", "2026-01-03T00:00:00.000Z").unwrap());
+        assert!(repo
+            .delete_memory("m1", "ana", "2026-01-03T00:00:00.000Z")
+            .unwrap());
         assert!(repo.load_brain_memories().unwrap().is_empty());
     }
 
@@ -1426,7 +1481,8 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
     async fn settings_roundtrip() {
         let (_dir, _db, repo) = test_db().await;
         let flags = json!({"killSwitchActive": false, "brainAutoDistill": true});
-        repo.save_settings(&flags, "2026-01-01T00:00:00.000Z").unwrap();
+        repo.save_settings(&flags, "2026-01-01T00:00:00.000Z")
+            .unwrap();
         assert_eq!(repo.load_security_flags().unwrap(), flags);
     }
 

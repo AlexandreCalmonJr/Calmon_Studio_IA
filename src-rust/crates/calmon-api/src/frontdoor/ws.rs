@@ -34,16 +34,31 @@
 //! - mensagens tratadas nesta fatia: `connected` inicial, `ping`→`pong`
 //!   (requisito desta fatia; o Node não tem esse tipo), `live.ping`→
 //!   `live.pong`, `live.*` restantes → `live.error` de adiado, e
-//!   `remote_input`/`terminal_exec` → erro de adiado (com a checagem de admin
-//!   do Node antes, para não-admin). Broadcast e alvo chegam pelo hub.
+//!   `remote_input`/`terminal_exec` (só `admin`, como no Node). Broadcast e
+//!   alvo chegam pelo hub.
+//! - `remote_input` executa as ações do `executeRemoteInput` do Node no
+//!   [`HostControl`] (mouse/teclado do SO, sem shell): `move`, `scroll`,
+//!   `click` e `text`, com os mesmos limites do Express (±250, ±600 e 200
+//!   unidades UTF-16). O Node descarta o resultado e não envia ack; aqui o
+//!   sucesso fica silencioso como no Node e uma falha do host vira
+//!   `remote_error` (mesmo formato do Node). O texto vai por `send_text`
+//!   (`SendInput` unicode literal); o Node usa `SendKeys`, que interpreta
+//!   `+^%~(){}[]` como controle.
+//! - `terminal_exec` usa o [`sandbox`] (allowlist única, sem shell, timeout
+//!   default de 6 s) e devolve `terminal_stdout`/`terminal_stderr`/
+//!   `terminal_exit` como o Node, com `redactSecrets` na saída. Diferenças: o
+//!   cwd é o workspace do sandbox (o Node usa `process.cwd()`), a saída é
+//!   acumulada e cortada em 8192/4096 caracteres (o Node transmite chunks
+//!   crus) e o Node WS não tem timeout. Como no Node, esse caminho não grava
+//!   `sandbox_sessions`.
 //! - `live.start`/áudio/texto (dependem do `liveSessionManager` e dos
-//!   provedores do Node), `remote_input` (execução no host) e
-//!   `terminal_exec` (sandbox/spawn) ficam adiados.
+//!   provedores do Node) continuam adiados.
 //! - subprotocolos não são negociados (o `ws` sem `handleProtocols` também
 //!   não devolve `Sec-WebSocket-Protocol`) e não há permessage-deflate.
 //! - nenhum log de conteúdo: só opcode/tamanho/código nos erros.
 
 use std::io;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -53,6 +68,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use calmon_storage::{js_slice, js_string, js_trim, js_truthy};
 use hyper::upgrade::{OnUpgrade, Upgraded};
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -60,6 +76,10 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::control_plane::realtime::RealtimeHub;
+use crate::control_plane::redaction::redact_secrets;
+use crate::control_plane::sandbox::{self, ProcessRunner, SandboxConfig, StdProcessRunner};
+use crate::platform::HostControl;
+use crate::routes::remote_control::{bounded_int, MAX_INPUT_TEXT_UNITS};
 use crate::state::AppState;
 
 use super::proxy::UPSTREAM_MARKER;
@@ -104,6 +124,28 @@ struct WsSession {
     role: String,
 }
 
+/// Dependências dos comandos do cliente: host do SO (`remote_input`) e
+/// executor/configuração do sandbox (`terminal_exec`).
+#[derive(Clone)]
+struct WsRuntime {
+    host: Arc<dyn HostControl>,
+    sandbox_runner: Arc<dyn ProcessRunner>,
+    sandbox_config: SandboxConfig,
+}
+
+/// Diretório de dados do Node (`SQLITE_DATA_DIR`): pai do `brain.db`, com o
+/// mesmo fallback das rotas quando o storage não está configurado.
+fn data_dir(state: &AppState) -> PathBuf {
+    if let Some(storage) = state.storage.as_deref() {
+        if let Some(parent) = storage.path().parent() {
+            return parent.to_path_buf();
+        }
+    }
+    std::env::var_os("SQLITE_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
 enum WsAuth {
     Authorized(WsSession),
     Rejected(Response),
@@ -143,11 +185,17 @@ pub(crate) async fn serve_native(state: AppState, mut req: Request<Body>) -> Res
         }
     };
 
+    let runtime = WsRuntime {
+        host: state.host.clone(),
+        sandbox_runner: Arc::new(StdProcessRunner),
+        sandbox_config: SandboxConfig::new(&data_dir(&state)),
+    };
     let on_upgrade = hyper::upgrade::on(&mut req);
     tokio::spawn(run_connection(
         on_upgrade,
         state.realtime.clone(),
         session,
+        runtime,
     ));
 
     Response::builder()
@@ -290,7 +338,12 @@ impl<R: Unpin> AsyncWrite for FramedIo<R> {
 
 /// Atende uma conexão já autenticada: registra no hub, envia o `connected` e
 /// lê mensagens até Close/erro/heartbeat estourado.
-async fn run_connection(on_upgrade: OnUpgrade, hub: Arc<RealtimeHub>, session: WsSession) {
+async fn run_connection(
+    on_upgrade: OnUpgrade,
+    hub: Arc<RealtimeHub>,
+    session: WsSession,
+    runtime: WsRuntime,
+) {
     let Ok(upgraded) = on_upgrade.await else {
         return;
     };
@@ -328,7 +381,7 @@ async fn run_connection(on_upgrade: OnUpgrade, hub: Arc<RealtimeHub>, session: W
         tokio::select! {
             incoming = conn.recv() => match incoming {
                 Ok(Some(message)) => {
-                    if !handle_message(&session, message, &mut conn).await {
+                    if !handle_message(&session, message, &mut conn, &runtime).await {
                         break;
                     }
                 }
@@ -433,69 +486,195 @@ async fn handle_message(
     session: &WsSession,
     message: WsMessage,
     conn: &mut WsServerConnection<FramedIo<tokio::io::ReadHalf<TokioIo<Upgraded>>>>,
+    runtime: &WsRuntime,
 ) -> bool {
     let text = match message {
         WsMessage::Text(text) => text,
         // O Node faz `raw.toString('utf8')` também para frames binários.
         WsMessage::Binary(data) => String::from_utf8_lossy(&data).into_owned(),
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return true;
+    for reply in process_message(session, &text, runtime).await {
+        if conn.send_text(&reply).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Trata uma mensagem JSON do cliente e devolve os quadros a enviar, na ordem
+/// do Node. Tipos desconhecidos são ignorados; nunca loga conteúdo.
+async fn process_message(session: &WsSession, text: &str, runtime: &WsRuntime) -> Vec<String> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
     };
     let msg_type = value
         .get("type")
         .and_then(|value| value.as_str())
         .unwrap_or("");
-    let payload = value.get("payload").cloned();
+    let payload = value.get("payload");
 
-    let reply = match msg_type {
-        "ping" => Some(serde_json::json!({
+    match msg_type {
+        "ping" => vec![serde_json::json!({
             "type": "pong",
-            "payload": payload.unwrap_or_else(|| serde_json::json!({})),
+            "payload": payload.cloned().unwrap_or_else(|| serde_json::json!({})),
             "timestamp": crate::control_plane::realtime::now_iso8601(),
-        })),
-        "live.ping" => Some(serde_json::json!({
+        })
+        .to_string()],
+        "live.ping" => vec![serde_json::json!({
             "type": "live.pong",
             "payload": { "at": crate::control_plane::realtime::now_iso8601() },
-        })),
+        })
+        .to_string()],
         // live.start, áudio, texto, barge-in e modo dependem do
         // liveSessionManager/provedores do Node (adiados).
-        t if t.starts_with("live.") => Some(serde_json::json!({
+        t if t.starts_with("live.") => vec![serde_json::json!({
             "type": "live.error",
             "payload": { "error": "not_implemented_in_axum", "type": t },
-        })),
-        // A checagem de admin do Node vem antes da execução; a execução em si
-        // (host/sandbox) fica adiada.
-        "remote_input" if payload.is_some() => Some(if session.role != "admin" {
-            serde_json::json!({
-                "type": "remote_error",
-                "error": "Permissão administrativa necessária.",
-            })
-        } else {
-            serde_json::json!({
-                "type": "remote_error",
-                "error": "Controle remoto via WebSocket adiado no servidor nativo do Axum.",
-            })
-        }),
-        "terminal_exec" if payload.is_some() => Some(if session.role != "admin" {
-            serde_json::json!({
-                "type": "terminal_error",
-                "error": "Permissão administrativa necessária.",
-            })
-        } else {
-            serde_json::json!({
-                "type": "terminal_error",
-                "error": "Execução de terminal via WebSocket adiada no servidor nativo do Axum.",
-            })
-        }),
+        })
+        .to_string()],
+        // O Node só entra no bloco quando `msg.payload` é truthy.
+        "remote_input" if payload.is_some_and(js_truthy) => {
+            if session.role != "admin" {
+                vec![remote_error("Permissão administrativa necessária.")]
+            } else {
+                handle_remote_input(runtime, payload.expect("payload do guard")).await
+            }
+        }
+        "terminal_exec" if payload.is_some_and(js_truthy) => {
+            if session.role != "admin" {
+                vec![terminal_error("Permissão administrativa necessária.")]
+            } else {
+                handle_terminal_exec(session, runtime, payload.expect("payload do guard")).await
+            }
+        }
         // Tipos desconhecidos são ignorados, como o catch do JSON.parse no Node.
-        _ => None,
+        _ => Vec::new(),
+    }
+}
+
+/// `String(value || default)` do JS.
+fn js_or(value: Option<&serde_json::Value>, default: &str) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => default.to_owned(),
+    }
+}
+
+fn remote_error(error: &str) -> String {
+    serde_json::json!({ "type": "remote_error", "error": error }).to_string()
+}
+
+fn terminal_error(error: &str) -> String {
+    serde_json::json!({ "type": "terminal_error", "error": error }).to_string()
+}
+
+/// `executeRemoteInput` do Node: só mouse/teclado do host, com os mesmos
+/// limites do Express e sem abrir shell.
+async fn handle_remote_input(runtime: &WsRuntime, payload: &serde_json::Value) -> Vec<String> {
+    let kind = js_or(payload.get("kind"), "move");
+    let dx = bounded_int(payload.get("dx"), -250, 250);
+    let dy = bounded_int(payload.get("dy"), -250, 250);
+    // Roda do mouse: `Math.max(-600, Math.min(600, Math.round(Number(dy) || 0)))`.
+    let wheel = bounded_int(payload.get("dy"), -600, 600);
+    // `String(payload.button || 'left') === 'right'`.
+    let right = js_or(payload.get("button"), "left") == "right";
+    // `String(payload.text || '').slice(0, 200)` em unidades UTF-16.
+    let text = js_slice(&js_or(payload.get("text"), ""), MAX_INPUT_TEXT_UNITS);
+
+    let host = runtime.host.clone();
+    let outcome = tokio::task::spawn_blocking(move || match kind.as_str() {
+        "move" => host.mouse_move(dx, dy),
+        "scroll" => host.mouse_wheel(wheel),
+        "click" => host.mouse_click(right),
+        // Texto vazio não toca no host (o Node devolve ok:false).
+        "text" if text.is_empty() => Ok(()),
+        "text" => host.send_text(&text),
+        // Tipo inválido: o Node devolve ok:false sem executar nada.
+        _ => Ok(()),
+    })
+    .await;
+
+    // O Node descarta o resultado e não manda ack; só a recusa de permissão
+    // gera evento. Aqui uma falha do host também vira `remote_error`.
+    match outcome {
+        Ok(Ok(())) => Vec::new(),
+        Ok(Err(err)) => vec![remote_error(&err.to_string())],
+        Err(_) => vec![remote_error("Falha ao executar a entrada remota.")],
+    }
+}
+
+/// `terminal_exec` do Node: allowlist do sandbox, sem shell, e eventos de
+/// saída. Não persiste sessão (o Node também não persiste nesse caminho).
+async fn handle_terminal_exec(
+    session: &WsSession,
+    runtime: &WsRuntime,
+    payload: &serde_json::Value,
+) -> Vec<String> {
+    // `String(payload.command || '').trim()`.
+    let command = js_or(payload.get("command"), "");
+    let command = js_trim(&command).to_owned();
+    // `Array.isArray(payload.args) ? payload.args.map(String) : []`.
+    let args: Vec<String> = match payload.get("args") {
+        Some(serde_json::Value::Array(items)) => items.iter().map(js_string).collect(),
+        _ => Vec::new(),
     };
 
-    match reply {
-        Some(reply) => conn.send_text(&reply.to_string()).await.is_ok(),
-        None => true,
+    let runner = runtime.sandbox_runner.clone();
+    let config = runtime.sandbox_config.clone();
+    let user_id = session.username.clone();
+    let command_for_run = command.clone();
+    // Executa fora do runtime assíncrono: o runner real espera o processo.
+    let execution = tokio::task::spawn_blocking(move || {
+        sandbox::execute_command(
+            runner.as_ref(),
+            &config,
+            &user_id,
+            &command_for_run,
+            &args,
+            None,
+        )
+    })
+    .await;
+
+    let execution = match execution {
+        Ok(Ok(execution)) => execution,
+        _ => return vec![terminal_error("Falha ao executar o comando no Sandbox.")],
+    };
+    if !execution.allowed {
+        // Mesmo fallback do Node: `check.reason || \`Comando não permitido: ${cmd}\``.
+        let fallback = format!("Comando não permitido: {command}");
+        return vec![terminal_error(
+            execution.reason.as_deref().unwrap_or(&fallback),
+        )];
     }
+
+    let mut events = Vec::new();
+    if !execution.session.stdout_excerpt.is_empty() {
+        events.push(
+            serde_json::json!({
+                "type": "terminal_stdout",
+                "chunk": redact_secrets(&execution.session.stdout_excerpt),
+            })
+            .to_string(),
+        );
+    }
+    if !execution.session.stderr_excerpt.is_empty() {
+        events.push(
+            serde_json::json!({
+                "type": "terminal_stderr",
+                "chunk": redact_secrets(&execution.session.stderr_excerpt),
+            })
+            .to_string(),
+        );
+    }
+    events.push(
+        serde_json::json!({
+            "type": "terminal_exit",
+            "code": execution.session.exit_code,
+        })
+        .to_string(),
+    );
+    events
 }
 
 // ---------------------------------------------------------------------------
@@ -613,7 +792,10 @@ async fn tunnel(
 
 fn build_upgrade_head(uri: &Uri, headers: &HeaderMap) -> Vec<u8> {
     let mut out = Vec::with_capacity(512);
-    let target = uri.path_and_query().map(|value| value.as_str()).unwrap_or("/ws");
+    let target = uri
+        .path_and_query()
+        .map(|value| value.as_str())
+        .unwrap_or("/ws");
     out.extend_from_slice(format!("GET {target} HTTP/1.1\r\n").as_bytes());
     for (name, value) in headers {
         let lower = name.as_str();
@@ -621,8 +803,14 @@ fn build_upgrade_head(uri: &Uri, headers: &HeaderMap) -> Vec<u8> {
         // conexão e não deve atravessar o hop.
         if matches!(
             lower,
-            "keep-alive" | "proxy-authenticate" | "proxy-authorization" | "te" | "trailer"
-                | "transfer-encoding" | "content-length" | "expect"
+            "keep-alive"
+                | "proxy-authenticate"
+                | "proxy-authorization"
+                | "te"
+                | "trailer"
+                | "transfer-encoding"
+                | "content-length"
+                | "expect"
         ) {
             continue;
         }
@@ -705,6 +893,8 @@ mod tests {
     use super::super::ws_protocol::{CloseCode, WsCodec, WsEvent};
     use super::*;
     use crate::auth::test_support::fixture;
+    use crate::control_plane::sandbox::ProcessOutcome;
+    use crate::platform::HostError;
 
     const KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
     /// Accept do RFC 6455 para a chave acima.
@@ -784,19 +974,24 @@ mod tests {
         let hub = state.realtime.clone();
         let (addr, server) = spawn_server(state).await;
 
-        let (mut socket, head) =
-            open_client(addr, "x-calmon-session: sess-ana\r\n").await;
+        let (mut socket, head) = open_client(addr, "x-calmon-session: sess-ana\r\n").await;
         let head_text = String::from_utf8_lossy(&head).to_ascii_lowercase();
         assert!(head_text.starts_with("http/1.1 101"), "{head_text}");
         assert!(
-            head_text.contains(&format!("sec-websocket-accept: {}", ACCEPT.to_ascii_lowercase())),
+            head_text.contains(&format!(
+                "sec-websocket-accept: {}",
+                ACCEPT.to_ascii_lowercase()
+            )),
             "{head_text}"
         );
 
         let mut client = WsCodec::client(1 << 20);
         // Mensagem inicial do Node: {type:'connected', payload:{status:'ready'}}.
         let connected = next_json(&mut client, &mut socket).await;
-        assert_eq!(connected, json!({"type":"connected","payload":{"status":"ready"}}));
+        assert_eq!(
+            connected,
+            json!({"type":"connected","payload":{"status":"ready"}})
+        );
 
         // ping JSON → pong com o mesmo payload.
         client
@@ -862,7 +1057,9 @@ mod tests {
         let head_text = String::from_utf8_lossy(&head);
         assert!(head_text.starts_with("HTTP/1.1 401"), "{head_text}");
         assert!(
-            head_text.to_ascii_lowercase().contains("content-type: application/json"),
+            head_text
+                .to_ascii_lowercase()
+                .contains("content-type: application/json"),
             "{head_text}"
         );
 
@@ -875,9 +1072,11 @@ mod tests {
         let state = AppState::new("ws-test").with_storage(fixture.db);
         let (addr, server) = spawn_server(state).await;
 
-        let (_socket, head) =
-            open_client(addr, "x-calmon-session: sess-ana\r\nOrigin: http://atacante.invalid\r\n")
-                .await;
+        let (_socket, head) = open_client(
+            addr,
+            "x-calmon-session: sess-ana\r\nOrigin: http://atacante.invalid\r\n",
+        )
+        .await;
         let head_text = String::from_utf8_lossy(&head);
         assert!(head_text.starts_with("HTTP/1.1 401"), "{head_text}");
 
@@ -901,5 +1100,307 @@ mod tests {
         assert!(head_text.starts_with("HTTP/1.1 400"), "{head_text}");
 
         server.abort();
+    }
+
+    // -----------------------------------------------------------------
+    // remote_input / terminal_exec com dublês (sem tocar no SO real)
+    // -----------------------------------------------------------------
+
+    /// Dublê do host: registra as chamadas em vez de tocar no SO real.
+    #[derive(Debug, Default)]
+    struct RecordingHost {
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl RecordingHost {
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl HostControl for RecordingHost {
+        fn media_key(&self, vk: u8) -> Result<(), HostError> {
+            self.calls.lock().unwrap().push(format!("media:{vk}"));
+            Ok(())
+        }
+
+        fn mouse_move(&self, dx: i32, dy: i32) -> Result<(), HostError> {
+            self.calls.lock().unwrap().push(format!("move:{dx},{dy}"));
+            Ok(())
+        }
+
+        fn mouse_wheel(&self, delta: i32) -> Result<(), HostError> {
+            self.calls.lock().unwrap().push(format!("wheel:{delta}"));
+            Ok(())
+        }
+
+        fn mouse_click(&self, right: bool) -> Result<(), HostError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("click:{}", if right { "right" } else { "left" }));
+            Ok(())
+        }
+
+        fn send_text(&self, text: &str) -> Result<(), HostError> {
+            self.calls.lock().unwrap().push(format!("text:{text}"));
+            Ok(())
+        }
+
+        fn send_keys(&self, vk: u8) -> Result<(), HostError> {
+            self.calls.lock().unwrap().push(format!("keys:{vk}"));
+            Ok(())
+        }
+
+        fn clipboard_read(&self) -> Result<String, HostError> {
+            Ok(String::new())
+        }
+
+        fn clipboard_write(&self, _text: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+
+        fn screen_jpeg_base64(&self) -> Result<String, HostError> {
+            Ok(String::new())
+        }
+
+        fn hostname(&self) -> String {
+            "host-de-teste".to_owned()
+        }
+
+        fn platform(&self) -> String {
+            "win32".to_owned()
+        }
+
+        fn arch(&self) -> String {
+            "x64".to_owned()
+        }
+
+        fn uptime_seconds(&self) -> u64 {
+            0
+        }
+    }
+
+    /// Dublê determinístico do executor do sandbox.
+    struct RecordingRunner {
+        outcome: ProcessOutcome,
+        calls: Mutex<Vec<(String, Vec<String>, Duration)>>,
+    }
+
+    impl RecordingRunner {
+        fn new(outcome: ProcessOutcome) -> Self {
+            Self {
+                outcome,
+                calls: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn calls(&self) -> Vec<(String, Vec<String>, Duration)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl ProcessRunner for RecordingRunner {
+        fn run(
+            &self,
+            binary: &str,
+            args: &[String],
+            _cwd: &std::path::Path,
+            timeout: Duration,
+        ) -> ProcessOutcome {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((binary.to_owned(), args.to_vec(), timeout));
+            self.outcome.clone()
+        }
+    }
+
+    fn outcome(stdout: &str, stderr: &str, exit_code: Option<i64>) -> ProcessOutcome {
+        ProcessOutcome {
+            status: if exit_code == Some(0) {
+                "completed"
+            } else {
+                "failed"
+            },
+            exit_code,
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+            spawn_not_found: false,
+        }
+    }
+
+    fn test_runtime(
+        host: Arc<dyn HostControl>,
+        runner: Arc<dyn ProcessRunner>,
+        dir: &std::path::Path,
+    ) -> WsRuntime {
+        WsRuntime {
+            host,
+            sandbox_runner: runner,
+            sandbox_config: SandboxConfig {
+                workspace_root: dir.join("sandbox_workspaces"),
+                driver: sandbox::SandboxDriver::LocalConfined,
+                docker_image: sandbox::DEFAULT_DOCKER_IMAGE.to_owned(),
+                allow_local_fallback: false,
+            },
+        }
+    }
+
+    fn test_session(role: &str) -> WsSession {
+        WsSession {
+            session_id: "sess-teste".to_owned(),
+            username: "ana".to_owned(),
+            role: role.to_owned(),
+        }
+    }
+
+    /// Roda o tratador puro e devolve os eventos JSON já decodificados.
+    async fn events(session: &WsSession, message: Value, runtime: &WsRuntime) -> Vec<Value> {
+        process_message(session, &message.to_string(), runtime)
+            .await
+            .into_iter()
+            .map(|reply| serde_json::from_str(&reply).expect("evento JSON"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn remote_input_nao_admin_e_recusado_sem_tocar_no_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(RecordingHost::default());
+        let runner = Arc::new(RecordingRunner::new(outcome("", "", Some(0))));
+        let runtime = test_runtime(host.clone(), runner, dir.path());
+
+        let reply = events(
+            &test_session("developer"),
+            json!({"type": "remote_input", "payload": {"kind": "move", "dx": 10, "dy": 20}}),
+            &runtime,
+        )
+        .await;
+        assert_eq!(
+            reply,
+            vec![json!({
+                "type": "remote_error",
+                "error": "Permissão administrativa necessária.",
+            })]
+        );
+        assert!(host.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn remote_input_admin_executa_as_acoes_do_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(RecordingHost::default());
+        let runner = Arc::new(RecordingRunner::new(outcome("", "", Some(0))));
+        let runtime = test_runtime(host.clone(), runner, dir.path());
+        let session = test_session("admin");
+
+        let messages = [
+            json!({"type": "remote_input", "payload": {"kind": "move", "dx": 999, "dy": -999}}),
+            json!({"type": "remote_input", "payload": {"kind": "scroll", "dy": -999}}),
+            json!({"type": "remote_input", "payload": {"kind": "click", "button": "right"}}),
+            json!({"type": "remote_input", "payload": {"kind": "text", "text": "abc"}}),
+            json!({"type": "remote_input", "payload": {"kind": "text", "text": "é".repeat(250)}}),
+            // Texto vazio e tipo inválido não executam nada.
+            json!({"type": "remote_input", "payload": {"kind": "text", "text": ""}}),
+            json!({"type": "remote_input", "payload": {"kind": "desconhecido"}}),
+            // Payload nulo é ignorado, como o `msg.payload` falsy do Node.
+            json!({"type": "remote_input", "payload": null}),
+        ];
+        for message in messages {
+            assert!(events(&session, message, &runtime).await.is_empty());
+        }
+        assert_eq!(
+            host.calls(),
+            vec![
+                "move:250,-250".to_owned(),
+                "wheel:-600".to_owned(),
+                "click:right".to_owned(),
+                "text:abc".to_owned(),
+                format!("text:{}", "é".repeat(200)),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn terminal_exec_nao_admin_e_recusado_sem_executar() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(RecordingHost::default());
+        let runner = Arc::new(RecordingRunner::new(outcome("nao deveria", "", Some(0))));
+        let runtime = test_runtime(host, runner.clone(), dir.path());
+
+        let reply = events(
+            &test_session("auditor"),
+            json!({"type": "terminal_exec", "payload": {"command": "pwd"}}),
+            &runtime,
+        )
+        .await;
+        assert_eq!(
+            reply,
+            vec![json!({
+                "type": "terminal_error",
+                "error": "Permissão administrativa necessária.",
+            })]
+        );
+        assert!(runner.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn terminal_exec_bloqueado_pela_allowlist_nao_executa() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(RecordingHost::default());
+        let runner = Arc::new(RecordingRunner::new(outcome("", "", Some(0))));
+        let runtime = test_runtime(host, runner.clone(), dir.path());
+
+        let reply = events(
+            &test_session("admin"),
+            json!({"type": "terminal_exec", "payload": {"command": "rm", "args": ["-rf", "x"]}}),
+            &runtime,
+        )
+        .await;
+        assert_eq!(reply.len(), 1);
+        assert_eq!(reply[0]["type"], "terminal_error");
+        assert!(reply[0]["error"].as_str().unwrap().contains("allowlist"));
+        assert!(runner.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn terminal_exec_permitido_devolve_saida_redigida_e_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(RecordingHost::default());
+        let runner = Arc::new(RecordingRunner::new(outcome(
+            "saida\napi_key=1234567890abcdef",
+            "aviso",
+            Some(0),
+        )));
+        let runtime = test_runtime(host, runner.clone(), dir.path());
+
+        let reply = events(
+            &test_session("admin"),
+            json!({"type": "terminal_exec", "payload": {"command": "pwd", "args": ["-a"]}}),
+            &runtime,
+        )
+        .await;
+        assert_eq!(reply.len(), 3);
+        assert_eq!(reply[0]["type"], "terminal_stdout");
+        let chunk = reply[0]["chunk"].as_str().unwrap();
+        assert!(chunk.starts_with("saida\n"), "{chunk}");
+        assert!(chunk.contains("[REDACTED]"), "{chunk}");
+        assert!(!chunk.contains("1234567890abcdef"), "{chunk}");
+        assert_eq!(
+            reply[1],
+            json!({"type": "terminal_stderr", "chunk": "aviso"})
+        );
+        assert_eq!(reply[2], json!({"type": "terminal_exit", "code": 0}));
+
+        let calls = runner.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "pwd");
+        assert_eq!(calls[0].1, vec!["-a".to_owned()]);
+        // Timeout default do sandbox (6 s): o Node WS não passa timeout.
+        assert_eq!(
+            calls[0].2,
+            Duration::from_millis(sandbox::DEFAULT_TIMEOUT_MS)
+        );
     }
 }

@@ -66,20 +66,11 @@ pub const ALLOWED_IDE_EXTENSIONS: &[&str] = &[
 #[derive(Debug)]
 pub enum WorkspaceError {
     /// Mesma mensagem `{error:{code,message}}` do `fail(...)` do Express.
-    NotFound {
-        code: &'static str,
-        detail: String,
-    },
+    NotFound { code: &'static str, detail: String },
     /// Bloqueio de segurança do domínio (403 no Express).
-    Forbidden {
-        code: &'static str,
-        detail: String,
-    },
+    Forbidden { code: &'static str, detail: String },
     /// Entrada inválida (400 no Express).
-    Invalid {
-        code: &'static str,
-        detail: String,
-    },
+    Invalid { code: &'static str, detail: String },
     /// Falha do SQLite/serialização.
     Storage(StorageError),
 }
@@ -180,11 +171,11 @@ impl WorkspaceRepository {
 
     /// Timestamp ISO-8601 com milissegundos (mesmo formato de `nowIso()`).
     pub fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Id opaco `<prefixo>_<hex>` (formato de `crypto.randomBytes(...)`).
@@ -220,7 +211,9 @@ impl WorkspaceRepository {
     pub fn load_memories(&self) -> Result<Vec<(String, Value)>, StorageError> {
         let raw: Option<String> = self
             .conn
-            .query_row(LOAD_STATE_SQL, [PROJECT_MEMORIES_NAMESPACE], |row| row.get(0))
+            .query_row(LOAD_STATE_SQL, [PROJECT_MEMORIES_NAMESPACE], |row| {
+                row.get(0)
+            })
             .optional()?;
         let Some(raw) = raw else {
             return Ok(Vec::new());
@@ -282,7 +275,12 @@ impl WorkspaceRepository {
             ));
         }
         memories.retain(|(key, _)| key != project_id);
-        self.persist(&projects, &self.load_ide_files()?, &self.load_checkpoints()?, &memories)?;
+        self.persist(
+            &projects,
+            &self.load_ide_files()?,
+            &self.load_checkpoints()?,
+            &memories,
+        )?;
         tx.commit()?;
         Ok(json_object(vec![
             ("deleted", Value::Bool(true)),
@@ -383,9 +381,9 @@ impl WorkspaceRepository {
         let memories = self.load_memories()?;
 
         const DOCKERFILE: &str = "FROM node:22-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"npm\", \"start\"]\n";
-        match files.iter_mut().find(|file| {
-            matches!(file.get("path"), Some(Value::String(path)) if path == "Dockerfile")
-        }) {
+        match files.iter_mut().find(
+            |file| matches!(file.get("path"), Some(Value::String(path)) if path == "Dockerfile"),
+        ) {
             Some(existing) => {
                 let object = existing.as_object_mut().expect("Dockerfile é objeto");
                 object.insert("content".to_owned(), Value::String(DOCKERFILE.to_owned()));
@@ -465,9 +463,8 @@ impl WorkspaceRepository {
         } else {
             std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
         };
-        resolve_safe_project_path(&base_dir, file_path).map_err(|message| {
-            WorkspaceError::invalid("path_outside_workspace", message)
-        })?;
+        resolve_safe_project_path(&base_dir, file_path)
+            .map_err(|message| WorkspaceError::invalid("path_outside_workspace", message))?;
         if is_protected_secret_path(file_path) && vault_locked {
             return Err(WorkspaceError::forbidden(
                 "vault_locked",
@@ -509,7 +506,10 @@ impl WorkspaceRepository {
                         }),
                     ),
                     ("content", Value::String(content.to_owned())),
-                    ("protected", Value::Bool(is_protected_secret_path(file_path))),
+                    (
+                        "protected",
+                        Value::Bool(is_protected_secret_path(file_path)),
+                    ),
                     ("updated_at", Value::String(now.to_owned())),
                 ]);
                 files.push(created.clone());
@@ -557,22 +557,12 @@ impl WorkspaceRepository {
             .take(MAX_PERSISTED_CHECKPOINTS)
             .cloned()
             .collect();
-        self.save_namespace(
-            IDE_CHECKPOINTS_NAMESPACE,
-            &Value::Array(trimmed),
-            &now,
-        )?;
+        self.save_namespace(IDE_CHECKPOINTS_NAMESPACE, &Value::Array(trimmed), &now)?;
         let entries: Vec<Value> = memories
             .iter()
-            .map(|(key, value)| {
-                Value::Array(vec![Value::String(key.clone()), value.clone()])
-            })
+            .map(|(key, value)| Value::Array(vec![Value::String(key.clone()), value.clone()]))
             .collect();
-        self.save_namespace(
-            PROJECT_MEMORIES_NAMESPACE,
-            &Value::Array(entries),
-            &now,
-        )?;
+        self.save_namespace(PROJECT_MEMORIES_NAMESPACE, &Value::Array(entries), &now)?;
         Ok(())
     }
 
@@ -638,8 +628,7 @@ fn has_segment_dot_name(path: &str, name: &str) -> bool {
     let mut search = path;
     while let Some(position) = search.find(name) {
         let absolute = path.len() - search.len() + position;
-        let before_ok = absolute == 0
-            || path[..absolute].ends_with('/');
+        let before_ok = absolute == 0 || path[..absolute].ends_with('/');
         let after = absolute + name.len();
         let after_ok = after == path.len() || path[after..].starts_with('.');
         if before_ok && after_ok {
@@ -677,9 +666,13 @@ pub fn is_hard_blocked_workspace_path(file_path: &str) -> bool {
         return false;
     }
     let database_suffix = [".db", ".sqlite", ".sqlite3"].iter().any(|suffix| {
-        let trimmed = [format!("{suffix}-wal"), format!("{suffix}-shm"), format!("{suffix}-journal")]
-            .iter()
-            .any(|variant| path.ends_with(variant.as_str()));
+        let trimmed = [
+            format!("{suffix}-wal"),
+            format!("{suffix}-shm"),
+            format!("{suffix}-journal"),
+        ]
+        .iter()
+        .any(|variant| path.ends_with(variant.as_str()));
         path.ends_with(suffix) || trimmed
     });
     has_segment_dot_name(&path, ".env")
@@ -707,10 +700,7 @@ pub fn resolve_safe_project_path(base_dir: &Path, relative_path: &str) -> Result
         return Err("Caminho de arquivo inválido.".to_owned());
     }
     let lower = cleaned.to_ascii_lowercase();
-    if lower
-        .split('/')
-        .any(|segment| segment == ".git")
-    {
+    if lower.split('/').any(|segment| segment == ".git") {
         return Err("Acesso direto ao diretório interno .git nao é permitido.".to_owned());
     }
 
@@ -780,10 +770,17 @@ CREATE TABLE app_state_snapshots (
     const T1: &str = "2026-01-02T00:00:00.000Z";
     const T2: &str = "2026-01-03T00:00:00.000Z";
 
-    fn seed(repo: &WorkspaceRepository, projects: Value, files: Value, checkpoints: Value, memories: Value) {
+    fn seed(
+        repo: &WorkspaceRepository,
+        projects: Value,
+        files: Value,
+        checkpoints: Value,
+        memories: Value,
+    ) {
         repo.save_namespace(WORKSPACE_PROJECTS_NAMESPACE, &projects, NOW)
             .unwrap();
-        repo.save_namespace(IDE_FILES_NAMESPACE, &files, NOW).unwrap();
+        repo.save_namespace(IDE_FILES_NAMESPACE, &files, NOW)
+            .unwrap();
         repo.save_namespace(IDE_CHECKPOINTS_NAMESPACE, &checkpoints, NOW)
             .unwrap();
         repo.save_namespace(PROJECT_MEMORIES_NAMESPACE, &memories, NOW)
@@ -802,13 +799,32 @@ CREATE TABLE app_state_snapshots (
 
     #[test]
     fn seguranca_do_dominio_espelha_os_padroes_do_node() {
-        for blocked in [".env", ".env.local", "sub/.env.production", "brain.db", "x.sqlite-wal", "chave.pem", "id.key", "sub/.worker-token", "secrets.json", "sub/credentials.json"] {
+        for blocked in [
+            ".env",
+            ".env.local",
+            "sub/.env.production",
+            "brain.db",
+            "x.sqlite-wal",
+            "chave.pem",
+            "id.key",
+            "sub/.worker-token",
+            "secrets.json",
+            "sub/credentials.json",
+        ] {
             assert!(is_hard_blocked_workspace_path(blocked), "{blocked}");
         }
         for allowed in ["server.ts", "docs/leia.md", "src/app.tsx", "brain.db.txt"] {
             assert!(!is_hard_blocked_workspace_path(allowed), "{allowed}");
         }
-        for secret in [".env", "x.pem", "id_rsa", "secrets.json", "senha.txt", "password.json", "meu.keystore"] {
+        for secret in [
+            ".env",
+            "x.pem",
+            "id_rsa",
+            "secrets.json",
+            "senha.txt",
+            "password.json",
+            "meu.keystore",
+        ] {
             assert!(is_protected_secret_path(secret), "{secret}");
         }
         assert!(!is_protected_secret_path("src/app.ts"));
@@ -825,20 +841,36 @@ CREATE TABLE app_state_snapshots (
             serde_json::json!([["p1",[{"id":"m1"}]],["p2",[{"id":"m2"}]]]),
         );
         let response = repo.delete_project("p1").unwrap();
-        assert_eq!(response, serde_json::json!({"deleted":true,"project_id":"p1"}));
+        assert_eq!(
+            response,
+            serde_json::json!({"deleted":true,"project_id":"p1"})
+        );
         assert_eq!(repo.load_projects().unwrap().len(), 1);
         assert_eq!(repo.load_memories().unwrap().len(), 1);
 
         let error = repo.delete_project("p1").unwrap_err();
-        assert!(matches!(error, WorkspaceError::NotFound { code, .. } if code == "project_not_found"));
+        assert!(
+            matches!(error, WorkspaceError::NotFound { code, .. } if code == "project_not_found")
+        );
     }
 
     #[tokio::test]
     async fn memoria_faz_unshift_e_persiste() {
         let (_dir, _db, repo) = test_db().await;
-        seed(&repo, serde_json::json!([]), serde_json::json!([]), serde_json::json!([]), serde_json::json!([]));
+        seed(
+            &repo,
+            serde_json::json!([]),
+            serde_json::json!([]),
+            serde_json::json!([]),
+            serde_json::json!([]),
+        );
         let entry = repo
-            .add_memory("p1", &serde_json::json!({"texto":"oi","id":"do-body"}), T1, Some("pm_fixo"))
+            .add_memory(
+                "p1",
+                &serde_json::json!({"texto":"oi","id":"do-body"}),
+                T1,
+                Some("pm_fixo"),
+            )
             .unwrap();
         // O spread do body sobrescreve o id gerado, como no JS.
         assert_eq!(entry["id"], "do-body");
@@ -869,14 +901,19 @@ CREATE TABLE app_state_snapshots (
     async fn rollback_sem_checkpoint_e_404_sem_persistir() {
         let (_dir, _db, repo) = test_db().await;
         let error = repo.rollback(T1).unwrap_err();
-        assert!(matches!(error, WorkspaceError::NotFound { code, .. } if code == "checkpoint_not_found"));
+        assert!(
+            matches!(error, WorkspaceError::NotFound { code, .. } if code == "checkpoint_not_found")
+        );
     }
 
     #[tokio::test]
     async fn dockerize_cria_e_atualiza_o_dockerfile() {
         let (_dir, _db, repo) = test_db().await;
         let response = repo.dockerize("p1", T1).unwrap();
-        assert_eq!(response, serde_json::json!({"status":"dockerized","project_id":"p1","files":["Dockerfile"]}));
+        assert_eq!(
+            response,
+            serde_json::json!({"status":"dockerized","project_id":"p1","files":["Dockerfile"]})
+        );
         let files = repo.load_ide_files().unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0]["language"], "dockerfile");
@@ -928,7 +965,9 @@ CREATE TABLE app_state_snapshots (
                 checkpoint_id: None,
             })
             .unwrap_err();
-        assert!(matches!(error, WorkspaceError::Forbidden { code, .. } if code == "protected_file"));
+        assert!(
+            matches!(error, WorkspaceError::Forbidden { code, .. } if code == "protected_file")
+        );
 
         let error = repo
             .write_project_file(WriteProjectFileInput {
@@ -943,7 +982,9 @@ CREATE TABLE app_state_snapshots (
             })
             .unwrap_err();
         // .env é hard-blocked antes do vault lock.
-        assert!(matches!(error, WorkspaceError::Forbidden { code, .. } if code == "protected_file"));
+        assert!(
+            matches!(error, WorkspaceError::Forbidden { code, .. } if code == "protected_file")
+        );
 
         let error = repo
             .write_project_file(WriteProjectFileInput {
@@ -957,6 +998,8 @@ CREATE TABLE app_state_snapshots (
                 checkpoint_id: None,
             })
             .unwrap_err();
-        assert!(matches!(error, WorkspaceError::Invalid { code, .. } if code == "path_outside_workspace"));
+        assert!(
+            matches!(error, WorkspaceError::Invalid { code, .. } if code == "path_outside_workspace")
+        );
     }
 }

@@ -233,10 +233,7 @@ impl NotebooksRepository {
         input: &CreateFolderInput,
     ) -> Result<NotebookFolder, StorageError> {
         let now = &input.now;
-        let name = non_empty(
-            &js_slice(input.name.trim(), 80),
-            "Nova Pasta",
-        );
+        let name = non_empty(&js_slice(input.name.trim(), 80), "Nova Pasta");
         let color_hex = match input.color_hex.as_deref() {
             Some(value) if is_hex_color(value) => value.to_owned(),
             _ => "#38bdf8".to_owned(),
@@ -491,11 +488,11 @@ impl NotebooksRepository {
 
     /// Timestamp ISO-8601 com milissegundos (mesmo formato de `nowIso()`).
     pub fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Id opaco no formato do Node (`<prefixo>_<12 caracteres>`).
@@ -574,9 +571,7 @@ fn non_empty(value: &str, fallback: &str) -> String {
 /// `^#[0-9a-fA-F]{6}$`.
 fn is_hex_color(value: &str) -> bool {
     let bytes = value.as_bytes();
-    bytes.len() == 7
-        && bytes[0] == b'#'
-        && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// `String.prototype.slice` por unidades UTF-16 (mesma semântica do Node).
@@ -680,7 +675,10 @@ CREATE TABLE assistant_folder_deliverables (
         let folder = repo.create_folder("ana", &folder_input("fld_1")).unwrap();
         assert_eq!(folder.name, "Aula");
         assert_eq!(repo.list_folders("ana").unwrap().len(), 1);
-        assert!(repo.add_source("ana", "fld_1", &source_input("src_1")).unwrap().is_some());
+        assert!(repo
+            .add_source("ana", "fld_1", &source_input("src_1"))
+            .unwrap()
+            .is_some());
 
         assert!(repo.delete_folder("ana", "fld_1").unwrap());
         assert!(repo.list_folders("ana").unwrap().is_empty());
@@ -691,10 +689,15 @@ CREATE TABLE assistant_folder_deliverables (
     #[tokio::test]
     async fn add_source_de_pasta_ausente_nao_escreve() {
         let (_dir, _db, repo) = test_db().await;
-        assert!(repo.add_source("ana", "fld_x", &source_input("src_x")).unwrap().is_none());
+        assert!(repo
+            .add_source("ana", "fld_x", &source_input("src_x"))
+            .unwrap()
+            .is_none());
         let total: i64 = repo
             .connection()
-            .query_row("SELECT COUNT(*) FROM assistant_folder_sources", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM assistant_folder_sources", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(total, 0);
     }
@@ -735,10 +738,15 @@ CREATE TABLE assistant_folder_deliverables (
     async fn toggle_e_delete_de_fonte_respeitam_dono() {
         let (_dir, _db, repo) = test_db().await;
         repo.create_folder("ana", &folder_input("fld_1")).unwrap();
-        repo.add_source("ana", "fld_1", &source_input("src_1")).unwrap();
+        repo.add_source("ana", "fld_1", &source_input("src_1"))
+            .unwrap();
 
-        assert!(!repo.toggle_source_selected("carla", "fld_1", "src_1", false).unwrap());
-        assert!(repo.toggle_source_selected("ana", "fld_1", "src_1", false).unwrap());
+        assert!(!repo
+            .toggle_source_selected("carla", "fld_1", "src_1", false)
+            .unwrap());
+        assert!(repo
+            .toggle_source_selected("ana", "fld_1", "src_1", false)
+            .unwrap());
         assert!(!repo.list_sources("ana", "fld_1").unwrap()[0].selected);
         assert!(!repo.delete_source("carla", "fld_1", "src_1").unwrap());
         assert!(repo.delete_source("ana", "fld_1", "src_1").unwrap());
@@ -748,7 +756,8 @@ CREATE TABLE assistant_folder_deliverables (
     async fn entrega_resume_fontes_selecionadas() {
         let (_dir, _db, repo) = test_db().await;
         repo.create_folder("ana", &folder_input("fld_1")).unwrap();
-        repo.add_source("ana", "fld_1", &source_input("src_1")).unwrap();
+        repo.add_source("ana", "fld_1", &source_input("src_1"))
+            .unwrap();
         let mut hidden = source_input("src_2");
         hidden.title = "Oculta".to_owned();
         hidden.selected = Some(false);
@@ -768,7 +777,10 @@ CREATE TABLE assistant_folder_deliverables (
         assert_eq!(deliverable.title, "Quiz Interativo");
         assert!(deliverable.content.contains("Capítulo"));
         assert!(!deliverable.content.contains("Oculta"));
-        assert_eq!(repo.list_deliverables("ana", "fld_1").unwrap(), vec![deliverable]);
+        assert_eq!(
+            repo.list_deliverables("ana", "fld_1").unwrap(),
+            vec![deliverable]
+        );
     }
 
     #[test]

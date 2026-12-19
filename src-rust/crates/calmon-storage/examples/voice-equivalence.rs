@@ -44,8 +44,8 @@ fn op_name(op: &Op) -> &'static str {
 fn run(repo: &VoiceRepository, op: &Op) -> Result<Value, String> {
     match op {
         Op::UpdatePushConfig { current, patch } => {
-            let merged = merge_push_config(current, patch)
-                .map_err(|err| format!("validation:{err}"))?;
+            let merged =
+                merge_push_config(current, patch).map_err(|err| format!("validation:{err}"))?;
             repo.save_push_config(&merged)
                 .map_err(|err| format!("storage:{err}"))?;
             Ok(merged)

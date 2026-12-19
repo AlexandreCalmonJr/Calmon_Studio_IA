@@ -12,9 +12,7 @@
 
 use std::path::PathBuf;
 
-use calmon_storage::{
-    build_excel_gen_ui_dashboard, maestro_playbooks, MaestroRepository,
-};
+use calmon_storage::{build_excel_gen_ui_dashboard, maestro_playbooks, MaestroRepository};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -185,6 +183,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    std::fs::write(out_file, serde_json::to_string_pretty(&json!({ "results": results }))?)?;
+    std::fs::write(
+        out_file,
+        serde_json::to_string_pretty(&json!({ "results": results }))?,
+    )?;
     Ok(())
 }

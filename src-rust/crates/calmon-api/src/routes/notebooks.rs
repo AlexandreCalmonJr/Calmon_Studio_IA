@@ -83,10 +83,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha.
     let mut session_routes = Router::new()
         .route("/api/v1/notebooks/folders", get(list_folders))
-        .route(
-            "/api/v1/notebooks/folders/{id}/sources",
-            get(list_sources),
-        )
+        .route("/api/v1/notebooks/folders/{id}/sources", get(list_sources))
         .route(
             "/api/v1/notebooks/folders/{id}/deliverables",
             get(list_deliverables),
@@ -96,10 +93,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         session_routes = session_routes
             .route("/api/v1/notebooks/folders", post(create_folder))
             .route("/api/v1/notebooks/folders/{id}", delete(delete_folder))
-            .route(
-                "/api/v1/notebooks/folders/{id}/sources",
-                post(add_source),
-            )
+            .route("/api/v1/notebooks/folders/{id}/sources", post(add_source))
             .route(
                 "/api/v1/notebooks/folders/{id}/sources/upload",
                 post(upload_source),
@@ -248,7 +242,10 @@ async fn load_sources(
     let rows = storage
         .fetch_all(
             SOURCES_QUERY,
-            &[Param::Text(folder_id.to_owned()), Param::Text(user_id.to_owned())],
+            &[
+                Param::Text(folder_id.to_owned()),
+                Param::Text(user_id.to_owned()),
+            ],
         )
         .await
         .map_err(storage_error)?;
@@ -556,11 +553,7 @@ async fn upload_source(
             let bytes = decode_base64(raw);
             let (source_type, content) = extract_text_from_uploaded_file(&filename, &bytes)
                 .map_err(|detail| {
-                    NotebookError::custom(
-                        StatusCode::BAD_REQUEST,
-                        detail,
-                        "NOTEBOOK_UPLOAD_FAILED",
-                    )
+                    NotebookError::custom(StatusCode::BAD_REQUEST, detail, "NOTEBOOK_UPLOAD_FAILED")
                 })?;
             (filename, Some(source_type), content)
         }
@@ -726,8 +719,8 @@ fn latin1(buffer: &[u8]) -> String {
 fn has_two_alnum_run(text: &str) -> bool {
     let mut run = 0;
     for character in text.chars() {
-        let eligible = character.is_ascii_alphanumeric()
-            || ('\u{00C0}'..='\u{00FF}').contains(&character);
+        let eligible =
+            character.is_ascii_alphanumeric() || ('\u{00C0}'..='\u{00FF}').contains(&character);
         if eligible {
             run += 1;
             if run >= 2 {
@@ -786,7 +779,11 @@ fn extract_text_from_uploaded_file(
             if inner_end > 0 && tail[inner_end..].starts_with("</w:t>") {
                 texts.push(tail[..inner_end].to_owned());
             }
-            rest = if inner_end == 0 { &tail[1..] } else { &tail[inner_end..] };
+            rest = if inner_end == 0 {
+                &tail[1..]
+            } else {
+                &tail[inner_end..]
+            };
         }
         if !texts.is_empty() {
             return Ok((
@@ -822,7 +819,10 @@ fn extract_text_from_uploaded_file(
         }
         let extracted = collapse_ws(&parts.join(" "));
         let content = if extracted.is_empty() {
-            format!("Documento PDF anexado: {filename} ({} bytes).", buffer.len())
+            format!(
+                "Documento PDF anexado: {filename} ({} bytes).",
+                buffer.len()
+            )
         } else {
             extracted
         };
@@ -964,8 +964,8 @@ fn search_sources_hybrid(
 
     let mut scored: Vec<(usize, f64)> = (0..candidates.len())
         .map(|index| {
-            let score = 1.0 / (RRF_K + rank_bm25[index] as f64)
-                + 1.0 / (RRF_K + rank_dense[index] as f64);
+            let score =
+                1.0 / (RRF_K + rank_bm25[index] as f64) + 1.0 / (RRF_K + rank_dense[index] as f64);
             (index, score)
         })
         .collect();
@@ -1187,11 +1187,9 @@ fn js_string(value: &serde_json::Value) -> String {
         serde_json::Value::Bool(boolean) => boolean.to_string(),
         serde_json::Value::Number(number) => number.to_string(),
         serde_json::Value::String(string) => string.clone(),
-        serde_json::Value::Array(items) => items
-            .iter()
-            .map(js_string)
-            .collect::<Vec<_>>()
-            .join(","),
+        serde_json::Value::Array(items) => {
+            items.iter().map(js_string).collect::<Vec<_>>().join(",")
+        }
         serde_json::Value::Object(_) => "[object Object]".to_owned(),
     }
 }
@@ -1291,9 +1289,19 @@ mod tests {
         }
 
         for (id, user, name, updated) in [
-            ("fld_ana_1", "ana", "Aula de História", "2026-01-03T00:00:00.000Z"),
+            (
+                "fld_ana_1",
+                "ana",
+                "Aula de História",
+                "2026-01-03T00:00:00.000Z",
+            ),
             ("fld_ana_2", "ana", "Projeto", "2026-01-02T00:00:00.000Z"),
-            ("fld_carla_1", "carla", "Pasta da Carla", "2026-01-04T00:00:00.000Z"),
+            (
+                "fld_carla_1",
+                "carla",
+                "Pasta da Carla",
+                "2026-01-04T00:00:00.000Z",
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO assistant_folders
@@ -1356,12 +1364,7 @@ mod tests {
         }
 
         for (id, folder, user, created) in [
-            (
-                "del_ana_1",
-                "fld_ana_1",
-                "ana",
-                "2026-01-05T00:00:00.000Z",
-            ),
+            ("del_ana_1", "fld_ana_1", "ana", "2026-01-05T00:00:00.000Z"),
             (
                 "del_carla_1",
                 "fld_carla_1",
@@ -1396,7 +1399,10 @@ mod tests {
         for (method, uri) in [
             (Method::GET, "/api/v1/notebooks/folders"),
             (Method::GET, "/api/v1/notebooks/folders/fld_ana_1/sources"),
-            (Method::GET, "/api/v1/notebooks/folders/fld_ana_1/deliverables"),
+            (
+                Method::GET,
+                "/api/v1/notebooks/folders/fld_ana_1/deliverables",
+            ),
             (Method::POST, "/api/v1/notebooks/folders/fld_ana_1/query"),
         ] {
             let response = request(
@@ -1515,12 +1521,9 @@ mod tests {
         assert_eq!(citations[0]["sourceType"], "texto");
         // Único candidato: rank 1 em BM25 e em denso → 2/(60+1) = 0.03279.
         assert_eq!(citations[0]["rrfScore"], 0.03279);
-        assert!(response.json["answer"]
-            .as_str()
-            .unwrap()
-            .starts_with(
-                "Com base nas fontes selecionadas desta pasta sobre \"descobrimento do Brasil\":"
-            ));
+        assert!(response.json["answer"].as_str().unwrap().starts_with(
+            "Com base nas fontes selecionadas desta pasta sobre \"descobrimento do Brasil\":"
+        ));
         assert!(response.json["answer"].as_str().unwrap().contains("[1]"));
     }
 
@@ -1609,7 +1612,11 @@ mod tests {
     async fn dominio_notebooks_adiado_nao_e_exposto_no_axum() {
         let (state, _fixture) = notebook_app().await;
         let deferred: &[(Method, &str, StatusCode)] = &[
-            (Method::POST, "/api/v1/notebooks/folders", StatusCode::METHOD_NOT_ALLOWED),
+            (
+                Method::POST,
+                "/api/v1/notebooks/folders",
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
             (
                 Method::DELETE,
                 "/api/v1/notebooks/folders/fld_ana_1",
@@ -1654,7 +1661,10 @@ mod tests {
             assert_eq!(response.status, *expected, "{method} {uri}");
             if *expected == StatusCode::NOT_FOUND {
                 assert_eq!(response.json["code"], "not_found", "{method} {uri}");
-                assert_eq!(response.json["detail"], response.json["error"], "{method} {uri}");
+                assert_eq!(
+                    response.json["detail"], response.json["error"],
+                    "{method} {uri}"
+                );
             }
         }
     }
@@ -1663,7 +1673,10 @@ mod tests {
     /// de lease próprio (mantido vivo pelo `TempDir` devolvido).
     fn notebooks_writer(
         db: &std::path::Path,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "notebooks",
@@ -1733,7 +1746,10 @@ mod tests {
         )
         .await;
         assert_eq!(patched.status, StatusCode::OK);
-        assert_eq!(patched.json, serde_json::json!({"updated": true, "selected": false}));
+        assert_eq!(
+            patched.json,
+            serde_json::json!({"updated": true, "selected": false})
+        );
 
         let deliverable = request(
             state.clone(),
@@ -1778,14 +1794,7 @@ mod tests {
         .await;
         assert_eq!(removed_folder.status, StatusCode::OK);
 
-        let folders = request(
-            state,
-            Method::GET,
-            "/api/v1/notebooks/folders",
-            &auth,
-            None,
-        )
-        .await;
+        let folders = request(state, Method::GET, "/api/v1/notebooks/folders", &auth, None).await;
         assert_eq!(folders.status, StatusCode::OK);
         assert!(!folders.json["folders"]
             .as_array()
@@ -2095,7 +2104,9 @@ mod tests {
         let lease_dir = tempfile::tempdir().unwrap();
         let coordinator =
             std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path()));
-        let held = coordinator.acquire(calmon_storage::WriterMode::Rust).unwrap();
+        let held = coordinator
+            .acquire(calmon_storage::WriterMode::Rust)
+            .unwrap();
         let writer = std::sync::Arc::new(crate::writer::DomainWriter::new(
             "notebooks",
             fixture.db.path(),
@@ -2118,10 +2129,16 @@ mod tests {
 
     #[test]
     fn utilidades_do_engine_replicam_o_js() {
-        assert_eq!(tokenize("Descobrimento do Brasil!"), vec!["descobrimento", "do", "brasil"]);
+        assert_eq!(
+            tokenize("Descobrimento do Brasil!"),
+            vec!["descobrimento", "do", "brasil"]
+        );
         assert_eq!(tokenize("Ação à vista"), vec!["acao", "vista"]);
         assert_eq!(js_slice("áéíóú", 2), "áé");
-        assert_eq!(split_paragraphs("um\n\ndois\n\n\ntres"), vec!["um", "dois", "tres"]);
+        assert_eq!(
+            split_paragraphs("um\n\ndois\n\n\ntres"),
+            vec!["um", "dois", "tres"]
+        );
         assert_eq!(split_paragraphs("um\r\ndois"), vec!["um\r\ndois"]);
         assert_eq!(round_to_5(2.0 / 61.0), 0.03279);
     }

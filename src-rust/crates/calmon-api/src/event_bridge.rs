@@ -162,7 +162,12 @@ impl fmt::Debug for EventBridge {
 }
 
 impl EventBridge {
-    pub fn new(host: impl Into<String>, port: u16, token: InternalToken, timeout: Duration) -> Self {
+    pub fn new(
+        host: impl Into<String>,
+        port: u16,
+        token: InternalToken,
+        timeout: Duration,
+    ) -> Self {
         Self {
             host: host.into(),
             port,
@@ -227,15 +232,13 @@ impl EventBridge {
     pub async fn send(&self, event: &RealtimeEvent) -> Result<(), EventBridgeError> {
         let valid_type = !event.event_type.is_empty()
             && event.event_type.len() <= 64
-            && event
-                .event_type
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-'));
+            && event.event_type.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-')
+            });
         if !valid_type {
             return Err(EventBridgeError::InvalidEventType);
         }
-        let body = serde_json::to_vec(event)
-            .map_err(|_| EventBridgeError::InvalidResponse)?;
+        let body = serde_json::to_vec(event).map_err(|_| EventBridgeError::InvalidResponse)?;
         if body.len() > MAX_EVENT_BODY_BYTES {
             return Err(EventBridgeError::TooLarge);
         }
@@ -315,7 +318,9 @@ fn parse_loopback_url(raw: &str) -> Option<(String, u16)> {
         Some(_) => return None,
         None => (authority, 80),
     };
-    let host = host.trim_matches(|ch| ch == '[' || ch == ']').to_ascii_lowercase();
+    let host = host
+        .trim_matches(|ch| ch == '[' || ch == ']')
+        .to_ascii_lowercase();
     let is_loopback = host == "127.0.0.1" || host == "localhost" || host == "::1";
     if !is_loopback || port == 0 {
         return None;
@@ -336,11 +341,8 @@ mod tests {
             serde_json::to_value(&broadcast).unwrap(),
             json!({"type": "mobile_notification", "payload": {"title": "t"}})
         );
-        let targeted = RealtimeEvent::targeted(
-            "private_note",
-            json!({"n": 1}),
-            RealtimeTarget::user("ana"),
-        );
+        let targeted =
+            RealtimeEvent::targeted("private_note", json!({"n": 1}), RealtimeTarget::user("ana"));
         assert_eq!(
             serde_json::to_value(&targeted).unwrap(),
             json!({"type": "private_note", "payload": {"n": 1}, "target": {"username": "ana"}})
@@ -446,7 +448,10 @@ mod tests {
             .await
             .unwrap();
         let raw = String::from_utf8_lossy(&captured.await.unwrap()).to_string();
-        assert!(raw.starts_with("POST /internal/realtime/broadcast HTTP/1.1\r\n"), "{raw}");
+        assert!(
+            raw.starts_with("POST /internal/realtime/broadcast HTTP/1.1\r\n"),
+            "{raw}"
+        );
         assert!(
             raw.to_ascii_lowercase()
                 .contains("x-calmon-internal-token: test-token"),

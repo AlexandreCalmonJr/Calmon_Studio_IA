@@ -288,21 +288,61 @@ const GIT_READ_SUBCOMMANDS: &[&str] = &["status", "log", "diff", "show", "branch
 
 /// Tokens que indicam ação destrutiva.
 const DESTRUCTIVE_TOKENS: &[&str] = &[
-    "delete", "remove", "drop", "purge", "destroy", "reset", "overwrite", "truncate", "erase", "rm",
-    "kill", "shutdown", "revoke", "uninstall", "clear", "wipe", "terminate", "format", "deploy",
+    "delete",
+    "remove",
+    "drop",
+    "purge",
+    "destroy",
+    "reset",
+    "overwrite",
+    "truncate",
+    "erase",
+    "rm",
+    "kill",
+    "shutdown",
+    "revoke",
+    "uninstall",
+    "clear",
+    "wipe",
+    "terminate",
+    "format",
+    "deploy",
 ];
 
 /// Tokens que indicam efeito externo (envio/publicação).
 const EXTERNAL_TOKENS: &[&str] = &[
-    "send", "post", "publish", "upload", "email", "mail", "webhook", "tweet", "message", "transfer",
-    "pay", "purchase", "notify", "push", "share", "submit",
+    "send", "post", "publish", "upload", "email", "mail", "webhook", "tweet", "message",
+    "transfer", "pay", "purchase", "notify", "push", "share", "submit",
 ];
 
 /// Tokens que indicam escrita.
 const WRITE_TOKENS: &[&str] = &[
-    "create", "update", "write", "set", "insert", "add", "edit", "patch", "move", "rename",
-    "commit", "save", "store", "put", "merge", "apply", "run", "execute", "start", "stop",
-    "enable", "disable", "configure", "install", "open", "play",
+    "create",
+    "update",
+    "write",
+    "set",
+    "insert",
+    "add",
+    "edit",
+    "patch",
+    "move",
+    "rename",
+    "commit",
+    "save",
+    "store",
+    "put",
+    "merge",
+    "apply",
+    "run",
+    "execute",
+    "start",
+    "stop",
+    "enable",
+    "disable",
+    "configure",
+    "install",
+    "open",
+    "play",
 ];
 
 /// Tokens que indicam leitura.
@@ -366,7 +406,10 @@ fn matches_native_tool(allowed: &BTreeSet<String>, tool_name: &str) -> bool {
 
 /// `matchesSandbox`: curinga ou qualquer concessão de execução do Sandbox.
 fn matches_sandbox(allowed: &BTreeSet<String>) -> bool {
-    allowed.contains("*") || SANDBOX_EXEC_GRANTS.iter().any(|grant| allowed.contains(*grant))
+    allowed.contains("*")
+        || SANDBOX_EXEC_GRANTS
+            .iter()
+            .any(|grant| allowed.contains(*grant))
 }
 
 /// `matchesMcpTool`: nome direto, prefixos `mcp:`/`mcp.` e servidor + ferramenta.
@@ -574,10 +617,8 @@ pub fn classify_sandbox_command_risk(command: &str, args: &[String]) -> RiskLeve
             .chain(args.iter())
             .map(|arg| arg.to_lowercase())
             .collect();
-        let version_only = !flags.is_empty()
-            && flags
-                .iter()
-                .all(|flag| flag == "-v" || flag == "--version");
+        let version_only =
+            !flags.is_empty() && flags.iter().all(|flag| flag == "-v" || flag == "--version");
         return if version_only {
             RiskLevel::Read
         } else {
@@ -649,13 +690,21 @@ mod tests {
 
         assert!(evaluate_agent_tool_access(
             Some(&policy),
-            &request(ToolAccessKind::Native, "read_workspace_file", RiskLevel::Read)
+            &request(
+                ToolAccessKind::Native,
+                "read_workspace_file",
+                RiskLevel::Read
+            )
         )
         .is_allowed());
         // `read_file` é concessão de `read_workspace_file`, não de memória.
         assert!(!evaluate_agent_tool_access(
             Some(&policy),
-            &request(ToolAccessKind::Native, "search_brain_memory", RiskLevel::Read)
+            &request(
+                ToolAccessKind::Native,
+                "search_brain_memory",
+                RiskLevel::Read
+            )
         )
         .is_allowed());
         assert!(!evaluate_agent_tool_access(
@@ -675,7 +724,11 @@ mod tests {
         let policy = build_agent_tool_policy(&agent("ux", &[]), None, &[]);
         let decision = evaluate_agent_tool_access(
             Some(&policy),
-            &request(ToolAccessKind::Native, "read_workspace_file", RiskLevel::Read),
+            &request(
+                ToolAccessKind::Native,
+                "read_workspace_file",
+                RiskLevel::Read,
+            ),
         );
         assert!(!decision.is_allowed());
         assert_eq!(decision.code(), Some(ToolAccessDenialCode::ToolNotAllowed));
@@ -689,7 +742,11 @@ mod tests {
     fn sem_politica_a_decisao_e_negar_por_padrao() {
         let decision = evaluate_agent_tool_access(
             None,
-            &request(ToolAccessKind::Native, "read_workspace_file", RiskLevel::Read),
+            &request(
+                ToolAccessKind::Native,
+                "read_workspace_file",
+                RiskLevel::Read,
+            ),
         );
         assert!(!decision.is_allowed());
         assert_eq!(decision.code(), Some(ToolAccessDenialCode::PolicyMissing));
@@ -713,11 +770,17 @@ mod tests {
         assert_eq!(denied.code(), Some(ToolAccessDenialCode::ReadOnlyDenied));
         assert_eq!(
             denied.reason(),
-            Some("Agente study está em modo somente leitura e \"delete_all\" tem risco destructive.")
+            Some(
+                "Agente study está em modo somente leitura e \"delete_all\" tem risco destructive."
+            )
         );
         assert!(evaluate_agent_tool_access(
             Some(&policy),
-            &request(ToolAccessKind::Native, "read_workspace_file", RiskLevel::Read)
+            &request(
+                ToolAccessKind::Native,
+                "read_workspace_file",
+                RiskLevel::Read
+            )
         )
         .is_allowed());
     }
@@ -726,8 +789,7 @@ mod tests {
     fn autonomia_vem_do_agente_nao_do_papel_do_usuario() {
         let mut read_only = agent("study", &["read_file"]);
         read_only.is_read_only = true;
-        let read_only_admin =
-            build_agent_tool_policy(&read_only, Some(ActorRole::Admin), &[]);
+        let read_only_admin = build_agent_tool_policy(&read_only, Some(ActorRole::Admin), &[]);
         assert_eq!(read_only_admin.autonomy, AutonomyLevel::ReadOnly);
 
         let mut autonomous = agent("master", &["read_file"]);
@@ -761,7 +823,11 @@ mod tests {
         );
         assert!(evaluate_agent_tool_access(
             Some(&policy),
-            &request(ToolAccessKind::Native, "search_brain_memory", RiskLevel::Read)
+            &request(
+                ToolAccessKind::Native,
+                "search_brain_memory",
+                RiskLevel::Read
+            )
         )
         .is_allowed());
     }
@@ -796,7 +862,10 @@ mod tests {
 
     #[test]
     fn allowlist_normaliza_deduplica_e_ordena() {
-        let mut source = agent("dev", &[" Search_Brain_Memory ", "read_file", "read_file", ""]);
+        let mut source = agent(
+            "dev",
+            &[" Search_Brain_Memory ", "read_file", "read_file", ""],
+        );
         source.allowed_tools.push("workspace_read".to_owned());
         let policy = build_agent_tool_policy(
             &source,
@@ -818,11 +887,7 @@ mod tests {
 
     #[test]
     fn nome_do_agente_cai_no_papel_e_formato_serializado_espelha_o_node() {
-        let policy = build_agent_tool_policy(
-            &agent("calmon_master", &["read_file"]),
-            None,
-            &[],
-        );
+        let policy = build_agent_tool_policy(&agent("calmon_master", &["read_file"]), None, &[]);
         assert_eq!(policy.agent_name, "calmon_master");
 
         let value = serde_json::to_value(&policy).expect("serializa");
@@ -864,8 +929,7 @@ mod tests {
         ));
         assert!(!is_tool_in_allowed_list(
             &allowed,
-            &request(ToolAccessKind::Mcp, "lookup", RiskLevel::Read)
-                .with_server_name("outro")
+            &request(ToolAccessKind::Mcp, "lookup", RiskLevel::Read).with_server_name("outro")
         ));
     }
 
@@ -920,7 +984,9 @@ mod tests {
     #[test]
     fn classificacao_de_risco_mcp_e_conservadora() {
         assert_eq!(
-            classify_mcp_tool_risk(McpToolRiskInput::new("weather.lookup").with_description("Clima")),
+            classify_mcp_tool_risk(
+                McpToolRiskInput::new("weather.lookup").with_description("Clima")
+            ),
             RiskLevel::Read
         );
         assert_eq!(

@@ -289,7 +289,10 @@ fn run_op(repo: &KnowledgeRepository, op: &Op) -> Result<Value, EqError> {
             &repo.load_brain_memories()?,
             query,
             &MemorySearchOptions {
-                layer: options.get("layer").and_then(Value::as_str).map(str::to_owned),
+                layer: options
+                    .get("layer")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
                 agent_role: options
                     .get("agentRole")
                     .and_then(Value::as_str)

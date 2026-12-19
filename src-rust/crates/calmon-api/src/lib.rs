@@ -44,6 +44,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::voice::router(state.clone()))
         .merge(routes::assistant::router(state.clone()))
         .merge(routes::brain::router(state.clone()))
+        .merge(routes::brand_kits::router(state.clone()))
         .merge(routes::integrations::router(state.clone()))
         .merge(routes::intelligence::router(state.clone()))
         .merge(routes::control_plane::router(state.clone()))
@@ -58,12 +59,12 @@ pub fn build_app(state: AppState) -> Router {
             any(frontdoor::proxy::block_internal_endpoint),
         )
         .route("/ws", any(frontdoor::ws::proxy_ws))
-            .fallback(frontdoor::proxy::fallback)
-            .method_not_allowed_fallback(frontdoor::proxy::fallback)
-            .layer(middleware::from_fn_with_state(
-                state.clone(),
-                frontdoor::proxy::dispatch,
-            ))
+        .fallback(frontdoor::proxy::fallback)
+        .method_not_allowed_fallback(frontdoor::proxy::fallback)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            frontdoor::proxy::dispatch,
+        ))
     } else {
         app.fallback(error::not_found)
     };

@@ -260,7 +260,10 @@ pub async fn generate_structured_artifact(
     // string vazia; whitespace puro é truthy e o trim o esvazia depois.
     let topic = normalize_topic(&input.topic);
     let assistant_name = normalize_assistant(input.assistant_name.as_deref());
-    let context = input.context.as_deref().filter(|context| !context.is_empty());
+    let context = input
+        .context
+        .as_deref()
+        .filter(|context| !context.is_empty());
 
     let now_ms = input.now_ms.unwrap_or_else(system_now_ms);
     let created_at = format_iso_ms(now_ms);
@@ -278,12 +281,7 @@ pub async fn generate_structured_artifact(
                     return Ok(payload);
                 }
             }
-            Ok(fallback_pptx(
-                &topic,
-                &assistant_name,
-                &id,
-                &created_at,
-            ))
+            Ok(fallback_pptx(&topic, &assistant_name, &id, &created_at))
         }
         ArtifactKind::Pdf => {
             if let Some(text) = ask_model(client, model, &pdf_prompt(&topic, context)).await {
@@ -293,12 +291,7 @@ pub async fn generate_structured_artifact(
                     return Ok(payload);
                 }
             }
-            Ok(fallback_pdf(
-                &topic,
-                &assistant_name,
-                &id,
-                &created_at,
-            ))
+            Ok(fallback_pdf(&topic, &assistant_name, &id, &created_at))
         }
         ArtifactKind::Png => {
             let mut visual = PngVisual {
@@ -1303,7 +1296,15 @@ mod tests {
         let one_slide = json!({ "slides": [{ "title": "único" }] }).to_string();
         assert!(interpret_pptx(&one_slide, "Tema", "Calmon", "art_1", "agora", "m").is_none());
         let two_sections = json!({ "sections": [{ "heading": "a" }, { "heading": "b" }] });
-        assert!(interpret_pdf(&two_sections.to_string(), "Tema", "Calmon", "art_1", "agora", "m").is_some());
+        assert!(interpret_pdf(
+            &two_sections.to_string(),
+            "Tema",
+            "Calmon",
+            "art_1",
+            "agora",
+            "m"
+        )
+        .is_some());
     }
 
     #[test]
@@ -1324,14 +1325,18 @@ mod tests {
             ]
         })
         .to_string();
-        let payload = interpret_pptx(&text, "Tema", "Aurora", "art_x", "2026-01-01T00:00:00.000Z", "modelo-x")
-            .expect("payload");
+        let payload = interpret_pptx(
+            &text,
+            "Tema",
+            "Aurora",
+            "art_x",
+            "2026-01-01T00:00:00.000Z",
+            "modelo-x",
+        )
+        .expect("payload");
         assert_eq!(payload.kind, ArtifactKind::Pptx);
         assert_eq!(payload.title, "Plano Aurora");
-        assert_eq!(
-            payload.subtitle,
-            "Apresentação estruturada por Aurora"
-        );
+        assert_eq!(payload.subtitle, "Apresentação estruturada por Aurora");
         assert_eq!(payload.id, "art_x");
         assert_eq!(payload.created_at, "2026-01-01T00:00:00.000Z");
         assert_eq!(payload.model_used, "modelo-x");
@@ -1362,13 +1367,17 @@ mod tests {
             ]
         })
         .to_string();
-        let payload = interpret_pdf(&text, "Tema", "Calmon", "art_1", "agora", "m").expect("payload");
+        let payload =
+            interpret_pdf(&text, "Tema", "Calmon", "art_1", "agora", "m").expect("payload");
         assert_eq!(payload.kind, ArtifactKind::Pdf);
         assert_eq!(payload.title, "Tema");
         assert_eq!(payload.subtitle, "Relatório diagramado por Calmon");
         assert!(payload.slides.is_none());
         let sections = payload.sections.expect("seções");
-        assert_eq!(sections[0].highlights.as_deref(), Some(&["x".to_owned()][..]));
+        assert_eq!(
+            sections[0].highlights.as_deref(),
+            Some(&["x".to_owned()][..])
+        );
         assert_eq!(sections[1].highlights, None);
     }
 
@@ -1427,8 +1436,14 @@ mod tests {
             created_at: "agora",
             model_used: "m",
         };
-        assert_eq!(normalize_or_trim("", DEFAULT_ROUNDTABLE_TOPIC), "Estratégia do Projeto");
-        assert_eq!(normalize_or_trim("  Tema  ", DEFAULT_ROUNDTABLE_TOPIC), "Tema");
+        assert_eq!(
+            normalize_or_trim("", DEFAULT_ROUNDTABLE_TOPIC),
+            "Estratégia do Projeto"
+        );
+        assert_eq!(
+            normalize_or_trim("  Tema  ", DEFAULT_ROUNDTABLE_TOPIC),
+            "Tema"
+        );
         assert!(context.prompt().contains("conduzida por Calmon IA"));
     }
 
@@ -1458,10 +1473,19 @@ mod tests {
         assert_eq!(session.turns.len(), 6);
         assert_eq!(session.turns[0].stance, "Segurança & privacidade primeiro");
         assert_eq!(session.turns[1].stance, "Clareza visual e simplicidade");
-        assert_eq!(session.turns[2].stance, "Decisão guiada por fontes e evidências");
-        assert_eq!(session.turns[3].stance, "Arquitetura escalável e pragmática");
+        assert_eq!(
+            session.turns[2].stance,
+            "Decisão guiada por fontes e evidências"
+        );
+        assert_eq!(
+            session.turns[3].stance,
+            "Arquitetura escalável e pragmática"
+        );
         assert_eq!(session.turns[4].stance, "Segurança & privacidade primeiro");
-        assert_eq!(session.turns[5].stance, "Decisão guiada por fontes e evidências");
+        assert_eq!(
+            session.turns[5].stance,
+            "Decisão guiada por fontes e evidências"
+        );
         assert_eq!(session.turns[0].id, "rt_x_t1");
         // Os ramos de segurança, design e engenharia interpolam o tema; o de
         // dados é fixo, como no Node.
@@ -1470,7 +1494,9 @@ mod tests {
         assert!(!session.turns[2].key_point.contains("\"Tema\""));
         assert!(session.turns[3].key_point.contains("\"Tema\""));
         assert_eq!(session.action_items.len(), 3);
-        assert!(session.verdict.starts_with("Calmon IA consolidou o consenso"));
+        assert!(session
+            .verdict
+            .starts_with("Calmon IA consolidou o consenso"));
     }
 
     #[test]
@@ -1501,14 +1527,20 @@ mod tests {
 
         assert_eq!(session.verdict, "Veredito do modelo.");
         assert_eq!(session.model_used, "modelo-x");
-        assert_eq!(session.action_items, vec!["um".to_owned(), "dois".to_owned()]);
+        assert_eq!(
+            session.action_items,
+            vec!["um".to_owned(), "dois".to_owned()]
+        );
         // O 1º participante não aparece no JSON: usa o turno do índice 0.
         assert_eq!(session.turns[0].stance, "S");
         // O 2º casa pelo papel.
         assert_eq!(session.turns[1].stance, "S");
         // O 3º não casa e não existe no índice: defaults do Node.
         assert_eq!(session.turns[2].stance, "Alinhado com ressalvas técnicas");
-        assert_eq!(session.turns[2].recommendation, "Executar em fases com validação mensurável.");
+        assert_eq!(
+            session.turns[2].recommendation,
+            "Executar em fases com validação mensurável."
+        );
         assert_eq!(
             session.turns[2].key_point,
             "Avaliação do impacto de \"Tema\" sob a ótica de Nome ux_ui_designer."
@@ -1564,9 +1596,7 @@ mod tests {
     async fn provider_handler(AxumState(fake): AxumState<FakeProvider>, body: Bytes) -> Response {
         fake.captured
             .lock()
-            .map(|mut captured| {
-                captured.push(serde_json::from_slice(&body).unwrap_or(Value::Null))
-            })
+            .map(|mut captured| captured.push(serde_json::from_slice(&body).unwrap_or(Value::Null)))
             .ok();
         let script = fake
             .scripts
@@ -1583,11 +1613,7 @@ mod tests {
 
     async fn spawn_fake(
         scripts: Vec<String>,
-    ) -> (
-        String,
-        tokio::task::JoinHandle<()>,
-        Arc<Mutex<Vec<Value>>>,
-    ) {
+    ) -> (String, tokio::task::JoinHandle<()>, Arc<Mutex<Vec<Value>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta");
         let address = listener.local_addr().expect("endereço");
         let fake = FakeProvider {

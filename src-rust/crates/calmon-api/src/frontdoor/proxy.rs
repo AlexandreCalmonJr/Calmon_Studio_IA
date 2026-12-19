@@ -93,7 +93,11 @@ pub(crate) async fn dispatch(State(state): State<AppState>, req: Request, next: 
     }
 
     if config.debug_headers {
-        let who = if proxied || should_fallback { "express" } else { "axum" };
+        let who = if proxied || should_fallback {
+            "express"
+        } else {
+            "axum"
+        };
         response
             .headers_mut()
             .insert(DEBUG_HEADER, HeaderValue::from_static(who));
@@ -420,7 +424,10 @@ enum ChunkedState {
 
 /// Extrai o máximo que o buffer atual permite do corpo, sem esperar mais rede.
 /// Devolve `(pedaço disponível, terminou)`.
-fn decode_available(framing: &mut Framing, buf: &mut BytesBuf) -> io::Result<(Option<Bytes>, bool)> {
+fn decode_available(
+    framing: &mut Framing,
+    buf: &mut BytesBuf,
+) -> io::Result<(Option<Bytes>, bool)> {
     loop {
         match framing {
             Framing::Length(remaining) => {

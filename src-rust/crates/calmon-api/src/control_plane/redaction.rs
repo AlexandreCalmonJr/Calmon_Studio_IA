@@ -73,9 +73,7 @@ fn redact_assignments(text: &str) -> String {
         let rest = &text[rest_start..];
         let mut secret_end = 0;
         for (index, character) in rest.char_indices() {
-            if character.is_whitespace()
-                || matches!(character, '"' | '\'' | ',' | ';' | '}')
-            {
+            if character.is_whitespace() || matches!(character, '"' | '\'' | ',' | ';' | '}') {
                 break;
             }
             secret_end = index + character.len_utf8();
@@ -156,10 +154,7 @@ mod tests {
             redact_secrets("chave sk-abcdefghijkl123 fim"),
             "chave [REDACTED] fim"
         );
-        assert_eq!(
-            redact_secrets("AIzaSyA1234567890abcdefghij"),
-            "[REDACTED]"
-        );
+        assert_eq!(redact_secrets("AIzaSyA1234567890abcdefghij"), "[REDACTED]");
         assert_eq!(
             redact_secrets("Authorization: Bearer abcdefghijkl.mno"),
             "Authorization: [REDACTED]"

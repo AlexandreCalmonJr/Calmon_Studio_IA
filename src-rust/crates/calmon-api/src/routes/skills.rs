@@ -767,7 +767,11 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             Arc::new(WriterCoordinator::new(lease_dir.path())),
             Duration::from_millis(500),
         );
-        (state.with_skills_writer(Arc::new(writer)), fixture, lease_dir)
+        (
+            state.with_skills_writer(Arc::new(writer)),
+            fixture,
+            lease_dir,
+        )
     }
 
     fn json_headers() -> Vec<(&'static str, &'static str)> {
@@ -842,7 +846,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             state,
             Method::GET,
             "/api/v1/skills",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Skills-List", &header)],
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Skills-List", &header),
+            ],
         )
         .await;
 
@@ -1071,7 +1078,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             assert_eq!(response.status, *expected, "{method} {uri}");
             if *expected == StatusCode::NOT_FOUND {
                 assert_eq!(response.json["code"], "not_found", "{method} {uri}");
-                assert_eq!(response.json["detail"], response.json["error"], "{method} {uri}");
+                assert_eq!(
+                    response.json["detail"], response.json["error"],
+                    "{method} {uri}"
+                );
             }
         }
     }
@@ -1288,10 +1298,7 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         )
         .await;
         assert_eq!(generated.status, StatusCode::CREATED);
-        assert!(generated.json["id"]
-            .as_str()
-            .unwrap()
-            .starts_with("skill_"));
+        assert!(generated.json["id"].as_str().unwrap().starts_with("skill_"));
 
         let coerced = send(
             state.clone(),
@@ -1441,14 +1448,7 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .iter()
             .all(|skill| skill["id"] != "skill_x"));
 
-        let missing = send(
-            state,
-            Method::DELETE,
-            "/api/v1/skills/skill_x",
-            &auth,
-            None,
-        )
-        .await;
+        let missing = send(state, Method::DELETE, "/api/v1/skills/skill_x", &auth, None).await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(
             missing.json,
@@ -1527,15 +1527,13 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         }
 
         // O corpo preserva os `\r\n` internos, como o grupo 2 do Node.
-        let meta = super::parse_ecc_markdown(
-            "---\r\nname: X\r\nlicense: MIT\r\n---\r\nlinha1\r\nlinha2",
-        )
-        .unwrap();
+        let meta =
+            super::parse_ecc_markdown("---\r\nname: X\r\nlicense: MIT\r\n---\r\nlinha1\r\nlinha2")
+                .unwrap();
         assert_eq!(meta.body, "linha1\r\nlinha2");
 
         // Só remove aspas quando a abertura e o fechamento são a MESMA aspa.
-        let meta =
-            super::parse_ecc_markdown("---\nname: \"X'\nlicense: 'MIT'\n---\n").unwrap();
+        let meta = super::parse_ecc_markdown("---\nname: \"X'\nlicense: 'MIT'\n---\n").unwrap();
         assert_eq!(meta.name, "\"X'");
         assert_eq!(meta.license, "MIT");
 

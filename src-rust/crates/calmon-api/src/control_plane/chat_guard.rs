@@ -480,7 +480,11 @@ pub struct InferenceTelemetryInput {
 const MODEL_PRICING_PER_1M: &[(&str, f64, f64)] = &[
     (r"(?i)gemini-3\.1-flash-lite|flash-lite", 0.075, 0.30),
     (r"(?i)gemini-4-hydrogen|gemini-2\.5-flash|flash", 0.15, 0.60),
-    (r"(?i)gemini-4-neon|gemini-4-carbon|gemini-4-argon|pro", 1.25, 5.0),
+    (
+        r"(?i)gemini-4-neon|gemini-4-carbon|gemini-4-argon|pro",
+        1.25,
+        5.0,
+    ),
     (r"(?i)gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini", 0.15, 0.60),
     (r"(?i)gpt-4\.1|gpt-4o|gpt-5", 2.5, 10.0),
     (r"(?i)claude.*haiku", 0.8, 4.0),
@@ -1292,7 +1296,8 @@ mod tests {
     }
 
     #[test]
-    fn rate_limit_respeita_janela_e_limite() {        let clock = FixedClock::new(1_000);
+    fn rate_limit_respeita_janela_e_limite() {
+        let clock = FixedClock::new(1_000);
         let mut store = InMemoryChatActivityStore::new();
         for expected in 0..CHAT_RATE_LIMIT {
             let result = check_chat_rate_and_quota(&mut store, &clock, "u", None);

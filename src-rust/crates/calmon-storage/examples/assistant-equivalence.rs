@@ -84,7 +84,10 @@ fn run_op(repo: &AssistantRepository, name: &str, op: &Value) -> Result<Value, S
         }
         "getSession" => {
             let session = text(op.get("sessionId"), "");
-            let limit = op.get("messageLimit").and_then(Value::as_i64).unwrap_or(200);
+            let limit = op
+                .get("messageLimit")
+                .and_then(Value::as_i64)
+                .unwrap_or(200);
             Ok(repo
                 .get_session(&user, &session, limit)?
                 .unwrap_or(Value::Null))
@@ -117,7 +120,9 @@ fn run_op(repo: &AssistantRepository, name: &str, op: &Value) -> Result<Value, S
                     "restoredCount": 0,
                     "reason": "Falha na verificação de integridade SHA-256 do backup."
                 }),
-                RestoreOutcome::InvalidPayload => json!({ "ok": false, "restoredCount": 0, "invalid": true }),
+                RestoreOutcome::InvalidPayload => {
+                    json!({ "ok": false, "restoredCount": 0, "invalid": true })
+                }
             })
         }
         "listOfflineQueue" => {

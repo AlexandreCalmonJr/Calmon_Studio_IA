@@ -197,9 +197,7 @@ mod tests {
             false
         )));
         assert!(!should_fallback_from_implicit_gemini(input(
-            None,
-            None,
-            false
+            None, None, false
         )));
         // Entrada padrão: sem modelo-alvo e sem Gemini pronto.
         assert!(!should_fallback_from_implicit_gemini(

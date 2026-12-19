@@ -50,7 +50,9 @@ fn main() {
                     let owner = op["owner"].as_str().unwrap_or_default();
                     let role = op["role"].as_str().unwrap_or_default();
                     let refs = repo.list_references(owner, role)?;
-                    Ok(Value::Array(refs.iter().map(|r| r.summary_json()).collect()))
+                    Ok(Value::Array(
+                        refs.iter().map(|r| r.summary_json()).collect(),
+                    ))
                 }
                 "getReference" => {
                     let owner = op["owner"].as_str().unwrap_or_default();
@@ -65,7 +67,9 @@ fn main() {
                     let owner = op["owner"].as_str().unwrap_or_default();
                     let role = op["role"].as_str().unwrap_or_default();
                     let session = op["session"].as_str().unwrap_or("default");
-                    Ok(Value::Array(repo.list_history_messages(owner, role, session)?))
+                    Ok(Value::Array(
+                        repo.list_history_messages(owner, role, session)?,
+                    ))
                 }
                 other => Ok(json!({ "error": format!("operação desconhecida: {other}") })),
             }
@@ -75,6 +79,9 @@ fn main() {
             Err(err) => json!({ "op": name, "ok": false, "error": { "message": err.to_string() } }),
         });
     }
-    fs::write(&out_file, serde_json::to_string_pretty(&json!({ "results": results })).unwrap())
-        .expect("out.json");
+    fs::write(
+        &out_file,
+        serde_json::to_string_pretty(&json!({ "results": results })).unwrap(),
+    )
+    .expect("out.json");
 }

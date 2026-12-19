@@ -404,7 +404,11 @@ pub fn analyze_project_architecture_at(
                 } else {
                     ((bucket.len() as f64 / scanned.len() as f64) * 100.0).round() as u32
                 },
-                sample_paths: bucket.iter().take(4).map(|file| file.rel_path.clone()).collect(),
+                sample_paths: bucket
+                    .iter()
+                    .take(4)
+                    .map(|file| file.rel_path.clone())
+                    .collect(),
             }
         })
         .filter(|layer| layer.file_count > 0)
@@ -433,10 +437,7 @@ pub fn analyze_project_architecture_at(
                         extensions: Vec::new(),
                     },
                 ));
-                &mut dir_map
-                    .last_mut()
-                    .expect("acabou de inserir o diretório")
-                    .1
+                &mut dir_map.last_mut().expect("acabou de inserir o diretório").1
             }
         };
         aggregate.count += 1;
@@ -662,7 +663,9 @@ pub fn analyze_project_architecture_at(
         }
     }
 
-    let css_file = code_files.iter().find(|file| file.rel_path == "src/index.css");
+    let css_file = code_files
+        .iter()
+        .find(|file| file.rel_path == "src/index.css");
     if let Some(css_file) = css_file {
         if css_file.lines > 1500 {
             suggestions.push(ArchitectureSuggestion {
@@ -719,7 +722,10 @@ pub fn analyze_project_architecture_at(
         .iter()
         .copied()
         .filter(|engine| {
-            let expected_test = engine.rel_path.strip_suffix(".ts").map(|stem| format!("{stem}.test.ts"));
+            let expected_test = engine
+                .rel_path
+                .strip_suffix(".ts")
+                .map(|stem| format!("{stem}.test.ts"));
             match expected_test {
                 Some(test_path) => !rel_set.contains(test_path.as_str()),
                 None => true,
@@ -852,7 +858,10 @@ fn visit_directory(root: &Path, current_dir: &Path, depth: usize, files: &mut Ve
             continue;
         }
         if file_type.is_dir() {
-            if IGNORED_DIRS.iter().any(|ignored| name_text.as_ref() == *ignored) {
+            if IGNORED_DIRS
+                .iter()
+                .any(|ignored| name_text.as_ref() == *ignored)
+            {
                 continue;
             }
             let next_dir = entry.path();
@@ -1032,14 +1041,21 @@ mod tests {
         assert_eq!(report.analyzed_at, FIXED_AT);
         assert_eq!(
             report.root_name,
-            root.file_name().expect("nome da raiz").to_string_lossy().into_owned()
+            root.file_name()
+                .expect("nome da raiz")
+                .to_string_lossy()
+                .into_owned()
         );
         assert_eq!(report.total_files, 16);
         assert_eq!(report.total_code_files, 12);
         assert_eq!(report.total_test_files, 1);
         assert_eq!(report.total_lines, 19);
 
-        let layer_ids: Vec<&str> = report.layers.iter().map(|layer| layer.id.as_str()).collect();
+        let layer_ids: Vec<&str> = report
+            .layers
+            .iter()
+            .map(|layer| layer.id.as_str())
+            .collect();
         assert_eq!(
             layer_ids,
             ["frontend_core", "docs_config", "backend_brain", "tests"]
@@ -1126,7 +1142,10 @@ mod tests {
         assert_eq!(report.directories.len(), 2);
         assert!(report.directories.iter().any(|node| node.path == "d1"));
         assert!(report.directories.iter().any(|node| node.path == "d1/d2"));
-        assert!(!report.directories.iter().any(|node| node.path.contains("d7")));
+        assert!(!report
+            .directories
+            .iter()
+            .any(|node| node.path.contains("d7")));
     }
 
     #[test]

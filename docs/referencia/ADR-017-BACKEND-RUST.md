@@ -458,7 +458,14 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 929 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 977 testes verdes, 0 falhas.
+
+O nível 0 fechou o que é portável: auth `local-security`/perfil/progresso
+(snapshots `local_security`/`user_profiles`/`learning_progress` sob lease
+`auth`), cofre de provedores (`provider-keys`, defaults, `hybrid-config`; probes
+HTTP adiados), cofre da Sentinela (PIN, lockout, rate limit) e
+`remote_input`/`terminal_exec` no WS nativo. Continuam no Express:
+`register-personal` e o `live.*` do WebSocket.
 
 `frontdoor/ws.rs` ganhou o servidor WebSocket nativo (sob `CALMON_RUST_WS=1`)
 com o `RealtimeHub` (`control_plane/realtime.rs`: registro, broadcast e alvo por

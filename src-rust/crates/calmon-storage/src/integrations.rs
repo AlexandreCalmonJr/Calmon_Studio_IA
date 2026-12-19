@@ -161,20 +161,20 @@ impl IntegrationsRepository {
 
     /// Timestamp ISO-8601 com milissegundos (mesmo formato de `nowIso()`).
     pub fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Hex aleatório do próprio SQLite (`crypto.randomBytes(n)` do Node).
     pub fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT lower(hex(randomblob(?1)))",
-            [bytes],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
+                row.get(0)
+            })?)
     }
 
     fn load_namespace_raw(&self, namespace: &str) -> Result<Option<String>, StorageError> {
@@ -220,7 +220,9 @@ impl IntegrationsRepository {
 
     fn required_connectors(&self) -> Result<Vec<Value>, IntegrationsError> {
         self.load_connectors()?
-            .ok_or(IntegrationsError::StateMissing(INTEGRATION_CONNECTORS_NAMESPACE))
+            .ok_or(IntegrationsError::StateMissing(
+                INTEGRATION_CONNECTORS_NAMESPACE,
+            ))
     }
 
     fn required_context_sets(&self) -> Result<Vec<Value>, IntegrationsError> {
@@ -274,7 +276,12 @@ impl IntegrationsRepository {
             set_field(
                 &mut connector,
                 "allowed_agents",
-                Value::Array(allowed.iter().map(|role| Value::String(js_to_string(role))).collect()),
+                Value::Array(
+                    allowed
+                        .iter()
+                        .map(|role| Value::String(js_to_string(role)))
+                        .collect(),
+                ),
             );
         }
         set_field(
@@ -331,15 +338,21 @@ impl IntegrationsRepository {
         };
         let source_ref = string_or(body.get("source_ref"), "manual.md");
         let allowed_agents = match body.get("allowed_agents") {
-            Some(Value::Array(items)) if !items.is_empty() => {
-                Value::Array(items.iter().map(|role| Value::String(js_to_string(role))).collect())
-            }
+            Some(Value::Array(items)) if !items.is_empty() => Value::Array(
+                items
+                    .iter()
+                    .map(|role| Value::String(js_to_string(role)))
+                    .collect(),
+            ),
             _ => Value::Array(vec![Value::String("calmon_master".to_owned())]),
         };
         let tags = match body.get("tags") {
-            Some(Value::Array(items)) => {
-                Value::Array(items.iter().map(|tag| Value::String(js_to_string(tag))).collect())
-            }
+            Some(Value::Array(items)) => Value::Array(
+                items
+                    .iter()
+                    .map(|tag| Value::String(js_to_string(tag)))
+                    .collect(),
+            ),
             _ => Value::Array(vec![Value::String("contexto".to_owned())]),
         };
 
@@ -401,11 +414,7 @@ impl IntegrationsRepository {
         };
         let mut context = context_sets[index].clone();
         set_field(&mut context, "allowed_agents", allowed_agents);
-        set_field(
-            &mut context,
-            "updated_at",
-            Value::String(now.to_owned()),
-        );
+        set_field(&mut context, "updated_at", Value::String(now.to_owned()));
         context_sets[index] = context.clone();
 
         let tx = ImmediateTx::begin(&self.conn)?;
@@ -520,7 +529,11 @@ mod tests {
         let (_dir, repo) = temp_db();
         let before = repo.load_connectors().unwrap();
         assert!(repo
-            .update_connector("nao_existe", &json!({"connected": true}), "2026-01-02T00:00:00.000Z")
+            .update_connector(
+                "nao_existe",
+                &json!({"connected": true}),
+                "2026-01-02T00:00:00.000Z"
+            )
             .unwrap()
             .is_none());
         assert_eq!(repo.load_connectors().unwrap(), before);
@@ -540,7 +553,10 @@ mod tests {
         assert_eq!(created["id"], "ctx_fixo");
         assert_eq!(created["name"], "Contexto");
         assert_eq!(created["content"], "conteúdo útil");
-        assert_eq!(created["description"], "Pacote de contexto acoplável aos especialistas.");
+        assert_eq!(
+            created["description"],
+            "Pacote de contexto acoplável aos especialistas."
+        );
         assert_eq!(created["source_type"], "markdown");
         assert_eq!(created["source_ref"], "manual.md");
         assert_eq!(created["token_estimate"], 40);
@@ -568,7 +584,11 @@ mod tests {
     fn context_set_valida_nome_e_conteudo() {
         let (_dir, repo) = temp_db();
         let err = repo
-            .create_context_set(&json!({"name": "só nome"}), "2026-01-01T00:00:00.000Z", None)
+            .create_context_set(
+                &json!({"name": "só nome"}),
+                "2026-01-01T00:00:00.000Z",
+                None,
+            )
             .unwrap_err();
         assert_eq!(
             err.to_string(),
@@ -585,7 +605,10 @@ mod tests {
         // 202 unidades → round(50.5) = 51 (Math.round sobe)
         assert_eq!(context_token_estimate(&"x".repeat(202)), 51);
         // emoji conta 2 unidades
-        assert_eq!(context_token_estimate(&format!("{}😀", "x".repeat(198))), 50);
+        assert_eq!(
+            context_token_estimate(&format!("{}😀", "x".repeat(198))),
+            50
+        );
     }
 
     #[test]

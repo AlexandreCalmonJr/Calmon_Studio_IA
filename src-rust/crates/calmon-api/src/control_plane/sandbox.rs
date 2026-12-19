@@ -121,9 +121,8 @@ impl SandboxConfig {
         } else {
             SandboxDriver::LocalConfined
         };
-        let image = resolve_safe_docker_image(
-            &std::env::var("SANDBOX_DOCKER_IMAGE").unwrap_or_default(),
-        );
+        let image =
+            resolve_safe_docker_image(&std::env::var("SANDBOX_DOCKER_IMAGE").unwrap_or_default());
         let allow_local_fallback =
             std::env::var("SANDBOX_DOCKER_FALLBACK_LOCAL").as_deref() == Ok("true");
         Self {
@@ -176,7 +175,11 @@ pub fn build_docker_run_args(
 ) -> Vec<String> {
     let safe_image = resolve_safe_docker_image(image);
     let mut out: Vec<String> = vec!["run".to_owned()];
-    out.extend(HARDENED_DOCKER_ISOLATION_FLAGS.iter().map(|s| s.to_string()));
+    out.extend(
+        HARDENED_DOCKER_ISOLATION_FLAGS
+            .iter()
+            .map(|s| s.to_string()),
+    );
     out.extend([
         "--tmpfs".to_owned(),
         "/tmp:rw,noexec,nosuid,size=64m".to_owned(),
@@ -198,7 +201,11 @@ pub fn validate_sandbox_command(command: &str, args: &[String]) -> SandboxValida
         return SandboxValidation::Blocked {
             reason: format!(
                 "Comando \"{}\" não está na allowlist do Sandbox ({}).",
-                if binary.is_empty() { "(vazio)" } else { &binary },
+                if binary.is_empty() {
+                    "(vazio)"
+                } else {
+                    &binary
+                },
                 ALLOWED_BINARIES.join(", ")
             ),
         };
@@ -333,8 +340,7 @@ fn has_path_traversal(arg: &str) -> bool {
         if chars[index] == '.' && chars[index + 1] == '.' {
             let before_ok = index == 0 || matches!(chars[index - 1], '/' | '\\');
             let after_index = index + 2;
-            let after_ok =
-                after_index == chars.len() || matches!(chars[after_index], '/' | '\\');
+            let after_ok = after_index == chars.len() || matches!(chars[after_index], '/' | '\\');
             if before_ok && after_ok {
                 return true;
             }
@@ -644,12 +650,8 @@ pub fn execute_command(
     let mut outcome = match config.driver {
         SandboxDriver::LocalConfined => runner.run(&binary, &safe_args, &cwd, timeout),
         SandboxDriver::DockerEphemeral => {
-            let docker_args = build_docker_run_args(
-                &config.docker_image,
-                &cwd,
-                &binary,
-                &safe_args,
-            );
+            let docker_args =
+                build_docker_run_args(&config.docker_image, &cwd, &binary, &safe_args);
             let outcome = runner.run("docker", &docker_args, &cwd, timeout);
             if outcome.spawn_not_found && config.allow_local_fallback {
                 effective_driver = SandboxDriver::LocalConfined;
@@ -745,7 +747,13 @@ mod tests {
 
     #[test]
     fn bloqueia_caminhos_protegidos() {
-        for bad in [".env", "config/.env.local", ".git/config", ".ssh/id_rsa", "secrets/x"] {
+        for bad in [
+            ".env",
+            "config/.env.local",
+            ".git/config",
+            ".ssh/id_rsa",
+            "secrets/x",
+        ] {
             assert!(
                 matches!(
                     validate_sandbox_command("cat", &args(&[bad])),
@@ -870,15 +878,8 @@ mod tests {
             stderr: String::new(),
             spawn_not_found: false,
         });
-        let execution = execute_command(
-            &runner,
-            &config,
-            "ana",
-            "pwd",
-            &[],
-            Some(99_000.0),
-        )
-        .unwrap();
+        let execution =
+            execute_command(&runner, &config, "ana", "pwd", &[], Some(99_000.0)).unwrap();
         assert!(execution.allowed);
         assert_eq!(execution.session.status, "completed");
         assert_eq!(execution.session.driver, "local_confined");
@@ -900,15 +901,8 @@ mod tests {
             stderr: String::new(),
             spawn_not_found: false,
         });
-        let execution = execute_command(
-            &runner,
-            &config,
-            "ana",
-            "cat",
-            &args(&["../segredo"]),
-            None,
-        )
-        .unwrap();
+        let execution =
+            execute_command(&runner, &config, "ana", "cat", &args(&["../segredo"]), None).unwrap();
         assert!(!execution.allowed);
         assert_eq!(execution.session.status, "blocked");
         assert_eq!(execution.session.duration_ms, 0);
@@ -921,15 +915,20 @@ mod tests {
 
     #[test]
     fn imagem_docker_segura() {
-        assert_eq!(resolve_safe_docker_image("node:22-alpine"), "node:22-alpine");
-        assert_eq!(resolve_safe_docker_image("../../evil"), DEFAULT_DOCKER_IMAGE);
-        assert_eq!(resolve_safe_docker_image("imagem-sem-tag"), DEFAULT_DOCKER_IMAGE);
-        let docker_args = build_docker_run_args(
-            "node:22-alpine",
-            Path::new("C:\\ws"),
-            "ls",
-            &args(&["-la"]),
+        assert_eq!(
+            resolve_safe_docker_image("node:22-alpine"),
+            "node:22-alpine"
         );
+        assert_eq!(
+            resolve_safe_docker_image("../../evil"),
+            DEFAULT_DOCKER_IMAGE
+        );
+        assert_eq!(
+            resolve_safe_docker_image("imagem-sem-tag"),
+            DEFAULT_DOCKER_IMAGE
+        );
+        let docker_args =
+            build_docker_run_args("node:22-alpine", Path::new("C:\\ws"), "ls", &args(&["-la"]));
         assert_eq!(docker_args[0], "run");
         assert!(docker_args.contains(&"--network=none".to_owned()));
         assert_eq!(docker_args.last().map(String::as_str), Some("-la"));

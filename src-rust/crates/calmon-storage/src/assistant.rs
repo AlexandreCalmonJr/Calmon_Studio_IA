@@ -106,16 +106,17 @@ fn sha256_hex(text: &str) -> String {
 
 /// `crypto.randomUUID().slice(0, 12)`: 8 hex + '-' + 3 hex.
 fn uuid_slice(conn: &Connection) -> Result<String, StorageError> {
-    let random: String = conn.query_row("SELECT lower(hex(randomblob(8)))", [], |row| row.get(0))?;
+    let random: String =
+        conn.query_row("SELECT lower(hex(randomblob(8)))", [], |row| row.get(0))?;
     Ok(format!("{}-{}", &random[..8], &random[8..11]))
 }
 
 fn now_iso(conn: &Connection) -> Result<String, StorageError> {
-    Ok(conn.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-        [],
-        |row| row.get(0),
-    )?)
+    Ok(
+        conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+            row.get(0)
+        })?,
+    )
 }
 
 fn sql_value(value: ValueRef<'_>) -> Value {
@@ -365,9 +366,11 @@ impl AssistantRepository {
         let mut out = Map::new();
         out.insert(
             "autonomyLevel".to_owned(),
-            Value::String(autonomy.filter(|value| !value.is_empty()).unwrap_or_else(|| {
-                "semi_autonomous".to_owned()
-            })),
+            Value::String(
+                autonomy
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| "semi_autonomous".to_owned()),
+            ),
         );
         out.insert(
             "privacyMode".to_owned(),
@@ -498,17 +501,18 @@ impl AssistantRepository {
     }
 
     /// `restoreBackupSnapshot(userId, snapshot)`.
-    pub fn restore_backup(&self, user_id: &str, snapshot: &Value) -> Result<RestoreOutcome, StorageError> {
+    pub fn restore_backup(
+        &self,
+        user_id: &str,
+        snapshot: &Value,
+    ) -> Result<RestoreOutcome, StorageError> {
         let memories = match snapshot.get("memories") {
             Some(value) if js_truthy(value) => value.clone(),
             _ => Value::Array(Vec::new()),
         };
         let body_json = serde_json::to_string(&memories)?;
         let computed = sha256_hex(&body_json);
-        let expected = snapshot
-            .get("sha256")
-            .map(js_string)
-            .unwrap_or_default();
+        let expected = snapshot.get("sha256").map(js_string).unwrap_or_default();
         if computed != expected {
             return Ok(RestoreOutcome::ShaMismatch);
         }
@@ -574,7 +578,11 @@ impl AssistantRepository {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<Value>, StorageError> {
-        let requested = if limit == 0 { DEFAULT_OFFLINE_QUEUE_LIMIT } else { limit };
+        let requested = if limit == 0 {
+            DEFAULT_OFFLINE_QUEUE_LIMIT
+        } else {
+            limit
+        };
         let safe_limit = requested.clamp(1, 500);
         let safe_offset = offset.max(0);
         let mut statement = self.conn.prepare_cached(
@@ -664,7 +672,11 @@ impl AssistantRepository {
     // ------------------------------------------------------ notificações
 
     /// `listIntentNotifications(db, userId, {status, limit: 50})`.
-    pub fn list_notifications(&self, user_id: &str, status: &str) -> Result<Vec<Value>, StorageError> {
+    pub fn list_notifications(
+        &self,
+        user_id: &str,
+        status: &str,
+    ) -> Result<Vec<Value>, StorageError> {
         let limit = DEFAULT_NOTIFICATIONS_LIMIT;
         let sql = if status == "all" {
             format!(
@@ -690,7 +702,8 @@ impl AssistantRepository {
                 out.push(row?);
             }
         } else {
-            let rows = statement.query_map(params![user_id, status], |row| row_to_json(row, &columns))?;
+            let rows =
+                statement.query_map(params![user_id, status], |row| row_to_json(row, &columns))?;
             for row in rows {
                 out.push(row?);
             }
@@ -1054,9 +1067,9 @@ fn valid_outbox_id(id: &str) -> bool {
     };
     !rest.is_empty()
         && rest.len() <= 96
-        && rest
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+        && rest.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '-'
+        })
 }
 
 fn session_summary(
@@ -1117,14 +1130,23 @@ fn queue_item(
     let mut object = Map::new();
     object.insert("id".to_owned(), Value::String(id.to_owned()));
     object.insert("user_id".to_owned(), Value::String(user_id.to_owned()));
-    object.insert("entity_type".to_owned(), Value::String(entity_type.to_owned()));
-    object.insert("payload_json".to_owned(), Value::String(payload_json.to_owned()));
+    object.insert(
+        "entity_type".to_owned(),
+        Value::String(entity_type.to_owned()),
+    );
+    object.insert(
+        "payload_json".to_owned(),
+        Value::String(payload_json.to_owned()),
+    );
     object.insert(
         "payload_sha256".to_owned(),
         Value::String(payload_sha256.to_owned()),
     );
     object.insert("status".to_owned(), Value::String(status.to_owned()));
-    object.insert("created_at".to_owned(), Value::String(created_at.to_owned()));
+    object.insert(
+        "created_at".to_owned(),
+        Value::String(created_at.to_owned()),
+    );
     object.insert(
         "synced_at".to_owned(),
         synced_at.map_or(Value::Null, |value| Value::String(value.to_owned())),
@@ -1134,9 +1156,7 @@ fn queue_item(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        clamp_limit, normalize_session_id, AssistantRepository, RestoreOutcome,
-    };
+    use super::{clamp_limit, normalize_session_id, AssistantRepository, RestoreOutcome};
     use serde_json::json;
 
     const DDL: &str = "
@@ -1228,18 +1248,30 @@ mod tests {
         assert_eq!(listed[0]["messageCount"], json!(2));
         assert_eq!(listed[0]["lastMessagePreview"], json!("olá!"));
         let keys: Vec<&String> = listed[0].as_object().unwrap().keys().collect();
-        assert_eq!(keys, vec!["id", "title", "messageCount", "lastMessagePreview", "createdAt", "updatedAt"]);
+        assert_eq!(
+            keys,
+            vec![
+                "id",
+                "title",
+                "messageCount",
+                "lastMessagePreview",
+                "createdAt",
+                "updatedAt"
+            ]
+        );
 
         let detail = repo.get_session("ana", "s1", 200).unwrap().unwrap();
         assert_eq!(detail["messages"].as_array().unwrap().len(), 2);
         assert_eq!(detail["messages"][0]["role"], json!("user"));
         assert_eq!(detail["session"]["messageCount"], json!(2));
         assert!(repo.get_session("bia", "s1", 200).unwrap().is_none());
-        assert!(repo.get_session("ana", "s1", 1).unwrap().unwrap()["messages"]
-            .as_array()
-            .unwrap()
-            .len()
-            == 1);
+        assert!(
+            repo.get_session("ana", "s1", 1).unwrap().unwrap()["messages"]
+                .as_array()
+                .unwrap()
+                .len()
+                == 1
+        );
 
         assert!(!repo.delete_session("bia", "s1").unwrap());
         assert!(repo.delete_session("ana", "s1").unwrap());
@@ -1254,9 +1286,17 @@ mod tests {
             repo.get_governance("ana").unwrap(),
             json!({"autonomyLevel":"semi_autonomous","privacyMode":"hybrid_redacted"})
         );
-        let prefs = repo.set_governance("ana", "assisted", "air_gapped").unwrap();
-        assert_eq!(prefs, json!({"autonomyLevel":"assisted","privacyMode":"air_gapped"}));
-        assert_eq!(repo.list_privacy_audit("ana", 30).unwrap()[0]["event"], json!("governance_updated"));
+        let prefs = repo
+            .set_governance("ana", "assisted", "air_gapped")
+            .unwrap();
+        assert_eq!(
+            prefs,
+            json!({"autonomyLevel":"assisted","privacyMode":"air_gapped"})
+        );
+        assert_eq!(
+            repo.list_privacy_audit("ana", 30).unwrap()[0]["event"],
+            json!("governance_updated")
+        );
 
         assert_eq!(repo.clear_memories("ana").unwrap(), 0);
         let backup = repo.export_backup("ana").unwrap();
@@ -1264,7 +1304,8 @@ mod tests {
         assert_eq!(backup["memories"], json!([]));
         assert!(backup["sha256"].as_str().unwrap().len() == 64);
         assert_eq!(
-            repo.restore_backup("ana", &json!({"memories": [], "sha256": "errado"})).unwrap(),
+            repo.restore_backup("ana", &json!({"memories": [], "sha256": "errado"}))
+                .unwrap(),
             RestoreOutcome::ShaMismatch
         );
         let restored = repo
@@ -1294,7 +1335,10 @@ mod tests {
         assert_eq!(repo.list_notifications("ana", "unread").unwrap().len(), 1);
         assert!(repo.ack_notification("ana", "n1").unwrap());
         assert!(!repo.ack_notification("ana", "n1").unwrap());
-        assert_eq!(repo.list_notifications("ana", "all").unwrap()[0]["status"], json!("read"));
+        assert_eq!(
+            repo.list_notifications("ana", "all").unwrap()[0]["status"],
+            json!("read")
+        );
         repo.connection()
             .execute(
                 "INSERT INTO assistant_intent_notifications (id,user_id,kind,title,body,created_at) \
@@ -1306,7 +1350,10 @@ mod tests {
 
         repo.decide_automation("a1", "approved", "cron", "abrir calculadora", "ana")
             .unwrap();
-        assert_eq!(repo.list_automations("ana").unwrap()[0]["status"], json!("approved"));
+        assert_eq!(
+            repo.list_automations("ana").unwrap()[0]["status"],
+            json!("approved")
+        );
         repo.connection()
             .execute(
                 "INSERT INTO assistant_automation_outbox VALUES ('aout_1','ana','a1','app','{\"type\":\"openApp\"}','pending','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
@@ -1379,7 +1426,10 @@ mod tests {
         assert!(outbox_id.starts_with("aout_"));
         let outbox = repo.list_outbox("ana", 20).unwrap();
         assert_eq!(outbox[0]["id"], json!(outbox_id));
-        assert_eq!(outbox[0]["payload"], json!({"type": "volume", "direction": "down"}));
+        assert_eq!(
+            outbox[0]["payload"],
+            json!({"type": "volume", "direction": "down"})
+        );
 
         assert_eq!(repo.count_approved_automations("ana").unwrap(), 1);
         assert_eq!(repo.count_pending_outbox("ana").unwrap(), 1);

@@ -87,7 +87,9 @@ use calmon_storage::{
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
 use crate::control_plane::automation_executor::{
     execute_automation_rule, AutomationActionKind, AutomationExecutionResult,
     AutomationExecutorDeps, AutomationExecutorError, AutomationRunStatus, ExecuteAutomationInput,
@@ -143,11 +145,26 @@ pub fn router(state: AppState) -> Router<AppState> {
         routes = routes
             .route("/api/v1/assistant/brain/restore", post(brain_restore))
             .route("/api/v1/assistant/offline/sync", post(offline_sync))
-            .route("/api/v1/assistant/notifications/ack", post(notifications_ack))
-            .route("/api/v1/assistant/notifications/ack-all", post(notifications_ack_all))
-            .route("/api/v1/assistant/automations/outbox/{id}/ack", post(outbox_ack))
-            .route("/api/v1/assistant/automations/decide", post(decide_automation))
-            .route("/api/v1/assistant/automations/{id}/run", post(run_automation_manual));
+            .route(
+                "/api/v1/assistant/notifications/ack",
+                post(notifications_ack),
+            )
+            .route(
+                "/api/v1/assistant/notifications/ack-all",
+                post(notifications_ack_all),
+            )
+            .route(
+                "/api/v1/assistant/automations/outbox/{id}/ack",
+                post(outbox_ack),
+            )
+            .route(
+                "/api/v1/assistant/automations/decide",
+                post(decide_automation),
+            )
+            .route(
+                "/api/v1/assistant/automations/{id}/run",
+                post(run_automation_manual),
+            );
     }
     if state.assistant_loop.is_some() {
         routes = routes
@@ -376,9 +393,9 @@ async fn get_session(
         repo.get_session(&owner, &session_id, message_limit)
     })
     .await?;
-    detail.map(Json).ok_or_else(|| {
-        AssistantError::wrapped(StatusCode::NOT_FOUND, "error", "session_not_found")
-    })
+    detail
+        .map(Json)
+        .ok_or_else(|| AssistantError::wrapped(StatusCode::NOT_FOUND, "error", "session_not_found"))
 }
 
 /// 9. `GET /assistant/governance`.
@@ -439,7 +456,10 @@ async fn offline_queue_get(
 
 /// 19. `GET /assistant/meta/support`.
 async fn meta_support(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
-    let account_type = query.get("type").cloned().unwrap_or_else(|| "pessoal".to_owned());
+    let account_type = query
+        .get("type")
+        .cloned()
+        .unwrap_or_else(|| "pessoal".to_owned());
     Json(describe_meta_account_support(&account_type))
 }
 
@@ -505,12 +525,13 @@ async fn notifications_list(
     Extension(session): Extension<SessionUser>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, AssistantError> {
-    let status = query.get("status").cloned().unwrap_or_else(|| "unread".to_owned());
+    let status = query
+        .get("status")
+        .cloned()
+        .unwrap_or_else(|| "unread".to_owned());
     let owner = session.username;
-    let notifications = run_read(&state, move |repo| {
-        repo.list_notifications(&owner, &status)
-    })
-    .await?;
+    let notifications =
+        run_read(&state, move |repo| repo.list_notifications(&owner, &status)).await?;
     let mut out = Map::new();
     out.insert("notifications".to_owned(), Value::Array(notifications));
     Ok(Json(Value::Object(out)))
@@ -531,9 +552,7 @@ async fn action_card(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, Ass
         "Deseja autorizar esta operação no computador?",
     );
     Ok(Json(build_actionable_mobile_notification(
-        &id,
-        &title,
-        &body_text,
+        &id, &title, &body_text,
     )))
 }
 
@@ -596,7 +615,10 @@ async fn delete_session(
     };
     let owner = session.username;
     let deleted_for = normalized.clone();
-    let deleted = run_write(&state, move |repo| repo.delete_session(&owner, &deleted_for)).await?;
+    let deleted = run_write(&state, move |repo| {
+        repo.delete_session(&owner, &deleted_for)
+    })
+    .await?;
     if !deleted {
         return Err(AssistantError::wrapped(
             StatusCode::NOT_FOUND,
@@ -625,7 +647,10 @@ async fn governance_put(
     let autonomy = match object.get("autonomyLevel") {
         None => None,
         Some(Value::String(value))
-            if matches!(value.as_str(), "assisted" | "semi_autonomous" | "policy_autonomous") =>
+            if matches!(
+                value.as_str(),
+                "assisted" | "semi_autonomous" | "policy_autonomous"
+            ) =>
         {
             Some(value.clone())
         }
@@ -641,7 +666,10 @@ async fn governance_put(
     let privacy = match object.get("privacyMode") {
         None => None,
         Some(Value::String(value))
-            if matches!(value.as_str(), "air_gapped" | "hybrid_redacted" | "cloud_full") =>
+            if matches!(
+                value.as_str(),
+                "air_gapped" | "hybrid_redacted" | "cloud_full"
+            ) =>
         {
             Some(value.clone())
         }
@@ -685,7 +713,11 @@ async fn brain_restore(
     body: Bytes,
 ) -> Result<Json<Value>, AssistantError> {
     let value = parse_json_body(&headers, &body)?;
-    let snapshot = if value.is_object() { value } else { Value::Object(Map::new()) };
+    let snapshot = if value.is_object() {
+        value
+    } else {
+        Value::Object(Map::new())
+    };
     let owner = session.username;
     let outcome = run_write(&state, move |repo| repo.restore_backup(&owner, &snapshot)).await?;
     match outcome {
@@ -699,10 +731,9 @@ async fn brain_restore(
                 "code": "BACKUP_SHA256_MISMATCH",
             }),
         )),
-        RestoreOutcome::InvalidPayload => Err(ApiError::internal(
-            "Falha ao restaurar o backup (payload inválido).",
-        )
-        .into()),
+        RestoreOutcome::InvalidPayload => {
+            Err(ApiError::internal("Falha ao restaurar o backup (payload inválido).").into())
+        }
     }
 }
 
@@ -738,10 +769,7 @@ async fn offline_sync(
 ) -> Result<Json<Value>, AssistantError> {
     let value = parse_json_body(&headers, &body)?;
     let ids: Vec<String> = match value.get("ids") {
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(calmon_storage::js_string)
-            .collect(),
+        Some(Value::Array(items)) => items.iter().map(calmon_storage::js_string).collect(),
         _ => Vec::new(),
     };
     let owner = session.username;
@@ -938,7 +966,8 @@ async fn automation_webhook(
 
     let now_ms = i64::try_from(chrono_millis()).unwrap_or(i64::MAX);
     let now_iso = format_iso_ms(now_ms);
-    let execution = run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
+    let execution =
+        run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
 
     Ok(Json(json!({
         "triggered": true,
@@ -983,7 +1012,8 @@ async fn run_automation_manual(
 
     let now_ms = i64::try_from(chrono_millis()).unwrap_or(i64::MAX);
     let now_iso = format_iso_ms(now_ms);
-    let execution = run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
+    let execution =
+        run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
 
     Ok(Json(json!({
         "id": id,
@@ -1052,7 +1082,10 @@ fn failed_execution(message: &str) -> AutomationExecutionResult {
     AutomationExecutionResult {
         status: AutomationRunStatus::Failed,
         action_kind: AutomationActionKind::Desconhecida,
-        summary_pt: format!("Falha ao executar: {}", calmon_storage::js_slice(message, 180)),
+        summary_pt: format!(
+            "Falha ao executar: {}",
+            calmon_storage::js_slice(message, 180)
+        ),
         outbox_id: None,
         payload: None,
     }
@@ -1107,10 +1140,7 @@ impl AutomationExecutorDeps for SqliteAutomationDeps<'_> {
             .map_err(executor_storage_error)
     }
 
-    fn count_approved_automations(
-        &self,
-        user_id: &str,
-    ) -> Result<u64, AutomationExecutorError> {
+    fn count_approved_automations(&self, user_id: &str) -> Result<u64, AutomationExecutorError> {
         self.repo
             .count_approved_automations(user_id)
             .map_err(executor_storage_error)
@@ -1122,10 +1152,7 @@ impl AutomationExecutorDeps for SqliteAutomationDeps<'_> {
             .map_err(executor_storage_error)
     }
 
-    fn count_pending_offline_queue(
-        &self,
-        user_id: &str,
-    ) -> Result<u64, AutomationExecutorError> {
+    fn count_pending_offline_queue(&self, user_id: &str) -> Result<u64, AutomationExecutorError> {
         self.repo
             .count_pending_offline_queue(user_id)
             .map_err(executor_storage_error)
@@ -1472,12 +1499,11 @@ async fn run_assistant_command(
         .as_deref()
         .map(|storage| storage.path().to_path_buf())
         .ok_or_else(|| "Storage SQLite não configurado.".to_owned())?;
-    let catalog = tokio::task::spawn_blocking(move || {
-        crate::routes::chat::load_turn_snapshots(&path, None)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())?;
+    let catalog =
+        tokio::task::spawn_blocking(move || crate::routes::chat::load_turn_snapshots(&path, None))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
 
     let assistant_name = input
         .assistant_name
@@ -1547,10 +1573,20 @@ async fn run_assistant_command(
         now_iso,
         ..BuildTurnContextInput::default()
     });
-    let model = if turn.runtime.resolved_model.requested_model.trim().is_empty() {
+    let model = if turn
+        .runtime
+        .resolved_model
+        .requested_model
+        .trim()
+        .is_empty()
+    {
         runtime.model.clone()
     } else {
-        turn.runtime.resolved_model.requested_model.trim().to_owned()
+        turn.runtime
+            .resolved_model
+            .requested_model
+            .trim()
+            .to_owned()
     };
 
     let ctx = crate::routes::control_plane::tool_context(
@@ -1685,7 +1721,9 @@ async fn assistant_command(
     if let Err(error) = contain(ContainmentKind::ChatInference, &headers) {
         return error.into_response();
     }
-    let body = body.map(|Json(value)| value).unwrap_or(Value::Object(Map::new()));
+    let body = body
+        .map(|Json(value)| value)
+        .unwrap_or(Value::Object(Map::new()));
     let input = match validate_assistant_command(&body) {
         Ok(input) => input,
         Err(error) => return error.into_response(),
@@ -1712,7 +1750,9 @@ async fn assistant_command_stream(
     if let Err(error) = contain(ContainmentKind::ChatInference, &headers) {
         return error.into_response();
     }
-    let body = body.map(|Json(value)| value).unwrap_or(Value::Object(Map::new()));
+    let body = body
+        .map(|Json(value)| value)
+        .unwrap_or(Value::Object(Map::new()));
     let input = match validate_assistant_command(&body) {
         Ok(input) => input,
         Err(error) => return error.into_response(),
@@ -1899,7 +1939,10 @@ mod tests {
             scripts: std::sync::Arc::new(std::sync::Mutex::new(scripts.into())),
         };
         let app = axum::Router::new()
-            .route("/v1/chat/completions", axum::routing::post(provider_handler))
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(provider_handler),
+            )
             .with_state(fake);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -1976,7 +2019,10 @@ mod tests {
             state.clone(),
             Method::POST,
             "/api/v1/assistant/command",
-            &[("x-calmon-session", "sess-ana"), ("x-calmon-kill-switch", "1")],
+            &[
+                ("x-calmon-session", "sess-ana"),
+                ("x-calmon-kill-switch", "1"),
+            ],
             Some(r#"{"prompt":"Oi"}"#),
         )
         .await;
@@ -2017,7 +2063,10 @@ mod tests {
     async fn assistant_app_seeded(extra_sql: &[&str]) -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         sqlx::query(
             "INSERT INTO assistant_sessions VALUES ('s1','ana','Conversa','2026-01-01T00:00:00.000Z','2026-01-02T00:00:00.000Z')",
@@ -2044,13 +2093,19 @@ mod tests {
                 .unwrap();
         }
         let fixture = builder.finish().await;
-        (AppState::new("4.4.0").with_storage(fixture.db.clone()), fixture)
+        (
+            AppState::new("4.4.0").with_storage(fixture.db.clone()),
+            fixture,
+        )
     }
 
     fn assistant_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "assistant",
@@ -2169,7 +2224,10 @@ mod tests {
         )
         .await;
         assert_eq!(meta.json["supported"], false);
-        assert!(meta.json["messagePt"].as_str().unwrap().contains("Meta bloqueia"));
+        assert!(meta.json["messagePt"]
+            .as_str()
+            .unwrap()
+            .contains("Meta bloqueia"));
 
         let app = send(
             state.clone(),
@@ -2212,7 +2270,9 @@ mod tests {
         .await;
         assert_eq!(volume_invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(volume_invalid.json["error"]["code"], "validation_error");
-        assert!(volume_invalid.json["error"]["fields"].get("volume").is_some());
+        assert!(volume_invalid.json["error"]["fields"]
+            .get("volume")
+            .is_some());
 
         let lock = send(
             state.clone(),
@@ -2222,7 +2282,10 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(lock.json, json!({"bin": "rundll32.exe", "args": ["user32.dll,LockWorkStation"]}));
+        assert_eq!(
+            lock.json,
+            json!({"bin": "rundll32.exe", "args": ["user32.dll,LockWorkStation"]})
+        );
 
         let card = send(
             state,
@@ -2242,16 +2305,66 @@ mod tests {
         let (state, _fixture) = assistant_app().await;
         let auth = [("x-calmon-session", SESSION)];
         for (method, uri, body, expected) in [
-            (Method::DELETE, "/api/v1/assistant/sessions/s1", None, StatusCode::METHOD_NOT_ALLOWED),
-            (Method::PUT, "/api/v1/assistant/governance", Some("{}"), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::DELETE, "/api/v1/assistant/brain/memories", None, StatusCode::METHOD_NOT_ALLOWED),
-            (Method::POST, "/api/v1/assistant/brain/restore", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/assistant/offline/sync", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/assistant/notifications/ack", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/assistant/notifications/ack-all", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/assistant/automations/outbox/aout_1/ack", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/assistant/automations/decide", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/assistant/automations/a1/run", Some("{}"), StatusCode::NOT_FOUND),
+            (
+                Method::DELETE,
+                "/api/v1/assistant/sessions/s1",
+                None,
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::PUT,
+                "/api/v1/assistant/governance",
+                Some("{}"),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/assistant/brain/memories",
+                None,
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::POST,
+                "/api/v1/assistant/brain/restore",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/assistant/offline/sync",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/assistant/notifications/ack",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/assistant/notifications/ack-all",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/assistant/automations/outbox/aout_1/ack",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/assistant/automations/decide",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/assistant/automations/a1/run",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
         ] {
             let response = send(state.clone(), method.clone(), uri, &auth, body).await;
             assert_eq!(response.status, expected, "{method} {uri}");
@@ -2419,10 +2532,7 @@ mod tests {
         assert_eq!(response.json["id"], "auto_ok");
         assert_eq!(response.json["execution"]["status"], "executed");
         assert_eq!(response.json["execution"]["actionKind"], "lembrete");
-        assert!(response.json["receivedAt"]
-            .as_str()
-            .unwrap()
-            .ends_with('Z'));
+        assert!(response.json["receivedAt"].as_str().unwrap().ends_with('Z'));
 
         // Ausente ou não aprovada → 403 com o detail do Express.
         for id in ["auto_rejected", "auto_missing"] {
@@ -2624,7 +2734,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn segundo_escritor_e_recusado_pelo_lease() {        let (state, fixture) = assistant_app().await;
+    async fn segundo_escritor_e_recusado_pelo_lease() {
+        let (state, fixture) = assistant_app().await;
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "assistant",

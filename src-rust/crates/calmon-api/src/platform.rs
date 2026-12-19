@@ -176,10 +176,12 @@ mod imp {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
     };
-    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows_sys::Win32::System::Memory::{
+        GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
+    };
     use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
     use windows_sys::Win32::System::SystemInformation::{
-        GetComputerNameExW, GetTickCount64, ComputerNameDnsHostname,
+        ComputerNameDnsHostname, GetComputerNameExW, GetTickCount64,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         keybd_event, mouse_event, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
@@ -232,9 +234,7 @@ $g.Dispose(); $bmp.Dispose()
                 ));
             }
             if SetCursorPos(point.x.saturating_add(dx), point.y.saturating_add(dy)) == 0 {
-                return Err(HostError::Failed(
-                    "Falha ao mover o cursor.".to_owned(),
-                ));
+                return Err(HostError::Failed("Falha ao mover o cursor.".to_owned()));
             }
         }
         Ok(())
@@ -273,9 +273,7 @@ $g.Dispose(); $bmp.Dispose()
                         },
                     },
                 };
-                let sent = unsafe {
-                    SendInput(1, &input, std::mem::size_of::<INPUT>() as i32)
-                };
+                let sent = unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) };
                 if sent != 1 {
                     return Err(HostError::Failed(
                         "Falha ao injetar texto no SO.".to_owned(),
@@ -523,9 +521,6 @@ mod tests {
     #[test]
     fn erro_de_nao_suportado_tem_o_texto_do_express() {
         assert_eq!(HostError::Unsupported.to_string(), UNSUPPORTED_DETAIL);
-        assert_eq!(
-            HostError::Failed("falhou".to_owned()).to_string(),
-            "falhou"
-        );
+        assert_eq!(HostError::Failed("falhou".to_owned()).to_string(), "falhou");
     }
 }

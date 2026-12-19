@@ -97,8 +97,7 @@ fn decode_hex_lenient(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len() / 2);
     let mut index = 0;
     while index + 1 < bytes.len() {
-        let (Some(high), Some(low)) = (hex_value(bytes[index]), hex_value(bytes[index + 1]))
-        else {
+        let (Some(high), Some(low)) = (hex_value(bytes[index]), hex_value(bytes[index + 1])) else {
             break;
         };
         out.push((high << 4) | low);
@@ -248,7 +247,11 @@ fn block_mix_into(blocks: &mut [Block], scratch: &mut [Block]) {
         }
         x = salsa20_8(&x);
         // Saída entrelaçada: pares em 0..r, ímpares em r..2r.
-        let destination = if index % 2 == 0 { index / 2 } else { r + index / 2 };
+        let destination = if index % 2 == 0 {
+            index / 2
+        } else {
+            r + index / 2
+        };
         scratch[destination] = x;
     }
     blocks.copy_from_slice(scratch);
@@ -302,10 +305,14 @@ pub fn scrypt(
         ));
     }
     if r == 0 {
-        return Err(PasswordHashError::InvalidParams("r precisa ser maior que 0"));
+        return Err(PasswordHashError::InvalidParams(
+            "r precisa ser maior que 0",
+        ));
     }
     if p == 0 {
-        return Err(PasswordHashError::InvalidParams("p precisa ser maior que 0"));
+        return Err(PasswordHashError::InvalidParams(
+            "p precisa ser maior que 0",
+        ));
     }
 
     let r_usize = r as usize;
@@ -519,7 +526,9 @@ mod tests {
     #[test]
     fn scrypt_minimo_e_saida_vazia() {
         assert!(scrypt(b"", b"", 2, 1, 1, 32).is_ok());
-        assert!(scrypt(b"", b"", 16, 1, 1, 0).expect("saída vazia").is_empty());
+        assert!(scrypt(b"", b"", 16, 1, 1, 0)
+            .expect("saída vazia")
+            .is_empty());
     }
 
     #[test]
@@ -546,7 +555,8 @@ mod tests {
     /// Par `salt:hash` gerado com o Node 26 (`scryptSync(senha, salt, 64)`),
     /// provando que o salt hex entra como string UTF-8 e que a saída é igual.
     const NODE_ADMIN_SALT: &str = "00112233445566778899aabbccddeeff";
-    const NODE_ADMIN_HASH: &str = "2cb62130ff3181afc1e6eaa5e5bc60e90a4c8391a997a26cc8c312d17c978575\
+    const NODE_ADMIN_HASH: &str =
+        "2cb62130ff3181afc1e6eaa5e5bc60e90a4c8391a997a26cc8c312d17c978575\
                                   ac7547e274c0b9a2e228d50a77989f0253c4dcdbe7e7270e4f25a9f912da1bf9";
 
     #[test]

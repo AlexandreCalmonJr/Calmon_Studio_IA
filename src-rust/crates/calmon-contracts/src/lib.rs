@@ -599,7 +599,10 @@ mod tests {
             r#""updated_at":"2026-01-01T00:00:00.000Z","future_field":42"#,
         );
         let record: SkillRecord = serde_json::from_str(&raw).unwrap();
-        assert_eq!(record.extra.get("future_field"), Some(&serde_json::json!(42)));
+        assert_eq!(
+            record.extra.get("future_field"),
+            Some(&serde_json::json!(42))
+        );
         assert_eq!(serde_json::to_string(&record).unwrap(), raw);
     }
 
@@ -616,7 +619,10 @@ mod tests {
         let folder: super::AssistantFolder = serde_json::from_str(raw).unwrap();
         assert_eq!(serde_json::to_string(&folder).unwrap(), raw);
         assert_eq!(
-            serde_json::to_string(&super::NotebookFoldersResponse { folders: vec![folder] }).unwrap(),
+            serde_json::to_string(&super::NotebookFoldersResponse {
+                folders: vec![folder]
+            })
+            .unwrap(),
             format!(r#"{{"folders":[{raw}]}}"#)
         );
     }
@@ -628,7 +634,10 @@ mod tests {
         assert!(source.selected);
         assert_eq!(serde_json::to_string(&source).unwrap(), raw);
         assert_eq!(
-            serde_json::to_string(&super::NotebookSourcesResponse { sources: vec![source] }).unwrap(),
+            serde_json::to_string(&super::NotebookSourcesResponse {
+                sources: vec![source]
+            })
+            .unwrap(),
             format!(r#"{{"sources":[{raw}]}}"#)
         );
     }
@@ -683,7 +692,9 @@ mod tests {
 
         assert_eq!(
             serde_json::to_string(&response).unwrap(),
-            format!(r#"{{"workflows":{workflows_raw},"runs":{runs_raw},"templates":{templates_raw}}}"#)
+            format!(
+                r#"{{"workflows":{workflows_raw},"runs":{runs_raw},"templates":{templates_raw}}}"#
+            )
         );
     }
 
@@ -700,7 +711,9 @@ mod tests {
 
         assert_eq!(
             serde_json::to_string(&response).unwrap(),
-            format!(r#"{{"statuses":{statuses_raw},"active_roundtable":{active_raw},"recent_roundtables":{recent_raw}}}"#)
+            format!(
+                r#"{{"statuses":{statuses_raw},"active_roundtable":{active_raw},"recent_roundtables":{recent_raw}}}"#
+            )
         );
     }
 

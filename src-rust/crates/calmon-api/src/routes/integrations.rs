@@ -239,7 +239,10 @@ async fn github_history(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
         "invalid_github_inspections_header",
     )?;
     items.sort_by(|left, right| {
-        let left = left.get("inspectedAt").and_then(Value::as_str).unwrap_or("");
+        let left = left
+            .get("inspectedAt")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let right = right
             .get("inspectedAt")
             .and_then(Value::as_str)
@@ -298,11 +301,9 @@ impl From<IntegrationsError> for IntegrationsRouteError {
             IntegrationsError::Validation(message) => {
                 Self::detail(StatusCode::BAD_REQUEST, message)
             }
-            IntegrationsError::StateMissing(namespace) => Self::Api(
-                ApiError::service_unavailable(format!(
-                    "Estado do domínio integrations ausente no snapshot: {namespace}."
-                )),
-            ),
+            IntegrationsError::StateMissing(namespace) => Self::Api(ApiError::service_unavailable(
+                format!("Estado do domínio integrations ausente no snapshot: {namespace}."),
+            )),
             IntegrationsError::Storage(err) => Self::Api(ApiError::internal(format!(
                 "Falha ao escrever no domínio integrations: {err}"
             ))),
@@ -350,9 +351,7 @@ where
         })
     })
     .await
-    .map_err(|err| {
-        ApiError::internal(format!("Tarefa de escrita de integrations falhou: {err}"))
-    })?
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de integrations falhou: {err}")))?
     .map_err(|err| match err {
         crate::writer::DomainWriteError::Write(write) => {
             IntegrationsRouteError::Api(write.into_api_error(domain))
@@ -501,7 +500,10 @@ mod tests {
     async fn integrations_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         sqlx::query(
             "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
@@ -514,13 +516,19 @@ mod tests {
         .await
         .unwrap();
         let fixture = builder.finish().await;
-        (AppState::new("4.3.0").with_storage(fixture.db.clone()), fixture)
+        (
+            AppState::new("4.3.0").with_storage(fixture.db.clone()),
+            fixture,
+        )
     }
 
     fn integrations_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "integrations",
@@ -531,11 +539,7 @@ mod tests {
         (std::sync::Arc::new(writer), lease_dir)
     }
 
-    fn read_headers(
-        connectors: &str,
-        hf: &str,
-        context_sets: &str,
-    ) -> Vec<(String, String)> {
+    fn read_headers(connectors: &str, hf: &str, context_sets: &str) -> Vec<(String, String)> {
         vec![
             ("x-calmon-session".to_owned(), SESSION.to_owned()),
             (
@@ -583,7 +587,10 @@ mod tests {
         )
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
-        assert_eq!(invalid.json["code"], "invalid_integration_connectors_header");
+        assert_eq!(
+            invalid.json["code"],
+            "invalid_integration_connectors_header"
+        );
     }
 
     #[tokio::test]
@@ -594,14 +601,7 @@ mod tests {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
-        let response = send(
-            state,
-            Method::GET,
-            "/api/v1/integrations",
-            &refs,
-            None,
-        )
-        .await;
+        let response = send(state, Method::GET, "/api/v1/integrations", &refs, None).await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
         assert_eq!(response.json["connectors"][0]["id"], "github");
         assert_eq!(response.json["connectors"][0]["connected"], false);

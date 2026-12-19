@@ -102,7 +102,10 @@ impl fmt::Display for ZipError {
         match self {
             ZipError::Truncated => write!(f, "ZIP truncado: bytes insuficientes"),
             ZipError::InvalidSignature => {
-                write!(f, "assinatura ZIP inválida (não é um ZIP ou está corrompido)")
+                write!(
+                    f,
+                    "assinatura ZIP inválida (não é um ZIP ou está corrompido)"
+                )
             }
             ZipError::InvalidFormat(motivo) => write!(f, "ZIP inválido: {motivo}"),
             ZipError::CrcMismatch {
@@ -293,12 +296,7 @@ impl ZipWriter {
     ///
     /// Entradas com o mesmo nome são recusadas com
     /// [`ZipError::DuplicateEntry`] (o `jszip` do Node sobrescreveria).
-    pub fn add_entry(
-        &mut self,
-        name: &str,
-        data: &[u8],
-        modified_ms: i64,
-    ) -> Result<(), ZipError> {
+    pub fn add_entry(&mut self, name: &str, data: &[u8], modified_ms: i64) -> Result<(), ZipError> {
         if name.is_empty() || name.contains('\0') || name.len() > u16::MAX as usize {
             return Err(ZipError::InvalidName(name.to_string()));
         }
@@ -383,16 +381,13 @@ impl ZipWriter {
             push_u16(&mut out, 0); // sem comentário
             push_u16(&mut out, 0); // disco inicial
             push_u16(&mut out, 0); // atributos internos
-            // Atributo MS-DOS de diretório (0x10) para nomes com `/`.
-            push_u32(
-                &mut out,
-                if registro.eh_diretorio { 0x10 } else { 0 },
-            );
+                                   // Atributo MS-DOS de diretório (0x10) para nomes com `/`.
+            push_u32(&mut out, if registro.eh_diretorio { 0x10 } else { 0 });
             push_u32(&mut out, registro.offset_local);
             out.extend_from_slice(nome);
         }
-        let tamanho_central = u32::try_from(out.len() - offset_central as usize)
-            .map_err(|_| ZipError::TooLarge)?;
+        let tamanho_central =
+            u32::try_from(out.len() - offset_central as usize).map_err(|_| ZipError::TooLarge)?;
         let total = self.registros.len() as u16;
 
         push_u32(&mut out, ASSINATURA_EOCD);
@@ -495,7 +490,11 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
         if tamanho_comprimido == u32::MAX || tamanho == u32::MAX || offset_local == u32::MAX {
             return Err(ZipError::Zip64Unsupported);
         }
-        let extra = slice(bytes, cursor + TAMANHO_CABECALHO_CENTRAL + tamanho_nome, tamanho_extra)?;
+        let extra = slice(
+            bytes,
+            cursor + TAMANHO_CABECALHO_CENTRAL + tamanho_nome,
+            tamanho_extra,
+        )?;
         if tem_campo_extra_zip64(extra) {
             return Err(ZipError::Zip64Unsupported);
         }
@@ -549,7 +548,11 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
         if tem_campo_extra_zip64(extra_local) {
             return Err(ZipError::Zip64Unsupported);
         }
-        let nome_local = slice(bytes, offset_local + TAMANHO_CABECALHO_LOCAL, tamanho_nome_local)?;
+        let nome_local = slice(
+            bytes,
+            offset_local + TAMANHO_CABECALHO_LOCAL,
+            tamanho_nome_local,
+        )?;
         if nome_local != nome_bytes {
             return Err(ZipError::InvalidFormat(
                 "nome do cabeçalho local difere do diretório central".into(),
@@ -820,7 +823,10 @@ mod tests {
     fn crc32_vetor_conhecido() {
         assert_eq!(crc32(b""), 0);
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
-        assert_eq!(crc32(b"The quick brown fox jumps over the lazy dog"), 0x414F_A339);
+        assert_eq!(
+            crc32(b"The quick brown fox jumps over the lazy dog"),
+            0x414F_A339
+        );
     }
 
     #[test]
@@ -847,7 +853,11 @@ mod tests {
             ("ola.txt", "Olá, mundo!".as_bytes().to_vec(), false),
             ("binario.bin", vec![0u8, 1, 2, 0xFE, 0xFF], false),
             ("vazio.bin", Vec::new(), false),
-            ("acento/ção-🚀.txt", "emoji e acento".as_bytes().to_vec(), false),
+            (
+                "acento/ção-🚀.txt",
+                "emoji e acento".as_bytes().to_vec(),
+                false,
+            ),
             ("pasta/", Vec::new(), true),
         ];
         assert_eq!(entradas.len(), esperado.len());
@@ -916,10 +926,7 @@ mod tests {
         }
         let listagem = String::from_utf8_lossy(&saida.stdout);
         for nome in ["ola.txt", "binario.bin", "vazio.bin", "pasta/"] {
-            assert!(
-                listagem.contains(nome),
-                "tar não listou {nome}: {listagem}"
-            );
+            assert!(listagem.contains(nome), "tar não listou {nome}: {listagem}");
         }
     }
 

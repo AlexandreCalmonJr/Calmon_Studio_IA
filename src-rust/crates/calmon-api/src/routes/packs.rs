@@ -47,7 +47,9 @@ use calmon_storage::{
 };
 use serde_json::{Map, Value};
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -85,8 +87,9 @@ async fn require_pack_studio_role(request: Request, next: Next) -> Response {
         return (
             StatusCode::FORBIDDEN,
             Json(DetailCodeError {
-                detail: "Acesso restrito a administradores e desenvolvedores do Estúdio de Pacotes."
-                    .to_owned(),
+                detail:
+                    "Acesso restrito a administradores e desenvolvedores do Estúdio de Pacotes."
+                        .to_owned(),
                 code: "forbidden".to_owned(),
             }),
         )
@@ -129,9 +132,7 @@ impl From<ApiError> for PacksError {
 impl From<PackError> for PacksError {
     fn from(value: PackError) -> Self {
         match value {
-            PackError::Message(message) => {
-                Self::api_error(StatusCode::BAD_REQUEST, message)
-            }
+            PackError::Message(message) => Self::api_error(StatusCode::BAD_REQUEST, message),
             PackError::Storage(err) => Self::Api(ApiError::internal(format!(
                 "Falha ao escrever no domínio packs: {err}"
             ))),
@@ -245,10 +246,8 @@ async fn create_admin_pack(
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), PacksError> {
     let body = body_value(body);
-    let desired_id = normalize_pack_slug(&string_or(
-        body.get("id"),
-        &string_or(body.get("name"), ""),
-    ));
+    let desired_id =
+        normalize_pack_slug(&string_or(body.get("id"), &string_or(body.get("name"), "")));
     if official_pack_ids().iter().any(|id| id == &desired_id) {
         return Err(PacksError::api_error(
             StatusCode::CONFLICT,
@@ -446,16 +445,25 @@ mod tests {
     async fn packs_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         let fixture = builder.finish().await;
-        (AppState::new("4.3.0").with_storage(fixture.db.clone()), fixture)
+        (
+            AppState::new("4.3.0").with_storage(fixture.db.clone()),
+            fixture,
+        )
     }
 
     fn packs_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "packs",
@@ -637,7 +645,10 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
-        assert_eq!(missing.json["detail"], "Pacote personalizado não encontrado.");
+        assert_eq!(
+            missing.json["detail"],
+            "Pacote personalizado não encontrado."
+        );
         assert_eq!(missing.json["code"], "not_found");
         assert!(missing.json.get("error").is_none());
     }

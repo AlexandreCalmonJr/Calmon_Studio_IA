@@ -736,11 +736,11 @@ impl WorkspaceMemoryStore {
 
     /// `nowIso()` no formato do Node (`toISOString`, milissegundos).
     pub fn now_iso(&self) -> WorkspaceMemoryResult<String> {
-        Ok(self.conn()?.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn()?
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Store já fechado?
@@ -775,8 +775,7 @@ impl WorkspaceMemoryStore {
                     .find(|(candidate, _)| *candidate == filename)
                     .map(|(_, content)| content.as_str())
                     .unwrap_or_default();
-                fs::write(&file_path, template)
-                    .map_err(|source| io_error(&file_path, source))?;
+                fs::write(&file_path, template).map_err(|source| io_error(&file_path, source))?;
             }
             let content =
                 fs::read_to_string(&file_path).map_err(|source| io_error(&file_path, source))?;
@@ -802,11 +801,7 @@ impl WorkspaceMemoryStore {
                     ),
                     model: Some(DEFAULT_EMBEDDING_MODEL.to_owned()),
                 };
-                self.replace_chunks_for_source(
-                    SourceType::Markdown,
-                    filename.as_str(),
-                    &[chunk],
-                )?;
+                self.replace_chunks_for_source(SourceType::Markdown, filename.as_str(), &[chunk])?;
             }
         }
 
@@ -872,8 +867,7 @@ impl WorkspaceMemoryStore {
         for filename in MemoryFilename::ALL {
             let file_path = resolve_confined_path(&self.workspace_dir, &[filename.as_str()])?;
             let content = if file_path.exists() {
-                fs::read_to_string(&file_path)
-                    .map_err(|source| io_error(&file_path, source))?
+                fs::read_to_string(&file_path).map_err(|source| io_error(&file_path, source))?
             } else {
                 String::new()
             };
@@ -939,8 +933,7 @@ impl WorkspaceMemoryStore {
     ) -> WorkspaceMemoryResult<MarkdownMemoryFile> {
         let safe_content = js_slice(content, MAX_MARKDOWN_CHARS);
         let file_path = resolve_confined_path(&self.workspace_dir, &[filename.as_str()])?;
-        fs::write(&file_path, &safe_content)
-            .map_err(|source| io_error(&file_path, source))?;
+        fs::write(&file_path, &safe_content).map_err(|source| io_error(&file_path, source))?;
 
         let content_hash = sha256_short(&safe_content);
         let size_bytes = safe_content.len() as i64;
@@ -985,10 +978,8 @@ impl WorkspaceMemoryStore {
         let tx = ImmediateTx::begin(conn)?;
         let inserted;
         {
-            let mut del_fts =
-                conn.prepare("DELETE FROM memory_chunks_fts WHERE chunk_id = ?1")?;
-            let mut del_chunk =
-                conn.prepare("DELETE FROM memory_chunks WHERE chunk_id = ?1")?;
+            let mut del_fts = conn.prepare("DELETE FROM memory_chunks_fts WHERE chunk_id = ?1")?;
+            let mut del_chunk = conn.prepare("DELETE FROM memory_chunks WHERE chunk_id = ?1")?;
             for chunk_id in &existing_rows {
                 del_fts.execute(params![chunk_id])?;
                 del_chunk.execute(params![chunk_id])?;
@@ -1052,11 +1043,7 @@ impl WorkspaceMemoryStore {
                     now,
                 ])?;
                 ins_fts.execute(params![
-                    chunk_id,
-                    &self.slug,
-                    source_ref,
-                    heading,
-                    clean_body
+                    chunk_id, &self.slug, source_ref, heading, clean_body
                 ])?;
                 let vector = if chunk.vector.is_empty() {
                     build_fallback_vector(&clean_body, DEFAULT_VECTOR_DIM)
@@ -1135,10 +1122,7 @@ impl WorkspaceMemoryStore {
             .filter(|tag| !tag.is_empty())
             .take(8)
             .collect();
-        let confidence = input
-            .confidence
-            .unwrap_or(0.92)
-            .clamp(0.1, 1.0);
+        let confidence = input.confidence.unwrap_or(0.92).clamp(0.1, 1.0);
         let id = input.id.unwrap_or_else(generated_entry_id);
         let now = match input.now {
             Some(value) => value,
@@ -1211,11 +1195,7 @@ impl WorkspaceMemoryStore {
             "DELETE FROM memory_entries WHERE id = ?1 AND workspace_slug = ?2",
             params![id, &self.slug],
         )?;
-        self.replace_chunks_for_source(
-            SourceType::MemoryEntry,
-            &format!("entry:{id}"),
-            &[],
-        )?;
+        self.replace_chunks_for_source(SourceType::MemoryEntry, &format!("entry:{id}"), &[])?;
         Ok(changed > 0)
     }
 
@@ -1433,13 +1413,9 @@ mod tests {
         fn open() -> Self {
             let dir = tempfile::tempdir().expect("tempdir");
             let root = dir.path().join("workspaces");
-            let store = WorkspaceMemoryStore::open(
-                &root,
-                "  Ágente Ção!! ",
-                "Perfil de Teste",
-                None,
-            )
-            .expect("abrir store");
+            let store =
+                WorkspaceMemoryStore::open(&root, "  Ágente Ção!! ", "Perfil de Teste", None)
+                    .expect("abrir store");
             Self { store, _dir: dir }
         }
 
@@ -1507,10 +1483,7 @@ mod tests {
         assert_eq!(stats.entries_user, 1);
         assert_eq!(stats.markdown_files, 3);
         assert!(stats.db_size_bytes > 0);
-        assert_eq!(
-            stats.db_path,
-            store.db_path().to_string_lossy().to_string()
-        );
+        assert_eq!(stats.db_path, store.db_path().to_string_lossy().to_string());
 
         let tables = store.get_table_stats().unwrap();
         assert_eq!(tables.len(), 4);
@@ -1550,10 +1523,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("workspaces");
         {
-            let store = WorkspaceMemoryStore::open(&root, "perfil", "Perfil", Some("Assistente")).unwrap();
+            let store =
+                WorkspaceMemoryStore::open(&root, "perfil", "Perfil", Some("Assistente")).unwrap();
             assert_eq!(store.get_index_stats().unwrap().chunks, 5);
         }
-        let store = WorkspaceMemoryStore::open(&root, "perfil", "Perfil", Some("Assistente")).unwrap();
+        let store =
+            WorkspaceMemoryStore::open(&root, "perfil", "Perfil", Some("Assistente")).unwrap();
         let stats = store.get_index_stats().unwrap();
         assert_eq!(stats.chunks, 5, "reabrir não pode duplicar chunks");
         assert_eq!(stats.embeddings, 5);
@@ -1673,11 +1648,7 @@ mod tests {
         assert_eq!(entry.source, " teste ");
         assert_eq!(
             entry.tags,
-            vec![
-                "pt-br".to_owned(),
-                "local-first".to_owned(),
-                "x".repeat(32)
-            ]
+            vec!["pt-br".to_owned(), "local-first".to_owned(), "x".repeat(32)]
         );
         assert_eq!(entry.confidence, 1.0);
         assert_eq!(entry.created_at, "2021-01-01T00:00:00.000Z");
@@ -1932,7 +1903,10 @@ mod tests {
         assert_eq!(sanitize_workspace_slug(""), "default");
         assert_eq!(sanitize_workspace_slug("__--"), "default");
         assert_eq!(sanitize_workspace_slug("  Ágente Ção!! "), "agente-cao");
-        assert_eq!(sanitize_workspace_slug("Agente__01--beta"), "agente__01--beta");
+        assert_eq!(
+            sanitize_workspace_slug("Agente__01--beta"),
+            "agente__01--beta"
+        );
         assert_eq!(sanitize_workspace_slug("ação é ótimo"), "acao-e-otimo");
         let long = "a".repeat(50);
         assert_eq!(sanitize_workspace_slug(&long), "a".repeat(36));
@@ -1968,8 +1942,12 @@ mod tests {
             vector,
             build_fallback_vector("Calmon Studio IA", DEFAULT_VECTOR_DIM)
         );
-        assert!(build_fallback_vector("", 8).iter().all(|value| *value == 0.0));
-        assert!(build_fallback_vector("a", 8).iter().all(|value| *value == 0.0));
+        assert!(build_fallback_vector("", 8)
+            .iter()
+            .all(|value| *value == 0.0));
+        assert!(build_fallback_vector("a", 8)
+            .iter()
+            .all(|value| *value == 0.0));
         assert!(build_fallback_vector("texto", 0).is_empty());
 
         let blob = float_vector_to_blob(&[1.0, -2.5]);

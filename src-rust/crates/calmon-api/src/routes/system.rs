@@ -161,7 +161,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/system/server-logs/stream", get(server_logs_stream))
         .route("/api/v1/system/discovery", get(discovery))
         .route("/api/v1/system/resources", get(resources))
-        .route("/api/v1/system/inference-telemetry", get(inference_telemetry))
+        .route(
+            "/api/v1/system/inference-telemetry",
+            get(inference_telemetry),
+        )
         .route("/api/v1/system/webhooks", get(get_webhooks))
         .route("/api/v1/system/webhooks/test", post(test_webhooks))
         .route("/api/v1/system/hardware-profile", get(hardware_profile))
@@ -169,7 +172,10 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/system/apply-hardware-optimizations",
             post(apply_hardware_optimizations),
         )
-        .route("/api/v1/hardware/performance-mode", get(get_performance_mode))
+        .route(
+            "/api/v1/hardware/performance-mode",
+            get(get_performance_mode),
+        )
         .route("/api/v1/approvals", get(list_approvals))
         .route("/api/v1/audit/logs", get(audit_logs))
         .route("/api/v1/system/client-errors", post(client_errors));
@@ -213,10 +219,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     if studios_writes {
         role_routes = role_routes.merge(
             Router::new()
-                .route(
-                    "/api/v1/approvals/{id}/decide",
-                    post(decide_approval),
-                )
+                .route("/api/v1/approvals/{id}/decide", post(decide_approval))
                 .route_layer(middleware::from_fn(require_admin_role)),
         );
     }
@@ -293,12 +296,12 @@ impl From<ApiError> for SystemRouteError {
 impl From<StorageError> for SystemRouteError {
     fn from(value: StorageError) -> Self {
         match value {
-            StorageError::DatabaseMissing(path) => SystemRouteError::Api(
-                ApiError::service_unavailable(format!(
+            StorageError::DatabaseMissing(path) => {
+                SystemRouteError::Api(ApiError::service_unavailable(format!(
                     "Banco SQLite não encontrado em {}.",
                     path.display()
-                )),
-            ),
+                )))
+            }
             other => {
                 tracing::warn!(error = %other, "falha de SQLite no domínio system");
                 SystemRouteError::Api(ApiError::internal(
@@ -354,7 +357,9 @@ struct FieldErrors(BTreeMap<String, String>);
 
 impl FieldErrors {
     fn add(&mut self, field: &str, message: impl Into<String>) {
-        self.0.entry(field.to_owned()).or_insert_with(|| message.into());
+        self.0
+            .entry(field.to_owned())
+            .or_insert_with(|| message.into());
     }
 
     fn finish(self) -> Result<(), SystemRouteError> {
@@ -449,10 +454,7 @@ fn check_required_string(
     errors: &mut FieldErrors,
 ) -> Option<String> {
     let Some(value) = object.get(key) else {
-        errors.add(
-            key,
-            "Invalid input: expected string, received undefined",
-        );
+        errors.add(key, "Invalid input: expected string, received undefined");
         return None;
     };
     let Some(raw) = value.as_str() else {
@@ -533,10 +535,7 @@ fn check_optional_int(
         return None;
     }
     if parsed < min as f64 {
-        errors.add(
-            key,
-            format!("Too small: expected number to be >={min}"),
-        );
+        errors.add(key, format!("Too small: expected number to be >={min}"));
         return None;
     }
     if parsed > max as f64 {
@@ -629,22 +628,18 @@ fn validate_inference_feedback(body: &Value) -> Result<(String, i64), SystemRout
     let mut errors = FieldErrors::default();
     check_unknown_keys(&object, &["inference_id", "rating"], &mut errors);
     let inference_id = check_required_string(&object, "inference_id", 1, 128, true, &mut errors);
-    let rating = check_optional_int(&object, "rating", 1, 5, &mut errors)
-        .or_else(|| {
-            // `rating` é obrigatório: ausente vira o erro de tipo do Zod.
-            if !object.contains_key("rating") {
-                errors.add(
-                    "rating",
-                    "Invalid input: expected number, received undefined",
-                );
-            }
-            None
-        });
+    let rating = check_optional_int(&object, "rating", 1, 5, &mut errors).or_else(|| {
+        // `rating` é obrigatório: ausente vira o erro de tipo do Zod.
+        if !object.contains_key("rating") {
+            errors.add(
+                "rating",
+                "Invalid input: expected number, received undefined",
+            );
+        }
+        None
+    });
     errors.finish()?;
-    Ok((
-        inference_id.unwrap_or_default(),
-        rating.unwrap_or_default(),
-    ))
+    Ok((inference_id.unwrap_or_default(), rating.unwrap_or_default()))
 }
 
 fn validate_webhooks_config(body: &Value) -> Result<Map<String, Value>, SystemRouteError> {
@@ -673,11 +668,13 @@ fn validate_webhooks_config(body: &Value) -> Result<Map<String, Value>, SystemRo
             parsed.insert(key.to_owned(), Value::String(value));
         }
     }
-    if let Some(value) = check_optional_string(&object, "telegram_bot_token", 256, false, &mut errors)
+    if let Some(value) =
+        check_optional_string(&object, "telegram_bot_token", 256, false, &mut errors)
     {
         parsed.insert("telegram_bot_token".to_owned(), Value::String(value));
     }
-    if let Some(value) = check_optional_string(&object, "telegram_chat_id", 128, false, &mut errors) {
+    if let Some(value) = check_optional_string(&object, "telegram_chat_id", 128, false, &mut errors)
+    {
         parsed.insert("telegram_chat_id".to_owned(), Value::String(value));
     }
     if let Some(events) = object.get("events") {
@@ -767,11 +764,7 @@ fn validate_client_error(
     let message = check_required_string(&object, "message", 1, 500, true, &mut errors);
     let stack = check_optional_string(&object, "stack", 2000, false, &mut errors);
     errors.finish()?;
-    Ok((
-        source,
-        message.unwrap_or_default(),
-        stack,
-    ))
+    Ok((source, message.unwrap_or_default(), stack))
 }
 
 // ------------------------------------------------------------------ números
@@ -854,9 +847,7 @@ fn cpu_count() -> usize {
 fn memory_bytes() -> Option<(u64, u64)> {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::SystemInformation::{
-            GlobalMemoryStatusEx, MEMORYSTATUSEX,
-        };
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
         let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
         status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
         let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
@@ -1012,7 +1003,9 @@ fn security_flags_header(headers: &HeaderMap) -> Result<Value, SystemRouteError>
     if raw.len() > MAX_SECURITY_FLAGS_HEADER_BYTES {
         return Err(ApiError::bad_request(
             "invalid_security_flags_header",
-            format!("Header {SECURITY_FLAGS_HEADER} excede {MAX_SECURITY_FLAGS_HEADER_BYTES} bytes."),
+            format!(
+                "Header {SECURITY_FLAGS_HEADER} excede {MAX_SECURITY_FLAGS_HEADER_BYTES} bytes."
+            ),
         )
         .into());
     }
@@ -1089,9 +1082,7 @@ where
     let domain = writer.domain();
     tokio::task::spawn_blocking(move || writer.with_lease_domain(op))
         .await
-        .map_err(|err| {
-            ApiError::internal(format!("Tarefa de escrita do sistema falhou: {err}"))
-        })?
+        .map_err(|err| ApiError::internal(format!("Tarefa de escrita do sistema falhou: {err}")))?
         .map_err(|err| match err {
             DomainWriteError::Write(err) => SystemRouteError::Api(err.into_api_error(domain)),
             DomainWriteError::Domain(err) => err,
@@ -1176,8 +1167,12 @@ async fn server_logs_stream(State(state): State<AppState>) -> axum::response::Re
 }
 
 /// `GET /system/update-check`.
-async fn update_check(State(state): State<AppState>) -> Json<calmon_contracts::UpdateCheckResponse> {
-    Json(calmon_contracts::UpdateCheckResponse::stable(state.app_version))
+async fn update_check(
+    State(state): State<AppState>,
+) -> Json<calmon_contracts::UpdateCheckResponse> {
+    Json(calmon_contracts::UpdateCheckResponse::stable(
+        state.app_version,
+    ))
 }
 
 /// `GET /system/health`.
@@ -1225,7 +1220,9 @@ async fn sidecar(
 }
 
 /// `GET /system/onboarding`.
-async fn onboarding(headers: HeaderMap) -> Result<Json<calmon_contracts::OnboardingResponse>, ApiError> {
+async fn onboarding(
+    headers: HeaderMap,
+) -> Result<Json<calmon_contracts::OnboardingResponse>, ApiError> {
     let raw = required_state_header(&headers, ONBOARDING_HEADER, "invalid_onboarding_header")?;
     let completed = match raw.trim() {
         "1" => true,
@@ -1251,10 +1248,7 @@ fn required_state_header<'a>(
         ))
     })?;
     value.to_str().map_err(|_| {
-        ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} inválido (não ASCII)."),
-        )
+        ApiError::bad_request(invalid_code, format!("Header {name} inválido (não ASCII)."))
     })
 }
 
@@ -1283,11 +1277,12 @@ async fn discovery(headers: HeaderMap) -> Json<Value> {
 }
 
 /// `GET /system/resources`.
-async fn resources(
-    headers: HeaderMap,
-) -> Result<Json<Value>, SystemRouteError> {
-    let offline_mode_active =
-        flag_header(&headers, NETWORK_ISOLATED_HEADER, "invalid_network_isolated_header")?;
+async fn resources(headers: HeaderMap) -> Result<Json<Value>, SystemRouteError> {
+    let offline_mode_active = flag_header(
+        &headers,
+        NETWORK_ISOLATED_HEADER,
+        "invalid_network_isolated_header",
+    )?;
 
     let (total_bytes, free_bytes) = memory_bytes().unwrap_or((0, 0));
     let total_mb = js_round(total_bytes as f64 / (1024.0 * 1024.0));
@@ -1384,7 +1379,10 @@ async fn test_webhooks() -> Json<Value> {
 async fn get_webhooks(State(state): State<AppState>) -> Result<Json<Value>, SystemRouteError> {
     let storage = storage(&state)?;
     let saved = read_namespace(storage, WEBHOOKS_CONFIG_NAMESPACE).await?;
-    Ok(Json(merge_object(default_webhooks_config(), saved.as_ref())))
+    Ok(Json(merge_object(
+        default_webhooks_config(),
+        saved.as_ref(),
+    )))
 }
 
 fn default_webhooks_config() -> Value {
@@ -1399,10 +1397,15 @@ fn default_webhooks_config() -> Value {
 }
 
 /// `GET /hardware/performance-mode`.
-async fn get_performance_mode(State(state): State<AppState>) -> Result<Json<Value>, SystemRouteError> {
+async fn get_performance_mode(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, SystemRouteError> {
     let storage = storage(&state)?;
     let saved = read_namespace(storage, PERFORMANCE_MODE_NAMESPACE).await?;
-    Ok(Json(merge_object(default_performance_mode(), saved.as_ref())))
+    Ok(Json(merge_object(
+        default_performance_mode(),
+        saved.as_ref(),
+    )))
 }
 
 fn default_performance_mode() -> Value {
@@ -1958,8 +1961,7 @@ mod tests {
 
     const SESSION: &str = "sess-ana";
     const AUDITOR: &str = "sess-carla";
-    const SIDECAR_JSON: &str =
-        r#"{"state":"running","url":"http://127.0.0.1:8001","pid":4321,"restarts":2,"lastError":null}"#;
+    const SIDECAR_JSON: &str = r#"{"state":"running","url":"http://127.0.0.1:8001","pid":4321,"restarts":2,"lastError":null}"#;
     const SECURITY_FLAGS: &str = r#"{"networkIsolated":false,"killSwitchActive":false,"vaultLocked":true,"piiShieldEnabled":true,"quarantinedAgents":[],"onboardingCompleted":false,"brainAutoDistill":true}"#;
 
     const BASE_DDL: &[&str] = &[
@@ -2240,8 +2242,11 @@ mod tests {
 
     #[tokio::test]
     async fn health_com_header_invalido_responde_400_no_envelope() {
-        let (status, content_type, json) =
-            get_with_headers("/api/v1/system/health", &[("X-Calmon-Kill-Switch", "talvez")]).await;
+        let (status, content_type, json) = get_with_headers(
+            "/api/v1/system/health",
+            &[("X-Calmon-Kill-Switch", "talvez")],
+        )
+        .await;
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(content_type.as_deref(), Some("application/json"));
@@ -2310,12 +2315,19 @@ mod tests {
     #[tokio::test]
     async fn sidecar_sem_header_de_estado_responde_503() {
         let (state, _fixture) = authenticated_app().await;
-        let (status, _, json) =
-            get_with_state(state, "/api/v1/system/sidecar", &[("x-calmon-session", SESSION)]).await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/sidecar",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(json["code"], "service_unavailable");
-        assert!(json["detail"].as_str().unwrap().contains("x-calmon-sidecar-status"));
+        assert!(json["detail"]
+            .as_str()
+            .unwrap()
+            .contains("x-calmon-sidecar-status"));
     }
 
     #[tokio::test]
@@ -2474,10 +2486,7 @@ mod tests {
             (Method::GET, "/api/v1/system/webhooks"),
             (Method::POST, "/api/v1/system/webhooks/test"),
             (Method::GET, "/api/v1/system/hardware-profile"),
-            (
-                Method::POST,
-                "/api/v1/system/apply-hardware-optimizations",
-            ),
+            (Method::POST, "/api/v1/system/apply-hardware-optimizations"),
             (Method::GET, "/api/v1/hardware/performance-mode"),
             (Method::GET, "/api/v1/approvals"),
             (Method::GET, "/api/v1/audit/logs"),
@@ -2550,11 +2559,7 @@ mod tests {
                 "/api/v1/system/kill-switch",
                 StatusCode::NOT_FOUND,
             ),
-            (
-                Method::POST,
-                "/api/v1/system/backup",
-                StatusCode::NOT_FOUND,
-            ),
+            (Method::POST, "/api/v1/system/backup", StatusCode::NOT_FOUND),
             (
                 Method::POST,
                 "/api/v1/system/webhooks",
@@ -2609,7 +2614,10 @@ mod tests {
         assert_eq!(response.json["version"], "3.0.1");
         assert_eq!(response.json["local_url"], "https://127.0.0.1:4310");
         assert_eq!(response.json["lan_ip"], "127.0.0.1");
-        if std::env::var("PORT").map(|value| value.is_empty()).unwrap_or(true) {
+        if std::env::var("PORT")
+            .map(|value| value.is_empty())
+            .unwrap_or(true)
+        {
             assert_eq!(response.json["port"], 3000);
         }
     }
@@ -2776,7 +2784,10 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(read_back.json["slack_url"], "https://hooks.slack.com/services/abc");
+        assert_eq!(
+            read_back.json["slack_url"],
+            "https://hooks.slack.com/services/abc"
+        );
     }
 
     #[tokio::test]
@@ -2912,7 +2923,10 @@ mod tests {
         .await;
         assert_eq!(by_task.json["summary"]["total_inferences"], 2);
         assert_eq!(by_task.json["summary"]["total_tokens"], 17);
-        assert_eq!(by_task.json["model_performance"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            by_task.json["model_performance"].as_array().unwrap().len(),
+            2
+        );
     }
 
     #[tokio::test]
@@ -2946,10 +2960,9 @@ mod tests {
         assert_eq!(ok.status, StatusCode::OK);
         assert_eq!(ok.json, json!({"status": "recorded"}));
 
-        let saved: Vec<Value> = serde_json::from_value(
-            load_namespace(fixture.db.path(), "telemetry_records").unwrap(),
-        )
-        .unwrap();
+        let saved: Vec<Value> =
+            serde_json::from_value(load_namespace(fixture.db.path(), "telemetry_records").unwrap())
+                .unwrap();
         assert_eq!(saved[0]["feedback_rating"], 5);
 
         // Id desconhecido: responde igual e NÃO reescreve o snapshot.
@@ -2962,10 +2975,9 @@ mod tests {
         )
         .await;
         assert_eq!(unknown.status, StatusCode::OK);
-        let saved: Vec<Value> = serde_json::from_value(
-            load_namespace(fixture.db.path(), "telemetry_records").unwrap(),
-        )
-        .unwrap();
+        let saved: Vec<Value> =
+            serde_json::from_value(load_namespace(fixture.db.path(), "telemetry_records").unwrap())
+                .unwrap();
         assert_eq!(saved[0]["feedback_rating"], 5);
     }
 
@@ -3085,7 +3097,10 @@ mod tests {
             Some("{}"),
         )
         .await;
-        assert_eq!(reset.json, json!({"status": "reset", "global_killed": false}));
+        assert_eq!(
+            reset.json,
+            json!({"status": "reset", "global_killed": false})
+        );
     }
 
     #[tokio::test]
@@ -3230,7 +3245,8 @@ mod tests {
         assert_eq!(approved.json, json!({"status": "approved", "id": "a1"}));
 
         let saved: Vec<Value> =
-            serde_json::from_value(load_namespace(fixture.db.path(), "approvals").unwrap()).unwrap();
+            serde_json::from_value(load_namespace(fixture.db.path(), "approvals").unwrap())
+                .unwrap();
         assert_eq!(saved[0]["status"], "approved");
     }
 
@@ -3258,7 +3274,10 @@ mod tests {
         assert_eq!(response.json["logs"][0]["id"], "aud_2");
         // `detail || resource`: detalhe vazio cai no recurso.
         assert_eq!(response.json["logs"][0]["details"], "brain-backup.db");
-        assert_eq!(response.json["logs"][1]["operation"], "security.apply_policy");
+        assert_eq!(
+            response.json["logs"][1]["operation"],
+            "security.apply_policy"
+        );
         assert_eq!(response.json["logs"][1]["status"], "recorded");
         assert_eq!(response.json["logs"][1]["severity"], "info");
 
@@ -3351,4 +3370,3 @@ mod tests {
         held.release().unwrap();
     }
 }
-

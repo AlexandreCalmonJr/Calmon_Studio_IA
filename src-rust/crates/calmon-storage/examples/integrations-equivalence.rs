@@ -26,7 +26,11 @@ struct OpsFile {
 #[serde(tag = "op")]
 enum Op {
     #[serde(rename = "updateConnector")]
-    UpdateConnector { id: String, body: Value, now: String },
+    UpdateConnector {
+        id: String,
+        body: Value,
+        now: String,
+    },
     #[serde(rename = "createContextSet")]
     CreateContextSet {
         body: Value,
@@ -34,7 +38,11 @@ enum Op {
         id: String,
     },
     #[serde(rename = "updateContextSetAgents")]
-    UpdateContextSetAgents { id: String, body: Value, now: String },
+    UpdateContextSetAgents {
+        id: String,
+        body: Value,
+        now: String,
+    },
     #[serde(rename = "deleteContextSet")]
     DeleteContextSet { id: String, now: String },
     #[serde(rename = "quickCheck")]
@@ -56,9 +64,7 @@ fn run(repo: &IntegrationsRepository, op: &Op) -> Result<Value, IntegrationsErro
         Op::UpdateConnector { id, body, now } => {
             Ok(repo.update_connector(id, body, now)?.unwrap_or(Value::Null))
         }
-        Op::CreateContextSet { body, now, id } => {
-            repo.create_context_set(body, now, Some(id))
-        }
+        Op::CreateContextSet { body, now, id } => repo.create_context_set(body, now, Some(id)),
         Op::UpdateContextSetAgents { id, body, now } => Ok(repo
             .update_context_set_agents(id, body, now)?
             .unwrap_or(Value::Null)),
@@ -112,6 +118,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    std::fs::write(out_file, serde_json::to_string_pretty(&json!({ "results": results }))?)?;
+    std::fs::write(
+        out_file,
+        serde_json::to_string_pretty(&json!({ "results": results }))?,
+    )?;
     Ok(())
 }

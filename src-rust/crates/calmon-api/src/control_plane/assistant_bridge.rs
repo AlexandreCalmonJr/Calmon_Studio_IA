@@ -840,7 +840,9 @@ pub async fn try_handle_assistant_control_command(
     let args_context = ArgsContext {
         agents: input.agents,
     };
-    let best = match_commands(input.prompt, &args_context).into_iter().next();
+    let best = match_commands(input.prompt, &args_context)
+        .into_iter()
+        .next();
 
     // Rota `alexa_app`: só navegação do Studio (e cancelamento) passa.
     if input.only_studio_navigation {
@@ -1083,12 +1085,9 @@ async fn execute_control_command(
 
     // Idempotência só para escrita: leituras repetidas são inofensivas.
     let dedupe_key = match capability {
-        Some(capability) if capability.risk != RiskLevel::Read => stable_idempotency_key(
-            &ctx.user_id,
-            ctx.session_id.as_deref(),
-            command.id,
-            &args,
-        ),
+        Some(capability) if capability.risk != RiskLevel::Read => {
+            stable_idempotency_key(&ctx.user_id, ctx.session_id.as_deref(), command.id, &args)
+        }
         _ => String::new(),
     };
 
@@ -1141,7 +1140,9 @@ async fn execute_control_command(
 
 /// Mensagem amigável para uma negação (`describeDenial`).
 fn describe_denial(command: ControlCommand<'_>, error: Option<&str>) -> String {
-    let base = error.filter(|message| !message.is_empty()).unwrap_or("bloqueado pela política");
+    let base = error
+        .filter(|message| !message.is_empty())
+        .unwrap_or("bloqueado pela política");
     let lower = base.to_lowercase();
     let title = command.title.to_lowercase();
     if lower.contains("somente leitura") || lower.contains("read_only") {
@@ -1149,9 +1150,7 @@ fn describe_denial(command: ControlCommand<'_>, error: Option<&str>) -> String {
             "Seu perfil está em modo somente leitura, então não posso {title}. Peça a um administrador para liberar a escrita."
         )
     } else if lower.contains("escopo insuficiente") {
-        format!(
-            "Falta permissão para {title}. Seu perfil não tem o escopo necessário."
-        )
+        format!("Falta permissão para {title}. Seu perfil não tem o escopo necessário.")
     } else if lower.contains("kill switch") {
         "O kill switch está ativo, então nenhuma ação pode ser executada. Desative-o com aprovação para continuar."
             .to_owned()
@@ -1168,9 +1167,7 @@ mod tests {
 
     use crate::control_plane::clock::{FixedClock, SequentialIdSource};
     use crate::control_plane::gateway::{CapabilityHandler, ToolGateway};
-    use crate::control_plane::orchestration::{
-        OrchestrationMode, OrchestratorAgentRef,
-    };
+    use crate::control_plane::orchestration::{OrchestrationMode, OrchestratorAgentRef};
     use crate::control_plane::registry::CapabilityRegistry;
     use crate::control_plane::turn_context::{Mascot, TurnAgent};
     use crate::control_plane::types::{ActorRole, AutonomyLevel};
@@ -1299,7 +1296,10 @@ mod tests {
         let result = outcome.result.expect("resultado do gateway");
         assert_eq!(result.capability_id, "studio.navigation.open");
         assert_eq!(result.status, ExecutionStatus::Executed);
-        assert_eq!(result.output, Some(json!({ "active_module": "design", "label": "Design Studio" })));
+        assert_eq!(
+            result.output,
+            Some(json!({ "active_module": "design", "label": "Design Studio" }))
+        );
     }
 
     #[tokio::test]
@@ -1354,7 +1354,11 @@ mod tests {
         assert!(second.handled);
         assert_eq!(second.command_id.as_deref(), Some("nav.open"));
         assert_eq!(second.status.as_deref(), Some("executed"));
-        assert!(second.reply.as_deref().unwrap_or("").contains("Design Studio"));
+        assert!(second
+            .reply
+            .as_deref()
+            .unwrap_or("")
+            .contains("Design Studio"));
         assert!(pending.get(&ctx.user_id, "s1", T0).is_none());
     }
 
@@ -1374,11 +1378,7 @@ mod tests {
         assert!(outcome.handled);
         assert_eq!(outcome.status.as_deref(), Some("pending_approval"));
         assert_eq!(outcome.command_id.as_deref(), Some("workflows.run"));
-        assert!(outcome
-            .reply
-            .as_deref()
-            .unwrap_or("")
-            .contains("aprovação"));
+        assert!(outcome.reply.as_deref().unwrap_or("").contains("aprovação"));
         let result = outcome.result.expect("resultado do gateway");
         assert_eq!(result.status, ExecutionStatus::PendingApproval);
         assert!(result.approval.is_some());
@@ -1530,9 +1530,24 @@ mod tests {
 
     fn catalog() -> Vec<TurnAgent> {
         vec![
-            agent("calmon_master", "Maestro Orquestrador", "Maestro", "@maestro"),
-            agent("software_architect", "Arquiteto de Software", "Vega", "@vega"),
-            agent("sentinel_security", "Segurança & Auditoria", "Kira", "@kira"),
+            agent(
+                "calmon_master",
+                "Maestro Orquestrador",
+                "Maestro",
+                "@maestro",
+            ),
+            agent(
+                "software_architect",
+                "Arquiteto de Software",
+                "Vega",
+                "@vega",
+            ),
+            agent(
+                "sentinel_security",
+                "Segurança & Auditoria",
+                "Kira",
+                "@kira",
+            ),
             agent("research_analyst", "Pesquisa & Análise", "Atlas", "@atlas"),
         ]
     }

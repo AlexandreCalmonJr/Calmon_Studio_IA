@@ -59,6 +59,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "brain",
     "integrations",
     "models",
+    "brand-kits",
 ];
 
 /// Lista validada de `CALMON_RUST_WRITES`.
@@ -112,7 +113,10 @@ pub enum WriteError {
     /// Outra instância/sessão detém o lease além do timeout.
     Busy { retry_after_ms: u64 },
     /// O epoch da guarda não é mais o publicado no lease.
-    StaleEpoch { guard_epoch: u64, current_epoch: u64 },
+    StaleEpoch {
+        guard_epoch: u64,
+        current_epoch: u64,
+    },
     /// Outra falha do coordenador (I/O, metadado, lease quiescido).
     Lease(LeaseError),
     /// Falha do repositório/SQLite.
@@ -130,9 +134,7 @@ pub enum DomainWriteError<E> {
 impl WriteError {
     fn from_lease(err: LeaseError) -> Self {
         match err {
-            LeaseError::Busy {
-                retry_after_ms, ..
-            } => Self::Busy { retry_after_ms },
+            LeaseError::Busy { retry_after_ms, .. } => Self::Busy { retry_after_ms },
             LeaseError::StaleEpoch {
                 guard_epoch,
                 current_epoch,
@@ -212,18 +214,17 @@ impl DomainWriter {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         Arc::new(
-            WriterCoordinator::new(data_dir)
-                .with_stale_after(env_duration("CALMON_WRITER_LEASE_STALE_MS", DEFAULT_STALE_AFTER)),
+            WriterCoordinator::new(data_dir).with_stale_after(env_duration(
+                "CALMON_WRITER_LEASE_STALE_MS",
+                DEFAULT_STALE_AFTER,
+            )),
         )
     }
 
     /// Configura pelo ambiente quando `CALMON_RUST_WRITES` contém `domain`.
     ///
     /// `CALMON_WRITER_LEASE_TIMEOUT_MS` (default 5000) ajusta o timeout.
-    pub fn from_env(
-        domain: &'static str,
-        coordinator: Arc<WriterCoordinator>,
-    ) -> Option<Self> {
+    pub fn from_env(domain: &'static str, coordinator: Arc<WriterCoordinator>) -> Option<Self> {
         if !rust_writes_enabled(domain) {
             return None;
         }
@@ -371,7 +372,10 @@ mod tests {
             .with_lease(|db_path| {
                 let metadata: serde_json::Value =
                     serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
-                assert_eq!(metadata["released"], false, "lease precisa estar ativo na escrita");
+                assert_eq!(
+                    metadata["released"], false,
+                    "lease precisa estar ativo na escrita"
+                );
                 assert_eq!(metadata["owner"]["mode"], "rust");
                 let repo = SkillsRepository::writable(db_path)?;
                 repo.save_skills_snapshot_sync(&serde_json::json!([]), "2026-01-01T00:00:00.000Z")
@@ -380,7 +384,10 @@ mod tests {
 
         let metadata: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
-        assert_eq!(metadata["released"], true, "lease precisa ser liberado ao fim");
+        assert_eq!(
+            metadata["released"], true,
+            "lease precisa ser liberado ao fim"
+        );
         assert!(metadata["owner"].is_null());
     }
 
@@ -402,7 +409,10 @@ mod tests {
             .unwrap_err();
 
         assert!(matches!(err, WriteError::Busy { .. }), "veio {err:?}");
-        assert!(!executed.get(), "a segunda instância não pode executar a escrita");
+        assert!(
+            !executed.get(),
+            "a segunda instância não pode executar a escrita"
+        );
 
         first.release().unwrap();
         writer.with_lease(|_| Ok(())).unwrap();

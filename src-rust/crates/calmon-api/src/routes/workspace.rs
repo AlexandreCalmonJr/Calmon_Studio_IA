@@ -129,25 +129,19 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/ide/workspace", get(ide_workspace));
     if writes_enabled {
         routes = routes
-            .route("/api/v1/workspace/projects/{id}", axum::routing::delete(delete_project))
+            .route(
+                "/api/v1/workspace/projects/{id}",
+                axum::routing::delete(delete_project),
+            )
             .route("/api/v1/workspace/import", post(import_project))
             .route("/api/v1/ide/apply", post(ide_apply))
-            .route(
-                "/api/v1/ide/checkpoints/{id}/restore",
-                post(ide_restore),
-            )
+            .route("/api/v1/ide/checkpoints/{id}/restore", post(ide_restore))
             .route(
                 "/api/v1/workspace/projects/{id}/files/write",
                 post(write_project_file),
             )
-            .route(
-                "/api/v1/workspace/projects/{id}/rollback",
-                post(rollback),
-            )
-            .route(
-                "/api/v1/workspace/projects/{id}/dockerize",
-                post(dockerize),
-            );
+            .route("/api/v1/workspace/projects/{id}/rollback", post(rollback))
+            .route("/api/v1/workspace/projects/{id}/dockerize", post(dockerize));
     }
 
     // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha.
@@ -212,14 +206,21 @@ async fn git_history(
         MAX_IDE_CHECKPOINTS_HEADER_BYTES,
         "invalid_ide_checkpoints_header",
     )?;
-    let checkpoints = parse_array(raw, IDE_CHECKPOINTS_HEADER, "invalid_ide_checkpoints_header")?;
+    let checkpoints = parse_array(
+        raw,
+        IDE_CHECKPOINTS_HEADER,
+        "invalid_ide_checkpoints_header",
+    )?;
     let commits: Vec<Value> = checkpoints
         .iter()
         .take(12)
         .map(|checkpoint| {
             let id = checkpoint.get("id").map(js_string).unwrap_or_default();
             let label = checkpoint.get("label").map(js_string).unwrap_or_default();
-            let file_path = checkpoint.get("file_path").map(js_string).unwrap_or_default();
+            let file_path = checkpoint
+                .get("file_path")
+                .map(js_string)
+                .unwrap_or_default();
             json!({
                 "hash": last_utf16_units(&id, 7),
                 "message": format!("{label} ({file_path})"),
@@ -239,17 +240,18 @@ async fn git_history(
     }])))
 }
 
-async fn preview(
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Result<Html<String>, ApiError> {
+async fn preview(Path(id): Path<String>, headers: HeaderMap) -> Result<Html<String>, ApiError> {
     let raw = state_header(
         &headers,
         WORKSPACE_PROJECTS_HEADER,
         MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
         "invalid_workspace_projects_header",
     )?;
-    let projects = parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?;
+    let projects = parse_array(
+        raw,
+        WORKSPACE_PROJECTS_HEADER,
+        "invalid_workspace_projects_header",
+    )?;
     let title = projects
         .iter()
         .find(|project| matches!(project.get("id"), Some(Value::String(value)) if value == &id))
@@ -269,17 +271,18 @@ async fn open_root() -> Json<Value> {
     }))
 }
 
-async fn open_folder(
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+async fn open_folder(Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let raw = state_header(
         &headers,
         WORKSPACE_PROJECTS_HEADER,
         MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
         "invalid_workspace_projects_header",
     )?;
-    let projects = parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?;
+    let projects = parse_array(
+        raw,
+        WORKSPACE_PROJECTS_HEADER,
+        "invalid_workspace_projects_header",
+    )?;
     let project_path = projects
         .iter()
         .find(|project| matches!(project.get("id"), Some(Value::String(value)) if value == &id))
@@ -408,9 +411,10 @@ async fn project_file(
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
     };
     let target = project_relative_file_path(&project_path, &file_path);
-    let resolved = calmon_storage::resolve_safe_project_path(&base_dir, &target).map_err(
-        |message| fail_error(StatusCode::BAD_REQUEST, "path_outside_workspace", message),
-    )?;
+    let resolved =
+        calmon_storage::resolve_safe_project_path(&base_dir, &target).map_err(|message| {
+            fail_error(StatusCode::BAD_REQUEST, "path_outside_workspace", message)
+        })?;
     if calmon_storage::is_protected_secret_path(&file_path) && vault_locked_header(&headers)? {
         return Err(fail_error(
             StatusCode::FORBIDDEN,
@@ -512,11 +516,7 @@ fn project_relative_file_path(project_path: &str, file_path: &str) -> String {
     let base = project_path.replace('\\', "/");
     let base = base.trim_end_matches('/');
     let target = file_path.replace('\\', "/");
-    if !base.is_empty()
-        && base != "."
-        && base != "/"
-        && target.starts_with(&format!("{base}/"))
-    {
+    if !base.is_empty() && base != "." && base != "/" && target.starts_with(&format!("{base}/")) {
         // `target.slice(base.length + 1)`: o prefixo é o mesmo texto, então o
         // índice em bytes coincide com o de unidades UTF-16.
         return target[base.len() + 1..].to_owned();
@@ -637,9 +637,7 @@ where
         })
     })
     .await
-    .map_err(|err| {
-        ApiError::internal(format!("Tarefa de escrita de workspace falhou: {err}"))
-    })?;
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de workspace falhou: {err}")))?;
 
     match outcome {
         Ok(Ok(value)) => Ok(value),
@@ -654,10 +652,8 @@ async fn delete_project(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WorkspaceRouteError> {
     let project_id = id.trim().to_owned();
-    let response = run_workspace_write(&state, move |repo, _now| {
-        repo.delete_project(&project_id)
-    })
-    .await?;
+    let response =
+        run_workspace_write(&state, move |repo, _now| repo.delete_project(&project_id)).await?;
     Ok(Json(response))
 }
 
@@ -829,23 +825,28 @@ fn persist_workspace_state(
         &Value::Array(projects.to_vec()),
         now,
     )?;
-    save_workspace_namespace(repo, IDE_FILES_NAMESPACE, &Value::Array(files.to_vec()), now)?;
+    save_workspace_namespace(
+        repo,
+        IDE_FILES_NAMESPACE,
+        &Value::Array(files.to_vec()),
+        now,
+    )?;
     let trimmed: Vec<Value> = checkpoints
         .iter()
         .take(MAX_PERSISTED_CHECKPOINTS)
         .cloned()
         .collect();
-    save_workspace_namespace(
-        repo,
-        IDE_CHECKPOINTS_NAMESPACE,
-        &Value::Array(trimmed),
-        now,
-    )?;
+    save_workspace_namespace(repo, IDE_CHECKPOINTS_NAMESPACE, &Value::Array(trimmed), now)?;
     let entries: Vec<Value> = memories
         .iter()
         .map(|(key, value)| Value::Array(vec![Value::String(key.clone()), value.clone()]))
         .collect();
-    save_workspace_namespace(repo, PROJECT_MEMORIES_NAMESPACE, &Value::Array(entries), now)?;
+    save_workspace_namespace(
+        repo,
+        PROJECT_MEMORIES_NAMESPACE,
+        &Value::Array(entries),
+        now,
+    )?;
     Ok(())
 }
 
@@ -861,8 +862,10 @@ fn append_workspace_audit(
 ) -> Result<(), WorkspaceError> {
     let id = format!("aud_{}_{}", base36(epoch_millis()), hex_suffix(8));
     let actor = if actor.is_empty() { "system" } else { actor };
-    repo.connection()
-        .execute(INSERT_AUDIT_LOG_SQL, (id, action, actor, resource, detail, now))?;
+    repo.connection().execute(
+        INSERT_AUDIT_LOG_SQL,
+        (id, action, actor, resource, detail, now),
+    )?;
     Ok(())
 }
 
@@ -912,9 +915,8 @@ async fn import_project(
             "Informe o caminho relativo da pasta do projeto.",
         ));
     }
-    let root = std::env::current_dir().map_err(|error| {
-        ApiError::internal(format!("Diretório atual indisponível: {error}"))
-    })?;
+    let root = std::env::current_dir()
+        .map_err(|error| ApiError::internal(format!("Diretório atual indisponível: {error}")))?;
     let resolved_dir = calmon_storage::resolve_safe_project_path(&root, &raw_folder)
         .map_err(|message| fail_error(StatusCode::BAD_REQUEST, "invalid_folder_path", message))?;
     if !std::fs::metadata(&resolved_dir)
@@ -1059,8 +1061,7 @@ async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
     if let Some(bridge) = state.event_bridge.as_ref() {
         let _ = bridge
             .send(&crate::event_bridge::RealtimeEvent::broadcast(
-                event_type,
-                payload,
+                event_type, payload,
             ))
             .await;
     }
@@ -1327,7 +1328,9 @@ async fn ide_restore(
         json!({ "checkpoint": revert, "file_path": file.get("path").cloned().unwrap_or(Value::Null) }),
     )
     .await;
-    Ok(Json(json!({ "restored": true, "file": file, "checkpoint": revert })))
+    Ok(Json(
+        json!({ "restored": true, "file": file, "checkpoint": revert }),
+    ))
 }
 
 // ------------------------------------------------------------- headers
@@ -1423,9 +1426,7 @@ async fn ide_propose(
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let string_field = |key: &str| -> String {
         match body.get(key) {
-            Some(value) if calmon_storage::js_truthy(value) => {
-                calmon_storage::js_string(value)
-            }
+            Some(value) if calmon_storage::js_truthy(value) => calmon_storage::js_string(value),
             _ => String::new(),
         }
     };
@@ -1480,9 +1481,7 @@ async fn ide_propose(
             .unwrap_or_default();
         let ide_content = ide_files
             .iter()
-            .find(|file| {
-                file.get("path").and_then(Value::as_str) == Some(lookup_file.as_str())
-            })
+            .find(|file| file.get("path").and_then(Value::as_str) == Some(lookup_file.as_str()))
             .and_then(|file| file.get("content").and_then(Value::as_str))
             .map(str::to_owned);
         let rule = matrix
@@ -1571,7 +1570,8 @@ async fn ide_propose(
     } else {
         now_iso.clone()
     };
-    let fallback = build_deterministic_ide_proposal(&file_path, &original, &instruction, &today_pt_br);
+    let fallback =
+        build_deterministic_ide_proposal(&file_path, &original, &instruction, &today_pt_br);
     let mut proposed = fallback.proposed;
     let mut summary = fallback.summary;
 
@@ -1644,10 +1644,7 @@ fn hex_suffix(bytes: usize) -> String {
 /// (403 fora da raiz). Worker offline responde `{ok:false, worker_online:false,
 /// count:0, symbols:[]}`; online devolve o JSON do worker com
 /// `worker_online:true`. `max_files` é clampado em 10..2000 (default 300).
-async fn workspace_symbols(
-    State(state): State<AppState>,
-    body: Option<Json<Value>>,
-) -> Response {
+async fn workspace_symbols(State(state): State<AppState>, body: Option<Json<Value>>) -> Response {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let root = match std::env::current_dir() {
         Ok(root) => root,
@@ -1661,8 +1658,8 @@ async fn workspace_symbols(
         _ => root.display().to_string(),
     };
     let requested = requested.trim();
-    let resolved = std::path::absolute(root.join(requested))
-        .unwrap_or_else(|_| root.join(requested));
+    let resolved =
+        std::path::absolute(root.join(requested)).unwrap_or_else(|_| root.join(requested));
     if resolved != root && !resolved.starts_with(&root) {
         return (
             StatusCode::FORBIDDEN,
@@ -1827,9 +1824,8 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
         let content = file.get("content").and_then(Value::as_str).unwrap_or("");
         let _ = zip.add_entry(&safe_rel, content.as_bytes(), now_ms);
     }
-    let readme = format!(
-        "# {project_name}\n\nExportado em {now_iso} pelo Workspace do Calmon Studio.\n"
-    );
+    let readme =
+        format!("# {project_name}\n\nExportado em {now_iso} pelo Workspace do Calmon Studio.\n");
     let _ = zip.add_entry("README.calmon.md", readme.as_bytes(), now_ms);
     let bytes = match zip.finish() {
         Ok(bytes) => bytes,
@@ -1843,9 +1839,9 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
         axum::http::header::CONTENT_TYPE,
         axum::http::HeaderValue::from_static("application/zip"),
     );
-    if let Ok(value) = axum::http::HeaderValue::from_str(&format!(
-        "attachment; filename=\"{project_id}.zip\""
-    )) {
+    if let Ok(value) =
+        axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{project_id}.zip\""))
+    {
         response
             .headers_mut()
             .insert(axum::http::header::CONTENT_DISPOSITION, value);
@@ -1945,9 +1941,7 @@ mod tests {
                 "echo": body["max_files"],
             }))
         }
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let app = axum::Router::new().route("/code/symbols", axum::routing::post(handler));
         let task = tokio::spawn(async move {
@@ -2054,10 +2048,10 @@ mod tests {
         assert!(String::from_utf8_lossy(&readme.data).contains("Exportado em"));
     }
 
-    const PROJECTS: &str = r#"[{"id":"p1","name":"Projeto <A> & \"B\"","path":"server"},{"id":"p2","name":"Outro"}]"#;
+    const PROJECTS: &str =
+        r#"[{"id":"p1","name":"Projeto <A> & \"B\"","path":"server"},{"id":"p2","name":"Outro"}]"#;
     const MEMORIES: &str = r#"[["p1",[{"id":"m1","texto":"lembrar"}]],["p2",[{"id":"m2"}]]]"#;
-    const FILES: &str =
-        r#"[{"path":"src/a.ts","language":"typescript","content":"const a = 1;","protected":false}]"#;
+    const FILES: &str = r#"[{"path":"src/a.ts","language":"typescript","content":"const a = 1;","protected":false}]"#;
     // Header HTTP é ASCII: JSON com não-ASCII escapado (\uXXXX), como o proxy.
     const CHECKPOINTS: &str = r#"[{"id":"chk_1234567","label":"Edi\u00e7\u00e3o","file_path":"src/a.ts","agent_name":"ana","created_at":"2026-01-01T00:00:00.000Z"}]"#;
 
@@ -2132,14 +2126,7 @@ mod tests {
             (Method::GET, "/api/v1/ide/workspace"),
             (Method::POST, "/api/v1/workspace/open-root"),
         ] {
-            let response = send(
-                AppState::new("4.2.1"),
-                method.clone(),
-                uri,
-                &headers,
-                None,
-            )
-            .await;
+            let response = send(AppState::new("4.2.1"), method.clone(), uri, &headers, None).await;
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
             assert_eq!(response.json["code"], "unauthorized");
             assert!(response.json.get("error").is_none());
@@ -2151,41 +2138,115 @@ mod tests {
         let (state, _fixture) = authenticated_app().await;
         let headers = read_headers();
 
-        let projects = send(state.clone(), Method::GET, "/api/v1/workspace/projects", &headers, None).await;
+        let projects = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(projects.status, StatusCode::OK);
         assert_eq!(projects.body, PROJECTS);
 
-        let memory = send(state.clone(), Method::GET, "/api/v1/workspace/projects/p1/memory", &headers, None).await;
+        let memory = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/memory",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(memory.status, StatusCode::OK);
         assert_eq!(memory.body, r#"[{"id":"m1","texto":"lembrar"}]"#);
 
-        let empty_memory = send(state.clone(), Method::GET, "/api/v1/workspace/projects/zzz/memory", &headers, None).await;
+        let empty_memory = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/zzz/memory",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(empty_memory.body, "[]");
 
-        let history = send(state.clone(), Method::GET, "/api/v1/workspace/projects/p1/git-history", &headers, None).await;
+        let history = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/git-history",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(history.status, StatusCode::OK);
         assert_eq!(history.json[0]["hash"], "1234567");
         assert_eq!(history.json[0]["message"], "Edição (src/a.ts)");
 
-        let preview = send(state.clone(), Method::GET, "/api/v1/workspace/projects/p1/preview", &headers, None).await;
+        let preview = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/preview",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(preview.status, StatusCode::OK);
-        assert!(preview.content_type.as_deref().unwrap().starts_with("text/html"));
-        assert!(preview.body.contains("<title>Projeto A  B</title>"), "{}", preview.body);
+        assert!(preview
+            .content_type
+            .as_deref()
+            .unwrap()
+            .starts_with("text/html"));
+        assert!(
+            preview.body.contains("<title>Projeto A  B</title>"),
+            "{}",
+            preview.body
+        );
 
-        let ide = send(state.clone(), Method::GET, "/api/v1/ide/workspace", &headers, None).await;
+        let ide = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/ide/workspace",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(ide.status, StatusCode::OK);
-        assert_eq!(ide.json["files"], serde_json::from_str::<serde_json::Value>(FILES).unwrap());
+        assert_eq!(
+            ide.json["files"],
+            serde_json::from_str::<serde_json::Value>(FILES).unwrap()
+        );
         assert_eq!(ide.json["vault_locked"], false);
 
-        let root = send(state.clone(), Method::POST, "/api/v1/workspace/open-root", &headers, None).await;
+        let root = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workspace/open-root",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(root.status, StatusCode::OK);
         assert_eq!(root.json["status"], "web_mode");
 
-        let folder = send(state.clone(), Method::POST, "/api/v1/workspace/projects/p1/open-folder", &headers, None).await;
+        let folder = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workspace/projects/p1/open-folder",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(folder.status, StatusCode::OK);
         assert_eq!(folder.json["path"], "server");
 
-        let code = send(state, Method::POST, "/api/v1/workspace/projects/p1/open-code", &headers, None).await;
+        let code = send(
+            state,
+            Method::POST,
+            "/api/v1/workspace/projects/p1/open-code",
+            &headers,
+            None,
+        )
+        .await;
         assert_eq!(code.status, StatusCode::OK);
         assert_eq!(code.json["project_id"], "p1");
     }
@@ -2217,7 +2278,10 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_workspace_projects_header");
 
-        let oversized = format!(r#"["{}"]"#, "x".repeat(super::MAX_WORKSPACE_PROJECTS_HEADER_BYTES));
+        let oversized = format!(
+            r#"["{}"]"#,
+            "x".repeat(super::MAX_WORKSPACE_PROJECTS_HEADER_BYTES)
+        );
         let invalid = send(
             state.clone(),
             Method::GET,
@@ -2252,7 +2316,10 @@ mod tests {
             state,
             Method::GET,
             "/api/v1/workspace/projects/p1/git-history",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Ide-Checkpoints", "[]")],
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Ide-Checkpoints", "[]"),
+            ],
             None,
         )
         .await;
@@ -2375,7 +2442,10 @@ mod tests {
         let (state, fixture) = workspace_app().await;
         let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
         let state = state.with_workspace_writer(writer);
-        let auth = [("x-calmon-session", SESSION), ("X-Calmon-Vault-Locked", "0")];
+        let auth = [
+            ("x-calmon-session", SESSION),
+            ("X-Calmon-Vault-Locked", "0"),
+        ];
 
         let memory = send(
             state.clone(),
@@ -2433,7 +2503,10 @@ mod tests {
         )
         .await;
         assert_eq!(deleted.status, StatusCode::OK);
-        assert_eq!(deleted.json, serde_json::json!({"deleted":true,"project_id":"p1"}));
+        assert_eq!(
+            deleted.json,
+            serde_json::json!({"deleted":true,"project_id":"p1"})
+        );
 
         let missing = send(
             state,
@@ -2702,7 +2775,10 @@ mod tests {
         let (state, fixture) = workspace_app().await;
         let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
         let state = state.with_workspace_writer(writer);
-        let auth = [("x-calmon-session", SESSION), ("X-Calmon-Vault-Locked", "0")];
+        let auth = [
+            ("x-calmon-session", SESSION),
+            ("X-Calmon-Vault-Locked", "0"),
+        ];
 
         let applied = send(
             state.clone(),
@@ -2730,7 +2806,10 @@ mod tests {
         )
         .await;
         assert_eq!(again.status, StatusCode::OK);
-        assert_eq!(again.json["checkpoint"]["label"], "Alteração aplicada em src/a.ts");
+        assert_eq!(
+            again.json["checkpoint"]["label"],
+            "Alteração aplicada em src/a.ts"
+        );
         assert_eq!(again.json["checkpoint"]["previous_content"], "const a = 1;");
 
         let files = load_snapshot(&fixture, "ide_files").await;
@@ -2800,7 +2879,10 @@ mod tests {
             state.clone(),
             Method::POST,
             "/api/v1/ide/apply",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Vault-Locked", "1")],
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Vault-Locked", "1"),
+            ],
             Some(r#"{"file_path":"senha.txt","content":"x"}"#),
         )
         .await;
@@ -2856,7 +2938,10 @@ mod tests {
         );
         let files = load_snapshot(&fixture, "ide_files").await;
         assert_eq!(files[0]["content"], "antigo");
-        assert_eq!(audit_actions(&fixture).await, vec!["ide.restore_checkpoint"]);
+        assert_eq!(
+            audit_actions(&fixture).await,
+            vec!["ide.restore_checkpoint"]
+        );
 
         let unknown = send(
             state.clone(),
@@ -2905,14 +2990,42 @@ mod tests {
     async fn dominio_workspace_adiado_nao_e_exposto_no_axum() {
         let (state, _fixture) = authenticated_app().await;
         let deferred: &[(Method, &str, StatusCode)] = &[
-            (Method::POST, "/api/v1/workspace/import", StatusCode::NOT_FOUND),
+            (
+                Method::POST,
+                "/api/v1/workspace/import",
+                StatusCode::NOT_FOUND,
+            ),
             (Method::POST, "/api/v1/ide/apply", StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/ide/checkpoints/chk_1/restore", StatusCode::NOT_FOUND),
-            (Method::DELETE, "/api/v1/workspace/projects/p1", StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/workspace/projects/p1/files/write", StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/workspace/projects/p1/memory", StatusCode::METHOD_NOT_ALLOWED),
-            (Method::POST, "/api/v1/workspace/projects/p1/rollback", StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/workspace/projects/p1/dockerize", StatusCode::NOT_FOUND),
+            (
+                Method::POST,
+                "/api/v1/ide/checkpoints/chk_1/restore",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/workspace/projects/p1",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/workspace/projects/p1/files/write",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/workspace/projects/p1/memory",
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::POST,
+                "/api/v1/workspace/projects/p1/rollback",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/workspace/projects/p1/dockerize",
+                StatusCode::NOT_FOUND,
+            ),
         ];
         for (method, uri, expected) in deferred {
             let response = send(

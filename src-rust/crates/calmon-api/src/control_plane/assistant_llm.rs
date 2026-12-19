@@ -468,10 +468,7 @@ pub async fn generate_assistant_reply(
     };
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
-    let streamed_text = streamed
-        .lock()
-        .map(|text| text.clone())
-        .unwrap_or_default();
+    let streamed_text = streamed.lock().map(|text| text.clone()).unwrap_or_default();
     let raw_text = if result.text.is_empty() {
         streamed_text
     } else {
@@ -503,7 +500,10 @@ pub async fn generate_assistant_reply(
 
     Some(AssistantLlmResult {
         text,
-        provider: input.provider_label.unwrap_or("openai-compatible").to_owned(),
+        provider: input
+            .provider_label
+            .unwrap_or("openai-compatible")
+            .to_owned(),
         model_used,
         latency_ms,
         tool_calls,
@@ -635,8 +635,7 @@ mod tests {
         if fake.status != 200 {
             return Response::builder()
                 .status(
-                    StatusCode::from_u16(fake.status)
-                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    StatusCode::from_u16(fake.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
                 )
                 .body(Body::from("falha do provedor"))
                 .unwrap_or_default();
@@ -793,12 +792,9 @@ mod tests {
     async fn prompt_vazio_devolve_none() {
         let fake = spawn_fake(vec![text_round("nunca")]).await;
         let runtime = test_runtime(fake.base_url.clone());
-        let result = generate_assistant_reply(GenerateAssistantReplyInput::new(
-            &runtime,
-            ctx(),
-            "   ",
-        ))
-        .await;
+        let result =
+            generate_assistant_reply(GenerateAssistantReplyInput::new(&runtime, ctx(), "   "))
+                .await;
         let captured = fake.stop();
         assert!(result.is_none());
         assert!(captured.is_empty(), "nenhum pedido para prompt vazio");
@@ -916,12 +912,8 @@ mod tests {
     async fn erro_do_provedor_devolve_none() {
         let fake = spawn_fake_with(Vec::new(), 0, 500).await;
         let runtime = test_runtime(fake.base_url.clone());
-        let result = generate_assistant_reply(GenerateAssistantReplyInput::new(
-            &runtime,
-            ctx(),
-            "oi",
-        ))
-        .await;
+        let result =
+            generate_assistant_reply(GenerateAssistantReplyInput::new(&runtime, ctx(), "oi")).await;
         let captured = fake.stop();
         assert!(result.is_none());
         assert_eq!(captured.len(), 1, "a chamada aconteceu e falhou");
@@ -1076,8 +1068,6 @@ mod tests {
         assert_eq!(result.model_used, "modelo-do-turno");
         assert_eq!(captured[0]["model"], "modelo-do-turno");
         let messages = captured[0]["messages"].as_array().expect("mensagens");
-        assert!(messages
-            .iter()
-            .any(|message| message["content"] == "antes"));
+        assert!(messages.iter().any(|message| message["content"] == "antes"));
     }
 }

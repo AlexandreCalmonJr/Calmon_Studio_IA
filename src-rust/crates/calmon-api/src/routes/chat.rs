@@ -85,13 +85,15 @@ use axum::Router;
 use calmon_services::provider::{ChatMessage, ImageAttachment};
 use calmon_storage::{
     js_len, js_slice, js_trim, map_tasks_list, AgentRunStep, ChatRepository, ChatSessionPatch,
-    DurableRunsRepository, PersistChatTurnInput, RecordSandboxSessionInput,
-    RecordUsageLedgerInput, StorageError, UpsertTaskRecordInput,
+    DurableRunsRepository, PersistChatTurnInput, RecordSandboxSessionInput, RecordUsageLedgerInput,
+    StorageError, UpsertTaskRecordInput,
 };
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
 use crate::control_plane::artifact_storage::LocalConfinedStorage;
 use crate::control_plane::assistant_loop::{
     run_assistant_turn, AssistantEvent, AssistantLoopOptions,
@@ -101,9 +103,7 @@ use crate::control_plane::chat_guard::{
     AttachmentsValidation, InferenceTelemetryInput,
 };
 use crate::control_plane::durable_runs as runs_engine;
-use crate::control_plane::durable_runs::{
-    ContinuationResult, RecordStepInput, SaveArtifactInput,
-};
+use crate::control_plane::durable_runs::{ContinuationResult, RecordStepInput, SaveArtifactInput};
 use crate::control_plane::redaction::redact_secrets;
 use crate::control_plane::sandbox::{self, SandboxConfig, StdProcessRunner};
 use crate::control_plane::turn_context::{
@@ -149,9 +149,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/chat", post(chat_completion));
     }
     let session_detail = if writes_enabled {
-        get(get_session)
-            .patch(patch_session)
-            .delete(delete_session)
+        get(get_session).patch(patch_session).delete(delete_session)
     } else {
         get(get_session)
     };
@@ -172,13 +170,28 @@ pub fn router(state: AppState) -> Router<AppState> {
 /// do Zod e, no export, 404 em texto puro.
 pub(crate) enum ChatError {
     Api(ApiError),
-    Detail { status: StatusCode, detail: String },
+    Detail {
+        status: StatusCode,
+        detail: String,
+    },
     /// `{detail, code}` com código explícito (contenção: `kill_switch_active`).
-    Coded { status: StatusCode, detail: String, code: &'static str },
+    Coded {
+        status: StatusCode,
+        detail: String,
+        code: &'static str,
+    },
     /// Corpo JSON arbitrário (429 de cota e 502 de inferência do `/chat`).
-    Body { status: StatusCode, body: Value },
-    Validation { fields: BTreeMap<String, String> },
-    PlainText { status: StatusCode, body: String },
+    Body {
+        status: StatusCode,
+        body: Value,
+    },
+    Validation {
+        fields: BTreeMap<String, String>,
+    },
+    PlainText {
+        status: StatusCode,
+        body: String,
+    },
 }
 
 impl From<ApiError> for ChatError {
@@ -210,14 +223,22 @@ impl IntoResponse for ChatError {
                 })),
             )
                 .into_response(),
-            Self::Coded { status, detail, code } => {
-                (status, Json(serde_json::json!({ "detail": detail, "code": code })))
-                    .into_response()
-            }
+            Self::Coded {
+                status,
+                detail,
+                code,
+            } => (
+                status,
+                Json(serde_json::json!({ "detail": detail, "code": code })),
+            )
+                .into_response(),
             Self::Body { status, body } => (status, Json(body)).into_response(),
             Self::PlainText { status, body } => (
                 status,
-                [(axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                [(
+                    axum::http::header::CONTENT_TYPE,
+                    "text/plain; charset=utf-8",
+                )],
                 body,
             )
                 .into_response(),
@@ -230,7 +251,9 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, ChatError> {
         .storage
         .as_deref()
         .map(|storage| storage.path().to_path_buf())
-        .ok_or_else(|| ApiError::service_unavailable("Storage SQLite não configurado para chat.").into())
+        .ok_or_else(|| {
+            ApiError::service_unavailable("Storage SQLite não configurado para chat.").into()
+        })
 }
 
 fn storage_error(err: StorageError) -> ChatError {
@@ -403,7 +426,10 @@ fn parse_tasks_header(
 // ------------------------------------------------------------------ validação de corpo
 
 /// Valida o corpo como um objeto estrito no espírito do Zod (`parseBody`).
-pub(crate) fn strict_object(body: &Value, allowed: &[&str]) -> Result<Map<String, Value>, ChatError> {
+pub(crate) fn strict_object(
+    body: &Value,
+    allowed: &[&str],
+) -> Result<Map<String, Value>, ChatError> {
     let Some(object) = body.as_object() else {
         return Err(validation_error(
             "_root",
@@ -456,7 +482,10 @@ pub(crate) fn optional_string(
     let Some(text) = value.as_str() else {
         return Err(validation_error(
             key,
-            format!("Invalid input: expected string, received {}", json_type_name(value)),
+            format!(
+                "Invalid input: expected string, received {}",
+                json_type_name(value)
+            ),
         ));
     };
     if js_len(text) > max_units {
@@ -469,7 +498,8 @@ pub(crate) fn optional_string(
 }
 
 fn body_object(body: Option<Json<Value>>) -> Value {
-    body.map(|Json(value)| value).unwrap_or_else(|| Value::Object(Map::new()))
+    body.map(|Json(value)| value)
+        .unwrap_or_else(|| Value::Object(Map::new()))
 }
 
 // ------------------------------------------------------------------ leituras
@@ -602,7 +632,10 @@ async fn export_session(
     .await?;
     match markdown {
         Some(markdown) => Ok((
-            [(axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "text/markdown; charset=utf-8",
+            )],
             markdown,
         )
             .into_response()),
@@ -729,16 +762,14 @@ async fn fork_session(
     let title = optional_string(&object, "title", 200, false)?.flatten();
     let owner = session.username;
     let forked = run_write(&state, move |repo| {
-        repo.fork_chat_session_for_user(
-            &session_id,
-            &owner,
-            up_to.as_deref(),
-            title.as_deref(),
-        )
+        repo.fork_chat_session_for_user(&session_id, &owner, up_to.as_deref(), title.as_deref())
     })
     .await?;
     match forked {
-        Some(forked) => Ok((StatusCode::CREATED, Json(serde_json::json!({ "session": forked })))),
+        Some(forked) => Ok((
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "session": forked })),
+        )),
         None => Err(ChatError::Detail {
             status: StatusCode::NOT_FOUND,
             detail: "Sessão original não encontrada.".to_owned(),
@@ -808,7 +839,9 @@ async fn branch_session(
         Some(detail) => detail.record.to_json(&detail.messages),
         None => Value::Null,
     };
-    Ok(Json(serde_json::json!({ "switched": true, "session": updated })))
+    Ok(Json(
+        serde_json::json!({ "switched": true, "session": updated }),
+    ))
 }
 
 // ------------------------------------------------------------------ runs duráveis
@@ -1238,7 +1271,10 @@ async fn run_stats(
         "storage_driver".to_owned(),
         Value::String("local_confined".to_owned()),
     );
-    out.insert("queue_driver".to_owned(), Value::String(queue_driver.to_owned()));
+    out.insert(
+        "queue_driver".to_owned(),
+        Value::String(queue_driver.to_owned()),
+    );
     Ok(Json(Value::Object(out)))
 }
 
@@ -1254,10 +1290,9 @@ async fn get_run(
     })
     .await?;
     match detail {
-        Some(detail) => Ok(Json(
-            serde_json::to_value(detail)
-                .map_err(|err| ApiError::internal(format!("Detalhe do run inválido: {err}")))?,
-        )),
+        Some(detail) => Ok(Json(serde_json::to_value(detail).map_err(|err| {
+            ApiError::internal(format!("Detalhe do run inválido: {err}"))
+        })?)),
         None => Err(ChatError::Detail {
             status: StatusCode::NOT_FOUND,
             detail: "Execução não encontrada ou sem permissão de acesso.".to_owned(),
@@ -1295,7 +1330,14 @@ async fn run_sandbox(
     let config = SandboxConfig::new(&data_dir(&state)?);
     let exec_owner = owner.clone();
     let execution = tokio::task::spawn_blocking(move || {
-        sandbox::execute_command(&StdProcessRunner, &config, &exec_owner, &command, &args, None)
+        sandbox::execute_command(
+            &StdProcessRunner,
+            &config,
+            &exec_owner,
+            &command,
+            &args,
+            None,
+        )
     })
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa do sandbox falhou: {err}")))?
@@ -1347,10 +1389,7 @@ async fn run_sandbox(
                 title: format!("Sandbox · {}", js_slice(&display_cmd, 48)),
                 status: Some(step_status.to_owned()),
                 duration_ms: Some(session_record.duration_ms),
-                input_summary: Some(format!(
-                    "Terminal do Workspace ({})",
-                    session_record.driver
-                )),
+                input_summary: Some(format!("Terminal do Workspace ({})", session_record.driver)),
                 output_summary: Some(js_slice(&output_text, 360)),
                 checkpoint_payload: Some(serde_json::json!({
                     "tool_kind": "sandbox",
@@ -1416,9 +1455,7 @@ async fn resume_run(
     let preparation = run_runs_write(&state, {
         let run_id = run_id.clone();
         let owner = owner.clone();
-        move |repo| {
-            runs_engine::prepare_resume(repo, &run_id, &owner, from_step_index, true)
-        }
+        move |repo| runs_engine::prepare_resume(repo, &run_id, &owner, from_step_index, true)
     })
     .await?
     .ok_or_else(|| ChatError::Detail {
@@ -1528,10 +1565,9 @@ async fn resume_run(
     let detail = task
         .await
         .map_err(|err| ApiError::internal(format!("Retomada interrompida: {err}")))??;
-    Ok(Json(
-        serde_json::to_value(detail)
-            .map_err(|err| ApiError::internal(format!("Detalhe do run inválido: {err}")))?,
-    ))
+    Ok(Json(serde_json::to_value(detail).map_err(|err| {
+        ApiError::internal(format!("Detalhe do run inválido: {err}"))
+    })?))
 }
 
 /// 18. `GET /chat/runs/:runId/artifacts/:artifactId/download`.
@@ -1607,7 +1643,8 @@ struct ChatStreamInput {
     /// Aceito pelo schema; a busca web do Node ainda não tem ferramenta no Rust.
     #[allow(dead_code)]
     enable_web_search: Option<bool>,
-    enable_tools: Option<bool>,    attachments: Value,
+    enable_tools: Option<bool>,
+    attachments: Value,
     assistant_name: Option<String>,
 }
 
@@ -1738,8 +1775,7 @@ pub(crate) fn load_turn_snapshots(
     project_id: Option<String>,
 ) -> Result<TurnSnapshots, StorageError> {
     let repo = calmon_storage::AgentsRepository::read_only(path)?;
-    let workspace_raw: Value =
-        load_or_default(&repo, calmon_storage::WORKSPACE_PROJECTS_NAMESPACE);
+    let workspace_raw: Value = load_or_default(&repo, calmon_storage::WORKSPACE_PROJECTS_NAMESPACE);
     let workspace_project_name = project_id.as_deref().and_then(|wanted| {
         workspace_raw
             .as_array()
@@ -1817,7 +1853,10 @@ async fn prepare_chat_stream(
                 .messages
                 .iter()
                 .map(|message| HistoryMessage {
-                    role: message.get("role").and_then(Value::as_str).map(str::to_owned),
+                    role: message
+                        .get("role")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                     content: message
                         .get("content")
                         .and_then(Value::as_str)
@@ -1857,10 +1896,7 @@ async fn prepare_chat_stream(
             ),
         },
     );
-    let candidate_role = plan
-        .invoked_agents
-        .first()
-        .map(|agent| agent.role.clone());
+    let candidate_role = plan.invoked_agents.first().map(|agent| agent.role.clone());
 
     let mut extra_notes = Vec::new();
     if let Some(override_prompt) = merged_settings
@@ -2578,7 +2614,9 @@ async fn run_chat_stream_task(
     let text_attachments: String = attachments
         .valid
         .iter()
-        .filter(|attachment| attachment.kind == crate::control_plane::chat_guard::AttachmentKind::Text)
+        .filter(|attachment| {
+            attachment.kind == crate::control_plane::chat_guard::AttachmentKind::Text
+        })
         .filter_map(|attachment| {
             attachment
                 .text_content
@@ -2586,19 +2624,20 @@ async fn run_chat_stream_task(
                 .map(|text| format!("\n\n[Anexo: {}]\n{}", attachment.name, text))
         })
         .collect();
-    let pdf_note = if attachments
-        .valid
-        .iter()
-        .any(|attachment| attachment.kind == crate::control_plane::chat_guard::AttachmentKind::Pdf)
-    {
-        "\n\n[Nota: PDF anexado — para análise nativa completa de PDFs, use Gemini ou Claude.]"
-    } else {
-        ""
-    };
+    let pdf_note =
+        if attachments.valid.iter().any(|attachment| {
+            attachment.kind == crate::control_plane::chat_guard::AttachmentKind::Pdf
+        }) {
+            "\n\n[Nota: PDF anexado — para análise nativa completa de PDFs, use Gemini ou Claude.]"
+        } else {
+            ""
+        };
     let user_images: Vec<ImageAttachment> = attachments
         .valid
         .iter()
-        .filter(|attachment| attachment.kind == crate::control_plane::chat_guard::AttachmentKind::Image)
+        .filter(|attachment| {
+            attachment.kind == crate::control_plane::chat_guard::AttachmentKind::Image
+        })
         .filter_map(|attachment| {
             attachment
                 .data_base64
@@ -2626,12 +2665,7 @@ async fn run_chat_stream_task(
                 .collect::<Vec<_>>()
                 .join("\n")
         ));
-        let all_tools: Vec<String> = state
-            .gateway
-            .registry()
-            .ids()
-            .map(str::to_owned)
-            .collect();
+        let all_tools: Vec<String> = state.gateway.registry().ids().map(str::to_owned).collect();
         for spec in &secondary_specs {
             if !budget.enter_delegation() {
                 break;
@@ -2793,7 +2827,8 @@ async fn run_chat_stream_task(
     let loop_prompt = prompt_with_attachments.clone();
     let loop_model = model.clone();
     budget.consume_tokens(
-        ((js_len(&prompt) + js_len(&system_instruction) + history_chars) as f64 / 4.0).ceil() as i64,
+        ((js_len(&prompt) + js_len(&system_instruction) + history_chars) as f64 / 4.0).ceil()
+            as i64,
     );
     flush_budget_warnings(
         &mut budget,
@@ -2979,8 +3014,7 @@ async fn run_chat_stream_task(
         prompt_tokens: None,
         completion_tokens: None,
     });
-    let mut telemetry_value =
-        serde_json::to_value(&telemetry).unwrap_or(serde_json::Value::Null);
+    let mut telemetry_value = serde_json::to_value(&telemetry).unwrap_or(serde_json::Value::Null);
     calmon_storage::normalize_js_numbers(&mut telemetry_value);
 
     let model_step = append_run_step(
@@ -3027,25 +3061,27 @@ async fn run_chat_stream_task(
     // A materialização binária do artefato pertence ao grupo de binários do
     // ADR-017; aqui o payload JSON é o que o run persiste, como no Node.
     let deliverable = plan.deliverable.map(|kind| kind.as_str());
-    let generated_artifact = match deliverable.and_then(crate::control_plane::artifact_engine::ArtifactKind::parse) {
-        Some(kind) => {
-            let artifact_input = crate::control_plane::artifact_engine::StructuredArtifactInput::new(
-                kind,
-                js_slice(&prompt, 90),
-            )
-            .context(js_slice(&result.text, 800))
-            .assistant_name(&assistant_name)
-            .now_ms(state.gateway.clock().now_ms());
-            crate::control_plane::artifact_engine::generate_structured_artifact(
-                &artifact_client,
-                &model,
-                artifact_input,
-            )
-            .await
-            .ok()
-        }
-        None => None,
-    };
+    let generated_artifact =
+        match deliverable.and_then(crate::control_plane::artifact_engine::ArtifactKind::parse) {
+            Some(kind) => {
+                let artifact_input =
+                    crate::control_plane::artifact_engine::StructuredArtifactInput::new(
+                        kind,
+                        js_slice(&prompt, 90),
+                    )
+                    .context(js_slice(&result.text, 800))
+                    .assistant_name(&assistant_name)
+                    .now_ms(state.gateway.clock().now_ms());
+                crate::control_plane::artifact_engine::generate_structured_artifact(
+                    &artifact_client,
+                    &model,
+                    artifact_input,
+                )
+                .await
+                .ok()
+            }
+            None => None,
+        };
     let artifact_payload_value = generated_artifact
         .as_ref()
         .and_then(|payload| serde_json::to_value(payload).ok());
@@ -3152,15 +3188,14 @@ async fn run_chat_stream_task(
                 sliced
             }
         });
-    let classified_intent = if plan.mode
-        == crate::control_plane::orchestration::OrchestrationMode::DeepResearch
-    {
-        "deep_research".to_owned()
-    } else if agent.category.is_empty() {
-        "general_assistance".to_owned()
-    } else {
-        agent.category.clone()
-    };
+    let classified_intent =
+        if plan.mode == crate::control_plane::orchestration::OrchestrationMode::DeepResearch {
+            "deep_research".to_owned()
+        } else if agent.category.is_empty() {
+            "general_assistance".to_owned()
+        } else {
+            agent.category.clone()
+        };
     let mut plan_steps: Vec<String> = plan.steps.clone();
     for tool_result in &result.tool_results {
         plan_steps.push(format!(
@@ -3181,9 +3216,7 @@ async fn run_chat_stream_task(
     } else {
         plan_steps.push("Executado com persona e diretivas do especialista".to_owned());
     }
-    plan_steps.push(format!(
-        "Execução CLOUD via {model} em {latency_ms} ms"
-    ));
+    plan_steps.push(format!("Execução CLOUD via {model} em {latency_ms} ms"));
     plan_steps.push("Resposta validada".to_owned());
 
     let mut task_map = Map::new();
@@ -3205,17 +3238,29 @@ async fn run_chat_stream_task(
         "selected_agents".to_owned(),
         Value::Array(selected_agents.iter().cloned().map(Value::String).collect()),
     );
-    task_map.insert("orchestration_mode".to_owned(), Value::String("single".to_owned()));
+    task_map.insert(
+        "orchestration_mode".to_owned(),
+        Value::String("single".to_owned()),
+    );
     task_map.insert("policy_verified".to_owned(), Value::Bool(true));
     task_map.insert("policy_violations".to_owned(), Value::Array(Vec::new()));
     task_map.insert("approval_required".to_owned(), Value::Bool(false));
-    task_map.insert("final_summary".to_owned(), Value::String(result.text.clone()));
-    task_map.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+    task_map.insert(
+        "final_summary".to_owned(),
+        Value::String(result.text.clone()),
+    );
+    task_map.insert(
+        "execution_mode".to_owned(),
+        Value::String("CLOUD".to_owned()),
+    );
     task_map.insert(
         "provider".to_owned(),
         Value::String("openai_compatible".to_owned()),
     );
-    task_map.insert("requested_model".to_owned(), Value::String(requested_model.clone()));
+    task_map.insert(
+        "requested_model".to_owned(),
+        Value::String(requested_model.clone()),
+    );
     task_map.insert("model_used".to_owned(), Value::String(model.clone()));
     task_map.insert(
         "model_source".to_owned(),
@@ -3239,13 +3284,16 @@ async fn run_chat_stream_task(
         Value::String("Inferência OpenAI-compatible executada pelo runtime Rust.".to_owned()),
     );
     task_map.insert("sources".to_owned(), Value::Array(Vec::new()));
-    task_map.insert("agent_meta".to_owned(), serde_json::json!({
-        "role": &agent.role,
-        "name": &agent.name,
-        "proper_name": &agent.proper_name,
-        "handle": &agent.handle,
-        "mascot": &agent.mascot,
-    }));
+    task_map.insert(
+        "agent_meta".to_owned(),
+        serde_json::json!({
+            "role": &agent.role,
+            "name": &agent.name,
+            "proper_name": &agent.proper_name,
+            "handle": &agent.handle,
+            "mascot": &agent.mascot,
+        }),
+    );
     task_map.insert("is_completed".to_owned(), Value::Bool(true));
     task_map.insert("error".to_owned(), Value::Null);
     if let Some(payload) = &artifact_payload_value {
@@ -3438,11 +3486,7 @@ async fn run_chat_stream_task(
 }
 
 /// Rate limit/cota do chat: 429 com o corpo do Node quando bloqueado.
-fn chat_rate_gate(
-    state: &AppState,
-    owner: &str,
-    message: Option<&str>,
-) -> Result<(), ChatError> {
+fn chat_rate_gate(state: &AppState, owner: &str, message: Option<&str>) -> Result<(), ChatError> {
     let mut activity = state
         .chat_activity
         .lock()
@@ -3451,8 +3495,8 @@ fn chat_rate_gate(
     if gate.allowed {
         return Ok(());
     }
-    let status = StatusCode::from_u16(gate.status.unwrap_or(429))
-        .unwrap_or(StatusCode::TOO_MANY_REQUESTS);
+    let status =
+        StatusCode::from_u16(gate.status.unwrap_or(429)).unwrap_or(StatusCode::TOO_MANY_REQUESTS);
     let body = gate
         .body
         .map(|body| serde_json::to_value(body).unwrap_or(Value::Null))
@@ -3623,8 +3667,7 @@ async fn chat_completion(
         prompt_tokens: None,
         completion_tokens: None,
     });
-    let mut telemetry_value =
-        serde_json::to_value(&telemetry).unwrap_or(Value::Null);
+    let mut telemetry_value = serde_json::to_value(&telemetry).unwrap_or(Value::Null);
     calmon_storage::normalize_js_numbers(&mut telemetry_value);
 
     let task_id = format!("tsk_{}", state.gateway.clock().now_ms());
@@ -3693,7 +3736,10 @@ async fn chat_completion(
     task_map.insert("policy_violations".to_owned(), Value::Array(Vec::new()));
     task_map.insert("approval_required".to_owned(), Value::Bool(false));
     task_map.insert("final_summary".to_owned(), Value::String(text.clone()));
-    task_map.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+    task_map.insert(
+        "execution_mode".to_owned(),
+        Value::String("CLOUD".to_owned()),
+    );
     task_map.insert(
         "provider".to_owned(),
         Value::String("openai_compatible".to_owned()),
@@ -3735,7 +3781,10 @@ async fn chat_completion(
     let task_response = Value::Object(task_map.clone());
     let mut stored_map = task_map;
     stored_map.insert("status".to_owned(), Value::String("completed".to_owned()));
-    stored_map.insert("created_at".to_owned(), Value::String(last_activity.clone()));
+    stored_map.insert(
+        "created_at".to_owned(),
+        Value::String(last_activity.clone()),
+    );
     let stored_task = Value::Object(stored_map);
 
     persist_turn(
@@ -3813,8 +3862,7 @@ async fn run_compare_side(
                 prompt_tokens: None,
                 completion_tokens: None,
             });
-            let mut telemetry_value =
-                serde_json::to_value(&telemetry).unwrap_or(Value::Null);
+            let mut telemetry_value = serde_json::to_value(&telemetry).unwrap_or(Value::Null);
             calmon_storage::normalize_js_numbers(&mut telemetry_value);
             CompareSide {
                 value: serde_json::json!({
@@ -3872,8 +3920,8 @@ async fn compare_chat(
         &["prompt", "left_model", "right_model", "system_prompt"],
     )?;
     let prompt = required_trimmed_string(&object, "prompt", 32_000)?;
-    let left_model = optional_model(&object, "left_model")?
-        .unwrap_or_else(|| "gemini-4-hydrogen".to_owned());
+    let left_model =
+        optional_model(&object, "left_model")?.unwrap_or_else(|| "gemini-4-hydrogen".to_owned());
     let right_model = optional_model(&object, "right_model")?
         .unwrap_or_else(|| "gemini-3.1-flash-lite".to_owned());
     let system_prompt = optional_string(&object, "system_prompt", 6_000, false)?
@@ -3925,10 +3973,7 @@ async fn compare_chat(
 }
 
 /// `z.string().trim().min(1).max(128).optional()` dos modelos do compare.
-fn optional_model(
-    object: &Map<String, Value>,
-    key: &str,
-) -> Result<Option<String>, ChatError> {
+fn optional_model(object: &Map<String, Value>, key: &str) -> Result<Option<String>, ChatError> {
     match object.get(key) {
         None => Ok(None),
         Some(Value::String(text)) => {
@@ -4127,7 +4172,10 @@ mod tests {
     fn chat_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "chat",
@@ -4240,12 +4288,7 @@ mod tests {
 
     /// Diretório de artefatos do fixture (pai do `brain.db`).
     fn artifacts_dir(fixture: &Fixture) -> std::path::PathBuf {
-        fixture
-            .db
-            .path()
-            .parent()
-            .unwrap()
-            .join("artifacts")
+        fixture.db.path().parent().unwrap().join("artifacts")
     }
 
     #[tokio::test]
@@ -4268,7 +4311,10 @@ mod tests {
             (Method::GET, "/api/v1/chat/runs/run_a1"),
             (Method::POST, "/api/v1/chat/runs/run_a1/sandbox"),
             (Method::POST, "/api/v1/chat/runs/run_a1/resume"),
-            (Method::GET, "/api/v1/chat/runs/run_a1/artifacts/art_a1/download"),
+            (
+                Method::GET,
+                "/api/v1/chat/runs/run_a1/artifacts/art_a1/download",
+            ),
         ] {
             let response = send(state.clone(), method, uri, &[], None).await;
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
@@ -4354,7 +4400,10 @@ mod tests {
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.content_type.as_deref(), Some("text/markdown; charset=utf-8"));
+        assert_eq!(
+            response.content_type.as_deref(),
+            Some("text/markdown; charset=utf-8")
+        );
         assert!(response.text.contains("### Você"));
 
         let missing = send(
@@ -4426,7 +4475,10 @@ mod tests {
             state,
             Method::GET,
             "/api/v1/tasks",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Tasks-List", "{nao")],
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Tasks-List", "{nao"),
+            ],
             None,
         )
         .await;
@@ -4439,10 +4491,26 @@ mod tests {
         let (state, _fixture) = chat_app().await;
         let auth = [("x-calmon-session", SESSION)];
         for (method, uri, expected) in [
-            (Method::PATCH, "/api/v1/chat/sessions/s1", StatusCode::METHOD_NOT_ALLOWED),
-            (Method::DELETE, "/api/v1/chat/sessions/s1", StatusCode::METHOD_NOT_ALLOWED),
-            (Method::POST, "/api/v1/chat/sessions/s1/fork", StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/chat/sessions/s1/branch", StatusCode::NOT_FOUND),
+            (
+                Method::PATCH,
+                "/api/v1/chat/sessions/s1",
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/chat/sessions/s1",
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::POST,
+                "/api/v1/chat/sessions/s1/fork",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/chat/sessions/s1/branch",
+                StatusCode::NOT_FOUND,
+            ),
         ] {
             let response = send(state.clone(), method, uri, &auth, Some("{}")).await;
             assert_eq!(response.status, expected, "{uri}");
@@ -4478,7 +4546,10 @@ mod tests {
         .await;
         assert_eq!(forked.status, StatusCode::CREATED);
         assert_eq!(forked.json["session"]["copied_messages"], 1);
-        let fork_id = forked.json["session"]["session_id"].as_str().unwrap().to_owned();
+        let fork_id = forked.json["session"]["session_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
 
         let branched = send(
             state.clone(),
@@ -4588,14 +4659,7 @@ mod tests {
         assert_eq!(limited.json["runs"].as_array().unwrap().len(), 1);
 
         // `limit=0` cai no default 40 do repositório (0 é falsy no Node).
-        let zero = send(
-            state,
-            Method::GET,
-            "/api/v1/chat/runs?limit=0",
-            &auth,
-            None,
-        )
-        .await;
+        let zero = send(state, Method::GET, "/api/v1/chat/runs?limit=0", &auth, None).await;
         assert_eq!(zero.json["runs"].as_array().unwrap().len(), 3);
     }
 
@@ -4650,14 +4714,7 @@ mod tests {
         assert_eq!(response.json["steps"].as_array().unwrap().len(), 2);
         assert_eq!(response.json["artifacts"][0]["id"], "art_a1");
 
-        let other = send(
-            state,
-            Method::GET,
-            "/api/v1/chat/runs/run_c1",
-            &auth,
-            None,
-        )
-        .await;
+        let other = send(state, Method::GET, "/api/v1/chat/runs/run_c1", &auth, None).await;
         assert_eq!(other.status, StatusCode::NOT_FOUND);
         assert_eq!(
             other.json["detail"],
@@ -4695,22 +4752,19 @@ mod tests {
         assert_eq!(blocked.json["step"]["kind"], "sandbox");
         assert_eq!(blocked.json["step"]["status"], "failed");
         assert_eq!(blocked.json["step"]["title"], "Sandbox · cat ../segredo");
-        assert_eq!(
-            blocked.json["detail"]["steps"].as_array().unwrap().len(),
-            3
-        );
+        assert_eq!(blocked.json["detail"]["steps"].as_array().unwrap().len(), 3);
 
         let repo = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
-        assert_eq!(repo.list_sandbox_sessions(Some("ana"), None).unwrap().len(), 1);
+        assert_eq!(
+            repo.list_sandbox_sessions(Some("ana"), None).unwrap().len(),
+            1
+        );
 
         let kill = send(
             state.clone(),
             Method::POST,
             "/api/v1/chat/runs/run_a1/sandbox",
-            &[
-                ("x-calmon-session", SESSION),
-                ("x-calmon-kill-switch", "1"),
-            ],
+            &[("x-calmon-session", SESSION), ("x-calmon-kill-switch", "1")],
             Some(r#"{"command":"ls"}"#),
         )
         .await;
@@ -4775,7 +4829,10 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["run"]["status"], "completed");
-        assert_eq!(response.json["run"]["model_used"], "checkpoint_local_replay");
+        assert_eq!(
+            response.json["run"]["model_used"],
+            "checkpoint_local_replay"
+        );
         assert_eq!(response.json["run"]["execution_mode"], "LOCAL");
         assert_eq!(response.json["run"]["error_message"], Value::Null);
         assert!(response.json["run"]["final_summary"]
@@ -4909,9 +4966,7 @@ mod tests {
     ) -> AxumResponse {
         fake.captured
             .lock()
-            .map(|mut captured| {
-                captured.push(serde_json::from_slice(&body).unwrap_or(Value::Null))
-            })
+            .map(|mut captured| captured.push(serde_json::from_slice(&body).unwrap_or(Value::Null)))
             .ok();
         let script = fake
             .scripts
@@ -4996,8 +5051,10 @@ mod tests {
 
     #[tokio::test]
     async fn stream_emite_o_contrato_e_persiste_o_turno() {
-        let (state, fixture, _lease_dir, server) =
-            stream_app(vec![text_round("Tudo ótimo por aqui, obrigado por perguntar!")]).await;
+        let (state, fixture, _lease_dir, server) = stream_app(vec![text_round(
+            "Tudo ótimo por aqui, obrigado por perguntar!",
+        )])
+        .await;
         let response = send(
             state,
             Method::POST,
@@ -5017,7 +5074,14 @@ mod tests {
             .collect();
         assert_eq!(
             &kinds[..6],
-            &["run_started", "run_step", "run_step", "meta", "status", "token"]
+            &[
+                "run_started",
+                "run_step",
+                "run_step",
+                "meta",
+                "status",
+                "token"
+            ]
         );
         assert!(kinds.contains(&"run_completed"));
         assert_eq!(kinds.last(), Some(&"done"));
@@ -5030,7 +5094,10 @@ mod tests {
         assert_eq!(meta["agent_meta"]["role"], "calmon_master");
 
         let done = events.last().unwrap();
-        assert_eq!(done["final_summary"], "Tudo ótimo por aqui, obrigado por perguntar!");
+        assert_eq!(
+            done["final_summary"],
+            "Tudo ótimo por aqui, obrigado por perguntar!"
+        );
         assert_eq!(done["is_completed"], true);
         assert_eq!(done["orchestration_mode"], "single");
         assert_eq!(done["selected_agents"], json!(["calmon_master"]));
@@ -5038,7 +5105,10 @@ mod tests {
         assert_eq!(done["task_id"], meta["task_id"]);
         assert_eq!(done["run_id"], meta["run_id"]);
         assert_eq!(done["model_used"], done["requested_model"]);
-        assert!(done["user_message_id"].as_str().unwrap().starts_with("s1_u_"));
+        assert!(done["user_message_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("s1_u_"));
         assert!(done["assistant_message_id"]
             .as_str()
             .unwrap()
@@ -5116,8 +5186,7 @@ mod tests {
 
     #[tokio::test]
     async fn stream_valida_entrada_e_gates() {
-        let (state, _fixture, _lease_dir, server) =
-            stream_app(vec![text_round("ok")]).await;
+        let (state, _fixture, _lease_dir, server) = stream_app(vec![text_round("ok")]).await;
         let auth = [("x-calmon-session", SESSION)];
 
         let missing_prompt = send(
@@ -5149,7 +5218,9 @@ mod tests {
             Method::POST,
             "/api/v1/chat/stream",
             &auth,
-            Some(r#"{"prompt":"oi","attachments":[{"name":"x.zip","mimeType":"application/zip"}]}"#),
+            Some(
+                r#"{"prompt":"oi","attachments":[{"name":"x.zip","mimeType":"application/zip"}]}"#,
+            ),
         )
         .await;
         assert_eq!(bad_attachment.status, StatusCode::BAD_REQUEST);
@@ -5162,10 +5233,7 @@ mod tests {
             state.clone(),
             Method::POST,
             "/api/v1/chat/stream",
-            &[
-                ("x-calmon-session", SESSION),
-                ("x-calmon-kill-switch", "1"),
-            ],
+            &[("x-calmon-session", SESSION), ("x-calmon-kill-switch", "1")],
             Some(r#"{"prompt":"oi"}"#),
         )
         .await;
@@ -5288,10 +5356,16 @@ mod tests {
         server.abort();
 
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.json["final_summary"], "Resposta síncrona do provedor.");
+        assert_eq!(
+            response.json["final_summary"],
+            "Resposta síncrona do provedor."
+        );
         assert_eq!(response.json["is_completed"], true);
         assert_eq!(response.json["selected_agents"], json!(["calmon_master"]));
-        assert!(response.json["task_id"].as_str().unwrap().starts_with("tsk_"));
+        assert!(response.json["task_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("tsk_"));
         assert!(response.json["telemetry"]["total_tokens"].as_i64().unwrap() > 0);
 
         let chat_repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
@@ -5305,12 +5379,14 @@ mod tests {
             .unwrap();
         assert_eq!(messages, 5);
         assert_eq!(
-            conn.query_row("SELECT COUNT(*) FROM app_tasks", [], |row| row.get::<_, i64>(0))
+            conn.query_row("SELECT COUNT(*) FROM app_tasks", [], |row| row
+                .get::<_, i64>(0))
                 .unwrap(),
             1
         );
         assert_eq!(
-            conn.query_row("SELECT COUNT(*) FROM usage_ledger", [], |row| row.get::<_, i64>(0))
+            conn.query_row("SELECT COUNT(*) FROM usage_ledger", [], |row| row
+                .get::<_, i64>(0))
                 .unwrap(),
             1
         );
@@ -5352,7 +5428,9 @@ mod tests {
             Method::POST,
             "/api/v1/chat/compare",
             &[("x-calmon-session", SESSION)],
-            Some(r#"{"prompt":"Compare os dois","left_model":"modelo-a","right_model":"modelo-b"}"#),
+            Some(
+                r#"{"prompt":"Compare os dois","left_model":"modelo-a","right_model":"modelo-b"}"#,
+            ),
         )
         .await;
         server.abort();

@@ -59,7 +59,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use calmon_storage::{
-    js_string, js_truthy, postgres_readiness, StudioExtensionsRepository, StorageError,
+    js_string, js_truthy, postgres_readiness, StorageError, StudioExtensionsRepository,
     PGVECTOR_MIGRATION_SQL, PGVECTOR_SCHEMA_VERSION,
 };
 use serde_json::{json, Map, Value};
@@ -79,7 +79,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/studio-projects/{id}", get(get_project))
         .route("/api/v1/prompts", get(list_prompts))
         .route("/api/v1/prompts/{id}/versions", get(list_prompt_versions))
-        .route("/api/v1/artifacts/{id}/versions", get(list_artifact_versions))
+        .route(
+            "/api/v1/artifacts/{id}/versions",
+            get(list_artifact_versions),
+        )
         .route("/api/v1/usage/quotas", get(get_quotas))
         .route("/api/v1/usage/pgvector-schema", get(pgvector_schema))
         .route("/api/v1/studios/preferences", get(list_preferences));
@@ -105,7 +108,10 @@ pub fn router(state: AppState) -> Router<AppState> {
                 axum::routing::patch(update_prompt).delete(delete_prompt),
             )
             .route("/api/v1/prompts/{id}/use", post(use_prompt))
-            .route("/api/v1/artifacts/{id}/versions", post(save_artifact_version))
+            .route(
+                "/api/v1/artifacts/{id}/versions",
+                post(save_artifact_version),
+            )
             .route("/api/v1/usage/quotas", put(put_quotas))
             .route("/api/v1/studios/preferences/visit", post(visit_preference))
             .route(
@@ -318,8 +324,7 @@ async fn list_prompt_versions(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, StudioExtensionsError> {
     let owner = user.username;
-    let versions =
-        run_read(&state, move |repo| repo.list_prompt_versions(&owner, &id)).await?;
+    let versions = run_read(&state, move |repo| repo.list_prompt_versions(&owner, &id)).await?;
     Ok(Json(json!({ "versions": versions })))
 }
 
@@ -330,8 +335,7 @@ async fn list_artifact_versions(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, StudioExtensionsError> {
     let owner = user.username;
-    let versions =
-        run_read(&state, move |repo| repo.list_artifact_versions(&owner, &id)).await?;
+    let versions = run_read(&state, move |repo| repo.list_artifact_versions(&owner, &id)).await?;
     Ok(Json(json!({ "versions": versions })))
 }
 
@@ -342,10 +346,7 @@ async fn get_quotas(
 ) -> Result<Json<Value>, StudioExtensionsError> {
     let owner = user.username;
     let is_admin = user.role == Role::Admin;
-    let payload = run_read(&state, move |repo| {
-        quota_payload(repo, &owner, is_admin)
-    })
-    .await?;
+    let payload = run_read(&state, move |repo| quota_payload(repo, &owner, is_admin)).await?;
     Ok(Json(payload))
 }
 
@@ -364,8 +365,7 @@ async fn list_preferences(
     Extension(user): Extension<SessionUser>,
 ) -> Result<Json<Value>, StudioExtensionsError> {
     let owner = user.username;
-    let preferences =
-        run_read(&state, move |repo| repo.list_studio_preferences(&owner)).await?;
+    let preferences = run_read(&state, move |repo| repo.list_studio_preferences(&owner)).await?;
     Ok(Json(json!({ "preferences": preferences })))
 }
 
@@ -649,10 +649,7 @@ async fn use_prompt(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, StudioExtensionsError> {
     let owner = user.username;
-    let updated = run_write(&state, move |repo| {
-        repo.increment_prompt_usage(&owner, &id)
-    })
-    .await?;
+    let updated = run_write(&state, move |repo| repo.increment_prompt_usage(&owner, &id)).await?;
     Ok(Json(json!({ "updated": updated })))
 }
 
@@ -929,10 +926,16 @@ mod tests {
     async fn studio_app_with(seed: &[&str]) -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         for statement in seed {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         let fixture = builder.finish().await;
         (
@@ -948,7 +951,10 @@ mod tests {
     fn studio_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "studio-extensions",
@@ -1008,15 +1014,36 @@ mod tests {
         .await;
         let auth = [("x-calmon-session", SESSION)];
 
-        let folders = send(state.clone(), Method::GET, "/api/v1/chat/folders", &auth, None).await;
+        let folders = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/chat/folders",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(folders.status, StatusCode::OK);
         assert_eq!(folders.json["folders"].as_array().unwrap().len(), 2);
         assert_eq!(folders.json["folders"][0]["id"], "f1");
 
-        let projects = send(state.clone(), Method::GET, "/api/v1/studio-projects", &auth, None).await;
+        let projects = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/studio-projects",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(projects.json["projects"][0]["document_count"], 1);
 
-        let project = send(state.clone(), Method::GET, "/api/v1/studio-projects/p1", &auth, None).await;
+        let project = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/studio-projects/p1",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(project.status, StatusCode::OK, "{:?}", project.json);
         assert_eq!(project.json["project"]["documents"][0]["chunk_count"], 1);
         assert_eq!(
@@ -1024,7 +1051,14 @@ mod tests {
             "local-hybrid-256"
         );
 
-        let missing = send(state.clone(), Method::GET, "/api/v1/studio-projects/nada", &auth, None).await;
+        let missing = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/studio-projects/nada",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["code"], "not_found");
         assert_eq!(missing.json["detail"], "Projeto do Estúdio não encontrado.");
@@ -1032,15 +1066,43 @@ mod tests {
         let prompts = send(state.clone(), Method::GET, "/api/v1/prompts", &auth, None).await;
         assert_eq!(prompts.json["prompts"][0]["variables"], json!(["nome"]));
 
-        let versions = send(state.clone(), Method::GET, "/api/v1/prompts/pr1/versions", &auth, None).await;
+        let versions = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/prompts/pr1/versions",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(versions.json["versions"].as_array().unwrap().len(), 1);
-        let foreign = send(state.clone(), Method::GET, "/api/v1/prompts/inexistente/versions", &auth, None).await;
+        let foreign = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/prompts/inexistente/versions",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(foreign.json["versions"], json!([]));
 
-        let artifacts = send(state.clone(), Method::GET, "/api/v1/artifacts/a1/versions", &auth, None).await;
+        let artifacts = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/artifacts/a1/versions",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(artifacts.json["versions"][0]["id"], "av1");
 
-        let preferences = send(state.clone(), Method::GET, "/api/v1/studios/preferences", &auth, None).await;
+        let preferences = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/studios/preferences",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(preferences.json["preferences"][0]["is_favorite"], true);
     }
 
@@ -1118,7 +1180,10 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["version"], "2.3.0-pgvector");
-        assert!(response.json["sql"].as_str().unwrap().starts_with("-- Calmon Studio"));
+        assert!(response.json["sql"]
+            .as_str()
+            .unwrap()
+            .starts_with("-- Calmon Studio"));
         assert_eq!(response.json["readiness"]["tables_defined"], 9);
     }
 
@@ -1127,21 +1192,96 @@ mod tests {
         let (state, _fixture) = studio_app().await;
         let auth = [("x-calmon-session", SESSION)];
         for (method, uri, body, expected) in [
-            (Method::POST, "/api/v1/chat/folders", Some(r#"{"name":"x"}"#), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::PATCH, "/api/v1/chat/folders/f1", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::DELETE, "/api/v1/chat/folders/f1", None, StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/studio-projects", Some(r#"{"name":"x"}"#), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::PATCH, "/api/v1/studio-projects/p1", Some("{}"), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::DELETE, "/api/v1/studio-projects/p1", None, StatusCode::METHOD_NOT_ALLOWED),
-            (Method::DELETE, "/api/v1/studio-projects/p1/documents/d1", None, StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/prompts", Some(r#"{"title":"t","content":"c"}"#), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::PATCH, "/api/v1/prompts/pr1", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::DELETE, "/api/v1/prompts/pr1", None, StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/prompts/pr1/use", None, StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/artifacts/a1/versions", Some(r#"{"content":"x"}"#), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::PUT, "/api/v1/usage/quotas", Some("{}"), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::POST, "/api/v1/studios/preferences/visit", Some(r#"{"module_id":"m"}"#), StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/studios/preferences/favorite", Some(r#"{"module_id":"m"}"#), StatusCode::NOT_FOUND),
+            (
+                Method::POST,
+                "/api/v1/chat/folders",
+                Some(r#"{"name":"x"}"#),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::PATCH,
+                "/api/v1/chat/folders/f1",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/chat/folders/f1",
+                None,
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/studio-projects",
+                Some(r#"{"name":"x"}"#),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::PATCH,
+                "/api/v1/studio-projects/p1",
+                Some("{}"),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/studio-projects/p1",
+                None,
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/studio-projects/p1/documents/d1",
+                None,
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/prompts",
+                Some(r#"{"title":"t","content":"c"}"#),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::PATCH,
+                "/api/v1/prompts/pr1",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/prompts/pr1",
+                None,
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/prompts/pr1/use",
+                None,
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/artifacts/a1/versions",
+                Some(r#"{"content":"x"}"#),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::PUT,
+                "/api/v1/usage/quotas",
+                Some("{}"),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::POST,
+                "/api/v1/studios/preferences/visit",
+                Some(r#"{"module_id":"m"}"#),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/studios/preferences/favorite",
+                Some(r#"{"module_id":"m"}"#),
+                StatusCode::NOT_FOUND,
+            ),
         ] {
             let response = send(state.clone(), method.clone(), uri, &auth, body).await;
             assert_eq!(response.status, expected, "{method} {uri}");
@@ -1169,7 +1309,14 @@ mod tests {
         assert_eq!(created.json["folder"]["position"], 0);
         let folder_id = created.json["folder"]["id"].as_str().unwrap().to_owned();
 
-        let listed = send(state.clone(), Method::GET, "/api/v1/chat/folders", &auth, None).await;
+        let listed = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/chat/folders",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(listed.json["folders"][0]["id"], folder_id.as_str());
 
         let patched = send(
@@ -1354,7 +1501,14 @@ mod tests {
             )
             .await;
         }
-        let preferences = send(state.clone(), Method::GET, "/api/v1/studios/preferences", &auth, None).await;
+        let preferences = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/studios/preferences",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(preferences.json["preferences"][0]["open_count"], 2);
         let favorite = send(
             state.clone(),

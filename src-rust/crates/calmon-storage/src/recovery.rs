@@ -101,10 +101,10 @@ pub fn inspect_integrity(path: impl AsRef<Path>) -> Result<IntegrityReport, Stor
     crate::path::ensure_database_file(path)?;
     let conn = open_read_only(path)?;
 
-    let quick_check = run_check(&conn, QUICK_CHECK_SQL)
-        .map_err(|err| map_check_error(path, err))?;
-    let integrity_check = run_check(&conn, INTEGRITY_CHECK_SQL)
-        .map_err(|err| map_check_error(path, err))?;
+    let quick_check =
+        run_check(&conn, QUICK_CHECK_SQL).map_err(|err| map_check_error(path, err))?;
+    let integrity_check =
+        run_check(&conn, INTEGRITY_CHECK_SQL).map_err(|err| map_check_error(path, err))?;
     let user_version = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
 
     Ok(IntegrityReport {
@@ -138,13 +138,7 @@ pub fn fingerprint(path: impl AsRef<Path>) -> Result<DatabaseFingerprint, Storag
             }
             count
         };
-        tables.insert(
-            table,
-            TableFingerprint {
-                rows,
-                digest: hash,
-            },
-        );
+        tables.insert(table, TableFingerprint { rows, digest: hash });
     }
 
     Ok(DatabaseFingerprint {
@@ -353,8 +347,12 @@ fn is_sqlite_corruption(err: &rusqlite::Error) -> bool {
             ) {
                 return true;
             }
-            let text = format!("{} {}", inner.extended_code, message.as_deref().unwrap_or(""))
-                .to_lowercase();
+            let text = format!(
+                "{} {}",
+                inner.extended_code,
+                message.as_deref().unwrap_or("")
+            )
+            .to_lowercase();
             text.contains("malformed")
                 || text.contains("not a database")
                 || text.contains("sqlite_corrupt")
@@ -516,7 +514,8 @@ mod tests {
     }
 
     fn checkpoint(conn: &rusqlite::Connection) {
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
     }
 
     // ---------- G6: escritor morto deixando WAL/SHM ----------
@@ -829,9 +828,7 @@ mod tests {
         for index in 0..3 {
             let dest = dir.path().join(format!("backup-{index}.db"));
             let reader = rusqlite::Connection::open(&db).unwrap();
-            reader
-                .busy_timeout(Duration::from_millis(5_000))
-                .unwrap();
+            reader.busy_timeout(Duration::from_millis(5_000)).unwrap();
             let report = backup_verified(&reader, &dest).unwrap();
             assert!(report.integrity_check.eq_ignore_ascii_case("ok"));
 

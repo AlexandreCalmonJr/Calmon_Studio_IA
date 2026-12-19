@@ -44,7 +44,9 @@ use calmon_storage::{
 };
 use serde_json::{Map, Value};
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -81,10 +83,7 @@ pub fn router(state: AppState) -> Router<AppState> {
 /// `{detail}` (sem `code`); [`ApiError`] cobre 401/403/503/500.
 enum MaestroError {
     Api(ApiError),
-    Detail {
-        status: StatusCode,
-        detail: String,
-    },
+    Detail { status: StatusCode, detail: String },
 }
 
 impl From<ApiError> for MaestroError {
@@ -230,7 +229,10 @@ async fn query_cache(
     })
     .await?;
     let mut out = Map::new();
-    out.insert("hit".to_owned(), hit.map_or(Value::Null, |hit| hit.to_json()));
+    out.insert(
+        "hit".to_owned(),
+        hit.map_or(Value::Null, |hit| hit.to_json()),
+    );
     Ok(Json(Value::Object(out)))
 }
 
@@ -387,16 +389,25 @@ mod tests {
     async fn maestro_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         let fixture = builder.finish().await;
-        (AppState::new("4.3.0").with_storage(fixture.db.clone()), fixture)
+        (
+            AppState::new("4.3.0").with_storage(fixture.db.clone()),
+            fixture,
+        )
     }
 
     fn maestro_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "maestro",

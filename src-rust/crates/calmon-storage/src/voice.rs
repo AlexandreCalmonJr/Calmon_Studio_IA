@@ -175,8 +175,7 @@ pub fn merge_push_config(current: &Value, patch: &Value) -> Result<Value, VoiceC
     if let Some(Value::String(raw)) = patch.get("webhook_url") {
         let candidate = js_slice(js_trim(raw), 240);
         if !candidate.is_empty() {
-            validate_safe_external_url(&candidate)
-                .map_err(VoiceConfigError::InvalidWebhookUrl)?;
+            validate_safe_external_url(&candidate).map_err(VoiceConfigError::InvalidWebhookUrl)?;
         }
         set_field(&mut next, "webhook_url", Value::String(candidate));
     }
@@ -307,9 +306,11 @@ impl VoiceRepository {
         let tx = ImmediateTx::begin(&self.conn)?;
         let now = self.now_iso()?;
         let raw = serde_json::to_string(config)?;
-        self.conn
-            .prepare_cached(SAVE_STATE_SQL)?
-            .execute(params![PUSH_BRIDGE_CONFIG_NAMESPACE, raw, now])?;
+        self.conn.prepare_cached(SAVE_STATE_SQL)?.execute(params![
+            PUSH_BRIDGE_CONFIG_NAMESPACE,
+            raw,
+            now
+        ])?;
         tx.commit()
     }
 
@@ -402,7 +403,12 @@ mod tests {
         assert_eq!(merged["webhook_url"], "https://example.com/hook");
         assert_eq!(merged["channels"]["task_completed"], false);
         assert_eq!(merged["channels"]["assistant_message"], true);
-        let keys: Vec<&str> = merged.as_object().unwrap().keys().map(String::as_str).collect();
+        let keys: Vec<&str> = merged
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         assert_eq!(
             keys,
             vec![
@@ -492,13 +498,22 @@ mod tests {
             "webhook_url": "",
             "channels": { "task_completed": true }
         });
-        let recent: Vec<serde_json::Value> =
-            (0..25).map(|index| json!({ "id": format!("push_{index}") })).collect();
+        let recent: Vec<serde_json::Value> = (0..25)
+            .map(|index| json!({ "id": format!("push_{index}") }))
+            .collect();
         let payload = build_push_config_payload(&config, &json!(recent));
 
         assert_eq!(payload["telegram_bot_masked"], "1234••••••redo");
-        assert_eq!(payload["recent_notifications"].as_array().unwrap().len(), 20);
-        let keys: Vec<&str> = payload.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            payload["recent_notifications"].as_array().unwrap().len(),
+            20
+        );
+        let keys: Vec<&str> = payload
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         assert_eq!(
             keys,
             vec![
@@ -540,9 +555,11 @@ mod tests {
         assert!(!repo.revoke_paired_device("dev_1").unwrap());
         let revoked: Option<String> = repo
             .connection()
-            .query_row("SELECT revoked_at FROM paired_devices WHERE id = 'dev_1'", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT revoked_at FROM paired_devices WHERE id = 'dev_1'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert!(revoked.is_some());
     }

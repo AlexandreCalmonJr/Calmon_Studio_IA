@@ -248,10 +248,7 @@ impl DurableRunsRepository {
     // ------------------------------------------------------------ agent_runs
 
     /// `createAgentRun`: insere com os defaults e cortes do Node.
-    pub fn create_agent_run(
-        &self,
-        input: CreateAgentRunInput,
-    ) -> Result<AgentRun, StorageError> {
+    pub fn create_agent_run(&self, input: CreateAgentRunInput) -> Result<AgentRun, StorageError> {
         let now = self.now_iso()?;
         let id = input
             .id
@@ -460,10 +457,7 @@ impl DurableRunsRepository {
     }
 
     /// `countRecoverableAgentRuns(userId?)`: `interrupted|paused`.
-    pub fn count_recoverable_agent_runs(
-        &self,
-        user_id: Option<&str>,
-    ) -> Result<i64, StorageError> {
+    pub fn count_recoverable_agent_runs(&self, user_id: Option<&str>) -> Result<i64, StorageError> {
         match user_id {
             Some(user) => self.conn.query_row(
                 "SELECT COUNT(*) FROM agent_runs WHERE user_id = ?1 AND status IN ('interrupted', 'paused')",
@@ -549,9 +543,7 @@ impl DurableRunsRepository {
         step_id: &str,
         patch: UpdateRunStepPatch,
     ) -> Result<(), StorageError> {
-        let sql = format!(
-            "SELECT {AGENT_RUN_STEP_COLUMNS} FROM agent_run_steps WHERE id = ?1"
-        );
+        let sql = format!("SELECT {AGENT_RUN_STEP_COLUMNS} FROM agent_run_steps WHERE id = ?1");
         let mut statement = self.conn.prepare_cached(&sql)?;
         let mut rows = statement.query(params![step_id])?;
         let Some(existing) = rows.next()?.map(map_agent_run_step_row).transpose()? else {
@@ -1070,7 +1062,9 @@ mod tests {
             .expect("listar");
         assert_eq!(only_ana.len(), 1);
         assert_eq!(only_ana[0].id, first.id);
-        let by_user = repo.list_agent_runs(Some("bia"), None, None).expect("listar");
+        let by_user = repo
+            .list_agent_runs(Some("bia"), None, None)
+            .expect("listar");
         assert_eq!(by_user.len(), 1);
         assert_eq!(by_user[0].id, second.id);
         assert!(repo
@@ -1089,7 +1083,8 @@ mod tests {
         let paused = repo.create_agent_run(paused_input).expect("paused");
 
         assert_eq!(
-            repo.count_recoverable_agent_runs(Some("ana")).expect("contar"),
+            repo.count_recoverable_agent_runs(Some("ana"))
+                .expect("contar"),
             1
         );
         let changed = repo.recover_interrupted_agent_runs().expect("recuperar");
@@ -1104,7 +1099,8 @@ mod tests {
             .as_deref()
             .is_some_and(|message| message.contains("reinicialização")));
         assert_eq!(
-            repo.count_recoverable_agent_runs(Some("ana")).expect("contar"),
+            repo.count_recoverable_agent_runs(Some("ana"))
+                .expect("contar"),
             2
         );
         let paused_now = repo
@@ -1250,6 +1246,9 @@ mod tests {
         }
         let reader = DurableRunsRepository::read_only(&path).expect("read only");
         assert!(reader.create_agent_run(start_input()).is_err());
-        assert!(reader.list_agent_runs(None, None, None).expect("listar").is_empty());
+        assert!(reader
+            .list_agent_runs(None, None, None)
+            .expect("listar")
+            .is_empty());
     }
 }

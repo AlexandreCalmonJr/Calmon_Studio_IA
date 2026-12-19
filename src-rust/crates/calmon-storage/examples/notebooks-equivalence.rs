@@ -174,7 +174,9 @@ async fn run_op(
             serde_json::to_value(repo.create_deliverable(user_id, folder_id, input)?)?
         }
         Op::ListFolders => serde_json::to_value(repo.list_folders(user_id)?)?,
-        Op::ListSources { folder_id } => serde_json::to_value(repo.list_sources(user_id, folder_id)?)?,
+        Op::ListSources { folder_id } => {
+            serde_json::to_value(repo.list_sources(user_id, folder_id)?)?
+        }
         Op::ListDeliverables { folder_id } => {
             serde_json::to_value(repo.list_deliverables(user_id, folder_id)?)?
         }

@@ -125,7 +125,11 @@ pub fn router(state: AppState) -> Router<AppState> {
 /// `code: "forbidden"`; o `role_guard` compartilhado usa o envelope completo
 /// (`{detail, error, code}`), então o domínio mantém aqui a forma literal.
 async fn require_admin(request: Request, next: Next) -> Response {
-    match request.extensions().get::<SessionUser>().map(|session| session.role) {
+    match request
+        .extensions()
+        .get::<SessionUser>()
+        .map(|session| session.role)
+    {
         Some(Role::Admin) => next.run(request).await,
         Some(_) => (
             StatusCode::FORBIDDEN,
@@ -393,10 +397,7 @@ fn parse_js_number(raw: &str) -> f64 {
     if text.is_empty() {
         return 0.0;
     }
-    if let Some(hex) = text
-        .strip_prefix("0x")
-        .or_else(|| text.strip_prefix("0X"))
-    {
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
         return u64::from_str_radix(hex, 16)
             .map(|value| value as f64)
             .unwrap_or(f64::NAN);
@@ -466,7 +467,9 @@ async fn remote_media(
         Ok(()) => (true, "Comando de mídia enviado.".to_owned()),
         Err(err) => (false, err.to_string()),
     };
-    Ok(Json(json!({ "ok": ok, "action": action, "detail": detail })))
+    Ok(Json(
+        json!({ "ok": ok, "action": action, "detail": detail }),
+    ))
 }
 
 /// 3. `POST /remote/input`: mesmos limites/allowlist do `executeRemoteInput`.
@@ -581,9 +584,7 @@ async fn screen_peek(
 }
 
 /// 4. `GET /remote/clipboard`: lê o SO e atualiza o cache (só se não vazio).
-async fn remote_clipboard_get(
-    State(state): State<AppState>,
-) -> Result<Json<Value>, RemoteError> {
+async fn remote_clipboard_get(State(state): State<AppState>) -> Result<Json<Value>, RemoteError> {
     let read = run_host(&state, |host| host.clipboard_read()).await?;
     if let Ok(text) = read {
         let text = text.trim().to_owned();
@@ -601,7 +602,9 @@ async fn remote_clipboard_get(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    Ok(Json(json!({ "text": cache.text, "updated_at": cache.updated_at })))
+    Ok(Json(
+        json!({ "text": cache.text, "updated_at": cache.updated_at }),
+    ))
 }
 
 /// 5. `POST /remote/clipboard`: grava no SO, atualiza o cache e emite
@@ -631,7 +634,10 @@ async fn remote_clipboard_post(
     let host = state.host.clone();
     let text_for_write = text.clone();
     // O Express aguarda a execução e ignora o resultado dela.
-    let _ = run_write(&state, move |_db_path| Ok(host.clipboard_write(&text_for_write))).await?;
+    let _ = run_write(&state, move |_db_path| {
+        Ok(host.clipboard_write(&text_for_write))
+    })
+    .await?;
     if let Some(bridge) = state.event_bridge.clone() {
         let event = RealtimeEvent::targeted(
             "clipboard_sync",
@@ -791,17 +797,18 @@ pub fn node_base64_decode(raw: &str) -> Vec<u8> {
 /// `home` do processo: `os.homedir()` (USERPROFILE → HOMEDRIVE+HOMEPATH no
 /// Windows; HOME no restante).
 pub fn home_dir() -> Option<PathBuf> {
-    let non_empty = |value: Option<std::ffi::OsString>| {
-        value.filter(|raw| !raw.is_empty()).map(PathBuf::from)
-    };
+    let non_empty =
+        |value: Option<std::ffi::OsString>| value.filter(|raw| !raw.is_empty()).map(PathBuf::from);
     if cfg!(windows) {
         non_empty(std::env::var_os("USERPROFILE"))
-            .or_else(|| match (std::env::var_os("HOMEDRIVE"), std::env::var_os("HOMEPATH")) {
-                (Some(drive), Some(path)) if !drive.is_empty() && !path.is_empty() => {
-                    Some(PathBuf::from(drive).join(path))
-                }
-                _ => None,
-            })
+            .or_else(
+                || match (std::env::var_os("HOMEDRIVE"), std::env::var_os("HOMEPATH")) {
+                    (Some(drive), Some(path)) if !drive.is_empty() && !path.is_empty() => {
+                        Some(PathBuf::from(drive).join(path))
+                    }
+                    _ => None,
+                },
+            )
             .or_else(|| non_empty(std::env::var_os("HOME")))
     } else {
         non_empty(std::env::var_os("HOME"))
@@ -1074,7 +1081,10 @@ mod tests {
     fn remote_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "remote-control",
@@ -1399,7 +1409,10 @@ mod tests {
         let raw = captured.await.unwrap();
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
-        assert!(head.contains("x-calmon-internal-token: unit-token"), "{head}");
+        assert!(
+            head.contains("x-calmon-internal-token: unit-token"),
+            "{head}"
+        );
         let event: Value = serde_json::from_slice(&raw[split..]).unwrap();
         assert_eq!(event["type"], "mobile_notification");
         assert_eq!(event["payload"]["title"], "Nova mensagem");
@@ -1444,7 +1457,11 @@ mod tests {
         assert_eq!(packet.len(), 102);
         assert_eq!(&packet[..6], &[0xff; 6]);
         for index in 0..16 {
-            assert_eq!(&packet[6 + index * 6..12 + index * 6], &mac, "bloco {index}");
+            assert_eq!(
+                &packet[6 + index * 6..12 + index * 6],
+                &mac,
+                "bloco {index}"
+            );
         }
         assert_eq!(super::parse_mac("aabbccddeeff"), Some(mac));
         assert_eq!(super::parse_mac("aabbccddee"), None);
@@ -1474,7 +1491,12 @@ mod tests {
         assert_eq!(first.filename, "relat_rio_final.PDF");
         assert_eq!(first.size_bytes, 3);
         assert_eq!(std::fs::read(&first.path).unwrap(), b"abc");
-        assert!(first.path.starts_with(home.path().join("Downloads").join("CalmonReceive").join("admin")));
+        assert!(first.path.starts_with(
+            home.path()
+                .join("Downloads")
+                .join("CalmonReceive")
+                .join("admin")
+        ));
 
         let second =
             super::write_received_file(home.path(), "admin", "relatório final.PDF", b"def")
@@ -1948,14 +1970,28 @@ mod tests {
             .with_event_bridge(bridge_to(port));
         let auth = [("x-calmon-session", ADMIN)];
 
-        let media = send(state.clone(), Method::POST, MEDIA, &auth, Some(r#"{"action":"next"}"#)).await;
+        let media = send(
+            state.clone(),
+            Method::POST,
+            MEDIA,
+            &auth,
+            Some(r#"{"action":"next"}"#),
+        )
+        .await;
         assert_eq!(media.status, StatusCode::OK);
         assert_eq!(
             media.json,
             json!({"ok": false, "action": "next", "detail": UNSUPPORTED_DETAIL})
         );
 
-        let slides = send(state.clone(), Method::POST, SLIDES, &auth, Some(r#"{"action":"start"}"#)).await;
+        let slides = send(
+            state.clone(),
+            Method::POST,
+            SLIDES,
+            &auth,
+            Some(r#"{"action":"start"}"#),
+        )
+        .await;
         assert_eq!(slides.json, json!({"ok": false, "action": "start"}));
 
         let input = send(
@@ -2026,7 +2062,9 @@ mod tests {
             Method::POST,
             CLIPBOARD,
             &auth,
-            Some(&format!(r#"{{"text":"{long_text}","target_session_id":" sess-1 "}}"#)),
+            Some(&format!(
+                r#"{{"text":"{long_text}","target_session_id":" sess-1 "}}"#
+            )),
         )
         .await;
         assert_eq!(written.status, StatusCode::OK);
@@ -2038,7 +2076,10 @@ mod tests {
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let event: Value = serde_json::from_slice(&raw[split..]).unwrap();
         assert_eq!(event["type"], "clipboard_sync");
-        assert_eq!(event["payload"]["text"].as_str().unwrap().len(), MAX_CLIPBOARD_UNITS);
+        assert_eq!(
+            event["payload"]["text"].as_str().unwrap().len(),
+            MAX_CLIPBOARD_UNITS
+        );
         assert_eq!(event["target"]["sessionId"], "sess-1");
         assert_eq!(event["target"]["username"], "ana");
     }
@@ -2057,7 +2098,14 @@ mod tests {
         let state = state
             .with_remote_control_writer(writer)
             .with_event_bridge(bridge_to(port));
-        let response = send(state, Method::GET, STATUS, &[("x-calmon-session", ADMIN)], None).await;
+        let response = send(
+            state,
+            Method::GET,
+            STATUS,
+            &[("x-calmon-session", ADMIN)],
+            None,
+        )
+        .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["online"], true);
         assert_eq!(response.json["hostname"], "fake-host");
@@ -2065,11 +2113,23 @@ mod tests {
         assert_eq!(response.json["arch"], "x64");
         assert_eq!(response.json["uptime_seconds"], 42);
         assert_eq!(response.json["paired_devices_count"], 0);
-        assert_eq!(response.json["clipboard_preview"].as_str().unwrap().len(), 120);
-        assert_eq!(response.json["clipboard_updated_at"], "2026-12-16T00:00:00.000Z");
+        assert_eq!(
+            response.json["clipboard_preview"].as_str().unwrap().len(),
+            120
+        );
+        assert_eq!(
+            response.json["clipboard_updated_at"],
+            "2026-12-16T00:00:00.000Z"
+        );
         assert_eq!(
             response.json["capabilities"],
-            json!(["touchpad", "keyboard", "media", "clipboard", "admin_actions"])
+            json!([
+                "touchpad",
+                "keyboard",
+                "media",
+                "clipboard",
+                "admin_actions"
+            ])
         );
     }
 
@@ -2124,7 +2184,11 @@ mod tests {
                 Some("{}"),
             )
             .await;
-            assert_eq!(response.status, StatusCode::BAD_REQUEST, "tentativa {attempt}");
+            assert_eq!(
+                response.status,
+                StatusCode::BAD_REQUEST,
+                "tentativa {attempt}"
+            );
         }
         let refused = send(
             state,

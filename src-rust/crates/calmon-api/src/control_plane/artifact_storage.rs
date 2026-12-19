@@ -114,10 +114,12 @@ impl LocalConfinedStorage {
         if !full_path.exists() {
             return Ok(None);
         }
-        std::fs::read(&full_path).map(Some).map_err(|source| StorageError::Io {
-            path: full_path,
-            source,
-        })
+        std::fs::read(&full_path)
+            .map(Some)
+            .map_err(|source| StorageError::Io {
+                path: full_path,
+                source,
+            })
     }
 
     /// `deleteObject`: `true` quando removeu algo.
@@ -306,7 +308,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let storage = LocalConfinedStorage::new(dir.path().join("artifacts")).unwrap();
         let receipt = storage
-            .put_object("ana", "run_1", "relatório final.md", b"# titulo", "text/markdown")
+            .put_object(
+                "ana",
+                "run_1",
+                "relatório final.md",
+                b"# titulo",
+                "text/markdown",
+            )
             .unwrap();
         assert_eq!(receipt.driver, "local_confined");
         assert!(receipt.storage_key.starts_with("ana/run_1/"));
@@ -320,7 +328,10 @@ mod tests {
 
         let content = storage.get_object(&receipt.storage_key).unwrap();
         assert_eq!(content.as_deref(), Some(b"# titulo".as_slice()));
-        assert!(storage.get_object("ana/run_1/nao_existe.txt").unwrap().is_none());
+        assert!(storage
+            .get_object("ana/run_1/nao_existe.txt")
+            .unwrap()
+            .is_none());
 
         assert!(storage.delete_object(&receipt.storage_key).unwrap());
         assert!(!storage.delete_object(&receipt.storage_key).unwrap());

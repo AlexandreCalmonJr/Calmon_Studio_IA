@@ -159,8 +159,11 @@ async fn main() {
         "samples": samples,
         "finalCounts": counts,
     });
-    std::fs::write(&out_path, serde_json::to_string(&out).expect("serializar out.json"))
-        .expect("gravar out.json");
+    std::fs::write(
+        &out_path,
+        serde_json::to_string(&out).expect("serializar out.json"),
+    )
+    .expect("gravar out.json");
     session.db.close().await;
 }
 
@@ -213,7 +216,8 @@ async fn run_op(session: &mut Session, op: &Op) -> Result<(), calmon_storage::St
             repo.toggle_approval(&mut session.state, id, now).await?;
         }
         Op::AssignAgents { id, roles, now } => {
-            repo.assign_agents(&mut session.state, id, roles, now).await?;
+            repo.assign_agents(&mut session.state, id, roles, now)
+                .await?;
         }
         Op::SyncSkillsTx { snapshot, now } => {
             repo.sync_skills_tx(snapshot, now).await?;

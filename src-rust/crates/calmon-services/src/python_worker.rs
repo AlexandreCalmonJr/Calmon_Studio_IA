@@ -133,7 +133,8 @@ async fn call_worker_raw(
     body: Option<&Value>,
     timeout_ms: Option<u64>,
 ) -> Option<Value> {
-    let timeout = Duration::from_millis(timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).max(MIN_TIMEOUT_MS));
+    let timeout =
+        Duration::from_millis(timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).max(MIN_TIMEOUT_MS));
     let url = format!("{}{}", config.base_url, path);
     // rustls sem provedor embutido: instala o `ring` uma única vez (mesma
     // decisão do `OpenAiClientBuilder::build`).
@@ -216,7 +217,10 @@ mod tests {
     fn normaliza_url_como_o_node() {
         assert_eq!(normalize_worker_url(""), DEFAULT_PYTHON_WORKER_URL);
         assert_eq!(normalize_worker_url("  "), DEFAULT_PYTHON_WORKER_URL);
-        assert_eq!(normalize_worker_url("127.0.0.1:8001/"), "http://127.0.0.1:8001");
+        assert_eq!(
+            normalize_worker_url("127.0.0.1:8001/"),
+            "http://127.0.0.1:8001"
+        );
         assert_eq!(
             normalize_worker_url("https://worker.local//"),
             "https://worker.local"
@@ -248,8 +252,10 @@ mod tests {
     #[tokio::test]
     async fn worker_offline_devolve_none() {
         let config = PythonWorkerConfig::new("http://127.0.0.1:1");
-        assert!(call_worker_route(&config, "/code/symbols", "POST", None, Some(400))
-            .await
-            .is_none());
+        assert!(
+            call_worker_route(&config, "/code/symbols", "POST", None, Some(400))
+                .await
+                .is_none()
+        );
     }
 }

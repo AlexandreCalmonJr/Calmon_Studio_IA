@@ -150,9 +150,7 @@ fn main() {
 
 fn run_op(repo: &WorkflowsRepository, op: &Op) -> Result<Value, WorkflowError> {
     Ok(match op {
-        Op::CreateWorkflow { body, id, now } => {
-            repo.create_workflow(body, now, id.as_deref())?
-        }
+        Op::CreateWorkflow { body, id, now } => repo.create_workflow(body, now, id.as_deref())?,
         Op::GenerateWorkflow { body, id, now } => {
             repo.generate_workflow(body, now, id.as_deref())?
         }

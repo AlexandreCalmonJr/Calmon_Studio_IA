@@ -95,6 +95,9 @@ pub struct AppState {
     /// Escritor do domínio `models`: mesma regra, com `models` na flag
     /// (cofre de credenciais: `POST /models/vault` e `DELETE /models/vault/:id`).
     pub models_writer: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `brand-kits`: mesma regra, com `brand-kits` na flag
+    /// (criação/edição/exclusão dos brand kits do Estúdio de Pacotes).
+    pub brand_kits_writer: Option<Arc<DomainWriter>>,
     /// Escritor do domínio `auth` (usuários/sessões do cofre de autenticação),
     /// com `auth` em `CALMON_RUST_WRITES`.
     pub auth_writer: Option<Arc<DomainWriter>>,
@@ -168,6 +171,7 @@ impl AppState {
             brain_writer: None,
             integrations_writer: None,
             models_writer: None,
+            brand_kits_writer: None,
             auth_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
             frontdoor: None,
@@ -322,6 +326,12 @@ impl AppState {
         self
     }
 
+    /// Anexa o escritor do domínio `brand-kits` (habilita as 3 escritas).
+    pub fn with_brand_kits_writer(mut self, writer: Arc<DomainWriter>) -> Self {
+        self.brand_kits_writer = Some(writer);
+        self
+    }
+
     /// Anexa o escritor do domínio `auth` (habilita as escritas de auth).
     pub fn with_auth_writer(mut self, writer: Arc<DomainWriter>) -> Self {
         self.auth_writer = Some(writer);
@@ -351,10 +361,7 @@ impl AppState {
     }
 
     /// Anexa a ponte stdio do worker Python.
-    pub fn with_python_bridge(
-        mut self,
-        bridge: crate::python_bridge::PythonWorkerBridge,
-    ) -> Self {
+    pub fn with_python_bridge(mut self, bridge: crate::python_bridge::PythonWorkerBridge) -> Self {
         self.python_bridge = Some(Arc::new(bridge));
         self
     }
@@ -425,6 +432,9 @@ impl AppState {
         }
         if let Some(writer) = DomainWriter::from_env("models", coordinator.clone()) {
             state = state.with_models_writer(Arc::new(writer));
+        }
+        if let Some(writer) = DomainWriter::from_env("brand-kits", coordinator.clone()) {
+            state = state.with_brand_kits_writer(Arc::new(writer));
         }
         if let Some(writer) = DomainWriter::from_env("auth", coordinator) {
             state = state.with_auth_writer(Arc::new(writer));

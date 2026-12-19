@@ -403,7 +403,11 @@ impl SkillsRepository {
     }
 
     /// Variante síncrona usada pelo runtime Axum sob lease (porta G9).
-    pub fn save_skills_snapshot_sync(&self, payload: &Value, now: &str) -> Result<(), StorageError> {
+    pub fn save_skills_snapshot_sync(
+        &self,
+        payload: &Value,
+        now: &str,
+    ) -> Result<(), StorageError> {
         let raw = serde_json::to_string(payload)?;
         self.save_snapshot_raw(&raw, now)
     }
@@ -465,20 +469,20 @@ impl SkillsRepository {
 
     /// Timestamp ISO-8601 com milissegundos, no mesmo formato de `nowIso()`.
     pub fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Hex aleatório do próprio SQLite (`randomblob`), como `randomBytes(n)`.
     pub fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT lower(hex(randomblob(?1)))",
-            [bytes],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Transação de `syncWorkspaceSnapshot`: upsert de agentes e skills +
@@ -509,12 +513,7 @@ impl SkillsRepository {
         now: &str,
         validate_roles: bool,
     ) -> Result<SyncOutcome, StorageError> {
-        self.sync_parts(
-            &snapshot.agents,
-            &snapshot.skills,
-            now,
-            validate_roles,
-        )
+        self.sync_parts(&snapshot.agents, &snapshot.skills, now, validate_roles)
     }
 
     /// Núcleo transacional compartilhado por `syncSkillsTx` e pelo `persist`:
@@ -746,11 +745,11 @@ impl SkillsRepository {
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_millis())
             .unwrap_or(0);
-        let suffix: String = self
-            .conn
-            .query_row("SELECT lower(hex(randomblob(4))) AS suffix", [], |row| {
-                row.get("suffix")
-            })?;
+        let suffix: String =
+            self.conn
+                .query_row("SELECT lower(hex(randomblob(4))) AS suffix", [], |row| {
+                    row.get("suffix")
+                })?;
         Ok(format!("skill_{millis}_{suffix}"))
     }
 }
@@ -1280,7 +1279,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             let (millis, suffix) = id.trim_start_matches("skill_").split_once('_').unwrap();
             assert!(millis.parse::<u128>().is_ok(), "id sem ms numérico: {id}");
             assert_eq!(suffix.len(), 8, "sufixo deve ter 8 hex: {id}");
-            assert!(suffix.chars().all(|c| c.is_ascii_hexdigit()), "sufixo não-hex: {id}");
+            assert!(
+                suffix.chars().all(|c| c.is_ascii_hexdigit()),
+                "sufixo não-hex: {id}"
+            );
         }
     }
 

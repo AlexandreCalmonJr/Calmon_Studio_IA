@@ -55,9 +55,7 @@ use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use calmon_storage::{
-    js_string, js_truthy, CodingMessageInput, StorageError, StudiosRepository,
-};
+use calmon_storage::{js_string, js_truthy, CodingMessageInput, StorageError, StudiosRepository};
 use serde_json::{json, Map, Value};
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
@@ -87,7 +85,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/backend-studio/sql/inspect", post(sql_inspect))
         .route("/api/v1/backend-studio/sql/query", post(sql_query))
         .route("/api/v1/backend-studio/sql/audit", post(sql_audit))
-        .route("/api/v1/quality-studio/tests/{project_id}", get(quality_tests))
+        .route(
+            "/api/v1/quality-studio/tests/{project_id}",
+            get(quality_tests),
+        )
         .route("/api/v1/quality-studio/run", post(quality_run))
         .route(
             "/api/v1/quality-studio/generate-playwright",
@@ -113,10 +114,7 @@ pub fn router(state: AppState) -> Router<AppState> {
                 "/api/v1/coding/approvals/{id}/decide",
                 post(decide_approval),
             )
-            .route(
-                "/api/v1/mock-server/endpoints",
-                post(create_mock_endpoint),
-            )
+            .route("/api/v1/mock-server/endpoints", post(create_mock_endpoint))
             .route(
                 "/api/v1/mock-server/endpoints/{id}",
                 axum::routing::delete(delete_mock_endpoint),
@@ -245,10 +243,7 @@ fn state_header(
     if text.len() > max_bytes {
         return Err(StudiosError::Api(ApiError::bad_request(
             "invalid_state_header",
-            format!(
-                "Header {} excede {max_bytes} bytes.",
-                name.as_str()
-            ),
+            format!("Header {} excede {max_bytes} bytes.", name.as_str()),
         )));
     }
     Ok(Some(text.to_owned()))
@@ -316,9 +311,7 @@ async fn list_coding_messages(
 }
 
 /// 8. `GET /mock-server/endpoints` (estado do Node via header interno).
-async fn list_mock_endpoints(
-    headers: HeaderMap,
-) -> Result<Json<Value>, StudiosError> {
+async fn list_mock_endpoints(headers: HeaderMap) -> Result<Json<Value>, StudiosError> {
     let raw = state_header(
         &headers,
         MOCK_ENDPOINTS_HEADER,
@@ -413,7 +406,9 @@ fn sql_sample_table(key: &str) -> Value {
 /// `^\s*(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|ATTACH|PRAGMA\s+WRITABLE)`.
 fn is_blocked_sql_statement(upper: &str) -> bool {
     let trimmed = upper.trim_start();
-    for keyword in ["DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "TRUNCATE", "ATTACH"] {
+    for keyword in [
+        "DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "TRUNCATE", "ATTACH",
+    ] {
         if trimmed.starts_with(keyword) {
             return true;
         }
@@ -449,8 +444,14 @@ async fn sql_query(body: Option<Json<Value>>) -> Json<Value> {
         "sqlite_master"
     };
     let dataset = sql_sample_table(table_key);
-    let rows = dataset.get("rows").cloned().unwrap_or(Value::Array(Vec::new()));
-    let columns = dataset.get("columns").cloned().unwrap_or(Value::Array(Vec::new()));
+    let rows = dataset
+        .get("rows")
+        .cloned()
+        .unwrap_or(Value::Array(Vec::new()));
+    let columns = dataset
+        .get("columns")
+        .cloned()
+        .unwrap_or(Value::Array(Vec::new()));
     Json(json!({
         "success": true,
         "is_select": true,
@@ -475,11 +476,7 @@ fn contains_like_wildcard(text: &str) -> bool {
 }
 
 /// Palavra-chave seguida de `\s+` e do padrão `then` (subset fiel dos regexes).
-fn contains_keyword_followed_by(
-    text: &str,
-    keyword: &str,
-    then: impl Fn(&str) -> bool,
-) -> bool {
+fn contains_keyword_followed_by(text: &str, keyword: &str, then: impl Fn(&str) -> bool) -> bool {
     let upper = text.to_uppercase();
     let mut search = 0;
     while let Some(position) = upper[search..].find(keyword) {
@@ -499,7 +496,8 @@ async fn sql_audit(body: Option<Json<Value>>) -> Json<Value> {
     let query = string_or(body.get("query"), "").trim().to_owned();
     let has_select_star = contains_select_star(&query);
     let has_leading_wildcard = contains_like_wildcard(&query);
-    let is_table_scan = has_select_star || has_leading_wildcard || !query.to_uppercase().contains("WHERE");
+    let is_table_scan =
+        has_select_star || has_leading_wildcard || !query.to_uppercase().contains("WHERE");
     let mut suggestions: Vec<Value> = Vec::new();
     if has_select_star {
         suggestions.push(json!({
@@ -570,7 +568,8 @@ async fn quality_generate_playwright(body: Option<Json<Value>>) -> Json<Value> {
     let target_url = string_or(body.get("target_url"), "http://127.0.0.1:8000")
         .trim()
         .to_owned();
-    let scenario_name = sanitize_scenario_name(&string_or(body.get("scenario_name"), "fluxo_principal"));
+    let scenario_name =
+        sanitize_scenario_name(&string_or(body.get("scenario_name"), "fluxo_principal"));
     let code = [
         "from playwright.sync_api import Page, expect".to_owned(),
         String::new(),
@@ -644,8 +643,9 @@ fn mix_hex_color(hex_a: &str, hex_b: &str, weight: f64) -> String {
         let mut channels = [0.0_f64; 3];
         for (index, channel) in channels.iter_mut().enumerate() {
             let slice: String = full.chars().skip(index * 2).take(2).collect();
-            let parsed = i64::from_str_radix(slice.trim_end_matches(|c: char| !c.is_ascii_hexdigit()), 16)
-                .unwrap_or(0) as f64;
+            let parsed =
+                i64::from_str_radix(slice.trim_end_matches(|c: char| !c.is_ascii_hexdigit()), 16)
+                    .unwrap_or(0) as f64;
             *channel = parsed;
         }
         channels
@@ -662,11 +662,15 @@ fn mix_hex_color(hex_a: &str, hex_b: &str, weight: f64) -> String {
 /// 20. `POST /design-studio/palette`.
 async fn design_palette(body: Option<Json<Value>>) -> Json<Value> {
     let body = body_value(body);
-    let raw_hex = string_or(body.get("hex_primary"), "#3b82f6").trim().to_owned();
+    let raw_hex = string_or(body.get("hex_primary"), "#3b82f6")
+        .trim()
+        .to_owned();
     let is_valid_hex = {
         let candidate = raw_hex.strip_prefix('#').unwrap_or(&raw_hex);
         (3..=6).contains(&candidate.chars().count())
-            && candidate.chars().all(|character| character.is_ascii_hexdigit())
+            && candidate
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
     };
     let base_hex = if is_valid_hex {
         if raw_hex.starts_with('#') {
@@ -800,9 +804,7 @@ fn wcag_input_without_label(line: &str) -> bool {
     let lower = line.to_lowercase();
     for start in find_tag(&lower, "<input") {
         let (tag, _) = until_tag_end(&lower, start);
-        if !tag.contains("aria-label=")
-            && !tag.contains("aria-labelledby=")
-            && !tag.contains("id=")
+        if !tag.contains("aria-label=") && !tag.contains("aria-labelledby=") && !tag.contains("id=")
         {
             return true;
         }
@@ -882,11 +884,13 @@ async fn design_audit_wcag(body: Option<Json<Value>>) -> Json<Value> {
     }
     let penalty: i64 = findings
         .iter()
-        .map(|finding| match finding.get("severity").and_then(Value::as_str) {
-            Some("critical") => 28,
-            Some("high") => 20,
-            _ => 12,
-        })
+        .map(
+            |finding| match finding.get("severity").and_then(Value::as_str) {
+                Some("critical") => 28,
+                Some("high") => 20,
+                _ => 12,
+            },
+        )
         .sum();
     let score = (100 - penalty).max(0);
     let verdict = if findings.is_empty() {
@@ -1010,7 +1014,10 @@ async fn append_coding_message(
         repo.append_coding_message(&input, &now)
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(json!({ "status": "saved", "message": message }))))
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "status": "saved", "message": message })),
+    ))
 }
 
 /// 5. `DELETE /coding/sessions/:id/messages` sob lease.
@@ -1120,15 +1127,18 @@ async fn coding_run_stream(
             let project_id = project_id.clone();
             let prompt = prompt.clone();
             move |repo| {
-                repo.append_coding_message(&CodingMessageInput {
-                    session_id,
-                    project_id: Some(project_id),
-                    role: "user".to_owned(),
-                    content: prompt,
-                    tool_calls: None,
-                    tool_call_id: None,
-                    tool_name: None,
-                }, &repo.now_iso()?)
+                repo.append_coding_message(
+                    &CodingMessageInput {
+                        session_id,
+                        project_id: Some(project_id),
+                        role: "user".to_owned(),
+                        content: prompt,
+                        tool_calls: None,
+                        tool_call_id: None,
+                        tool_name: None,
+                    },
+                    &repo.now_iso()?,
+                )
                 .map(|_| ())
             }
         })
@@ -1198,15 +1208,18 @@ async fn coding_run_stream(
                     let project_id = project_id.clone();
                     let text = text.clone();
                     move |repo| {
-                        repo.append_coding_message(&CodingMessageInput {
-                            session_id,
-                            project_id: Some(project_id),
-                            role: "assistant".to_owned(),
-                            content: text,
-                            tool_calls: None,
-                            tool_call_id: None,
-                            tool_name: None,
-                        }, &repo.now_iso()?)
+                        repo.append_coding_message(
+                            &CodingMessageInput {
+                                session_id,
+                                project_id: Some(project_id),
+                                role: "assistant".to_owned(),
+                                content: text,
+                                tool_calls: None,
+                                tool_call_id: None,
+                                tool_name: None,
+                            },
+                            &repo.now_iso()?,
+                        )
                         .map(|_| ())
                     }
                 })
@@ -1360,7 +1373,10 @@ mod tests {
             scripts: std::sync::Arc::new(std::sync::Mutex::new(scripts.into())),
         };
         let app = axum::Router::new()
-            .route("/v1/chat/completions", axum::routing::post(provider_handler))
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(provider_handler),
+            )
             .with_state(fake);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -1463,16 +1479,25 @@ mod tests {
     async fn studios_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         let fixture = builder.finish().await;
-        (AppState::new("4.3.0").with_storage(fixture.db.clone()), fixture)
+        (
+            AppState::new("4.3.0").with_storage(fixture.db.clone()),
+            fixture,
+        )
     }
 
     fn studios_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "studios",
@@ -1564,14 +1589,20 @@ mod tests {
         )
         .await;
         assert_eq!(components.json["type"], "unknown");
-        assert!(components.json["code"].as_str().unwrap().starts_with("export function TopNavbar"));
+        assert!(components.json["code"]
+            .as_str()
+            .unwrap()
+            .starts_with("export function TopNavbar"));
     }
 
     #[tokio::test]
     async fn coding_tools_e_reload_lem_os_mcp_servers() {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         sqlx::query(
             "INSERT INTO mcp_servers (id, name, transport, endpoint, is_approved, is_builtin, status, tools_json, created_at, updated_at)
@@ -1584,17 +1615,34 @@ mod tests {
         let state = AppState::new("4.3.0").with_storage(fixture.db.clone());
         let auth = [("x-calmon-session", SESSION)];
 
-        let tools = send(state.clone(), Method::GET, "/api/v1/coding/tools", &auth, None).await;
+        let tools = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/coding/tools",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(tools.status, StatusCode::OK);
         assert_eq!(tools.json["mcp_servers"][0]["id"], "m1");
         assert_eq!(tools.json["mcp_servers"][0]["tools"][0]["name"], "eco");
         assert_eq!(tools.json["modes"][0]["id"], "plan");
 
-        let reload = send(state.clone(), Method::POST, "/api/v1/mcp/reload", &auth, None).await;
+        let reload = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/mcp/reload",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(reload.status, StatusCode::OK);
         assert_eq!(reload.json["servers"], 1);
         assert_eq!(reload.json["registered"], json!(["Servidor:eco"]));
-        assert!(reload.json["status"]["reloaded_at"].as_str().unwrap().ends_with('Z'));
+        assert!(reload.json["status"]["reloaded_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
     }
 
     #[tokio::test]
@@ -1615,7 +1663,10 @@ mod tests {
             state.clone(),
             Method::GET,
             "/api/v1/mock-server/endpoints",
-            &[("x-calmon-session", SESSION), ("x-calmon-mock-endpoints", "{not json")],
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-mock-endpoints", "{not json"),
+            ],
             None,
         )
         .await;
@@ -1701,7 +1752,10 @@ mod tests {
         assert_eq!(created.json["status"], "saved");
         assert_eq!(created.json["message"]["content"], "olá");
         assert_eq!(created.json["message"]["project_id"], "p1");
-        assert_eq!(created.json["message"]["tool_calls"], json!([{ "id": "t1" }]));
+        assert_eq!(
+            created.json["message"]["tool_calls"],
+            json!([{ "id": "t1" }])
+        );
 
         let listed = send(
             state.clone(),

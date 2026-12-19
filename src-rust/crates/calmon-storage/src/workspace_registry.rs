@@ -95,7 +95,9 @@ use crate::chat::js_trim;
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 use crate::workflows::{js_len, js_slice};
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
-use crate::workspace_memory::{resolve_confined_path, sanitize_workspace_slug, WorkspaceMemoryStore};
+use crate::workspace_memory::{
+    resolve_confined_path, sanitize_workspace_slug, WorkspaceMemoryStore,
+};
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 use crate::write_support::ImmediateTx;
 
@@ -338,10 +340,7 @@ impl WorkspaceRegistry {
     ///
     /// Ordena por `is_active DESC, created_at ASC`; o slug ativo é o primeiro
     /// perfil ativo ou, sem nenhum, o primeiro da lista (`default` sem linhas).
-    pub fn list_workspaces(
-        &self,
-        owner_user_id: &str,
-    ) -> WorkspaceRegistryResult<WorkspaceList> {
+    pub fn list_workspaces(&self, owner_user_id: &str) -> WorkspaceRegistryResult<WorkspaceList> {
         let owner = normalize_owner_user_id(owner_user_id);
         let mut statement = self.conn.prepare(LIST_WORKSPACES_SQL)?;
         let rows = statement.query_map(params![owner], map_workspace)?;
@@ -532,10 +531,8 @@ impl WorkspaceRegistry {
         let tx = ImmediateTx::begin(&self.conn)?;
         self.conn
             .execute(DEACTIVATE_OWNER_WORKSPACES_SQL, params![owner])?;
-        self.conn.execute(
-            ACTIVATE_WORKSPACE_SQL,
-            params![now, clean, owner],
-        )?;
+        self.conn
+            .execute(ACTIVATE_WORKSPACE_SQL, params![now, clean, owner])?;
         tx.commit()?;
 
         self.get_workspace_store(&clean, Some(&owner))?;
@@ -742,8 +739,10 @@ CREATE TABLE audit_logs (
         let workspaces_dir = dir.path().join("workspaces");
         std::fs::create_dir_all(&workspaces_dir).expect("criar raiz de workspaces");
         let conn = Connection::open(dir.path().join("brain.db")).expect("abrir fixture");
-        conn.execute_batch(FIXTURE_SCHEMA).expect("schema da fixture");
-        let registry = WorkspaceRegistry::with_assistant_name(conn, &workspaces_dir, assistant_name);
+        conn.execute_batch(FIXTURE_SCHEMA)
+            .expect("schema da fixture");
+        let registry =
+            WorkspaceRegistry::with_assistant_name(conn, &workspaces_dir, assistant_name);
         (dir, registry)
     }
 
@@ -797,7 +796,14 @@ CREATE TABLE audit_logs (
     #[test]
     fn lista_ordena_por_ativo_e_criacao_e_isola_por_dono() {
         let (_dir, registry) = fixture();
-        seed_workspace(&registry, "beta", "admin", "Beta", 0, "2025-02-01T00:00:00.000Z");
+        seed_workspace(
+            &registry,
+            "beta",
+            "admin",
+            "Beta",
+            0,
+            "2025-02-01T00:00:00.000Z",
+        );
         seed_workspace(
             &registry,
             "default",
@@ -806,35 +812,73 @@ CREATE TABLE audit_logs (
             1,
             "2026-03-01T00:00:00.000Z",
         );
-        seed_workspace(&registry, "alpha", "admin", "Alpha", 0, "2024-01-01T00:00:00.000Z");
-        seed_workspace(&registry, "alheio", "bob", "Alheio", 1, "2024-01-01T00:00:00.000Z");
+        seed_workspace(
+            &registry,
+            "alpha",
+            "admin",
+            "Alpha",
+            0,
+            "2024-01-01T00:00:00.000Z",
+        );
+        seed_workspace(
+            &registry,
+            "alheio",
+            "bob",
+            "Alheio",
+            1,
+            "2024-01-01T00:00:00.000Z",
+        );
 
         let listed = registry.list_workspaces("admin").unwrap();
         assert_eq!(listed.active_slug, "default");
         // is_active DESC primeiro; depois created_at ASC.
         assert_eq!(slugs(&listed), vec!["default", "alpha", "beta"]);
-        assert_eq!(registry.get_active_workspace("admin").unwrap().slug, "default");
+        assert_eq!(
+            registry.get_active_workspace("admin").unwrap().slug,
+            "default"
+        );
 
-        assert_eq!(slugs(&registry.list_workspaces("bob").unwrap()), vec!["alheio"]);
+        assert_eq!(
+            slugs(&registry.list_workspaces("bob").unwrap()),
+            vec!["alheio"]
+        );
         let vazio = registry.list_workspaces("carol").unwrap();
         assert!(vazio.workspaces.is_empty());
         assert_eq!(vazio.active_slug, DEFAULT_WORKSPACE_SLUG);
 
         // String vazia normaliza para o admin local, como no Node.
-        assert_eq!(slugs(&registry.list_workspaces("  ").unwrap()), vec![
-            "default", "alpha", "beta"
-        ]);
+        assert_eq!(
+            slugs(&registry.list_workspaces("  ").unwrap()),
+            vec!["default", "alpha", "beta"]
+        );
     }
 
     #[test]
     fn sem_ativo_cai_para_o_primeiro_perfil() {
         let (_dir, registry) = fixture();
-        seed_workspace(&registry, "beta", "admin", "Beta", 0, "2025-02-01T00:00:00.000Z");
-        seed_workspace(&registry, "alpha", "admin", "Alpha", 0, "2024-01-01T00:00:00.000Z");
+        seed_workspace(
+            &registry,
+            "beta",
+            "admin",
+            "Beta",
+            0,
+            "2025-02-01T00:00:00.000Z",
+        );
+        seed_workspace(
+            &registry,
+            "alpha",
+            "admin",
+            "Alpha",
+            0,
+            "2024-01-01T00:00:00.000Z",
+        );
 
         let listed = registry.list_workspaces("admin").unwrap();
         assert_eq!(listed.active_slug, "alpha");
-        assert_eq!(registry.get_active_workspace("admin").unwrap().slug, "alpha");
+        assert_eq!(
+            registry.get_active_workspace("admin").unwrap().slug,
+            "alpha"
+        );
     }
 
     #[test]
@@ -871,10 +915,13 @@ CREATE TABLE audit_logs (
         assert_eq!(created.created.description, "Ambiente isolado \"Alice Labs\" com banco SQLite WAL próprio e arquivos Markdown dedicados.");
         // Única linha do dono: o fallback `rows[0]` vira o slug ativo.
         assert_eq!(created.active_slug, "alice-labs");
-        assert_eq!(slugs(&WorkspaceList {
-            active_slug: created.active_slug.clone(),
-            workspaces: created.workspaces.clone(),
-        }), vec!["alice-labs"]);
+        assert_eq!(
+            slugs(&WorkspaceList {
+                active_slug: created.active_slug.clone(),
+                workspaces: created.workspaces.clone(),
+            }),
+            vec!["alice-labs"]
+        );
 
         let workspace_dir = registry.workspaces_dir().join("alice-labs");
         assert!(workspace_dir.join("state.db").exists());
@@ -913,8 +960,15 @@ CREATE TABLE audit_logs (
         assert_eq!(third.created.slug, "alice-labs-3");
 
         // Cada dono só enxerga os próprios perfis.
-        assert!(registry.list_workspaces("admin").unwrap().workspaces.is_empty());
-        assert_eq!(registry.list_workspaces("alice").unwrap().workspaces.len(), 3);
+        assert!(registry
+            .list_workspaces("admin")
+            .unwrap()
+            .workspaces
+            .is_empty());
+        assert_eq!(
+            registry.list_workspaces("alice").unwrap().workspaces.len(),
+            3
+        );
     }
 
     #[test]
@@ -927,10 +981,7 @@ CREATE TABLE audit_logs (
                 ..CreateWorkspaceInput::default()
             })
             .unwrap_err();
-        assert!(matches!(
-            err,
-            WorkspaceRegistryError::InvalidWorkspaceName
-        ));
+        assert!(matches!(err, WorkspaceRegistryError::InvalidWorkspaceName));
         assert_eq!(
             err.to_string(),
             "Informe um nome para o perfil isolado (mínimo 2 caracteres)."
@@ -971,15 +1022,35 @@ CREATE TABLE audit_logs (
             1,
             "2026-01-01T00:00:00.000Z",
         );
-        seed_workspace(&registry, "alice-a", "alice", "Alice A", 0, "2026-01-02T00:00:00.000Z");
-        seed_workspace(&registry, "alice-b", "alice", "Alice B", 0, "2026-01-03T00:00:00.000Z");
+        seed_workspace(
+            &registry,
+            "alice-a",
+            "alice",
+            "Alice A",
+            0,
+            "2026-01-02T00:00:00.000Z",
+        );
+        seed_workspace(
+            &registry,
+            "alice-b",
+            "alice",
+            "Alice B",
+            0,
+            "2026-01-03T00:00:00.000Z",
+        );
 
         let activated = registry.activate_workspace("alice-a", "alice").unwrap();
         assert_eq!(activated.active.slug, "alice-a");
         assert_eq!(activated.active.is_active, 1);
         assert_eq!(activated.active_slug, "alice-a");
-        assert_eq!(registry.get_active_workspace("alice").unwrap().slug, "alice-a");
-        assert_eq!(registry.get_active_workspace("admin").unwrap().slug, "default");
+        assert_eq!(
+            registry.get_active_workspace("alice").unwrap().slug,
+            "alice-a"
+        );
+        assert_eq!(
+            registry.get_active_workspace("admin").unwrap().slug,
+            "default"
+        );
         assert!(registry
             .workspaces_dir()
             .join("alice-a")
@@ -999,7 +1070,9 @@ CREATE TABLE audit_logs (
             WorkspaceRegistryError::ActivateWorkspaceNotFound
         ));
         assert_eq!(err.to_string(), "Perfil isolado não encontrado.");
-        let err = registry.activate_workspace("nao-existe", "alice").unwrap_err();
+        let err = registry
+            .activate_workspace("nao-existe", "alice")
+            .unwrap_err();
         assert_eq!(err.to_string(), "Perfil isolado não encontrado.");
 
         let audit_count: i64 = registry
@@ -1026,9 +1099,7 @@ CREATE TABLE audit_logs (
         );
 
         // `"  Perfil X!! "` sanitiza para `perfil-x`.
-        let store = registry
-            .get_workspace_store("  Perfil X!! ", None)
-            .unwrap();
+        let store = registry.get_workspace_store("  Perfil X!! ", None).unwrap();
         assert_eq!(store.slug(), "perfil-x");
         assert_eq!(
             store.workspace_dir(),
@@ -1089,6 +1160,9 @@ CREATE TABLE audit_logs (
 
         // Segunda chamada não duplica a linha.
         registry.ensure_default_workspace().unwrap();
-        assert_eq!(registry.list_workspaces("admin").unwrap().workspaces.len(), 1);
+        assert_eq!(
+            registry.list_workspaces("admin").unwrap().workspaces.len(),
+            1
+        );
     }
 }

@@ -127,7 +127,10 @@ impl ChatSessionRecord {
     /// Objeto completo de `getChatSessionForUser` (ordem do Node).
     pub fn to_json(&self, messages: &[Value]) -> Value {
         let mut out = Map::new();
-        out.insert("session_id".to_owned(), Value::String(self.session_id.clone()));
+        out.insert(
+            "session_id".to_owned(),
+            Value::String(self.session_id.clone()),
+        );
         out.insert("user_id".to_owned(), Value::String(self.user_id.clone()));
         out.insert("title".to_owned(), Value::String(self.title.clone()));
         out.insert("mode".to_owned(), Value::String(self.mode.clone()));
@@ -138,10 +141,15 @@ impl ChatSessionRecord {
         );
         out.insert(
             "studio_project_id".to_owned(),
-            self.studio_project_id.clone().map_or(Value::Null, Value::String),
+            self.studio_project_id
+                .clone()
+                .map_or(Value::Null, Value::String),
         );
         out.insert("settings".to_owned(), self.settings.clone());
-        out.insert("created_at".to_owned(), Value::String(self.created_at.clone()));
+        out.insert(
+            "created_at".to_owned(),
+            Value::String(self.created_at.clone()),
+        );
         out.insert(
             "last_activity".to_owned(),
             Value::String(self.last_activity.clone()),
@@ -177,7 +185,10 @@ impl ChatSessionListRow {
     /// Item de `GET /chat/sessions` (mesma ordem de chaves do Express).
     pub fn to_response_json(&self) -> Value {
         let mut out = Map::new();
-        out.insert("session_id".to_owned(), Value::String(self.session_id.clone()));
+        out.insert(
+            "session_id".to_owned(),
+            Value::String(self.session_id.clone()),
+        );
         out.insert("title".to_owned(), Value::String(self.title.clone()));
         out.insert(
             "first_prompt".to_owned(),
@@ -201,7 +212,9 @@ impl ChatSessionListRow {
         );
         out.insert(
             "studio_project_id".to_owned(),
-            self.studio_project_id.clone().map_or(Value::Null, Value::String),
+            self.studio_project_id
+                .clone()
+                .map_or(Value::Null, Value::String),
         );
         out.insert("settings".to_owned(), self.settings.clone());
         Value::Object(out)
@@ -210,7 +223,9 @@ impl ChatSessionListRow {
 
 /// Projeção de `GET /chat/sessions` (compartilhada por rota e equivalência).
 pub fn chat_session_list_response(rows: &[ChatSessionListRow]) -> Vec<Value> {
-    rows.iter().map(ChatSessionListRow::to_response_json).collect()
+    rows.iter()
+        .map(ChatSessionListRow::to_response_json)
+        .collect()
 }
 
 /// Patch validado de `PATCH /chat/sessions/:id` (ChatPatchSessionSchema).
@@ -357,11 +372,14 @@ impl ChatRepository {
         project_id: Option<&str>,
         pinned_only: bool,
     ) -> Result<Vec<ChatSessionListRow>, StorageError> {
-        let owner = js_slice(if owner_user_id.is_empty() {
-            LEGACY_OWNER_USER_ID
-        } else {
-            owner_user_id
-        }, 64);
+        let owner = js_slice(
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
+            64,
+        );
         let mut sql = String::from(LIST_SESSIONS_SQL);
         let mut clauses = vec!["s.user_id = ?1".to_owned()];
         let mut params_vec: Vec<String> = vec![owner];
@@ -414,11 +432,14 @@ impl ChatRepository {
         session_id: &str,
         owner_user_id: &str,
     ) -> Result<Option<ChatSessionDetail>, StorageError> {
-        let owner = js_slice(if owner_user_id.is_empty() {
-            LEGACY_OWNER_USER_ID
-        } else {
-            owner_user_id
-        }, 64);
+        let owner = js_slice(
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
+            64,
+        );
         let mut statement = self.conn.prepare_cached(GET_SESSION_SQL)?;
         let row = statement.query_row(params![session_id, owner], row_to_session);
         let record = match row {
@@ -444,11 +465,14 @@ impl ChatRepository {
         query: &str,
         limit: i64,
     ) -> Result<Vec<Value>, StorageError> {
-        let owner = js_slice(if owner_user_id.is_empty() {
-            LEGACY_OWNER_USER_ID
-        } else {
-            owner_user_id
-        }, 64);
+        let owner = js_slice(
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
+            64,
+        );
         let needle = js_trim(query).to_lowercase();
         if needle.is_empty() {
             return Ok(Vec::new());
@@ -465,10 +489,9 @@ impl ChatRepository {
         if !fts_query.is_empty() {
             // O Express engole qualquer erro do FTS (tabela ausente, sintaxe).
             if let Ok(mut statement) = self.conn.prepare_cached(SEARCH_FTS_SQL) {
-                if let Ok(rows) = statement.query_map(
-                    params![owner, fts_query, safe_limit],
-                    row_to_search_hit,
-                ) {
+                if let Ok(rows) =
+                    statement.query_map(params![owner, fts_query, safe_limit], row_to_search_hit)
+                {
                     for row in rows.flatten() {
                         hits.push(row);
                     }
@@ -478,7 +501,8 @@ impl ChatRepository {
 
         if hits.is_empty() {
             let mut statement = self.conn.prepare_cached(SEARCH_LIKE_SQL)?;
-            let rows = statement.query_map(params![owner, like_pattern, safe_limit], row_to_search_hit)?;
+            let rows =
+                statement.query_map(params![owner, like_pattern, safe_limit], row_to_search_hit)?;
             for row in rows {
                 hits.push(row?);
             }
@@ -711,7 +735,12 @@ impl ChatRepository {
                     .as_ref()
                     .and_then(|value| value.as_deref().filter(|v| !v.is_empty())),
             ),
-            settings: Some(patch.settings.clone().unwrap_or_else(|| Value::Object(Map::new()))),
+            settings: Some(
+                patch
+                    .settings
+                    .clone()
+                    .unwrap_or_else(|| Value::Object(Map::new())),
+            ),
             created_at: &now,
             updated_at: &now,
         })?;
@@ -725,11 +754,14 @@ impl ChatRepository {
         owner_user_id: &str,
         patch: &ChatSessionPatch,
     ) -> Result<Option<Value>, StorageError> {
-        let owner = js_slice(if owner_user_id.is_empty() {
-            LEGACY_OWNER_USER_ID
-        } else {
-            owner_user_id
-        }, 64);
+        let owner = js_slice(
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
+            64,
+        );
         let row = {
             let mut statement = self
                 .conn
@@ -764,11 +796,17 @@ impl ChatRepository {
         };
         let pinned = patch.pinned.unwrap_or(row.pinned != 0);
         let folder_id = match &patch.folder_id {
-            Some(value) => value.as_deref().filter(|v| !v.is_empty()).map(|v| js_slice(v, 128)),
+            Some(value) => value
+                .as_deref()
+                .filter(|v| !v.is_empty())
+                .map(|v| js_slice(v, 128)),
             None => row.folder_id.clone(),
         };
         let project_id = match &patch.studio_project_id {
-            Some(value) => value.as_deref().filter(|v| !v.is_empty()).map(|v| js_slice(v, 128)),
+            Some(value) => value
+                .as_deref()
+                .filter(|v| !v.is_empty())
+                .map(|v| js_slice(v, 128)),
             None => row.project_id.clone(),
         };
         let prev_settings = parse_json_or(&row.settings_json, Value::Object(Map::new()));
@@ -824,11 +862,14 @@ impl ChatRepository {
         session_id: &str,
         owner_user_id: &str,
     ) -> Result<bool, StorageError> {
-        let owner = js_slice(if owner_user_id.is_empty() {
-            LEGACY_OWNER_USER_ID
-        } else {
-            owner_user_id
-        }, 64);
+        let owner = js_slice(
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
+            64,
+        );
         let changes = self
             .conn
             .prepare_cached("DELETE FROM chat_sessions WHERE id = ?1 AND user_id = ?2")?
@@ -893,7 +934,10 @@ impl ChatRepository {
                 id: &cloned_id,
                 session_id: &new_session_id,
                 user_id: owner_user_id,
-                role: message.get("role").and_then(Value::as_str).unwrap_or("user"),
+                role: message
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("user"),
                 content: message.get("content").and_then(Value::as_str).unwrap_or(""),
                 agent_role: message.get("agent_role").and_then(Value::as_str),
                 parent_message_id: parent.as_deref(),
@@ -921,11 +965,14 @@ impl ChatRepository {
         owner_user_id: &str,
         target_message_id: &str,
     ) -> Result<bool, StorageError> {
-        let owner = js_slice(if owner_user_id.is_empty() {
-            LEGACY_OWNER_USER_ID
-        } else {
-            owner_user_id
-        }, 64);
+        let owner = js_slice(
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
+            64,
+        );
         let owns = self
             .conn
             .prepare_cached("SELECT id FROM chat_sessions WHERE id = ?1 AND user_id = ?2")?
@@ -1106,10 +1153,7 @@ impl ChatRepository {
             .execute(params![session_id, owner, now])?;
 
         let parent_id = message.parent_message_id.map(|value| js_slice(value, 128));
-        let mut branch_index = message
-            .branch_index
-            .map(|value| value.max(0))
-            .unwrap_or(0);
+        let mut branch_index = message.branch_index.map(|value| value.max(0)).unwrap_or(0);
         if parent_id.is_some() && message.branch_index.is_none() {
             branch_index = self
                 .conn
@@ -1118,11 +1162,7 @@ impl ChatRepository {
                      WHERE session_id = ?1 AND parent_message_id = ?2 AND role = ?3",
                 )?
                 .query_row(
-                    params![
-                        session_id,
-                        parent_id,
-                        js_slice(message.role, 32)
-                    ],
+                    params![session_id, parent_id, js_slice(message.role, 32)],
                     |row| row.get::<_, i64>(0),
                 )?;
         }
@@ -1170,8 +1210,9 @@ impl ChatRepository {
                 message
                     .telemetry
                     .filter(|value| !value.is_null())
-                    .map(|value| serde_json::to_string(&value)
-                        .unwrap_or_else(|_| "null".to_owned())),
+                    .map(
+                        |value| serde_json::to_string(&value).unwrap_or_else(|_| "null".to_owned())
+                    ),
                 serde_json::to_string(
                     &message
                         .citations
@@ -1289,10 +1330,7 @@ impl ChatRepository {
     }
 
     /// `upsertTaskRecord` do `chatRepo.ts` (tabela `app_tasks` do Node).
-    pub fn upsert_task_record(
-        &self,
-        input: UpsertTaskRecordInput<'_>,
-    ) -> Result<(), StorageError> {
+    pub fn upsert_task_record(&self, input: UpsertTaskRecordInput<'_>) -> Result<(), StorageError> {
         upsert_task_record_conn(&self.conn, input)
     }
 }
@@ -1328,7 +1366,14 @@ pub(crate) fn upsert_task_record_conn(
            user_prompt = excluded.user_prompt,
            status = excluded.status,
            payload_json = excluded.payload_json",
-        params![task_id, session_id, user_prompt, status, payload, created_at],
+        params![
+            task_id,
+            session_id,
+            user_prompt,
+            status,
+            payload,
+            created_at
+        ],
     )?;
     Ok(())
 }
@@ -1510,7 +1555,8 @@ fn row_to_search_hit(row: &Row<'_>) -> rusqlite::Result<SearchHit> {
 
 /// `str.split(/\s+/)` com o `\s` do JavaScript (sem tokens vazios).
 fn split_js_whitespace(text: &str) -> impl Iterator<Item = &str> {
-    text.split(is_js_whitespace).filter(|token| !token.is_empty())
+    text.split(is_js_whitespace)
+        .filter(|token| !token.is_empty())
 }
 
 /// `{ ...value }` do JavaScript para os tipos JSON.
@@ -1542,19 +1588,31 @@ pub fn map_tasks_list(tasks: &[Value]) -> Vec<Value> {
             let id = object
                 .and_then(|map| map.get("id"))
                 .filter(|value| js_truthy(value))
-                .or_else(|| object.and_then(|map| map.get("task_id")).filter(|value| js_truthy(value)))
+                .or_else(|| {
+                    object
+                        .and_then(|map| map.get("task_id"))
+                        .filter(|value| js_truthy(value))
+                })
                 .map(crate::workflows::js_string)
                 .unwrap_or_else(|| format!("task_{index}"));
             let task_id = object
                 .and_then(|map| map.get("task_id"))
                 .filter(|value| js_truthy(value))
-                .or_else(|| object.and_then(|map| map.get("id")).filter(|value| js_truthy(value)))
+                .or_else(|| {
+                    object
+                        .and_then(|map| map.get("id"))
+                        .filter(|value| js_truthy(value))
+                })
                 .map(crate::workflows::js_string)
                 .unwrap_or_else(|| format!("task_{index}"));
             let prompt = object
                 .and_then(|map| map.get("prompt"))
                 .filter(|value| js_truthy(value))
-                .or_else(|| object.and_then(|map| map.get("user_prompt")).filter(|value| js_truthy(value)))
+                .or_else(|| {
+                    object
+                        .and_then(|map| map.get("user_prompt"))
+                        .filter(|value| js_truthy(value))
+                })
                 .map(crate::workflows::js_string)
                 .unwrap_or_default();
             let intent = object
@@ -1569,10 +1627,12 @@ pub fn map_tasks_list(tasks: &[Value]) -> Vec<Value> {
                 .unwrap_or_else(|| "planejamento".to_owned());
             let completed = match object.and_then(|map| map.get("is_completed")) {
                 Some(Value::Bool(flag)) => *flag,
-                _ => object
-                    .and_then(|map| map.get("status"))
-                    .and_then(Value::as_str)
-                    == Some("completed"),
+                _ => {
+                    object
+                        .and_then(|map| map.get("status"))
+                        .and_then(Value::as_str)
+                        == Some("completed")
+                }
             };
             out.insert("id".to_owned(), Value::String(id));
             out.insert("task_id".to_owned(), Value::String(task_id));
@@ -1658,10 +1718,14 @@ mod tests {
     fn lista_sessoes_do_owner_com_filtros() {
         let (_dir, repo) = seeded();
         seed_rows(&repo);
-        let all = repo.list_chat_sessions_for_user("ana", None, None, false).unwrap();
+        let all = repo
+            .list_chat_sessions_for_user("ana", None, None, false)
+            .unwrap();
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].session_id, "s2", "pinned/updated primeiro");
-        let pinned = repo.list_chat_sessions_for_user("ana", None, None, true).unwrap();
+        let pinned = repo
+            .list_chat_sessions_for_user("ana", None, None, true)
+            .unwrap();
         assert_eq!(pinned.len(), 0);
         assert_eq!(
             repo.list_chat_sessions_for_user("beto", None, None, false)
@@ -1679,13 +1743,22 @@ mod tests {
     fn detalhe_do_branch_ativo_com_metadados_de_ramo() {
         let (_dir, repo) = seeded();
         seed_rows(&repo);
-        let detail = repo.get_chat_session_for_user("s1", "ana").unwrap().unwrap();
+        let detail = repo
+            .get_chat_session_for_user("s1", "ana")
+            .unwrap()
+            .unwrap();
         assert_eq!(detail.record.title, "Primeira");
         assert_eq!(detail.messages.len(), 2);
         assert_eq!(detail.messages[0]["id"], "m1");
-        assert_eq!(detail.messages[1]["sibling_ids"], serde_json::json!(["m2", "m3"]));
+        assert_eq!(
+            detail.messages[1]["sibling_ids"],
+            serde_json::json!(["m2", "m3"])
+        );
         assert_eq!(detail.messages[1]["branch_count"], 2);
-        assert!(repo.get_chat_session_for_user("s1", "beto").unwrap().is_none());
+        assert!(repo
+            .get_chat_session_for_user("s1", "beto")
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -1697,7 +1770,10 @@ mod tests {
             markdown,
             "# Primeira\n\n### Você\n\npergunta antiga\n\n---\n\n### Calmon IA\n\nresposta antiga"
         );
-        assert!(repo.export_session_markdown("s1", "beto").unwrap().is_none());
+        assert!(repo
+            .export_session_markdown("s1", "beto")
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -1711,7 +1787,10 @@ mod tests {
         let by_title = repo.search_chat_for_user("ana", "fixada", 30).unwrap();
         assert_eq!(by_title.len(), 1);
         assert_eq!(by_title[0]["role"], "system");
-        assert!(repo.search_chat_for_user("beto", "resposta", 30).unwrap().is_empty());
+        assert!(repo
+            .search_chat_for_user("beto", "resposta", 30)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -1763,7 +1842,10 @@ mod tests {
         assert_eq!(forked["title"], "Cópia");
         assert_eq!(forked["copied_messages"], 1);
         let new_id = forked["session_id"].as_str().unwrap();
-        let detail = repo.get_chat_session_for_user(new_id, "ana").unwrap().unwrap();
+        let detail = repo
+            .get_chat_session_for_user(new_id, "ana")
+            .unwrap()
+            .unwrap();
         assert_eq!(detail.messages.len(), 1);
         assert_eq!(detail.messages[0]["content"], "pergunta antiga");
         assert!(repo
@@ -1779,7 +1861,10 @@ mod tests {
         assert!(repo
             .switch_message_branch_for_user("s1", "ana", "m3")
             .unwrap());
-        let detail = repo.get_chat_session_for_user("s1", "ana").unwrap().unwrap();
+        let detail = repo
+            .get_chat_session_for_user("s1", "ana")
+            .unwrap()
+            .unwrap();
         assert_eq!(detail.messages.len(), 2);
         assert_eq!(detail.messages[1]["id"], "m3");
         // m1 não tem pai: não é um ramo alternável.

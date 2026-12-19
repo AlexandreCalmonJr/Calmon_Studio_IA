@@ -326,9 +326,7 @@ pub enum AuthSessionError {
     PasswordUnchanged,
     #[error("{0}")]
     AdminOnly(AdminAction),
-    #[error(
-        "Acesso restrito a administradores e desenvolvedores do Estúdio de Pacotes."
-    )]
+    #[error("Acesso restrito a administradores e desenvolvedores do Estúdio de Pacotes.")]
     PackStudioDenied,
     #[error("O utilizador @{0} já existe.")]
     UserExists(String),
@@ -352,10 +350,7 @@ pub enum AuthSessionError {
     #[error("Conta local indisponível.")]
     LocalAccountUnavailable,
     #[error("Papel inválido em {table}: {value}")]
-    InvalidStoredRole {
-        table: &'static str,
-        value: String,
-    },
+    InvalidStoredRole { table: &'static str, value: String },
     #[error("Falha no banco de autenticação: {0}")]
     Storage(#[from] sqlx::Error),
     #[error("Falha ao processar a senha: {0}")]
@@ -445,8 +440,7 @@ fn hex_to_bytes(hex: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len() / 2);
     let mut index = 0;
     while index + 1 < bytes.len() {
-        let (Some(high), Some(low)) = (hex_digit(bytes[index]), hex_digit(bytes[index + 1]))
-        else {
+        let (Some(high), Some(low)) = (hex_digit(bytes[index]), hex_digit(bytes[index + 1])) else {
             break;
         };
         out.push((high << 4) | low);
@@ -455,8 +449,7 @@ fn hex_to_bytes(hex: &str) -> Vec<u8> {
     out
 }
 
-const BASE64URL: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const BASE64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// `Buffer.toString('base64url')` sem padding.
 fn base64url_no_pad(bytes: &[u8]) -> String {
@@ -479,12 +472,17 @@ fn base64url_no_pad(bytes: &[u8]) -> String {
 }
 
 /// `crypto.randomBytes(bytes).toString('base64url')` a partir do [`IdSource`].
-fn random_base64url(ids: &dyn IdSource, bytes: usize) -> String {
+///
+/// Público no crate para o desafio da segurança local (`routes/auth.rs`), que
+/// precisa do mesmo formato do `crypto.randomBytes(32).toString('base64url')`.
+pub(crate) fn random_base64url(ids: &dyn IdSource, bytes: usize) -> String {
     base64url_no_pad(&hex_to_bytes(&ids.random_hex(bytes)))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Inserção na ordem de uma `Map` do JS: chave existente mantém a posição.
@@ -689,7 +687,9 @@ impl SqliteAuthRepository {
         .bind(username)
         .fetch_optional(&self.pool)
         .await?;
-        row.as_ref().map(|row| user_from_row(row, false)).transpose()
+        row.as_ref()
+            .map(|row| user_from_row(row, false))
+            .transpose()
     }
 
     /// `listAuthUsers`: ordem de inserção (`ORDER BY created_at ASC`).
@@ -757,21 +757,17 @@ impl SqliteAuthRepository {
         session_id: &str,
         now_ms: i64,
     ) -> Result<Option<SessionRecord>, AuthSessionError> {
-        let row = sqlx::query(
-            "SELECT * FROM auth_sessions WHERE session_id = ?1 AND expires_at > ?2",
-        )
-        .bind(session_id)
-        .bind(now_ms)
-        .fetch_optional(&self.pool)
-        .await?;
+        let row =
+            sqlx::query("SELECT * FROM auth_sessions WHERE session_id = ?1 AND expires_at > ?2")
+                .bind(session_id)
+                .bind(now_ms)
+                .fetch_optional(&self.pool)
+                .await?;
         row.as_ref().map(session_from_row).transpose()
     }
 
     /// `deleteAuthSession`.
-    pub async fn delete_auth_session(
-        &self,
-        session_id: &str,
-    ) -> Result<(), AuthSessionError> {
+    pub async fn delete_auth_session(&self, session_id: &str) -> Result<(), AuthSessionError> {
         sqlx::query("DELETE FROM auth_sessions WHERE session_id = ?1")
             .bind(session_id)
             .execute(&self.pool)
@@ -817,10 +813,7 @@ impl SqliteAuthRepository {
     }
 
     /// `purgeExpiredAuthSessions`: apaga `expires_at <= now` e devolve quantas.
-    pub async fn purge_expired_auth_sessions(
-        &self,
-        now_ms: i64,
-    ) -> Result<u64, AuthSessionError> {
+    pub async fn purge_expired_auth_sessions(&self, now_ms: i64) -> Result<u64, AuthSessionError> {
         let result = sqlx::query("DELETE FROM auth_sessions WHERE expires_at <= ?1")
             .bind(now_ms)
             .execute(&self.pool)
@@ -1196,8 +1189,7 @@ impl AuthSessionManager {
                 .await
             {
                 Ok(Some(persisted)) => {
-                    lock(&self.sessions)
-                        .insert(session_id, persisted.clone());
+                    lock(&self.sessions).insert(session_id, persisted.clone());
                     return Some(persisted);
                 }
                 Ok(None) => {}
@@ -1312,10 +1304,7 @@ impl AuthSessionManager {
             .as_ref()
             .map(|credential| credential.password_hash.clone())
             .filter(|hash| !hash.is_empty())
-            .or_else(|| {
-                user.as_ref()
-                    .map(|account| account.password_hash.clone())
-            })
+            .or_else(|| user.as_ref().map(|account| account.password_hash.clone()))
             .filter(|hash| !hash.is_empty())
             .unwrap_or_default();
 
@@ -1489,7 +1478,10 @@ impl AuthSessionManager {
                 tracing::warn!(%error, "falha ao revogar sessões antigas (não bloqueia)");
             }
         }
-        tracing::debug!(count = revoked.len(), "sessões revogadas após troca de senha");
+        tracing::debug!(
+            count = revoked.len(),
+            "sessões revogadas após troca de senha"
+        );
         Ok(user)
     }
 
@@ -1499,7 +1491,9 @@ impl AuthSessionManager {
             .iter()
             .filter(|(session_id, session)| {
                 session.username == username
-                    && except.map(|keep| keep != session_id.as_str()).unwrap_or(true)
+                    && except
+                        .map(|keep| keep != session_id.as_str())
+                        .unwrap_or(true)
             })
             .map(|(session_id, _)| session_id.clone())
             .collect();
@@ -1523,10 +1517,7 @@ impl AuthSessionManager {
 
     // ---------------- contas admin ----------------
 
-    fn require_admin(
-        principal: &SessionUser,
-        action: AdminAction,
-    ) -> Result<(), AuthSessionError> {
+    fn require_admin(principal: &SessionUser, action: AdminAction) -> Result<(), AuthSessionError> {
         if principal.role == Role::Admin {
             Ok(())
         } else {
@@ -1535,7 +1526,10 @@ impl AuthSessionManager {
     }
 
     /// `GET /auth/users` (admin): lista as contas na ordem da `Map`.
-    pub fn list_users(&self, principal: &SessionUser) -> Result<Vec<UserAccount>, AuthSessionError> {
+    pub fn list_users(
+        &self,
+        principal: &SessionUser,
+    ) -> Result<Vec<UserAccount>, AuthSessionError> {
         Self::require_admin(principal, AdminAction::ManageAccounts)?;
         Ok(self.users())
     }
@@ -1639,6 +1633,32 @@ impl AuthSessionManager {
         }
         self.persist_all_users().await;
         Ok(target)
+    }
+
+    /// `user.display_name = ...` + `persistAllUsersAndProfiles(store)` de
+    /// `POST /user/profile`: atualiza a conta na memória e no SQLite.
+    ///
+    /// Devolve `None` quando o usuário não existe (o Node lançaria ao acessar
+    /// `user.display_name` de `undefined`; a rota já exige sessão válida).
+    pub async fn update_display_name(
+        &self,
+        username: &str,
+        display_name: &str,
+    ) -> Result<Option<UserAccount>, AuthSessionError> {
+        let updated = {
+            let mut users = lock(&self.users);
+            match users.iter_mut().find(|user| user.username == username) {
+                Some(user) => {
+                    user.display_name = display_name.to_owned();
+                    Some(user.clone())
+                }
+                None => None,
+            }
+        };
+        if updated.is_some() {
+            self.persist_all_users().await;
+        }
+        Ok(updated)
     }
 }
 
@@ -1835,10 +1855,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(wrong, AuthSessionError::InvalidCredentials));
-        assert_eq!(
-            wrong.to_string(),
-            "Utilizador ou palavra-passe inválidos."
-        );
+        assert_eq!(wrong.to_string(), "Utilizador ou palavra-passe inválidos.");
 
         let missing = manager
             .login_with_password("ninguem", ADMIN_PASSWORD, false)
@@ -1928,7 +1945,10 @@ mod tests {
         let clock = fixed_clock();
         let manager = manager(&fixture.pool, &clock);
 
-        assert!(manager.get_session_from_req(&HeaderMap::new()).await.is_none());
+        assert!(manager
+            .get_session_from_req(&HeaderMap::new())
+            .await
+            .is_none());
         assert!(manager
             .get_session_from_req(&session_header("inexistente"))
             .await
@@ -2033,10 +2053,7 @@ mod tests {
             .authenticate(&Method::GET, &headers, "/api/v1/chat", "", false)
             .await
             .unwrap_err();
-        assert!(matches!(
-            blocked,
-            AuthSessionError::PasswordChangeRequired
-        ));
+        assert!(matches!(blocked, AuthSessionError::PasswordChangeRequired));
         assert_eq!(
             blocked.to_string(),
             "Troca de senha inicial obrigatória antes de acessar o sistema."
@@ -2235,7 +2252,10 @@ mod tests {
 
         let users = manager.list_users(&admin).unwrap();
         assert_eq!(
-            users.iter().map(|user| user.username.as_str()).collect::<Vec<_>>(),
+            users
+                .iter()
+                .map(|user| user.username.as_str())
+                .collect::<Vec<_>>(),
             vec!["admin", "dev"]
         );
 
@@ -2324,7 +2344,10 @@ mod tests {
 
         // Não é possível desativar a própria conta.
         assert!(matches!(
-            manager.set_user_active(&admin, "admin", false).await.unwrap_err(),
+            manager
+                .set_user_active(&admin, "admin", false)
+                .await
+                .unwrap_err(),
             AuthSessionError::CannotDeactivateSelf
         ));
         assert!(matches!(
@@ -2674,11 +2697,12 @@ mod tests {
         };
         repository.upsert_auth_session(&session).await.unwrap();
 
-        let expires_at: i64 = sqlx::query("SELECT expires_at FROM auth_sessions WHERE session_id = 's1'")
-            .fetch_one(&fixture.pool)
-            .await
-            .unwrap()
-            .get("expires_at");
+        let expires_at: i64 =
+            sqlx::query("SELECT expires_at FROM auth_sessions WHERE session_id = 's1'")
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap()
+                .get("expires_at");
         assert_eq!(expires_at, clock.now_ms() + SESSION_TTL_MS);
 
         // ON CONFLICT DO NOTHING: um segundo upsert não altera a linha.

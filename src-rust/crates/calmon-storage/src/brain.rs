@@ -54,15 +54,13 @@ const LIST_PROFILES_SQL: &str =
     "SELECT * FROM brain_profiles ORDER BY is_local_current DESC, created_at ASC";
 const LIST_MCP_SERVERS_SQL: &str =
     "SELECT * FROM mcp_servers ORDER BY is_builtin DESC, created_at ASC";
-const LIST_MCP_LOGS_SQL: &str =
-    "SELECT * FROM mcp_tool_logs ORDER BY created_at DESC LIMIT ?1";
+const LIST_MCP_LOGS_SQL: &str = "SELECT * FROM mcp_tool_logs ORDER BY created_at DESC LIMIT ?1";
 const LIST_LANE_JOBS_SQL: &str =
     "SELECT * FROM session_lane_jobs ORDER BY created_at DESC LIMIT ?1";
 const LIST_SCHEDULED_JOBS_SQL: &str = "SELECT * FROM scheduled_jobs ORDER BY updated_at DESC";
 const LIST_SCHEDULED_JOBS_BY_USER_SQL: &str =
     "SELECT * FROM scheduled_jobs WHERE user_id = ?1 ORDER BY updated_at DESC";
-const LIST_CHANNEL_BINDINGS_SQL: &str =
-    "SELECT * FROM channel_bindings ORDER BY updated_at DESC";
+const LIST_CHANNEL_BINDINGS_SQL: &str = "SELECT * FROM channel_bindings ORDER BY updated_at DESC";
 const LIST_CHANNEL_BINDINGS_BY_USER_SQL: &str =
     "SELECT * FROM channel_bindings WHERE user_id = ?1 ORDER BY updated_at DESC";
 const UPSERT_SCHEDULED_JOB_SQL: &str = "INSERT INTO scheduled_jobs (
@@ -183,7 +181,10 @@ impl BrainRepository {
     pub fn list_mcp_servers(&self) -> Result<Value, StorageError> {
         let mut out = Map::new();
         out.insert("servers".to_owned(), Value::Array(self.mcp_servers()?));
-        out.insert("logs".to_owned(), Value::Array(self.list_mcp_tool_logs(25)?));
+        out.insert(
+            "logs".to_owned(),
+            Value::Array(self.list_mcp_tool_logs(25)?),
+        );
         Ok(Value::Object(out))
     }
 
@@ -192,9 +193,9 @@ impl BrainRepository {
     /// `PATCH /brain/identity`: atualiza `brain_identity` e audita.
     pub fn update_identity(&self, patch: &Value) -> Result<Value, BrainError> {
         let tx = ImmediateTx::begin(&self.conn)?;
-        let current = self
-            .identity_row()?
-            .ok_or_else(|| BrainError::Message("Identidade do Cérebro não encontrada.".to_owned()))?;
+        let current = self.identity_row()?.ok_or_else(|| {
+            BrainError::Message("Identidade do Cérebro não encontrada.".to_owned())
+        })?;
 
         let next_name = match patch.get("name") {
             Some(value) => {
@@ -281,11 +282,7 @@ impl BrainRepository {
 
         let tx = ImmediateTx::begin(&self.conn)?;
         let now = self.now_iso()?;
-        let id = format!(
-            "brain_{}_{}",
-            base36(now_ms()),
-            self.random_hex(2)?
-        );
+        let id = format!("brain_{}_{}", base36(now_ms()), self.random_hex(2)?);
         self.conn.execute(
             "INSERT INTO brain_profiles
               (id, name, base_url, mode, database_engine, description, is_default, is_local_current, is_active,
@@ -821,11 +818,7 @@ impl BrainRepository {
         }
         self.conn.execute(
             SAVE_STATE_NAMESPACE_SQL,
-            params![
-                "saved_workflows",
-                Value::Array(workflows).to_string(),
-                now
-            ],
+            params!["saved_workflows", Value::Array(workflows).to_string(), now],
         )?;
         Ok(())
     }
@@ -858,7 +851,10 @@ impl BrainRepository {
         let provider = string_or(input.get("provider"), "")
             .trim()
             .to_ascii_lowercase();
-        if !matches!(provider.as_str(), "telegram" | "discord" | "slack" | "whatsapp") {
+        if !matches!(
+            provider.as_str(),
+            "telegram" | "discord" | "slack" | "whatsapp"
+        ) {
             return Err(BrainError::Message(
                 "Canal inválido. Suportados: telegram, discord, slack, whatsapp.".to_owned(),
             ));
@@ -880,22 +876,14 @@ impl BrainRepository {
         };
         let id = match provided_id {
             Some(id) => js_slice(&id, 80),
-            None => js_slice(
-                &format!("chn_{}_{}", provider, self.random_hex(4)?),
-                80,
-            ),
+            None => js_slice(&format!("chn_{}_{}", provider, self.random_hex(4)?), 80),
         };
         let existing = self
             .conn
             .query_row(
                 "SELECT last_message_at, created_at FROM channel_bindings WHERE id = ?1",
                 [&id],
-                |row| {
-                    Ok((
-                        row.get::<_, Option<String>>(0)?,
-                        row.get::<_, String>(1)?,
-                    ))
-                },
+                |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)),
             )
             .optional()?;
         let (last_message_at, created_at) = match existing {
@@ -941,7 +929,10 @@ impl BrainRepository {
         out.insert("user_id".to_owned(), Value::String(user_id));
         out.insert("provider".to_owned(), Value::String(provider));
         out.insert("label".to_owned(), Value::String(label));
-        out.insert("external_chat_id".to_owned(), Value::String(external_chat_id));
+        out.insert(
+            "external_chat_id".to_owned(),
+            Value::String(external_chat_id),
+        );
         out.insert("agent_role".to_owned(), Value::String(agent_role));
         out.insert("workspace_slug".to_owned(), Value::String(workspace_slug));
         out.insert(
@@ -979,9 +970,9 @@ impl BrainRepository {
     /// `getDatabaseHealth()` do store do Node: journal mode, `quick_check(1)`,
     /// tamanho do arquivo principal e integridade.
     pub fn database_health(&self) -> Result<Value, StorageError> {
-        let journal_mode: String =
-            self.conn
-                .pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        let journal_mode: String = self
+            .conn
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))?;
         let integrity: String = self
             .conn
             .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
@@ -1022,7 +1013,8 @@ impl BrainRepository {
         })?;
         let target = backups_dir.join(&filename);
         let literal = target.to_string_lossy().replace('\'', "''");
-        self.conn.execute_batch(&format!("VACUUM INTO '{literal}'"))?;
+        self.conn
+            .execute_batch(&format!("VACUUM INTO '{literal}'"))?;
         let size_bytes = std::fs::metadata(&target)
             .map(|metadata| metadata.len())
             .unwrap_or(0);
@@ -1099,7 +1091,9 @@ impl BrainRepository {
     }
 
     fn mcp_server_by_id(&self, id: &str) -> Result<Option<Value>, StorageError> {
-        let mut stmt = self.conn.prepare("SELECT * FROM mcp_servers WHERE id = ?1")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT * FROM mcp_servers WHERE id = ?1")?;
         let mut rows = stmt.query([id])?;
         match rows.next()? {
             Some(row) => Ok(Some(row_to_mcp_server(row)?)),
@@ -1238,7 +1232,10 @@ fn row_to_mcp_server(row: &Row<'_>) -> rusqlite::Result<Value> {
             .to_owned(),
         ),
     );
-    out.insert("tools".to_owned(), parse_json_or_array(row.get("tools_json")?));
+    out.insert(
+        "tools".to_owned(),
+        parse_json_or_array(row.get("tools_json")?),
+    );
     out.insert(
         "last_checked_at".to_owned(),
         match row.get::<_, Option<String>>("last_checked_at")? {
@@ -1246,8 +1243,14 @@ fn row_to_mcp_server(row: &Row<'_>) -> rusqlite::Result<Value> {
             _ => Value::Null,
         },
     );
-    out.insert("created_at".to_owned(), Value::String(row.get("created_at")?));
-    out.insert("updated_at".to_owned(), Value::String(row.get("updated_at")?));
+    out.insert(
+        "created_at".to_owned(),
+        Value::String(row.get("created_at")?),
+    );
+    out.insert(
+        "updated_at".to_owned(),
+        Value::String(row.get("updated_at")?),
+    );
     Ok(Value::Object(out))
 }
 
@@ -1286,7 +1289,10 @@ fn row_to_mcp_log(row: &Row<'_>) -> rusqlite::Result<Value> {
 fn row_to_lane_job(row: &Row<'_>) -> rusqlite::Result<Value> {
     let mut out = Map::new();
     out.insert("id".to_owned(), Value::String(row.get("id")?));
-    out.insert("session_id".to_owned(), Value::String(row.get("session_id")?));
+    out.insert(
+        "session_id".to_owned(),
+        Value::String(row.get("session_id")?),
+    );
     out.insert(
         "workspace_slug".to_owned(),
         Value::String(row.get("workspace_slug")?),
@@ -1336,7 +1342,10 @@ fn row_to_scheduled_job(row: &Row<'_>) -> rusqlite::Result<Value> {
     );
     out.insert(
         "payload_json".to_owned(),
-        Value::String(row.get::<_, String>("payload_json").unwrap_or_else(|_| "{}".to_owned())),
+        Value::String(
+            row.get::<_, String>("payload_json")
+                .unwrap_or_else(|_| "{}".to_owned()),
+        ),
     );
     out.insert(
         "enabled".to_owned(),
@@ -1395,7 +1404,10 @@ fn row_to_channel_binding(row: &Row<'_>) -> rusqlite::Result<Value> {
     );
     out.insert(
         "webhook_secret_hint".to_owned(),
-        Value::String(row.get::<_, String>("webhook_secret_hint").unwrap_or_default()),
+        Value::String(
+            row.get::<_, String>("webhook_secret_hint")
+                .unwrap_or_default(),
+        ),
     );
     out.insert(
         "enabled".to_owned(),
@@ -1476,9 +1488,9 @@ fn find_by_id(envelope: &Value, key: &str, id: &str) -> Value {
         .get(key)
         .and_then(Value::as_array)
         .and_then(|items| {
-            items.iter().find(|item| {
-                item.get("id").and_then(Value::as_str) == Some(id)
-            })
+            items
+                .iter()
+                .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
         })
         .cloned()
         .unwrap_or(Value::Null)
@@ -1546,12 +1558,10 @@ pub fn validate_brain_profile_url(raw_url: &str) -> Result<String, String> {
     }
     let parsed = match url::Url::parse(trimmed) {
         Ok(parsed) => parsed,
-        Err(_) => {
-            return Err(
-                "Endereço inválido. Use algo como http://localhost:3000 ou https://meu-cerebro.ts.net"
-                    .to_owned(),
-            )
-        }
+        Err(_) => return Err(
+            "Endereço inválido. Use algo como http://localhost:3000 ou https://meu-cerebro.ts.net"
+                .to_owned(),
+        ),
     };
     if parsed.scheme() != "https" && parsed.scheme() != "http" {
         return Err("Use apenas conexões http:// (rede local) ou https:// (remoto).".to_owned());
@@ -1561,9 +1571,7 @@ pub fn validate_brain_profile_url(raw_url: &str) -> Result<String, String> {
     }
     let hostname = parsed.host_str().unwrap_or("").to_lowercase();
     if is_blocked_metadata_host(&hostname) {
-        return Err(
-            "Este endereço reservado não é permitido como servidor de Cérebro.".to_owned(),
-        );
+        return Err("Este endereço reservado não é permitido como servidor de Cérebro.".to_owned());
     }
     let local_lan = is_private_lan_or_local_host(&hostname);
     if parsed.scheme() == "http" && !local_lan {
@@ -2063,8 +2071,12 @@ mod tests {
         assert_eq!(deleted["profiles"].as_array().unwrap().len(), 1);
 
         let missing = repo.delete_brain_profile("brain_nao_existe").unwrap_err();
-        assert!(matches!(missing, BrainError::Message(message) if message == "Cérebro não encontrado."));
-        let local = repo.delete_brain_profile("brain_local_primary").unwrap_err();
+        assert!(
+            matches!(missing, BrainError::Message(message) if message == "Cérebro não encontrado.")
+        );
+        let local = repo
+            .delete_brain_profile("brain_local_primary")
+            .unwrap_err();
         assert!(matches!(local, BrainError::Message(message) if message.contains("local padrão")));
 
         let audits: i64 = repo
@@ -2090,12 +2102,20 @@ mod tests {
         let approved = repo.toggle_mcp_server_approval(&id, true).unwrap();
         assert_eq!(approved["is_approved"], true);
         repo.delete_mcp_server(&id).unwrap();
-        assert_eq!(repo.list_mcp_servers().unwrap()["servers"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            repo.list_mcp_servers().unwrap()["servers"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
 
         let builtin = repo.delete_mcp_server("mcp_builtin").unwrap_err();
         assert!(matches!(builtin, BrainError::Message(message) if message.contains("nativos")));
         let missing = repo.toggle_mcp_server_approval("mcp_x", true).unwrap_err();
-        assert!(matches!(missing, BrainError::Message(message) if message == "Servidor MCP não encontrado."));
+        assert!(
+            matches!(missing, BrainError::Message(message) if message == "Servidor MCP não encontrado.")
+        );
     }
 
     #[test]
@@ -2116,7 +2136,9 @@ mod tests {
         let missing = repo
             .update_mcp_server_discovery("mcp_x", "online", &tools)
             .unwrap_err();
-        assert!(matches!(missing, BrainError::Message(message) if message == "Servidor MCP não encontrado."));
+        assert!(
+            matches!(missing, BrainError::Message(message) if message == "Servidor MCP não encontrado.")
+        );
 
         let log = repo
             .record_mcp_tool_log(&json!({
@@ -2135,7 +2157,13 @@ mod tests {
         let listed = repo.list_mcp_tool_logs(25).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0]["tool_name"], "eco");
-        assert_eq!(repo.list_mcp_servers().unwrap()["logs"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            repo.list_mcp_servers().unwrap()["logs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
 
         let health = repo.database_health().unwrap();
         assert_eq!(health["ok"], true);
@@ -2144,7 +2172,10 @@ mod tests {
         assert!(health["dbSizeBytes"].as_u64().unwrap() > 0);
 
         let backup = repo.create_sqlite_backup().unwrap();
-        assert!(backup["filename"].as_str().unwrap().starts_with("brain-backup-"));
+        assert!(backup["filename"]
+            .as_str()
+            .unwrap()
+            .starts_with("brain-backup-"));
         assert!(std::path::Path::new(backup["path"].as_str().unwrap()).exists());
         assert!(backup["size_bytes"].as_u64().unwrap() > 0);
     }
@@ -2180,7 +2211,12 @@ mod tests {
 
     #[test]
     fn cron_valida_faixas_e_calcula_a_proxima_execucao() {
-        for valid in ["*/15 * * * *", "0 9 * * 1-5", "0 0 1 1 *", "5,10 8-18/2 * * 7"] {
+        for valid in [
+            "*/15 * * * *",
+            "0 9 * * 1-5",
+            "0 0 1 1 *",
+            "5,10 8-18/2 * * 7",
+        ] {
             assert!(is_valid_cron_expression(valid), "{valid}");
         }
         for invalid in [
@@ -2263,31 +2299,56 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            repo.list_scheduled_jobs(Some("ana")).unwrap().as_array().unwrap().len(),
+            repo.list_scheduled_jobs(Some("ana"))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
             1
         );
         assert_eq!(
-            repo.list_scheduled_jobs(Some("bia")).unwrap().as_array().unwrap().len(),
+            repo.list_scheduled_jobs(Some("bia"))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
             1
         );
-        assert_eq!(repo.list_scheduled_jobs(None).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(
+            repo.list_scheduled_jobs(None)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         assert!(!repo.delete_scheduled_job(&id, Some("bia")).unwrap());
         assert!(repo.delete_scheduled_job(&id, Some("ana")).unwrap());
         assert!(!repo.delete_scheduled_job(&id, Some("ana")).unwrap());
 
         // Validações literais do serviço Node, na mesma ordem.
         let invalid_cron = repo
-            .upsert_scheduled_job(&json!({"name": "x", "cron_expr": "99 * * * *", "target_ref": "y"}))
+            .upsert_scheduled_job(
+                &json!({"name": "x", "cron_expr": "99 * * * *", "target_ref": "y"}),
+            )
             .unwrap_err();
-        assert!(matches!(invalid_cron, BrainError::Message(message) if message.starts_with("Expressão cron inválida")));
+        assert!(
+            matches!(invalid_cron, BrainError::Message(message) if message.starts_with("Expressão cron inválida"))
+        );
         let missing_name = repo
-            .upsert_scheduled_job(&json!({"name": "  ", "cron_expr": "* * * * *", "target_ref": "y"}))
+            .upsert_scheduled_job(
+                &json!({"name": "  ", "cron_expr": "* * * * *", "target_ref": "y"}),
+            )
             .unwrap_err();
-        assert!(matches!(missing_name, BrainError::Message(message) if message == "Informe um nome para a rotina agendada."));
+        assert!(
+            matches!(missing_name, BrainError::Message(message) if message == "Informe um nome para a rotina agendada.")
+        );
         let missing_target = repo
             .upsert_scheduled_job(&json!({"name": "x", "cron_expr": "* * * * *", "target_ref": ""}))
             .unwrap_err();
-        assert!(matches!(missing_target, BrainError::Message(message) if message.starts_with("Informe o destino")));
+        assert!(
+            matches!(missing_target, BrainError::Message(message) if message.starts_with("Informe o destino"))
+        );
     }
 
     #[test]
@@ -2371,9 +2432,30 @@ mod tests {
             "user_id": "bia", "provider": "slack", "external_chat_id": "C123"
         }))
         .unwrap();
-        assert_eq!(repo.list_channel_bindings(Some("ana")).unwrap().as_array().unwrap().len(), 1);
-        assert_eq!(repo.list_channel_bindings(Some("bia")).unwrap().as_array().unwrap().len(), 1);
-        assert_eq!(repo.list_channel_bindings(None).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(
+            repo.list_channel_bindings(Some("ana"))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            repo.list_channel_bindings(Some("bia"))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            repo.list_channel_bindings(None)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         assert!(!repo.delete_channel_binding(&id, Some("bia")).unwrap());
         assert!(repo.delete_channel_binding(&id, Some("ana")).unwrap());
         assert!(!repo.delete_channel_binding(&id, Some("ana")).unwrap());
@@ -2381,11 +2463,17 @@ mod tests {
         let invalid_provider = repo
             .upsert_channel_binding(&json!({"provider": "email", "external_chat_id": "x"}))
             .unwrap_err();
-        assert!(matches!(invalid_provider, BrainError::Message(message) if message == "Canal inválido. Suportados: telegram, discord, slack, whatsapp."));
+        assert!(
+            matches!(invalid_provider, BrainError::Message(message) if message == "Canal inválido. Suportados: telegram, discord, slack, whatsapp.")
+        );
         let invalid_chat = repo
-            .upsert_channel_binding(&json!({"provider": "telegram", "external_chat_id": "tem espaço"}))
+            .upsert_channel_binding(
+                &json!({"provider": "telegram", "external_chat_id": "tem espaço"}),
+            )
             .unwrap_err();
-        assert!(matches!(invalid_chat, BrainError::Message(message) if message.starts_with("Informe um identificador válido")));
+        assert!(
+            matches!(invalid_chat, BrainError::Message(message) if message.starts_with("Informe um identificador válido"))
+        );
     }
 
     #[test]
@@ -2393,10 +2481,7 @@ mod tests {
         let (dir, repo) = seeded();
         let listed = repo.list_backups().unwrap();
         assert_eq!(listed["backups"].as_array().unwrap().len(), 0);
-        assert!(listed["backups_dir"]
-            .as_str()
-            .unwrap()
-            .ends_with("backups"));
+        assert!(listed["backups_dir"].as_str().unwrap().ends_with("backups"));
 
         let backup = repo.create_sqlite_backup().unwrap();
         // Arquivo que não é `.db` é ignorado pelo filtro do Node.
@@ -2412,20 +2497,36 @@ mod tests {
     #[test]
     fn validacoes_espelham_o_express() {
         let (_dir, repo) = seeded();
-        let short = repo.add_brain_profile(&json!({"name": "x", "baseUrl": "http://localhost:1"})).unwrap_err();
-        assert!(matches!(short, BrainError::Message(message) if message.starts_with("Informe um nome amigável")));
-        let external = repo.add_brain_profile(&json!({"name": "Remoto", "baseUrl": "http://example.com"})).unwrap_err();
-        assert!(matches!(external, BrainError::Message(message) if message.starts_with("Servidores externos")));
-        let metadata = repo.add_brain_profile(&json!({"name": "Meta", "baseUrl": "http://169.254.169.254"})).unwrap_err();
+        let short = repo
+            .add_brain_profile(&json!({"name": "x", "baseUrl": "http://localhost:1"}))
+            .unwrap_err();
+        assert!(
+            matches!(short, BrainError::Message(message) if message.starts_with("Informe um nome amigável"))
+        );
+        let external = repo
+            .add_brain_profile(&json!({"name": "Remoto", "baseUrl": "http://example.com"}))
+            .unwrap_err();
+        assert!(
+            matches!(external, BrainError::Message(message) if message.starts_with("Servidores externos"))
+        );
+        let metadata = repo
+            .add_brain_profile(&json!({"name": "Meta", "baseUrl": "http://169.254.169.254"}))
+            .unwrap_err();
         assert!(matches!(metadata, BrainError::Message(message) if message.contains("reservado")));
-        let shell = repo.add_mcp_server(&json!({"name": "Shell", "transport": "stdio", "endpoint": "bash; rm"})).unwrap_err();
-        assert!(matches!(shell, BrainError::Message(message) if message.contains("operadores de shell")));
+        let shell = repo
+            .add_mcp_server(&json!({"name": "Shell", "transport": "stdio", "endpoint": "bash; rm"}))
+            .unwrap_err();
+        assert!(
+            matches!(shell, BrainError::Message(message) if message.contains("operadores de shell"))
+        );
     }
 
     #[test]
     fn identidade_aplica_trim_e_mantem_valor_vazio() {
         let (_dir, repo) = seeded();
-        let updated = repo.update_identity(&json!({"name": "  Novo Nome  ", "assistant_name": "  "})).unwrap();
+        let updated = repo
+            .update_identity(&json!({"name": "  Novo Nome  ", "assistant_name": "  "}))
+            .unwrap();
         assert_eq!(updated["name"], "Novo Nome");
         assert_eq!(updated["assistant_name"], "calmon");
     }

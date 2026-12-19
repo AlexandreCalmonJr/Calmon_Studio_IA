@@ -338,10 +338,7 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
     }
 
     if regex_matches!(r"\brelatorio\b", norm)
-        && !regex_matches!(
-            r"\b(1o|2o|3o|4o|trimestre|mes|hoje|anual|202\d)\b",
-            norm
-        )
+        && !regex_matches!(r"\b(1o|2o|3o|4o|trimestre|mes|hoje|anual|202\d)\b", norm)
     {
         let mut decision = base_decision(
             MaestroSpecialistDomain::DadosExcel,
@@ -380,8 +377,9 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
         );
         decision.requires_approval = true;
         decision.reversible = false;
-        decision.dry_run_preview_pt =
-            Some(format!("Prévia da automação: \"{raw}\". Nenhuma ação será executada sem sua autorização."));
+        decision.dry_run_preview_pt = Some(format!(
+            "Prévia da automação: \"{raw}\". Nenhuma ação será executada sem sua autorização."
+        ));
         return decision;
     }
 
@@ -410,7 +408,10 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
         return decision;
     }
 
-    if regex_matches!(r"\b(dolar|selic|ipca|inflacao|economia|ibge|ptax|cotacao)\b", norm) {
+    if regex_matches!(
+        r"\b(dolar|selic|ipca|inflacao|economia|ibge|ptax|cotacao)\b",
+        norm
+    ) {
         let mut decision = base_decision(
             MaestroSpecialistDomain::Economia,
             "Economia",
@@ -485,8 +486,9 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
         );
         decision.requires_approval = true;
         decision.reversible = false;
-        decision.dry_run_preview_pt =
-            Some(format!("Ação administrativa solicitada: \"{raw}\". Aguardando autorização explícita."));
+        decision.dry_run_preview_pt = Some(format!(
+            "Ação administrativa solicitada: \"{raw}\". Aguardando autorização explícita."
+        ));
         return decision;
     }
 
@@ -557,12 +559,7 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
                 vec!["arquitetura".to_owned(), "coding".to_owned()],
             ),
         };
-        let mut decision = base_decision(
-            domain,
-            label,
-            agents,
-            MaestroActionKind::RotinaEncadeada,
-        );
+        let mut decision = base_decision(domain, label, agents, MaestroActionKind::RotinaEncadeada);
         decision.routine_id = Some(routine_id);
         return decision;
     }
@@ -1014,7 +1011,8 @@ pub fn evaluate_quick_math_or_conversion(prompt: &str) -> Option<String> {
 fn evaluate_percent(norm: &str) -> Option<String> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     let regex = RE.get_or_init(|| {
-        Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*(?:%|por\s+cento)\s*(?:de|of)\s*(-?\d+(?:[.,]\d+)?)").ok()
+        Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*(?:%|por\s+cento)\s*(?:de|of)\s*(-?\d+(?:[.,]\d+)?)")
+            .ok()
     });
     let captures = regex.as_ref()?.captures(norm)?;
     let percent = parse_js_number(captures.get(1)?.as_str());
@@ -1051,7 +1049,8 @@ fn evaluate_square_root(norm: &str) -> Option<String> {
 /// `(\d+(?:[.,]\d+)?)\s*km\s*(?:em|para)\s*milhas?`.
 fn evaluate_km_to_miles(norm: &str) -> Option<String> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
-    let regex = RE.get_or_init(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*km\s*(?:em|para)\s*milhas?").ok());
+    let regex =
+        RE.get_or_init(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*km\s*(?:em|para)\s*milhas?").ok());
     let captures = regex.as_ref()?.captures(norm)?;
     let km = parse_js_number(captures.get(1)?.as_str());
     Some(format!(
@@ -1079,9 +1078,8 @@ fn evaluate_celsius_to_fahrenheit(norm: &str) -> Option<String> {
 /// `(\d+(?:[.,]\d+)?)\s*([+\-*/x×])\s*(\d+(?:[.,]\d+)?)`.
 fn evaluate_simple_expression(norm: &str) -> Option<String> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
-    let regex = RE.get_or_init(|| {
-        Regex::new(r"(\d+(?:[.,]\d+)?)\s*([+\-*/x×])\s*(\d+(?:[.,]\d+)?)").ok()
-    });
+    let regex =
+        RE.get_or_init(|| Regex::new(r"(\d+(?:[.,]\d+)?)\s*([+\-*/x×])\s*(\d+(?:[.,]\d+)?)").ok());
     let captures = regex.as_ref()?.captures(norm)?;
     let left = parse_js_number(captures.get(1)?.as_str());
     let operator = captures.get(2)?.as_str();
@@ -1182,7 +1180,8 @@ pub struct ProfessorLessonPayload {
 fn professor_topic_prefix() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)^(calmon,?\s*)?(me\s+ensine(\s+sobre)?|ensinar|aula\s+sobre|professor)\s*").ok()
+        Regex::new(r"(?i)^(calmon,?\s*)?(me\s+ensine(\s+sobre)?|ensinar|aula\s+sobre|professor)\s*")
+            .ok()
     })
     .as_ref()
 }
@@ -1301,8 +1300,9 @@ pub fn build_professor_lesson(prompt: &str) -> ProfessorLessonPayload {
                 "Pular a base e ir direto para a prova".to_owned(),
             ],
             correct_index: 1,
-            explanation_pt: "O método passo a passo com prática ativa fixa o raciocínio com segurança."
-                .to_owned(),
+            explanation_pt:
+                "O método passo a passo com prática ativa fixa o raciocínio com segurança."
+                    .to_owned(),
             reinforcement_hint_pt:
                 "Dica de reforço: comece pelo conceito base e teste com 1 exemplo prático."
                     .to_owned(),
@@ -1407,7 +1407,10 @@ mod tests {
             ("oi, tudo bem?", MaestroActionKind::Chat),
             ("quais as notícias de hoje?", MaestroActionKind::NoticiasVoz),
             ("qual a cotação do dólar?", MaestroActionKind::Economia),
-            ("me traga artigos científicos do arXiv", MaestroActionKind::Ciencia),
+            (
+                "me traga artigos científicos do arXiv",
+                MaestroActionKind::Ciencia,
+            ),
             ("dicas de nutrição e sono", MaestroActionKind::Saude),
             ("me ensine matemática", MaestroActionKind::Professor),
             ("toca uma música no Spotify", MaestroActionKind::AlexaMidia),
@@ -1425,8 +1428,14 @@ mod tests {
                 "criar automação todo dia às 8",
                 MaestroActionKind::AutomacaoRascunho,
             ),
-            ("monta um dashboard em excel", MaestroActionKind::ExcelDashboard),
-            ("instalar driver da impressora", MaestroActionKind::TiSistema),
+            (
+                "monta um dashboard em excel",
+                MaestroActionKind::ExcelDashboard,
+            ),
+            (
+                "instalar driver da impressora",
+                MaestroActionKind::TiSistema,
+            ),
         ];
         for (prompt, expected) in cases {
             assert_eq!(route(prompt).action_kind, *expected, "{prompt}");
@@ -1555,14 +1564,26 @@ mod tests {
     #[test]
     fn cascade_escolhe_a_camada_pela_rota() {
         assert_eq!(select_cascade_tier("calcule 2 + 2"), CascadeTier::LocalFast);
-        assert_eq!(select_cascade_tier("aumenta o volume"), CascadeTier::LocalFast);
-        assert_eq!(select_cascade_tier("qual a selic?"), CascadeTier::HybridSpecialist);
+        assert_eq!(
+            select_cascade_tier("aumenta o volume"),
+            CascadeTier::LocalFast
+        );
+        assert_eq!(
+            select_cascade_tier("qual a selic?"),
+            CascadeTier::HybridSpecialist
+        );
         assert_eq!(
             select_cascade_tier("me ensine matemática"),
             CascadeTier::HybridSpecialist
         );
-        assert_eq!(select_cascade_tier("conte uma piada"), CascadeTier::CloudReasoning);
-        assert_eq!(select_cascade_tier("acende a luz"), CascadeTier::CloudReasoning);
+        assert_eq!(
+            select_cascade_tier("conte uma piada"),
+            CascadeTier::CloudReasoning
+        );
+        assert_eq!(
+            select_cascade_tier("acende a luz"),
+            CascadeTier::CloudReasoning
+        );
     }
 
     // ── Automação ───────────────────────────────────────────────────────────
@@ -1608,10 +1629,7 @@ mod tests {
         );
         assert_eq!(
             extract_scheduled_hour_minute("às 07:05"),
-            Some(ScheduledHourMinute {
-                hour: 7,
-                minute: 5
-            })
+            Some(ScheduledHourMinute { hour: 7, minute: 5 })
         );
         assert_eq!(
             extract_scheduled_hour_minute("reunião às 18h"),
@@ -1732,7 +1750,10 @@ mod tests {
         let general = build_professor_lesson("explique fotossíntese");
         assert_eq!(general.subject_pt, "Estudo Guiado");
         assert_eq!(general.topic, "explique fotossíntese");
-        assert!(general.quiz.question_pt.contains("\"explique fotossíntese\""));
+        assert!(general
+            .quiz
+            .question_pt
+            .contains("\"explique fotossíntese\""));
         assert_eq!(general.chart_series[3].value, 100.0);
 
         let empty = build_professor_lesson("");
@@ -1751,8 +1772,13 @@ mod tests {
             lesson.youtube_oembed_endpoint,
             "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ&format=json"
         );
-        assert_eq!(lesson.youtube_title, "Videoaula recomendada: função quadrática");
-        assert!(lesson.diagram_svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+        assert_eq!(
+            lesson.youtube_title,
+            "Videoaula recomendada: função quadrática"
+        );
+        assert!(lesson
+            .diagram_svg
+            .starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
     }
 
     // ── Falha, reflexo e web fallback ────────────────────────────────────────
@@ -1826,8 +1852,14 @@ mod tests {
             "total",
         );
         assert_eq!(dashboard["rowCount"], json!(2));
-        assert_eq!(dashboard["kpis"][0], json!({"label":"Total","value":"12.50"}));
-        assert_eq!(dashboard["kpis"][3], json!({"label":"Registros","value":"2"}));
+        assert_eq!(
+            dashboard["kpis"][0],
+            json!({"label":"Total","value":"12.50"})
+        );
+        assert_eq!(
+            dashboard["kpis"][3],
+            json!({"label":"Registros","value":"2"})
+        );
     }
 
     #[test]

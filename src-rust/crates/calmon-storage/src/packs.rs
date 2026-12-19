@@ -189,7 +189,11 @@ pub fn normalize_pack_slug(raw: &str) -> String {
     let mut slug = String::new();
     let mut previous_replaced = false;
     for character in folded.chars() {
-        if character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_' || character == '-' {
+        if character.is_ascii_lowercase()
+            || character.is_ascii_digit()
+            || character == '_'
+            || character == '-'
+        {
             slug.push(character);
             previous_replaced = false;
         } else if !previous_replaced {
@@ -330,7 +334,8 @@ pub fn sanitize_custom_pack_input(
         .iter()
         .take(8)
         .filter(|track| {
-            crate::workflows::js_len(js_string(track.get("title").unwrap_or(&Value::Null)).trim()) >= 3
+            crate::workflows::js_len(js_string(track.get("title").unwrap_or(&Value::Null)).trim())
+                >= 3
         })
         .enumerate()
         .map(|(index, track)| sanitize_study_track(track, index, &id, &name))
@@ -369,7 +374,9 @@ pub fn sanitize_custom_pack_input(
     out.insert("category".to_owned(), Value::String(category.clone()));
     out.insert(
         "category_label".to_owned(),
-        Value::String(category_label(&category).unwrap_or_else(|| "Engenharia & Arquitetura".to_owned())),
+        Value::String(
+            category_label(&category).unwrap_or_else(|| "Engenharia & Arquitetura".to_owned()),
+        ),
     );
     out.insert("version".to_owned(), Value::String(version));
     out.insert("tabs".to_owned(), Value::Array(tabs));
@@ -380,11 +387,20 @@ pub fn sanitize_custom_pack_input(
     out.insert("workflows".to_owned(), Value::Array(workflows));
     out.insert("study_tracks".to_owned(), Value::Array(study_tracks));
     out.insert("is_custom".to_owned(), Value::Bool(true));
-    out.insert("created_by".to_owned(), Value::String(created_by.to_owned()));
+    out.insert(
+        "created_by".to_owned(),
+        Value::String(created_by.to_owned()),
+    );
     Ok(Value::Object(out))
 }
 
-fn sanitize_agent(agent: &Value, index: usize, pack_id: &str, pack_name: &str, category: &str) -> Value {
+fn sanitize_agent(
+    agent: &Value,
+    index: usize,
+    pack_id: &str,
+    pack_name: &str,
+    category: &str,
+) -> Value {
     let proper_name = trim_slice(
         &string_or(
             agent.get("proper_name").or_else(|| agent.get("name")),
@@ -460,12 +476,21 @@ fn sanitize_agent(agent: &Value, index: usize, pack_id: &str, pack_name: &str, c
             80,
         )),
     );
-    out.insert("autonomy_level".to_owned(), Value::String(autonomy.to_owned()));
-    out.insert("installed_skills".to_owned(), Value::Array(installed_skills));
+    out.insert(
+        "autonomy_level".to_owned(),
+        Value::String(autonomy.to_owned()),
+    );
+    out.insert(
+        "installed_skills".to_owned(),
+        Value::Array(installed_skills),
+    );
     out.insert("allowed_tools".to_owned(), Value::Array(allowed_tools));
     out.insert(
         "mascot_color".to_owned(),
-        Value::String(trim_slice(&string_or(agent.get("mascot_color"), "#f97316"), 16)),
+        Value::String(trim_slice(
+            &string_or(agent.get("mascot_color"), "#f97316"),
+            16,
+        )),
     );
     Value::Object(out)
 }
@@ -514,7 +539,10 @@ fn sanitize_study_track(track: &Value, index: usize, pack_id: &str, pack_name: &
         260,
     );
     let markdown_content = js_slice(
-        &string_or(track.get("markdown_content"), &format!("# {title}\n\n{summary}")),
+        &string_or(
+            track.get("markdown_content"),
+            &format!("# {title}\n\n{summary}"),
+        ),
         20_000,
     );
     let document_name = if doc_name.ends_with(".md") {
@@ -529,7 +557,10 @@ fn sanitize_study_track(track: &Value, index: usize, pack_id: &str, pack_name: &
     out.insert("level".to_owned(), Value::String(level.to_owned()));
     out.insert("summary".to_owned(), Value::String(summary));
     out.insert("document_name".to_owned(), Value::String(document_name));
-    out.insert("markdown_content".to_owned(), Value::String(markdown_content));
+    out.insert(
+        "markdown_content".to_owned(),
+        Value::String(markdown_content),
+    );
     Value::Object(out)
 }
 
@@ -570,7 +601,10 @@ fn pack_tabs(pack: &Value) -> Vec<String> {
 }
 
 /// `getUnlockedTabsForPacks`.
-pub fn get_unlocked_tabs_for_packs(installed_ids: &[String], custom_packs: &[Value]) -> Vec<String> {
+pub fn get_unlocked_tabs_for_packs(
+    installed_ids: &[String],
+    custom_packs: &[Value],
+) -> Vec<String> {
     let mut unlocked: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for tab in core_always_visible_tabs() {
@@ -602,7 +636,12 @@ pub fn summarize_installed_packs(installed_ids: &[String], custom_packs: &[Value
     let installed: HashSet<&str> = installed_ids.iter().map(String::as_str).collect();
     let active: Vec<&Value> = catalog
         .iter()
-        .filter(|pack| pack["id"].as_str().map(|id| installed.contains(id)).unwrap_or(false))
+        .filter(|pack| {
+            pack["id"]
+                .as_str()
+                .map(|id| installed.contains(id))
+                .unwrap_or(false)
+        })
         .collect();
 
     let mut tabs = HashSet::new();
@@ -673,7 +712,10 @@ pub fn build_packs_response_payload(
 
     let mut payload = Map::new();
     payload.insert("packs".to_owned(), Value::Array(packs));
-    payload.insert("custom_packs".to_owned(), Value::Array(custom_packs.clone()));
+    payload.insert(
+        "custom_packs".to_owned(),
+        Value::Array(custom_packs.clone()),
+    );
     payload.insert(
         "installed_pack_ids".to_owned(),
         Value::Array(installed_ids.iter().cloned().map(Value::String).collect()),
@@ -755,20 +797,20 @@ impl PacksRepository {
 
     /// Timestamp ISO-8601 com milissegundos (mesmo formato de `nowIso()`).
     pub fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Hex aleatório do próprio SQLite (`randomBytes(n)` do Node).
     pub fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT lower(hex(randomblob(?1)))",
-            [bytes],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
+                row.get(0)
+            })?)
     }
 
     /// `ensureDefaultPacksSeeded`: só semeia quando o dono não tem nenhum
@@ -778,11 +820,9 @@ impl PacksRepository {
         owner_user_id: &str,
         now: &str,
     ) -> Result<(), StorageError> {
-        let total: i64 = self.conn.query_row(
-            COUNT_INSTALLED_PACKS_SQL,
-            [owner_user_id],
-            |row| row.get(0),
-        )?;
+        let total: i64 =
+            self.conn
+                .query_row(COUNT_INSTALLED_PACKS_SQL, [owner_user_id], |row| row.get(0))?;
         if total > 0 {
             return Ok(());
         }
@@ -836,17 +876,13 @@ impl PacksRepository {
 
         let mut out = Vec::new();
         for row in rows {
-            let (id, name, tagline, description, category, version, definition_json, created_by) = row?;
+            let (id, name, tagline, description, category, version, definition_json, created_by) =
+                row?;
             let Ok(parsed) = serde_json::from_str::<Value>(&definition_json) else {
                 continue;
             };
             let parsed = parsed.as_object().cloned().unwrap_or_default();
-            let parsed_str = |key: &str| {
-                parsed
-                    .get(key)
-                    .map(js_string)
-                    .unwrap_or_default()
-            };
+            let parsed_str = |key: &str| parsed.get(key).map(js_string).unwrap_or_default();
             let fallback = |primary: &str, secondary: String, last: String| {
                 if !primary.is_empty() {
                     primary.to_owned()
@@ -869,11 +905,19 @@ impl PacksRepository {
             );
             map.insert(
                 "description".to_owned(),
-                Value::String(fallback(&description, parsed_str("description"), String::new())),
+                Value::String(fallback(
+                    &description,
+                    parsed_str("description"),
+                    String::new(),
+                )),
             );
             map.insert(
                 "category".to_owned(),
-                Value::String(fallback(&category, parsed_str("category"), "engineering".to_owned())),
+                Value::String(fallback(
+                    &category,
+                    parsed_str("category"),
+                    "engineering".to_owned(),
+                )),
             );
             map.insert(
                 "category_label".to_owned(),
@@ -888,9 +932,20 @@ impl PacksRepository {
             );
             map.insert(
                 "version".to_owned(),
-                Value::String(fallback(&version, parsed_str("version"), "1.0.0".to_owned())),
+                Value::String(fallback(
+                    &version,
+                    parsed_str("version"),
+                    "1.0.0".to_owned(),
+                )),
             );
-            for key in ["tabs", "agents", "skills", "mcp_presets", "workflows", "study_tracks"] {
+            for key in [
+                "tabs",
+                "agents",
+                "skills",
+                "mcp_presets",
+                "workflows",
+                "study_tracks",
+            ] {
                 let value = parsed
                     .get(key)
                     .filter(|value| value.is_array())
@@ -1098,7 +1153,10 @@ mod tests {
 
     #[test]
     fn normalize_slug_espelha_o_node() {
-        assert_eq!(normalize_pack_slug("  Meu Pacote Técnico!  "), "meu_pacote_tecnico");
+        assert_eq!(
+            normalize_pack_slug("  Meu Pacote Técnico!  "),
+            "meu_pacote_tecnico"
+        );
         assert_eq!(normalize_pack_slug("a--b__c"), "a--b__c");
         assert_eq!(normalize_pack_slug("  -- "), "--");
         assert_eq!(normalize_pack_slug("Ação & Cia"), "acao_cia");
@@ -1125,19 +1183,26 @@ mod tests {
         assert_eq!(pack["category"], "engineering");
         assert_eq!(pack["category_label"], "Engenharia & Arquitetura");
         assert_eq!(pack["tabs"], json!(["coding", "skills"]));
-        assert_eq!(pack["tab_labels"], json!({"coding":"IDE & Código","skills":"Habilidades"}));
+        assert_eq!(
+            pack["tab_labels"],
+            json!({"coding":"IDE & Código","skills":"Habilidades"})
+        );
         assert_eq!(pack["agents"][0]["role"], "meu_pacote_agente_um");
         assert_eq!(pack["agents"][1]["handle"], "@dois");
         assert_eq!(pack["skills"], json!(["a", "b"]));
         assert_eq!(pack["study_tracks"].as_array().unwrap().len(), 1);
-        assert_eq!(pack["study_tracks"][0]["document_name"], "meu_pacote-trilha.md");
+        assert_eq!(
+            pack["study_tracks"][0]["document_name"],
+            "meu_pacote-trilha.md"
+        );
         assert_eq!(pack["is_custom"], true);
         assert_eq!(pack["created_by"], "admin");
     }
 
     #[test]
     fn sanitize_recusa_nome_curto_e_id_oficial() {
-        let short = sanitize_custom_pack_input(&json!({"name": "ab"}), "admin", "pack_x").unwrap_err();
+        let short =
+            sanitize_custom_pack_input(&json!({"name": "ab"}), "admin", "pack_x").unwrap_err();
         assert_eq!(
             short.to_string(),
             "Informe um nome de pacote com pelo menos 3 caracteres."
@@ -1148,7 +1213,9 @@ mod tests {
             "pack_x",
         )
         .unwrap_err();
-        assert!(official.to_string().contains("pertence a um pacote oficial"));
+        assert!(official
+            .to_string()
+            .contains("pertence a um pacote oficial"));
     }
 
     #[test]
@@ -1188,11 +1255,17 @@ mod tests {
                 [now],
             )
             .unwrap();
-        assert!(repo.delete_custom_pack("admin", "pacote_teste", now).unwrap());
+        assert!(repo
+            .delete_custom_pack("admin", "pacote_teste", now)
+            .unwrap());
         assert!(repo.list_custom_packs().unwrap().is_empty());
         let remaining: i64 = repo
             .connection()
-            .query_row("SELECT COUNT(*) FROM installed_packs WHERE pack_id='pacote_teste'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM installed_packs WHERE pack_id='pacote_teste'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(remaining, 0);
         let audits: i64 = repo
@@ -1233,7 +1306,10 @@ mod tests {
         let payload = build_packs_response_payload(&repo, "ana", now).unwrap();
         assert!(payload["packs"].as_array().unwrap().len() > catalog_packs().len());
         assert_eq!(payload["custom_packs"].as_array().unwrap().len(), 1);
-        assert_eq!(payload["installed_pack_ids"], json!(["creative_productivity"]));
+        assert_eq!(
+            payload["installed_pack_ids"],
+            json!(["creative_productivity"])
+        );
         assert!(payload["unlocked_tabs"]
             .as_array()
             .unwrap()
@@ -1267,6 +1343,9 @@ mod tests {
         let now = "2026-01-01T00:00:00.000Z";
         assert!(repo.load_agents_list().unwrap().is_none());
         repo.save_agents_list(&json!([{"role":"x"}]), now).unwrap();
-        assert_eq!(repo.load_agents_list().unwrap(), Some(json!([{"role":"x"}])));
+        assert_eq!(
+            repo.load_agents_list().unwrap(),
+            Some(json!([{"role":"x"}]))
+        );
     }
 }

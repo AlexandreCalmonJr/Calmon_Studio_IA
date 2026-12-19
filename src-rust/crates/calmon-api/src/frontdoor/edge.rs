@@ -163,7 +163,11 @@ pub(crate) async fn edge_layer(
             HeaderName::from_static("referrer-policy"),
             "strict-origin-when-cross-origin",
         );
-        set_if_absent(headers, HeaderName::from_static("x-frame-options"), "SAMEORIGIN");
+        set_if_absent(
+            headers,
+            HeaderName::from_static("x-frame-options"),
+            "SAMEORIGIN",
+        );
         set_if_absent(
             headers,
             HeaderName::from_static("permissions-policy"),

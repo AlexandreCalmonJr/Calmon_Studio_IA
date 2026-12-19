@@ -257,10 +257,7 @@ impl SessionLaneQueue {
     }
 
     /// `setPersistCallback`: recebe cada job finalizado (sucesso ou falha).
-    pub fn set_persist_callback(
-        &self,
-        callback: impl Fn(&SessionLaneJob) + Send + Sync + 'static,
-    ) {
+    pub fn set_persist_callback(&self, callback: impl Fn(&SessionLaneJob) + Send + Sync + 'static) {
         *lock(&self.inner.persist) = Some(Arc::new(callback));
     }
 
@@ -328,8 +325,7 @@ impl SessionLaneQueue {
             })
             .collect();
         entries.sort_by_key(|(seq, _)| *seq);
-        let lanes: Vec<LaneSnapshotEntry> =
-            entries.into_iter().map(|(_, entry)| entry).collect();
+        let lanes: Vec<LaneSnapshotEntry> = entries.into_iter().map(|(_, entry)| entry).collect();
         LaneSnapshot {
             active_lanes: lanes.len(),
             pending_jobs: lanes.iter().map(|lane| lane.depth).sum(),
@@ -357,12 +353,15 @@ impl SessionLaneQueue {
                 state.next_seq += 1;
                 Some(seq)
             };
-            let lane = state.lanes.entry(session_id.clone()).or_insert_with(|| Lane {
-                seq: seq.unwrap_or_default(),
-                depth: 0,
-                queue: VecDeque::new(),
-                worker: None,
-            });
+            let lane = state
+                .lanes
+                .entry(session_id.clone())
+                .or_insert_with(|| Lane {
+                    seq: seq.unwrap_or_default(),
+                    depth: 0,
+                    queue: VecDeque::new(),
+                    worker: None,
+                });
             if worker_id.is_some() {
                 lane.worker = worker_id;
             }
@@ -463,15 +462,10 @@ where
         let done = match executed {
             Ok(Ok((result, summary))) => {
                 let duration_ms = elapsed_ms(started);
-                let summary = summary
-                    .unwrap_or_else(|| format!("{} concluído em {} ms.", meta.job_type, duration_ms));
-                let job = finished_job(
-                    &meta,
-                    LaneJobStatus::Completed,
-                    duration_ms,
-                    summary,
-                    None,
-                );
+                let summary = summary.unwrap_or_else(|| {
+                    format!("{} concluído em {} ms.", meta.job_type, duration_ms)
+                });
+                let job = finished_job(&meta, LaneJobStatus::Completed, duration_ms, summary, None);
                 finish_job(&inner, &job);
                 Ok(LaneJobOutcome { job, result })
             }
@@ -867,9 +861,11 @@ mod tests {
 
         // Sem summarize, o resumo padrão é `<jobType> concluído em <n> ms.`.
         let default_summary = queue
-            .enqueue(LaneJobOptions::new("sess-persist", "job_padrao", || async {
-                Ok::<_, String>(())
-            }))
+            .enqueue(LaneJobOptions::new(
+                "sess-persist",
+                "job_padrao",
+                || async { Ok::<_, String>(()) },
+            ))
             .await
             .unwrap();
         assert!(default_summary
@@ -888,7 +884,11 @@ mod tests {
         assert!(job.duration_ms >= 1);
         assert!(job.error_message.is_none());
         assert!(job.created_at.ends_with('Z'));
-        assert!(job.finished_at.as_deref().unwrap_or_default().ends_with('Z'));
+        assert!(job
+            .finished_at
+            .as_deref()
+            .unwrap_or_default()
+            .ends_with('Z'));
         assert_eq!(recorded[1].status, LaneJobStatus::Completed);
     }
 }

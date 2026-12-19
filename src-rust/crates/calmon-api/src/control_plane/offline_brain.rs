@@ -97,8 +97,7 @@ pub const BACKUP_SHA_MISMATCH_REASON: &str =
 
 /// Classe `\s` do ECMAScript (o `\s` do Rust é `\p{White_Space}`: difere em
 /// U+FEFF e U+0085).
-const JS_WHITESPACE_CLASS: &str =
-    r"[\t\n\x0B\x0C\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
+const JS_WHITESPACE_CLASS: &str = r"[\t\n\x0B\x0C\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
 
 /// `\b` do ECMAScript: fronteira sobre `\w` ASCII.
 const JS_WORD_BOUNDARY: &str = r"(?-u:\b)";
@@ -185,11 +184,20 @@ pub fn evaluate_feature_shedding(ram_ratio: f64, cpu_percent: f64) -> FeatureShe
 
 /// Protótipos de intenção offline, na ordem do Node.
 pub const OFFLINE_INTENT_PROTOTYPES: &[(&str, &str)] = &[
-    ("clima", "como esta o clima previsao do tempo temperatura hoje"),
-    ("economia", "cotacao do dolar euro taxa selic inflacao ipca economia"),
+    (
+        "clima",
+        "como esta o clima previsao do tempo temperatura hoje",
+    ),
+    (
+        "economia",
+        "cotacao do dolar euro taxa selic inflacao ipca economia",
+    ),
     ("noticias", "quais as noticias manchetes de hoje jornal"),
     ("pomodoro", "iniciar timer pomodoro alarme foco minutos"),
-    ("sistema_ti", "saude do pc drivers windows update bloquear computador"),
+    (
+        "sistema_ti",
+        "saude do pc drivers windows update bloquear computador",
+    ),
 ];
 
 /// Intenção roteada (`{intent, similarity}` no Node, similaridade arredondada
@@ -398,10 +406,16 @@ impl std::fmt::Display for OfflineBrainError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Store(message) => {
-                write!(formatter, "Falha no armazenamento do cérebro offline: {message}")
+                write!(
+                    formatter,
+                    "Falha no armazenamento do cérebro offline: {message}"
+                )
             }
             Self::Serialization(message) => {
-                write!(formatter, "Falha ao serializar payload do cérebro offline: {message}")
+                write!(
+                    formatter,
+                    "Falha ao serializar payload do cérebro offline: {message}"
+                )
             }
             Self::InvalidBackup(message) => {
                 write!(formatter, "Snapshot de backup inválido: {message}")
@@ -544,11 +558,7 @@ impl<S: OfflineBrainStore> OfflineBrainEngine<S> {
     /// Cria a engine com o relógio do sistema e entropia do SO (equivalente ao
     /// `nowIso()`/`crypto.randomUUID()` do Node).
     pub fn with_system_services(store: S) -> Self {
-        Self::new(
-            store,
-            Box::new(SystemClock),
-            Box::new(OsIdSource),
-        )
+        Self::new(store, Box::new(SystemClock), Box::new(OsIdSource))
     }
 
     /// Acesso ao store subjacente.
@@ -672,7 +682,8 @@ impl<S: OfflineBrainStore> OfflineBrainEngine<S> {
         // `Math.min(500, Math.max(1, Number(limit) || 100))`.
         let safe_limit = clamp_limit(limit as f64, 500, DEFAULT_OFFLINE_QUEUE_LIMIT);
         let safe_offset = offset.max(0);
-        self.store.list_pending_sync(user_id, safe_limit, safe_offset)
+        self.store
+            .list_pending_sync(user_id, safe_limit, safe_offset)
     }
 
     /// `markSynced(userId, itemIds)`: total de linhas atualizadas.
@@ -842,15 +853,14 @@ impl<S: OfflineBrainStore> OfflineBrainEngine<S> {
                 Some(value) if js_truthy(value) => js_string(value),
                 _ => RESTORED_SEMANTIC_SOURCE_LABEL.to_owned(),
             };
-            self.store_semantic_cache(
-                user_id,
-                &question,
-                &answer,
-                Some(source_label.as_str()),
-            )?;
+            self.store_semantic_cache(user_id, &question, &answer, Some(source_label.as_str()))?;
             restored_count += 1;
         }
-        self.append_privacy_audit(user_id, "backup_restored", &format!("itens={restored_count}"))?;
+        self.append_privacy_audit(
+            user_id,
+            "backup_restored",
+            &format!("itens={restored_count}"),
+        )?;
         Ok(RestoreBackupResult {
             ok: true,
             restored_count,
@@ -1080,10 +1090,7 @@ impl OfflineBrainStore for InMemoryOfflineBrainStore {
         Ok(())
     }
 
-    fn insert_privacy_audit(
-        &mut self,
-        entry: &PrivacyAuditEntry,
-    ) -> Result<(), OfflineBrainError> {
+    fn insert_privacy_audit(&mut self, entry: &PrivacyAuditEntry) -> Result<(), OfflineBrainError> {
         self.audit.push(entry.clone());
         Ok(())
     }
@@ -1166,29 +1173,14 @@ mod tests {
                 "cpf sem pontuacao 12345678909",
                 "cpf sem pontuacao [CPF_OCULTO]",
             ),
-            (
-                "email joao.silva@exemplo.com.br",
-                "email [EMAIL_OCULTO]",
-            ),
+            ("email joao.silva@exemplo.com.br", "email [EMAIL_OCULTO]"),
             // O `\b` antes de `(` não casa: o parêntese sobra, como no Node.
             ("fone (11) 98765-4321", "fone ([TELEFONE_OCULTO]"),
             ("fone +55 11 98765-4321", "fone +[TELEFONE_OCULTO]"),
-            (
-                "chave sk-abcdefghijklmno123",
-                "chave [TOKEN_OCULTO]",
-            ),
-            (
-                "token ghp_abcdefghijklmnop",
-                "token [TOKEN_OCULTO]",
-            ),
-            (
-                "google AIzaSyA1234567890abcdefg",
-                "google [TOKEN_OCULTO]",
-            ),
-            (
-                "header Bearer abcdefghijklmnop",
-                "header [TOKEN_OCULTO]",
-            ),
+            ("chave sk-abcdefghijklmno123", "chave [TOKEN_OCULTO]"),
+            ("token ghp_abcdefghijklmnop", "token [TOKEN_OCULTO]"),
+            ("google AIzaSyA1234567890abcdefg", "google [TOKEN_OCULTO]"),
+            ("header Bearer abcdefghijklmnop", "header [TOKEN_OCULTO]"),
             ("sem pii aqui", "sem pii aqui"),
             ("", ""),
         ];
@@ -1236,7 +1228,8 @@ mod tests {
             ("", None),
         ];
         for (query, expected) in cases {
-            let result = route_offline_intent_by_similarity(query, DEFAULT_OFFLINE_INTENT_THRESHOLD);
+            let result =
+                route_offline_intent_by_similarity(query, DEFAULT_OFFLINE_INTENT_THRESHOLD);
             match expected {
                 Some((intent, similarity)) => {
                     let matched = result.unwrap_or_else(|| panic!("sem rota para {query:?}"));
@@ -1261,12 +1254,8 @@ mod tests {
             Some(0.4082)
         );
         // Acima do limiar padrão, abaixo de 0.9.
-        assert!(
-            route_offline_intent_by_similarity("como esta o clima hoje", 0.25).is_some()
-        );
-        assert!(
-            route_offline_intent_by_similarity("como esta o clima hoje", 0.9).is_none()
-        );
+        assert!(route_offline_intent_by_similarity("como esta o clima hoje", 0.25).is_some());
+        assert!(route_offline_intent_by_similarity("como esta o clima hoje", 0.9).is_none());
     }
 
     #[test]
@@ -1281,7 +1270,10 @@ mod tests {
         );
         let ram = evaluate_feature_shedding(0.85, 0.0);
         assert!(ram.shed_background_indexing && ram.prefer_local_fast);
-        assert!(ram.reason_pt.unwrap().contains("indexação em segundo plano"));
+        assert!(ram
+            .reason_pt
+            .unwrap()
+            .contains("indexação em segundo plano"));
         let cpu = evaluate_feature_shedding(0.1, 90.0);
         assert!(cpu.shed_background_indexing && cpu.prefer_local_fast);
         assert!(!evaluate_feature_shedding(0.84, 89.9).shed_background_indexing);
@@ -1363,14 +1355,21 @@ mod tests {
     fn fila_offline_enfileira_lista_e_sincroniza() {
         let mut engine = test_engine();
         let item = engine
-            .enqueue_offline_action("ana", OfflineEntityType::Nota, &json!({"titulo":"rascunho","n":2}))
+            .enqueue_offline_action(
+                "ana",
+                OfflineEntityType::Nota,
+                &json!({"titulo":"rascunho","n":2}),
+            )
             .unwrap();
         assert!(item.id.starts_with("oq_"));
         assert_eq!(item.id.len(), "oq_".len() + 12);
         assert_eq!(item.entity_type, "nota");
         // JSON.stringify preserva a ordem das chaves.
         assert_eq!(item.payload_json, "{\"titulo\":\"rascunho\",\"n\":2}");
-        assert_eq!(item.payload_sha256, sha256_hex(item.payload_json.as_bytes()));
+        assert_eq!(
+            item.payload_sha256,
+            sha256_hex(item.payload_json.as_bytes())
+        );
         assert_eq!(item.status, "pending");
         assert_eq!(item.synced_at, None);
         assert_eq!(item.created_at, "2026-01-02T03:04:05.000Z");
@@ -1418,7 +1417,10 @@ mod tests {
         let audit = engine.list_privacy_audit("ana", 30).unwrap();
         assert_eq!(audit.len(), 1);
         assert_eq!(audit[0].event, "governance_updated");
-        assert_eq!(audit[0].detail, "autonomia=assisted, privacidade=air_gapped");
+        assert_eq!(
+            audit[0].detail,
+            "autonomia=assisted, privacidade=air_gapped"
+        );
         assert!(audit[0].id.starts_with("aud_"));
         // `user_id` existe na linha mas não sai no JSON da listagem.
         assert_eq!(audit[0].user_id, "ana");
@@ -1542,7 +1544,10 @@ mod tests {
         engine
             .save_durable_checkpoint("run-1", "ana", 3, &json!({"passo":"x"}))
             .unwrap();
-        let state = engine.get_durable_checkpoint("run-1", "ana").unwrap().unwrap();
+        let state = engine
+            .get_durable_checkpoint("run-1", "ana")
+            .unwrap()
+            .unwrap();
         assert_eq!(state.step_index, 3);
         assert_eq!(state.state, json!({"passo":"x"}));
         assert_eq!(state.updated_at, "2026-01-02T03:04:05.000Z");
@@ -1556,14 +1561,23 @@ mod tests {
             })
         );
         // Outro dono não lê o checkpoint.
-        assert!(engine.get_durable_checkpoint("run-1", "bia").unwrap().is_none());
+        assert!(engine
+            .get_durable_checkpoint("run-1", "bia")
+            .unwrap()
+            .is_none());
 
         // ON CONFLICT atualiza estado/passo mas NÃO troca o user_id.
         engine
             .save_durable_checkpoint("run-1", "bia", 9, &json!({"passo":"y"}))
             .unwrap();
-        assert!(engine.get_durable_checkpoint("run-1", "bia").unwrap().is_none());
-        let state = engine.get_durable_checkpoint("run-1", "ana").unwrap().unwrap();
+        assert!(engine
+            .get_durable_checkpoint("run-1", "bia")
+            .unwrap()
+            .is_none());
+        let state = engine
+            .get_durable_checkpoint("run-1", "ana")
+            .unwrap()
+            .unwrap();
         assert_eq!(state.step_index, 9);
         assert_eq!(state.state, json!({"passo":"y"}));
     }

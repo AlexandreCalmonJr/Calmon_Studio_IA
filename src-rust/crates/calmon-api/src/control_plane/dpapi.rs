@@ -234,9 +234,7 @@ mod imp {
     }
 
     fn last_error() -> u32 {
-        std::io::Error::last_os_error()
-            .raw_os_error()
-            .unwrap_or(0) as u32
+        std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32
     }
 
     pub fn protect(secret: &[u8]) -> Result<String, DpapiError> {
@@ -307,7 +305,9 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64_decode_strict, base64_encode, protect_secret, unprotect_secret, DpapiError};
+    use super::{
+        base64_decode_strict, base64_encode, protect_secret, unprotect_secret, DpapiError,
+    };
 
     #[test]
     fn base64_ida_e_volta() {

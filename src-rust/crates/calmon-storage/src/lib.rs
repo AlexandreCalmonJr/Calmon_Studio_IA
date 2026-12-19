@@ -13,6 +13,7 @@
 mod agents;
 mod assistant;
 mod brain;
+mod brand_kits;
 mod chat;
 mod durable_runs;
 mod error;
@@ -53,16 +54,22 @@ pub use agents::{
     agent_memory_key, infer_external_provider_from_model, is_gemini_model_id,
     is_valid_agent_role_slug, normalize_agent_role_slug, normalize_owner_user_id,
     normalize_persisted_agent_memory_entries, normalize_reference_path, split_agent_memory_key,
-    AgentReference, AgentsRepository, AGENT_MEMORIES_NAMESPACE, AGENT_MEMORY_KEY_SEPARATOR,
-    AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE, AGENT_HISTORY_LIMIT,
+    AgentReference, AgentsRepository, AGENT_HISTORY_LIMIT, AGENT_MEMORIES_NAMESPACE,
+    AGENT_MEMORY_KEY_SEPARATOR, AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE,
     LEGACY_OWNER_USER_ID, MAX_REFERENCES_PER_AGENT, MAX_REFERENCE_BYTES,
 };
-pub use brain::{validate_brain_profile_url, BrainError, BrainRepository};
 pub use assistant::{
-    clamp_limit, normalize_session_id, AssistantRepository, RestoreOutcome,
-    DEFAULT_MESSAGE_LIMIT, DEFAULT_NOTIFICATIONS_LIMIT, DEFAULT_OFFLINE_QUEUE_LIMIT,
-    DEFAULT_OUTBOX_LIMIT, DEFAULT_PRIVACY_AUDIT_LIMIT, DEFAULT_SESSIONS_LIMIT,
-    DEFAULT_SESSION_TITLE, MAX_LISTED_MEMORIES, MAX_SESSION_CONTENT_CHARS,
+    clamp_limit, normalize_session_id, AssistantRepository, RestoreOutcome, DEFAULT_MESSAGE_LIMIT,
+    DEFAULT_NOTIFICATIONS_LIMIT, DEFAULT_OFFLINE_QUEUE_LIMIT, DEFAULT_OUTBOX_LIMIT,
+    DEFAULT_PRIVACY_AUDIT_LIMIT, DEFAULT_SESSIONS_LIMIT, DEFAULT_SESSION_TITLE,
+    MAX_LISTED_MEMORIES, MAX_SESSION_CONTENT_CHARS,
+};
+pub use brain::{validate_brain_profile_url, BrainError, BrainRepository};
+pub use brand_kits::{
+    brand_color_slug, brand_kit_to_css, clean_brand_colors, clean_brand_components,
+    clean_brand_text, clean_brand_typography, is_valid_brand_hex, next_brand_version,
+    valid_brand_status, BrandKitError, BrandKitsRepository, BRAND_KITS_NAMESPACE, BRAND_STATUSES,
+    MAX_BRAND_COLORS, MAX_BRAND_COMPONENTS, MAX_BRAND_KITS, MAX_BRAND_TYPOGRAPHY,
 };
 pub use chat::{
     chat_session_list_response, js_index_of, js_slice_range, js_trim, map_tasks_list,
@@ -81,15 +88,24 @@ pub use integrations::{
     context_token_estimate, js_to_string, IntegrationsError, IntegrationsRepository,
     CONTEXT_SETS_NAMESPACE, INTEGRATION_CONNECTORS_NAMESPACE,
 };
-pub use path::{database_path_from_env, resolve_db_path};
-pub use query::{validate_read_query, Param};
-pub use recovery::{
-    fingerprint, inspect_integrity, verify_backup, BackupReport, DatabaseFingerprint,
-    IntegrityReport, TableFingerprint,
+pub use knowledge::{
+    can_user_read_memory, compute_text_embedding, cosine_similarity,
+    distill_conversation_to_memory, embedding_value, js_number, json_number, parse_namespace_array,
+    search_brain_memories, search_knowledge_documents, tokenize_semantic_text, DistillInput,
+    KnowledgeRepository, MemoryOwner, MemorySearchOptions, BRAIN_MEMORIES_NAMESPACE,
+    EMBEDDING_DIMS, KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES,
+    SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
-#[cfg(any(test, feature = "test-writable"))]
-pub use recovery::{
-    backup_verified, open_with_quarantine, open_writable, QuarantineOutcome,
+pub use maestro::{
+    build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
+    js_to_fixed, maestro_playbooks, match_semantic_cache, normalize_cache_text, semantic_cache_id,
+    CacheHit, CacheRow, MaestroRepository, TrigramVec, MAESTRO_PLAYBOOKS_JSON,
+    SEMANTIC_CACHE_STOPWORDS,
+};
+pub use models::{
+    external_provider, external_provider_name, normalize_provider_id, validate_provider_base_url,
+    ExternalProviderMeta, ModelsRepository, ProviderVaultKeyRow, EXTERNAL_PROVIDER_IDS,
+    LIST_PROVIDER_VAULT_KEYS_SQL,
 };
 pub use notebooks::{
     AddSourceInput, CreateDeliverableInput, CreateFolderInput, NotebookDeliverable, NotebookFolder,
@@ -102,40 +118,28 @@ pub use packs::{
     official_pack_ids, sanitize_custom_pack_input, summarize_installed_packs, PackError,
     PacksRepository, AGENTS_LIST_NAMESPACE, PACKS_CATALOG_JSON,
 };
-pub use knowledge::{
-    can_user_read_memory, compute_text_embedding, cosine_similarity, distill_conversation_to_memory,
-    embedding_value, js_number, json_number, parse_namespace_array, search_brain_memories,
-    search_knowledge_documents, tokenize_semantic_text, DistillInput, KnowledgeRepository,
-    MemoryOwner, MemorySearchOptions, BRAIN_MEMORIES_NAMESPACE, EMBEDDING_DIMS,
-    KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES, SECURITY_FLAGS_NAMESPACE,
-    UPSERT_KNOWLEDGE_DOC_SQL,
-};
-pub use maestro::{
-    build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
-    js_to_fixed, maestro_playbooks, match_semantic_cache, normalize_cache_text, semantic_cache_id,
-    CacheHit, CacheRow, MaestroRepository, TrigramVec, MAESTRO_PLAYBOOKS_JSON,
-    SEMANTIC_CACHE_STOPWORDS,
-};
-pub use models::{
-    external_provider, external_provider_name, normalize_provider_id,
-    validate_provider_base_url, ExternalProviderMeta, ModelsRepository, ProviderVaultKeyRow,
-    EXTERNAL_PROVIDER_IDS, LIST_PROVIDER_VAULT_KEYS_SQL,
-};
-pub use skills::{
-    AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
-    SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
+pub use path::{database_path_from_env, resolve_db_path};
+pub use query::{validate_read_query, Param};
+#[cfg(any(test, feature = "test-writable"))]
+pub use recovery::{backup_verified, open_with_quarantine, open_writable, QuarantineOutcome};
+pub use recovery::{
+    fingerprint, inspect_integrity, verify_backup, BackupReport, DatabaseFingerprint,
+    IntegrityReport, TableFingerprint,
 };
 pub use security::{
     SecurityRepository, PERMISSIONS_MATRIX_NAMESPACE, PERMISSION_ACTIONS, PERMISSION_MODES,
     SENTINEL_INCIDENTS_NAMESPACE,
 };
-pub use studios::{
-    CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
+pub use skills::{
+    AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
+    SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
 };
 pub use studio_extensions::{
-    evaluate_user_quota_status, extract_prompt_variables, postgres_readiness,
-    sanitize_quota_patch, StudioExtensionsRepository, PGVECTOR_MIGRATION_SQL,
-    PGVECTOR_SCHEMA_VERSION,
+    evaluate_user_quota_status, extract_prompt_variables, postgres_readiness, sanitize_quota_patch,
+    StudioExtensionsRepository, PGVECTOR_MIGRATION_SQL, PGVECTOR_SCHEMA_VERSION,
+};
+pub use studios::{
+    CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
 };
 pub use sync::{SyncChatSession, SyncRepository};
 pub use vault::{
@@ -153,14 +157,13 @@ pub use vault_crypto::{
 };
 pub use voice::{
     build_push_config_payload, mask_secret, merge_push_config, validate_safe_external_url,
-    VoiceConfigError, VoiceRepository, MAX_RECENT_PUSH_NOTIFICATIONS,
-    PUSH_BRIDGE_CONFIG_NAMESPACE, PUSH_CHANNEL_KEYS,
+    VoiceConfigError, VoiceRepository, MAX_RECENT_PUSH_NOTIFICATIONS, PUSH_BRIDGE_CONFIG_NAMESPACE,
+    PUSH_CHANNEL_KEYS,
 };
 pub use workflows::{
     detect_deliverable_kind, js_len, js_slice, js_string, js_truthy, normalize_js_numbers,
     normalize_token, parse_workflow_prompt_to_graph, validate_cron_schedule, WorkflowError,
-    WorkflowsRepository, MAX_PERSISTED_RUNS, SAVED_WORKFLOWS_NAMESPACE,
-    WORKFLOW_RUNS_NAMESPACE,
+    WorkflowsRepository, MAX_PERSISTED_RUNS, SAVED_WORKFLOWS_NAMESPACE, WORKFLOW_RUNS_NAMESPACE,
 };
 pub use workspace::{
     is_hard_blocked_workspace_path, is_protected_secret_path, resolve_safe_project_path,

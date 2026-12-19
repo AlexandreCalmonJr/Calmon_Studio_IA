@@ -125,7 +125,10 @@ impl FrontdoorConfig {
             );
             return None;
         };
-        let debug_headers = std::env::var("CALMON_FRONTDOOR_DEBUG_HEADERS").ok().as_deref() == Some("1");
+        let debug_headers = std::env::var("CALMON_FRONTDOOR_DEBUG_HEADERS")
+            .ok()
+            .as_deref()
+            == Some("1");
         tracing::info!(
             upstream = %upstream.authority(),
             debug_headers,
@@ -241,7 +244,9 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CREATED);
         assert_eq!(response.headers()["x-calmon-frontdoor"], "express");
         assert!(
-            !response.headers().contains_key("x-calmon-frontdoor-upstream"),
+            !response
+                .headers()
+                .contains_key("x-calmon-frontdoor-upstream"),
             "marcador interno vazou para o cliente"
         );
         assert_eq!(response.headers().get_all("set-cookie").iter().count(), 1);
@@ -250,10 +255,18 @@ mod tests {
 
         // O Express recebeu a requisição com path+query, headers e corpo.
         let raw = String::from_utf8_lossy(&captured.lock().unwrap()).to_string();
-        assert!(raw.starts_with("POST /api/v1/nao-migrada?x=1&y=2 HTTP/1.1\r\n"), "{raw}");
+        assert!(
+            raw.starts_with("POST /api/v1/nao-migrada?x=1&y=2 HTTP/1.1\r\n"),
+            "{raw}"
+        );
         assert!(raw.to_ascii_lowercase().contains("x-custom: valor"));
-        assert!(raw.to_ascii_lowercase().contains("cookie: calmon_session=abc"));
-        assert!(raw.contains("hello"), "corpo não chegou ao upstream: {raw:?}");
+        assert!(raw
+            .to_ascii_lowercase()
+            .contains("cookie: calmon_session=abc"));
+        assert!(
+            raw.contains("hello"),
+            "corpo não chegou ao upstream: {raw:?}"
+        );
     }
 
     #[tokio::test]
@@ -274,9 +287,11 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["x-calmon-frontdoor"], "axum");
         // Nenhuma conexão ao upstream: o listener não foi aceito.
-        assert!(tokio::time::timeout(Duration::from_millis(50), listener.accept())
-            .await
-            .is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -302,7 +317,9 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["x-calmon-frontdoor"], "express");
-        assert!(!response.headers().contains_key("x-calmon-frontdoor-upstream"));
+        assert!(!response
+            .headers()
+            .contains_key("x-calmon-frontdoor-upstream"));
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], b"{\"fallback\":true}");
         let raw = String::from_utf8_lossy(&captured.lock().unwrap()).to_string();
@@ -313,7 +330,8 @@ mod tests {
     async fn local_401_is_never_masked_by_the_fallback() {
         // Sem credencial o Axum responde 401 antes de qualquer dependência:
         // o fallback não pode transformar isso num 200 do Express.
-        let (port, captured) = fake_upstream(|| b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n".to_vec()).await;
+        let (port, captured) =
+            fake_upstream(|| b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n".to_vec()).await;
         let app = crate::build_app(frontdoor_state(port));
         let response = app
             .oneshot(
@@ -347,7 +365,10 @@ mod tests {
             socket.write_all(b"9\r\ndata: 1\n\n\r\n").await.unwrap();
             socket.flush().await.unwrap();
             let _ = release_rx.await;
-            socket.write_all(b"9\r\ndata: 2\n\n\r\n0\r\n\r\n").await.unwrap();
+            socket
+                .write_all(b"9\r\ndata: 2\n\n\r\n0\r\n\r\n")
+                .await
+                .unwrap();
             socket.flush().await.unwrap();
         });
         let app = crate::build_app(frontdoor_state(port));

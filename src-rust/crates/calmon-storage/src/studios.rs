@@ -107,7 +107,10 @@ impl StudiosRepository {
         while let Some(row) = rows.next()? {
             let mut message = Map::new();
             message.insert("id".to_owned(), Value::from(row.get::<_, i64>(0)?));
-            message.insert("session_id".to_owned(), Value::from(row.get::<_, String>(1)?));
+            message.insert(
+                "session_id".to_owned(),
+                Value::from(row.get::<_, String>(1)?),
+            );
             message.insert(
                 "project_id".to_owned(),
                 opt_text(row.get::<_, Option<String>>(2)?),
@@ -125,8 +128,14 @@ impl StudiosRepository {
                 "tool_call_id".to_owned(),
                 opt_text(row.get::<_, Option<String>>(6)?),
             );
-            message.insert("tool_name".to_owned(), opt_text(row.get::<_, Option<String>>(7)?));
-            message.insert("created_at".to_owned(), Value::from(row.get::<_, String>(8)?));
+            message.insert(
+                "tool_name".to_owned(),
+                opt_text(row.get::<_, Option<String>>(7)?),
+            );
+            message.insert(
+                "created_at".to_owned(),
+                Value::from(row.get::<_, String>(8)?),
+            );
             out.push(Value::Object(message));
         }
         Ok(out)
@@ -141,15 +150,22 @@ impl StudiosRepository {
             let transport: String = row.get("transport")?;
             let status: String = row.get("status")?;
             let tools_json: String = row.get("tools_json")?;
-            let tools = serde_json::from_str::<Value>(&tools_json).unwrap_or_else(|_| Value::Array(Vec::new()));
+            let tools = serde_json::from_str::<Value>(&tools_json)
+                .unwrap_or_else(|_| Value::Array(Vec::new()));
             let mut server = Map::new();
             server.insert("id".to_owned(), Value::from(row.get::<_, String>("id")?));
-            server.insert("name".to_owned(), Value::from(row.get::<_, String>("name")?));
+            server.insert(
+                "name".to_owned(),
+                Value::from(row.get::<_, String>("name")?),
+            );
             server.insert(
                 "transport".to_owned(),
                 Value::from(if transport == "http" { "http" } else { "stdio" }),
             );
-            server.insert("endpoint".to_owned(), Value::from(row.get::<_, String>("endpoint")?));
+            server.insert(
+                "endpoint".to_owned(),
+                Value::from(row.get::<_, String>("endpoint")?),
+            );
             server.insert(
                 "description".to_owned(),
                 Value::from(row.get::<_, String>("description")?),
@@ -175,8 +191,14 @@ impl StudiosRepository {
                 "last_checked_at".to_owned(),
                 opt_text(row.get::<_, Option<String>>("last_checked_at")?),
             );
-            server.insert("created_at".to_owned(), Value::from(row.get::<_, String>("created_at")?));
-            server.insert("updated_at".to_owned(), Value::from(row.get::<_, String>("updated_at")?));
+            server.insert(
+                "created_at".to_owned(),
+                Value::from(row.get::<_, String>("created_at")?),
+            );
+            server.insert(
+                "updated_at".to_owned(),
+                Value::from(row.get::<_, String>("updated_at")?),
+            );
             out.push(Value::Object(server));
         }
         Ok(out)
@@ -223,11 +245,17 @@ impl StudiosRepository {
             .prepare_cached(INSERT_CODING_MESSAGE_SQL)?
             .execute(params![
                 js_slice(&input.session_id, 128),
-                input.project_id.as_deref().map(|value| js_slice(value, 128)),
+                input
+                    .project_id
+                    .as_deref()
+                    .map(|value| js_slice(value, 128)),
                 js_slice(&input.role, 32),
                 js_slice(&input.content, 32_000),
                 tool_calls_json,
-                input.tool_call_id.as_deref().map(|value| js_slice(value, 128)),
+                input
+                    .tool_call_id
+                    .as_deref()
+                    .map(|value| js_slice(value, 128)),
                 input.tool_name.as_deref().map(|value| js_slice(value, 128)),
                 now
             ])?;
@@ -241,17 +269,20 @@ impl StudiosRepository {
             "id".to_owned(),
             Value::from(if id != 0 { id } else { now_millis() as i64 }),
         );
-        message.insert("session_id".to_owned(), Value::from(input.session_id.clone()));
         message.insert(
-            "project_id".to_owned(),
-            opt_owned(input.project_id.clone()),
+            "session_id".to_owned(),
+            Value::from(input.session_id.clone()),
         );
+        message.insert("project_id".to_owned(), opt_owned(input.project_id.clone()));
         message.insert("role".to_owned(), Value::from(input.role.clone()));
         message.insert("content".to_owned(), Value::from(input.content.clone()));
         if let Some(tool_calls) = &input.tool_calls {
             message.insert("tool_calls".to_owned(), tool_calls.clone());
         }
-        message.insert("tool_call_id".to_owned(), opt_owned(input.tool_call_id.clone()));
+        message.insert(
+            "tool_call_id".to_owned(),
+            opt_owned(input.tool_call_id.clone()),
+        );
         message.insert("tool_name".to_owned(), opt_owned(input.tool_name.clone()));
         message.insert("created_at".to_owned(), Value::from(now.to_owned()));
         Ok(Value::Object(message))
@@ -278,7 +309,9 @@ impl StudiosRepository {
             format!("/{raw_path}")
         };
         let id = format!("mock_{}", self.random_hex(4)?);
-        let name = string_or(body.get("name"), "Endpoint Simulado").trim().to_owned();
+        let name = string_or(body.get("name"), "Endpoint Simulado")
+            .trim()
+            .to_owned();
         let method = string_or(body.get("method"), "GET").to_uppercase();
         let status_code = clamp_number(body.get("status_code"), 100.0, 599.0, 200.0);
         let latency_ms = clamp_number(body.get("latency_ms"), 0.0, 5_000.0, 0.0);
@@ -367,11 +400,11 @@ impl StudiosRepository {
 
     /// Hex aleatório do próprio SQLite (`randomblob`), como `randomBytes(n)`.
     fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT lower(hex(randomblob(?1)))",
-            [bytes],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
+                row.get(0)
+            })?)
     }
 }
 
@@ -566,19 +599,36 @@ CREATE TABLE app_state_snapshots (
         assert_eq!(first["method"], "GET");
         assert_eq!(first["status_code"], 599);
         assert_eq!(first["latency_ms"], 0);
-        assert_eq!(first["response_body"], serde_json::json!({ "status": "ok" }));
+        assert_eq!(
+            first["response_body"],
+            serde_json::json!({ "status": "ok" })
+        );
         assert_eq!(first["enabled"], true);
         assert!(first["id"].as_str().unwrap().starts_with("mock_"));
 
         let second = repo
-            .create_mock_endpoint(&serde_json::json!({ "path": "/api/x", "method": "GET", "enabled": false }), NOW)
+            .create_mock_endpoint(
+                &serde_json::json!({ "path": "/api/x", "method": "GET", "enabled": false }),
+                NOW,
+            )
             .unwrap();
-        let saved = repo.load_snapshot(MOCK_ENDPOINTS_NAMESPACE).unwrap().unwrap();
-        assert_eq!(saved.as_array().unwrap().len(), 1, "mesmo método+caminho substitui");
+        let saved = repo
+            .load_snapshot(MOCK_ENDPOINTS_NAMESPACE)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            saved.as_array().unwrap().len(),
+            1,
+            "mesmo método+caminho substitui"
+        );
         assert_eq!(saved[0]["id"], second["id"]);
 
-        repo.delete_mock_endpoint(second["id"].as_str().unwrap(), NOW).unwrap();
-        let saved = repo.load_snapshot(MOCK_ENDPOINTS_NAMESPACE).unwrap().unwrap();
+        repo.delete_mock_endpoint(second["id"].as_str().unwrap(), NOW)
+            .unwrap();
+        let saved = repo
+            .load_snapshot(MOCK_ENDPOINTS_NAMESPACE)
+            .unwrap()
+            .unwrap();
         assert!(saved.as_array().unwrap().is_empty());
     }
 
@@ -596,10 +646,14 @@ CREATE TABLE app_state_snapshots (
             { "id": "ap1", "status": "pending" },
             { "id": 7, "status": "pending" }
         ]);
-        repo.save_snapshot(APPROVALS_NAMESPACE, &approvals, NOW).unwrap();
+        repo.save_snapshot(APPROVALS_NAMESPACE, &approvals, NOW)
+            .unwrap();
 
         assert!(repo.decide_approval("ap1", "approved", NOW).unwrap());
-        assert!(!repo.decide_approval("7", "approved", NOW).unwrap(), "id numérico não casa com string");
+        assert!(
+            !repo.decide_approval("7", "approved", NOW).unwrap(),
+            "id numérico não casa com string"
+        );
         let saved = repo.load_snapshot(APPROVALS_NAMESPACE).unwrap().unwrap();
         assert_eq!(saved[0]["status"], "approved");
         assert_eq!(saved[1]["status"], "pending");
@@ -628,10 +682,28 @@ CREATE TABLE app_state_snapshots (
         assert_eq!(servers[0]["is_approved"], true);
         assert_eq!(servers[0]["tools"], serde_json::json!([{ "name": "t" }]));
         assert_eq!(servers[0]["last_checked_at"], Value::Null);
-        let keys: Vec<&str> = servers[0].as_object().unwrap().keys().map(String::as_str).collect();
+        let keys: Vec<&str> = servers[0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         assert_eq!(
             keys,
-            vec!["id", "name", "transport", "endpoint", "description", "is_approved", "is_builtin", "status", "tools", "last_checked_at", "created_at", "updated_at"]
+            vec![
+                "id",
+                "name",
+                "transport",
+                "endpoint",
+                "description",
+                "is_approved",
+                "is_builtin",
+                "status",
+                "tools",
+                "last_checked_at",
+                "created_at",
+                "updated_at"
+            ]
         );
     }
 }

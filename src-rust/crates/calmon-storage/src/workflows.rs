@@ -136,11 +136,11 @@ impl WorkflowsRepository {
 
     /// Timestamp ISO-8601 com milissegundos (mesmo formato de `nowIso()`).
     pub fn now_iso(&self) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Id opaco `<prefixo>_<hex>`; `wf_` + 10 hex é o formato do Node
@@ -197,7 +197,9 @@ impl WorkflowsRepository {
         id: Option<&str>,
     ) -> Result<Value, WorkflowError> {
         let body = normalize_body(body);
-        let title = body_string_or(&body, "title", "Novo Fluxo").trim().to_owned();
+        let title = body_string_or(&body, "title", "Novo Fluxo")
+            .trim()
+            .to_owned();
         let cron = body_string_or(&body, "schedule_cron", "0 8 * * *")
             .trim()
             .to_owned();
@@ -216,7 +218,11 @@ impl WorkflowsRepository {
             ("schedule_cron", Value::String(cron.clone())),
             (
                 "schedule_label",
-                Value::String(body_string_or(&body, "schedule_label", &format!("Cron {cron}"))),
+                Value::String(body_string_or(
+                    &body,
+                    "schedule_label",
+                    &format!("Cron {cron}"),
+                )),
             ),
             ("schedule_enabled", Value::Bool(js_truthy(schedule_enabled))),
             ("nodes", array_or_empty(&body, "nodes")),
@@ -259,9 +265,9 @@ impl WorkflowsRepository {
         let mut workflows = self.load_workflows()?;
         let runs = self.load_runs()?;
 
-        let Some(index) = workflows.iter().position(|workflow| {
-            matches!(workflow.get("id"), Some(Value::String(value)) if value == id)
-        }) else {
+        let Some(index) = workflows.iter().position(
+            |workflow| matches!(workflow.get("id"), Some(Value::String(value)) if value == id),
+        ) else {
             return Err(WorkflowError::NotFound("Fluxo não encontrado.".to_owned()));
         };
 
@@ -277,7 +283,10 @@ impl WorkflowsRepository {
                     "Expressão Cron inválida (ex.: 0 8 * * *).".to_owned(),
                 ));
             }
-            object.insert("schedule_cron".to_owned(), Value::String(cron.trim().to_owned()));
+            object.insert(
+                "schedule_cron".to_owned(),
+                Value::String(cron.trim().to_owned()),
+            );
         }
         if let Some(Value::String(title)) = body.get("title") {
             let trimmed = title.trim();
@@ -311,9 +320,9 @@ impl WorkflowsRepository {
         let tx = ImmediateTx::begin(&self.conn)?;
         let mut workflows = self.load_workflows()?;
         let runs = self.load_runs()?;
-        workflows.retain(|workflow| {
-            !matches!(workflow.get("id"), Some(Value::String(value)) if value == id)
-        });
+        workflows.retain(
+            |workflow| !matches!(workflow.get("id"), Some(Value::String(value)) if value == id),
+        );
         self.persist_state(&workflows, &runs, now)?;
         tx.commit()?;
         Ok(())
@@ -358,7 +367,12 @@ impl WorkflowsRepository {
 
     /// `persistWorkflows` (parte do domínio): snapshot completo, execuções em
     /// 60 e espelho `workflows` upsert-only de todos os fluxos.
-    fn persist_state(&self, workflows: &[Value], runs: &[Value], now: &str) -> Result<(), StorageError> {
+    fn persist_state(
+        &self,
+        workflows: &[Value],
+        runs: &[Value],
+        now: &str,
+    ) -> Result<(), StorageError> {
         self.save_namespace(
             SAVED_WORKFLOWS_NAMESPACE,
             &Value::Array(workflows.to_vec()),
@@ -372,7 +386,12 @@ impl WorkflowsRepository {
         Ok(())
     }
 
-    fn save_namespace(&self, namespace: &str, payload: &Value, now: &str) -> Result<(), StorageError> {
+    fn save_namespace(
+        &self,
+        namespace: &str,
+        payload: &Value,
+        now: &str,
+    ) -> Result<(), StorageError> {
         let raw = serde_json::to_string(payload)?;
         self.conn
             .prepare_cached(SAVE_STATE_SQL)?
@@ -613,8 +632,8 @@ fn contains_word(text: &str, needle: &str) -> bool {
     let mut start = 0;
     while let Some(position) = text[start..].find(needle) {
         let absolute = start + position;
-        let before_ok = absolute == 0
-            || !is_word_char(text[..absolute].chars().next_back().unwrap_or(' '));
+        let before_ok =
+            absolute == 0 || !is_word_char(text[..absolute].chars().next_back().unwrap_or(' '));
         let after_index = absolute + needle.len();
         let after_ok = after_index == text.len()
             || !is_word_char(text[after_index..].chars().next().unwrap_or(' '));
@@ -636,12 +655,28 @@ fn contains_word_any(text: &str, alternatives: &[&str]) -> bool {
 /// `detectDeliverableKind` (multiOrchestrator.ts:65-77).
 pub fn detect_deliverable_kind(prompt: &str) -> Option<&'static str> {
     let norm = normalize_token(prompt);
-    if contains_word_any(&norm, &["pptx", "powerpoint", "apresentacao", "slide", "slides", "deck"]) {
+    if contains_word_any(
+        &norm,
+        &[
+            "pptx",
+            "powerpoint",
+            "apresentacao",
+            "slide",
+            "slides",
+            "deck",
+        ],
+    ) {
         return Some("pptx");
     }
     if contains_word_any(
         &norm,
-        &["pdf", "relatorio", "documento", "apostila", "resumo executivo"],
+        &[
+            "pdf",
+            "relatorio",
+            "documento",
+            "apostila",
+            "resumo executivo",
+        ],
     ) {
         return Some("pdf");
     }
@@ -705,7 +740,11 @@ fn find_hour_match(norm: &str) -> Option<(u32, Option<u32>)> {
                 return Some((hour, minute));
             }
         }
-        index += norm[index..].chars().next().map(char::len_utf8).unwrap_or(1);
+        index += norm[index..]
+            .chars()
+            .next()
+            .map(char::len_utf8)
+            .unwrap_or(1);
     }
     None
 }
@@ -760,28 +799,54 @@ pub fn parse_workflow_prompt_to_graph(prompt: &str) -> Value {
             "Prepara aula prática com tradução e pronúncia",
         ));
     }
-    if contains_word_any(&norm, &["seguranca", "kira", "pdf", "golpe", "auditoria", "phishing"]) {
+    if contains_word_any(
+        &norm,
+        &["seguranca", "kira", "pdf", "golpe", "auditoria", "phishing"],
+    ) {
         specialists.push((
             "sentinel_security",
             "Kira · Segurança & Auditoria",
             "Verifica riscos, links suspeitos e integridade",
         ));
     }
-    if contains_word_any(&norm, &["pesquisa", "web", "noticias", "atlas", "mercado", "tendencia"]) {
+    if contains_word_any(
+        &norm,
+        &[
+            "pesquisa",
+            "web",
+            "noticias",
+            "atlas",
+            "mercado",
+            "tendencia",
+        ],
+    ) {
         specialists.push((
             "research_analyst",
             "Atlas · Deep Research",
             "Pesquisa web atualizada com fontes verificadas",
         ));
     }
-    if contains_word_any(&norm, &["slide", "slides", "powerpoint", "pptx", "dante", "apresentacao"]) {
+    if contains_word_any(
+        &norm,
+        &[
+            "slide",
+            "slides",
+            "powerpoint",
+            "pptx",
+            "dante",
+            "apresentacao",
+        ],
+    ) {
         specialists.push((
             "presentation_creator",
             "Dante · Slides & Apresentações",
             "Monta roteiro e gera deck .pptx editável",
         ));
     }
-    if contains_word_any(&norm, &["financas", "orcamento", "gastos", "negocios", "roi"]) {
+    if contains_word_any(
+        &norm,
+        &["financas", "orcamento", "gastos", "negocios", "roi"],
+    ) {
         specialists.push((
             "finance_advisor",
             "Sofia · Finanças & Negócios",
@@ -860,10 +925,7 @@ pub fn parse_workflow_prompt_to_graph(prompt: &str) -> Value {
             ),
         ]));
         connections.push(json_object(vec![
-            (
-                "id",
-                Value::String(format!("conn-{previous_id}-{id}")),
-            ),
+            ("id", Value::String(format!("conn-{previous_id}-{id}"))),
             ("fromNodeId", Value::String(previous_id.clone())),
             ("toNodeId", Value::String(id.clone())),
         ]));
@@ -991,7 +1053,8 @@ CREATE TABLE workflow_runs (
     fn seed(repo: &WorkflowsRepository, workflows: Value, runs: Value) {
         repo.save_namespace(SAVED_WORKFLOWS_NAMESPACE, &workflows, NOW)
             .unwrap();
-        repo.save_namespace(WORKFLOW_RUNS_NAMESPACE, &runs, NOW).unwrap();
+        repo.save_namespace(WORKFLOW_RUNS_NAMESPACE, &runs, NOW)
+            .unwrap();
         for workflow in workflows.as_array().unwrap() {
             repo.upsert_workflow_mirror(workflow, NOW).unwrap();
         }
@@ -1050,7 +1113,10 @@ CREATE TABLE workflow_runs (
         assert_eq!(graph["schedule_cron"], "30 7 * * *");
         assert_eq!(graph["schedule_label"], "Diariamente às 07:30");
         assert_eq!(graph["nodes"][1]["agentRole"], "calmon_master");
-        assert_eq!(graph["nodes"][1]["config"]["prompt"], "Todo dia às 7:30 quero um resumo matinal com minhas prioridades");
+        assert_eq!(
+            graph["nodes"][1]["config"]["prompt"],
+            "Todo dia às 7:30 quero um resumo matinal com minhas prioridades"
+        );
     }
 
     #[test]
@@ -1089,9 +1155,11 @@ CREATE TABLE workflow_runs (
         assert_eq!(saved[0], created);
         let mirrored: String = repo
             .connection()
-            .query_row("SELECT title FROM workflows WHERE id = 'wf_aaaaaaaaaa'", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT title FROM workflows WHERE id = 'wf_aaaaaaaaaa'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(mirrored, "Novo Fluxo");
     }
@@ -1113,7 +1181,8 @@ CREATE TABLE workflow_runs (
     #[tokio::test]
     async fn update_toca_campos_do_tipo_certo_e_preserva_titulo_vazio() {
         let (_dir, _db, repo) = test_db().await;
-        repo.create_workflow(&Value::Null, NOW, Some("wf_1")).unwrap();
+        repo.create_workflow(&Value::Null, NOW, Some("wf_1"))
+            .unwrap();
 
         let updated = repo
             .update_workflow(
@@ -1140,7 +1209,8 @@ CREATE TABLE workflow_runs (
     #[tokio::test]
     async fn update_recusa_cron_invalido_e_fluxo_inexistente() {
         let (_dir, _db, repo) = test_db().await;
-        repo.create_workflow(&Value::Null, NOW, Some("wf_1")).unwrap();
+        repo.create_workflow(&Value::Null, NOW, Some("wf_1"))
+            .unwrap();
 
         let error = repo
             .update_workflow(
@@ -1162,8 +1232,10 @@ CREATE TABLE workflow_runs (
     #[tokio::test]
     async fn delete_remove_e_e_idempotente_persistindo_o_snapshot() {
         let (_dir, _db, repo) = test_db().await;
-        repo.create_workflow(&Value::Null, NOW, Some("wf_1")).unwrap();
-        repo.create_workflow(&Value::Null, NOW, Some("wf_2")).unwrap();
+        repo.create_workflow(&Value::Null, NOW, Some("wf_1"))
+            .unwrap();
+        repo.create_workflow(&Value::Null, NOW, Some("wf_2"))
+            .unwrap();
 
         repo.delete_workflow("wf_1", T1).unwrap();
         let remaining = repo.load_workflows().unwrap();
@@ -1193,7 +1265,8 @@ CREATE TABLE workflow_runs (
                 .collect(),
         );
         seed(&repo, Value::Array(Vec::new()), runs);
-        repo.create_workflow(&Value::Null, NOW, Some("wf_1")).unwrap();
+        repo.create_workflow(&Value::Null, NOW, Some("wf_1"))
+            .unwrap();
         let saved = repo.load_runs().unwrap();
         assert_eq!(saved.len(), 60);
         assert_eq!(saved[0]["id"], "run_0");

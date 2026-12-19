@@ -154,7 +154,8 @@ pub const DEFAULT_MAX_TOKENS_PER_REQUEST: f64 = 32_000.0;
 // SQL das rotas migradas (mesmas consultas do repositório Node).
 // ---------------------------------------------------------------------------
 
-pub const LIST_FOLDERS_SQL: &str = "SELECT id, owner_user_id, name, color, position, created_at, updated_at \
+pub const LIST_FOLDERS_SQL: &str =
+    "SELECT id, owner_user_id, name, color, position, created_at, updated_at \
      FROM chat_folders WHERE owner_user_id = ? ORDER BY position ASC, created_at ASC";
 pub const LIST_PROJECTS_SQL: &str = "SELECT p.*, \
        (SELECT COUNT(*) FROM studio_project_documents d WHERE d.project_id = p.id) AS document_count \
@@ -170,7 +171,8 @@ pub const LIST_PROMPTS_SQL: &str = "SELECT * FROM prompt_templates WHERE owner_u
      ORDER BY usage_count DESC, updated_at DESC";
 pub const LIST_PROMPT_VERSIONS_OWNED_SQL: &str =
     "SELECT id FROM prompt_templates WHERE id = ? AND owner_user_id = ?";
-pub const LIST_PROMPT_VERSIONS_SQL: &str = "SELECT id, prompt_id, version_number, content, variables_json, change_note, created_at \
+pub const LIST_PROMPT_VERSIONS_SQL: &str =
+    "SELECT id, prompt_id, version_number, content, variables_json, change_note, created_at \
      FROM prompt_versions WHERE prompt_id = ? ORDER BY version_number DESC";
 pub const LIST_ARTIFACT_VERSIONS_SQL: &str = "SELECT id, artifact_id, owner_user_id, session_id, version_number, title, kind, language, content, edit_note, created_at \
      FROM artifact_versions WHERE artifact_id = ? AND owner_user_id = ? ORDER BY version_number DESC";
@@ -223,11 +225,11 @@ impl StudioExtensionsRepository {
 
     /// Hex aleatório do próprio SQLite (`randomblob`), como `randomBytes(n)`.
     fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
-        Ok(self.conn.query_row(
-            "SELECT lower(hex(randomblob(?1)))",
-            [bytes],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
+                row.get(0)
+            })?)
     }
 
     // ---------------------------------------------------------------- pastas
@@ -241,12 +243,21 @@ impl StudioExtensionsRepository {
         while let Some(row) = rows.next()? {
             let mut item = Map::new();
             item.insert("id".to_owned(), Value::from(row.get::<_, String>(0)?));
-            item.insert("owner_user_id".to_owned(), Value::from(row.get::<_, String>(1)?));
+            item.insert(
+                "owner_user_id".to_owned(),
+                Value::from(row.get::<_, String>(1)?),
+            );
             item.insert("name".to_owned(), Value::from(row.get::<_, String>(2)?));
             item.insert("color".to_owned(), Value::from(row.get::<_, String>(3)?));
             item.insert("position".to_owned(), Value::from(row.get::<_, i64>(4)?));
-            item.insert("created_at".to_owned(), Value::from(row.get::<_, String>(5)?));
-            item.insert("updated_at".to_owned(), Value::from(row.get::<_, String>(6)?));
+            item.insert(
+                "created_at".to_owned(),
+                Value::from(row.get::<_, String>(5)?),
+            );
+            item.insert(
+                "updated_at".to_owned(),
+                Value::from(row.get::<_, String>(6)?),
+            );
             out.push(Value::Object(item));
         }
         Ok(Value::Array(out))
@@ -387,7 +398,9 @@ impl StudioExtensionsRepository {
         let owner = owner_slice(owner);
         let tx = ImmediateTx::begin(&self.conn)?;
         self.conn
-            .prepare_cached("UPDATE chat_sessions SET folder_id = NULL WHERE folder_id = ? AND user_id = ?")?
+            .prepare_cached(
+                "UPDATE chat_sessions SET folder_id = NULL WHERE folder_id = ? AND user_id = ?",
+            )?
             .execute(params![folder_id, owner])?;
         let changes = self
             .conn
@@ -477,7 +490,11 @@ impl StudioExtensionsRepository {
         );
         project.insert(
             "color".to_owned(),
-            Value::from(if color.is_empty() { "#3b82f6".to_owned() } else { color }),
+            Value::from(if color.is_empty() {
+                "#3b82f6".to_owned()
+            } else {
+                color
+            }),
         );
         if let Some(documents) = &documents {
             project.insert(
@@ -504,8 +521,14 @@ impl StudioExtensionsRepository {
         while let Some(row) = rows.next()? {
             let mut doc = Map::new();
             doc.insert("id".to_owned(), Value::from(row.get::<_, String>(0)?));
-            doc.insert("project_id".to_owned(), Value::from(row.get::<_, String>(1)?));
-            doc.insert("owner_user_id".to_owned(), Value::from(row.get::<_, String>(2)?));
+            doc.insert(
+                "project_id".to_owned(),
+                Value::from(row.get::<_, String>(1)?),
+            );
+            doc.insert(
+                "owner_user_id".to_owned(),
+                Value::from(row.get::<_, String>(2)?),
+            );
             doc.insert("title".to_owned(), Value::from(row.get::<_, String>(3)?));
             doc.insert(
                 "source_type".to_owned(),
@@ -589,7 +612,10 @@ impl StudioExtensionsRepository {
             Value::from(system_instructions),
         );
         project.insert("default_model".to_owned(), Value::from(default_model));
-        project.insert("default_agent_role".to_owned(), Value::from(default_agent_role));
+        project.insert(
+            "default_agent_role".to_owned(),
+            Value::from(default_agent_role),
+        );
         project.insert("color".to_owned(), Value::from(color));
         project.insert("document_count".to_owned(), Value::from(0));
         project.insert("documents".to_owned(), Value::Array(Vec::new()));
@@ -657,7 +683,11 @@ impl StudioExtensionsRepository {
             }
             None => old("color"),
         };
-        let id = existing.get("id").and_then(Value::as_str).unwrap_or(project_id).to_owned();
+        let id = existing
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or(project_id)
+            .to_owned();
 
         let tx = ImmediateTx::begin(&self.conn)?;
         self.conn
@@ -695,7 +725,9 @@ impl StudioExtensionsRepository {
         let owner = owner_slice(owner);
         let tx = ImmediateTx::begin(&self.conn)?;
         self.conn
-            .prepare_cached("UPDATE chat_sessions SET project_id = NULL WHERE project_id = ? AND user_id = ?")?
+            .prepare_cached(
+                "UPDATE chat_sessions SET project_id = NULL WHERE project_id = ? AND user_id = ?",
+            )?
             .execute(params![project_id, owner])?;
         let changes = self
             .conn
@@ -776,7 +808,10 @@ impl StudioExtensionsRepository {
         while let Some(row) = rows.next()? {
             let mut item = Map::new();
             item.insert("id".to_owned(), Value::from(row.get::<_, String>(0)?));
-            item.insert("prompt_id".to_owned(), Value::from(row.get::<_, String>(1)?));
+            item.insert(
+                "prompt_id".to_owned(),
+                Value::from(row.get::<_, String>(1)?),
+            );
             item.insert(
                 "version_number".to_owned(),
                 Value::from(row.get::<_, Option<i64>>(2)?.unwrap_or(1)),
@@ -790,7 +825,10 @@ impl StudioExtensionsRepository {
                 "change_note".to_owned(),
                 Value::from(row.get::<_, Option<String>>(5)?.unwrap_or_default()),
             );
-            item.insert("created_at".to_owned(), Value::from(row.get::<_, String>(6)?));
+            item.insert(
+                "created_at".to_owned(),
+                Value::from(row.get::<_, String>(6)?),
+            );
             out.push(Value::Object(item));
         }
         Ok(Value::Array(out))
@@ -801,7 +839,10 @@ impl StudioExtensionsRepository {
         let owner = owner_slice(owner);
         let id = format!("prm_{}", self.random_hex(6)?);
         let now = self.now_iso()?;
-        let title = js_slice(string_or(input.get("title"), "Prompt sem título").trim(), 100);
+        let title = js_slice(
+            string_or(input.get("title"), "Prompt sem título").trim(),
+            100,
+        );
         let category = js_slice(string_or(input.get("category"), "Geral").trim(), 48);
         let description = js_slice(string_or(input.get("description"), "").trim(), 300);
         let content = js_slice(&string_or(input.get("content"), ""), 20_000);
@@ -1034,16 +1075,34 @@ impl StudioExtensionsRepository {
         while let Some(row) = rows.next()? {
             let mut item = Map::new();
             item.insert("id".to_owned(), Value::from(row.get::<_, String>(0)?));
-            item.insert("artifact_id".to_owned(), Value::from(row.get::<_, String>(1)?));
-            item.insert("owner_user_id".to_owned(), Value::from(row.get::<_, String>(2)?));
-            item.insert("session_id".to_owned(), Value::from(row.get::<_, String>(3)?));
-            item.insert("version_number".to_owned(), Value::from(row.get::<_, i64>(4)?));
+            item.insert(
+                "artifact_id".to_owned(),
+                Value::from(row.get::<_, String>(1)?),
+            );
+            item.insert(
+                "owner_user_id".to_owned(),
+                Value::from(row.get::<_, String>(2)?),
+            );
+            item.insert(
+                "session_id".to_owned(),
+                Value::from(row.get::<_, String>(3)?),
+            );
+            item.insert(
+                "version_number".to_owned(),
+                Value::from(row.get::<_, i64>(4)?),
+            );
             item.insert("title".to_owned(), Value::from(row.get::<_, String>(5)?));
             item.insert("kind".to_owned(), Value::from(row.get::<_, String>(6)?));
             item.insert("language".to_owned(), Value::from(row.get::<_, String>(7)?));
             item.insert("content".to_owned(), Value::from(row.get::<_, String>(8)?));
-            item.insert("edit_note".to_owned(), Value::from(row.get::<_, String>(9)?));
-            item.insert("created_at".to_owned(), Value::from(row.get::<_, String>(10)?));
+            item.insert(
+                "edit_note".to_owned(),
+                Value::from(row.get::<_, String>(9)?),
+            );
+            item.insert(
+                "created_at".to_owned(),
+                Value::from(row.get::<_, String>(10)?),
+            );
             out.push(Value::Object(item));
         }
         Ok(Value::Array(out))
@@ -1142,15 +1201,7 @@ impl StudioExtensionsRepository {
                 },
             )
             .optional()?;
-        let Some((
-            owner_user_id,
-            daily,
-            monthly,
-            max_tokens,
-            enforcement,
-            updated_at,
-        )) = row
-        else {
+        let Some((owner_user_id, daily, monthly, max_tokens, enforcement, updated_at)) = row else {
             let mut quota = Map::new();
             quota.insert("owner_user_id".to_owned(), Value::from(owner));
             quota.insert(
@@ -1177,11 +1228,17 @@ impl StudioExtensionsRepository {
         quota.insert("owner_user_id".to_owned(), Value::from(owner_user_id));
         quota.insert(
             "daily_request_limit".to_owned(),
-            js_number_json(number_or(daily.unwrap_or(0) as f64, DEFAULT_DAILY_REQUEST_LIMIT)),
+            js_number_json(number_or(
+                daily.unwrap_or(0) as f64,
+                DEFAULT_DAILY_REQUEST_LIMIT,
+            )),
         );
         quota.insert(
             "monthly_cost_limit_usd".to_owned(),
-            js_number_json(number_or(monthly.unwrap_or(0.0), DEFAULT_MONTHLY_COST_LIMIT_USD)),
+            js_number_json(number_or(
+                monthly.unwrap_or(0.0),
+                DEFAULT_MONTHLY_COST_LIMIT_USD,
+            )),
         );
         quota.insert(
             "max_tokens_per_request".to_owned(),
@@ -1328,7 +1385,10 @@ impl StudioExtensionsRepository {
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
             let mut item = Map::new();
-            item.insert("module_id".to_owned(), Value::from(row.get::<_, String>(0)?));
+            item.insert(
+                "module_id".to_owned(),
+                Value::from(row.get::<_, String>(0)?),
+            );
             item.insert(
                 "open_count".to_owned(),
                 Value::from(row.get::<_, Option<i64>>(1)?.unwrap_or(0)),
@@ -1337,7 +1397,10 @@ impl StudioExtensionsRepository {
                 "is_favorite".to_owned(),
                 Value::Bool(row.get::<_, Option<i64>>(2)?.unwrap_or(0) != 0),
             );
-            item.insert("last_opened_at".to_owned(), Value::from(row.get::<_, String>(3)?));
+            item.insert(
+                "last_opened_at".to_owned(),
+                Value::from(row.get::<_, String>(3)?),
+            );
             out.push(Value::Object(item));
         }
         Ok(Value::Array(out))
@@ -1383,8 +1446,14 @@ impl StudioExtensionsRepository {
             if let Some((module_id, open_count, is_favorite, last_opened_at)) = row {
                 let mut pref = Map::new();
                 pref.insert("module_id".to_owned(), Value::from(module_id));
-                pref.insert("open_count".to_owned(), Value::from(open_count.unwrap_or(1)));
-                pref.insert("is_favorite".to_owned(), Value::Bool(is_favorite.unwrap_or(0) != 0));
+                pref.insert(
+                    "open_count".to_owned(),
+                    Value::from(open_count.unwrap_or(1)),
+                );
+                pref.insert(
+                    "is_favorite".to_owned(),
+                    Value::Bool(is_favorite.unwrap_or(0) != 0),
+                );
                 pref.insert(
                     "last_opened_at".to_owned(),
                     Value::from(last_opened_at.unwrap_or_else(|| now.clone())),
@@ -1482,7 +1551,10 @@ pub fn postgres_readiness() -> Value {
     let mut out = Map::new();
     out.insert("configured".to_owned(), Value::Bool(has_url));
     out.insert("active_engine".to_owned(), Value::from(active_engine));
-    out.insert("schema_version".to_owned(), Value::from(PGVECTOR_SCHEMA_VERSION));
+    out.insert(
+        "schema_version".to_owned(),
+        Value::from(PGVECTOR_SCHEMA_VERSION),
+    );
     out.insert("tables_defined".to_owned(), Value::from(9));
     out.insert("pg_driver_installed".to_owned(), Value::Bool(true));
     out.insert("recommendation".to_owned(), Value::from(recommendation));
@@ -1541,10 +1613,14 @@ fn is_prompt_var_char(character: char) -> bool {
 
 /// `evaluateUserQuotaStatus(quota, usage)` de `teamQuotas.ts:75-111`.
 pub fn evaluate_user_quota_status(quota: &Value, usage: &Value) -> Value {
-    let daily_limit = number_prop(quota, "daily_request_limit", DEFAULT_DAILY_REQUEST_LIMIT)
-        .max(1.0);
-    let monthly_budget =
-        number_prop(quota, "monthly_cost_limit_usd", DEFAULT_MONTHLY_COST_LIMIT_USD).max(0.01);
+    let daily_limit =
+        number_prop(quota, "daily_request_limit", DEFAULT_DAILY_REQUEST_LIMIT).max(1.0);
+    let monthly_budget = number_prop(
+        quota,
+        "monthly_cost_limit_usd",
+        DEFAULT_MONTHLY_COST_LIMIT_USD,
+    )
+    .max(0.01);
     let req_today = number_prop(usage, "requests_today", 0.0).max(0.0);
     let cost_month = number_prop(usage, "cost_month_usd", 0.0).max(0.0);
 
@@ -1596,8 +1672,14 @@ pub fn evaluate_user_quota_status(quota: &Value, usage: &Value) -> Value {
         "requests_remaining".to_owned(),
         js_number_json(requests_remaining),
     );
-    out.insert("cost_remaining_usd".to_owned(), js_number_json(cost_remaining_usd));
-    out.insert("requests_percent".to_owned(), js_number_json(requests_percent));
+    out.insert(
+        "cost_remaining_usd".to_owned(),
+        js_number_json(cost_remaining_usd),
+    );
+    out.insert(
+        "requests_percent".to_owned(),
+        js_number_json(requests_percent),
+    );
     out.insert("cost_percent".to_owned(), js_number_json(cost_percent));
     Value::Object(out)
 }
@@ -1685,10 +1767,7 @@ fn number_or(value: f64, fallback: f64) -> f64 {
 
 /// `Math.max(1, Number(quota.x || DEFAULT))` do avaliador.
 fn number_prop(value: &Value, key: &str, fallback: f64) -> f64 {
-    let parsed = value
-        .get(key)
-        .map(js_number)
-        .unwrap_or(0.0);
+    let parsed = value.get(key).map(js_number).unwrap_or(0.0);
     number_or(parsed, fallback)
 }
 
@@ -1746,14 +1825,23 @@ fn prompt_row(row: &rusqlite::Row<'_>) -> Result<Value, rusqlite::Error> {
         "owner_user_id".to_owned(),
         Value::from(row.get::<_, String>("owner_user_id")?),
     );
-    item.insert("title".to_owned(), Value::from(row.get::<_, String>("title")?));
+    item.insert(
+        "title".to_owned(),
+        Value::from(row.get::<_, String>("title")?),
+    );
     item.insert(
         "category".to_owned(),
-        Value::from(non_empty_or(row.get::<_, Option<String>>("category")?, "Geral")),
+        Value::from(non_empty_or(
+            row.get::<_, Option<String>>("category")?,
+            "Geral",
+        )),
     );
     item.insert(
         "description".to_owned(),
-        Value::from(row.get::<_, Option<String>>("description")?.unwrap_or_default()),
+        Value::from(
+            row.get::<_, Option<String>>("description")?
+                .unwrap_or_default(),
+        ),
     );
     item.insert(
         "content".to_owned(),
@@ -1775,8 +1863,14 @@ fn prompt_row(row: &rusqlite::Row<'_>) -> Result<Value, rusqlite::Error> {
         "usage_count".to_owned(),
         Value::from(row.get::<_, Option<i64>>("usage_count")?.unwrap_or(0)),
     );
-    item.insert("created_at".to_owned(), Value::from(row.get::<_, String>("created_at")?));
-    item.insert("updated_at".to_owned(), Value::from(row.get::<_, String>("updated_at")?));
+    item.insert(
+        "created_at".to_owned(),
+        Value::from(row.get::<_, String>("created_at")?),
+    );
+    item.insert(
+        "updated_at".to_owned(),
+        Value::from(row.get::<_, String>("updated_at")?),
+    );
     Ok(Value::Object(item))
 }
 
@@ -1788,18 +1882,30 @@ fn project_summary(row: &rusqlite::Row<'_>) -> Result<Value, rusqlite::Error> {
         "owner_user_id".to_owned(),
         Value::from(row.get::<_, String>("owner_user_id")?),
     );
-    project.insert("name".to_owned(), Value::from(row.get::<_, String>("name")?));
+    project.insert(
+        "name".to_owned(),
+        Value::from(row.get::<_, String>("name")?),
+    );
     project.insert(
         "description".to_owned(),
-        Value::from(row.get::<_, Option<String>>("description")?.unwrap_or_default()),
+        Value::from(
+            row.get::<_, Option<String>>("description")?
+                .unwrap_or_default(),
+        ),
     );
     project.insert(
         "system_instructions".to_owned(),
-        Value::from(row.get::<_, Option<String>>("system_instructions")?.unwrap_or_default()),
+        Value::from(
+            row.get::<_, Option<String>>("system_instructions")?
+                .unwrap_or_default(),
+        ),
     );
     project.insert(
         "default_model".to_owned(),
-        Value::from(row.get::<_, Option<String>>("default_model")?.unwrap_or_default()),
+        Value::from(
+            row.get::<_, Option<String>>("default_model")?
+                .unwrap_or_default(),
+        ),
     );
     project.insert(
         "default_agent_role".to_owned(),
@@ -1810,14 +1916,23 @@ fn project_summary(row: &rusqlite::Row<'_>) -> Result<Value, rusqlite::Error> {
     );
     project.insert(
         "color".to_owned(),
-        Value::from(non_empty_or(row.get::<_, Option<String>>("color")?, "#3b82f6")),
+        Value::from(non_empty_or(
+            row.get::<_, Option<String>>("color")?,
+            "#3b82f6",
+        )),
     );
     project.insert(
         "document_count".to_owned(),
         Value::from(row.get::<_, Option<i64>>("document_count")?.unwrap_or(0)),
     );
-    project.insert("created_at".to_owned(), Value::from(row.get::<_, String>("created_at")?));
-    project.insert("updated_at".to_owned(), Value::from(row.get::<_, String>("updated_at")?));
+    project.insert(
+        "created_at".to_owned(),
+        Value::from(row.get::<_, String>("created_at")?),
+    );
+    project.insert(
+        "updated_at".to_owned(),
+        Value::from(row.get::<_, String>("updated_at")?),
+    );
     Ok(Value::Object(project))
 }
 
@@ -1860,7 +1975,8 @@ mod tests {
         assert_eq!(clean["max_tokens_per_request"], json!(512));
         assert_eq!(clean["enforcement_mode"], json!("warn_only"));
 
-        let ignored = sanitize_quota_patch(&json!({ "enforcement_mode": "x", "daily_request_limit": null }));
+        let ignored =
+            sanitize_quota_patch(&json!({ "enforcement_mode": "x", "daily_request_limit": null }));
         assert_eq!(ignored["daily_request_limit"], json!(1));
         assert!(!ignored.contains_key("enforcement_mode"));
     }
@@ -1884,7 +2000,10 @@ mod tests {
             &json!({ "requests_today": 10, "cost_month_usd": 5 }),
         );
         assert_eq!(exceeded["allowed"], json!(false));
-        assert!(exceeded["reason"].as_str().unwrap().starts_with("Cota diária atingida (10/10"));
+        assert!(exceeded["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Cota diária atingida (10/10"));
 
         let warn_only = evaluate_user_quota_status(
             &json!({ "daily_request_limit": 10, "monthly_cost_limit_usd": 5, "enforcement_mode": "warn_only" }),

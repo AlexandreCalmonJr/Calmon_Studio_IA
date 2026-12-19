@@ -39,7 +39,9 @@ use axum::middleware;
 
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use calmon_contracts::{BrainMemoriesResponse, BrainMemoryCounts, BrainSettingsResponse, FederationResponse};
+use calmon_contracts::{
+    BrainMemoriesResponse, BrainMemoryCounts, BrainSettingsResponse, FederationResponse,
+};
 use calmon_storage::{
     js_len, js_number, js_slice, js_string, js_trim, js_truthy, parse_namespace_array,
     search_brain_memories, KnowledgeRepository, MemoryOwner, MemorySearchOptions, Param,
@@ -49,7 +51,9 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
 use crate::error::ApiError;
 use crate::state::AppState;
 use axum::extract::Extension;
@@ -83,7 +87,10 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/knowledge/index-text", post(index_text))
             .route("/api/v1/knowledge/upload", post(upload_document))
             .route("/api/v1/knowledge/index-folder", post(index_folder))
-            .route("/api/v1/knowledge/documents/{name}", delete(delete_document))
+            .route(
+                "/api/v1/knowledge/documents/{name}",
+                delete(delete_document),
+            )
             .route("/api/v1/brain/memories", post(create_memory))
             .route("/api/v1/brain/distill", post(distill_memory))
             .route(
@@ -274,10 +281,7 @@ async fn load_namespace_value(
 async fn storage_now(state: &AppState) -> Result<String, KnowledgeError> {
     let storage = storage(state)?;
     let row = storage
-        .fetch_optional(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS now",
-            &[],
-        )
+        .fetch_optional("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS now", &[])
         .await
         .map_err(storage_error)?;
     Ok(row
@@ -288,11 +292,11 @@ async fn storage_now(state: &AppState) -> Result<String, KnowledgeError> {
 // ------------------------------------------------------------------- leituras
 
 /// 1. `GET /knowledge/documents`: devolve a lista persistida do Node.
-async fn list_documents(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<Value>>, KnowledgeError> {
+async fn list_documents(State(state): State<AppState>) -> Result<Json<Vec<Value>>, KnowledgeError> {
     let storage = storage(&state)?;
-    Ok(Json(load_namespace_array(storage, calmon_storage::KNOWLEDGE_DOCS_NAMESPACE).await?))
+    Ok(Json(
+        load_namespace_array(storage, calmon_storage::KNOWLEDGE_DOCS_NAMESPACE).await?,
+    ))
 }
 
 /// 5. `POST /knowledge/search`: filtra/corta/mapeia em memória, sem escrever.
@@ -309,11 +313,7 @@ async fn search_documents(
     }
     .to_lowercase();
 
-    let results = calmon_storage::search_knowledge_documents(
-        &docs,
-        &query,
-        search_limit(&body),
-    );
+    let results = calmon_storage::search_knowledge_documents(&docs, &query, search_limit(&body));
     Ok(Json(results))
 }
 
@@ -371,10 +371,22 @@ async fn list_memories(
     let memory_of = |hit: &Value| hit.get("memory").cloned().unwrap_or(Value::Null);
     let counts = BrainMemoryCounts {
         total: all.len(),
-        private: all.iter().filter(|hit| memory_of(hit)["layer"] == "private").count(),
-        agent: all.iter().filter(|hit| memory_of(hit)["layer"] == "agent").count(),
-        household: all.iter().filter(|hit| memory_of(hit)["layer"] == "household").count(),
-        pinned: all.iter().filter(|hit| js_truthy(&memory_of(hit)["pinned"])).count(),
+        private: all
+            .iter()
+            .filter(|hit| memory_of(hit)["layer"] == "private")
+            .count(),
+        agent: all
+            .iter()
+            .filter(|hit| memory_of(hit)["layer"] == "agent")
+            .count(),
+        household: all
+            .iter()
+            .filter(|hit| memory_of(hit)["layer"] == "household")
+            .count(),
+        pinned: all
+            .iter()
+            .filter(|hit| js_truthy(&memory_of(hit)["pinned"]))
+            .count(),
     };
 
     let memories = search_brain_memories(
@@ -455,7 +467,10 @@ async fn federation(
                 return peer;
             }
             let mut map = peer.as_object().cloned().unwrap_or_default();
-            map.insert("assistant_name".to_owned(), Value::String(local_name.clone()));
+            map.insert(
+                "assistant_name".to_owned(),
+                Value::String(local_name.clone()),
+            );
             map.insert("last_seen_at".to_owned(), Value::String(now.clone()));
             Value::Object(map)
         })
@@ -530,9 +545,7 @@ where
         })
     })
     .await
-    .map_err(|err| {
-        ApiError::internal(format!("Tarefa de escrita de knowledge falhou: {err}"))
-    })?
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de knowledge falhou: {err}")))?
     .map_err(|err| KnowledgeError::Api(err.into_api_error(domain)))
 }
 
@@ -688,7 +701,11 @@ async fn delete_memory(
 }
 
 fn memory_not_found() -> KnowledgeError {
-    KnowledgeError::custom(StatusCode::NOT_FOUND, "Memória não encontrada.", "not_found")
+    KnowledgeError::custom(
+        StatusCode::NOT_FOUND,
+        "Memória não encontrada.",
+        "not_found",
+    )
 }
 
 // ------------------------------------------------- upload / index-folder (disco)
@@ -841,12 +858,7 @@ pub fn parse_multipart_body(
 }
 
 /// Documento de `POST /knowledge/upload` (mesmos defaults, trims e cortes).
-pub fn build_upload_document(
-    file_name: &str,
-    category: &str,
-    content: &str,
-    now: &str,
-) -> Value {
+pub fn build_upload_document(file_name: &str, category: &str, content: &str, now: &str) -> Value {
     let extension = {
         let raw = js_extname(file_name);
         let stripped = raw.strip_prefix('.').unwrap_or(&raw).to_lowercase();
@@ -965,9 +977,8 @@ fn scan_knowledge_folder(
             "Pasta não encontrada dentro do workspace.",
         ));
     }
-    let entries = std::fs::read_dir(&target).map_err(|_| {
-        ApiError::internal("Falha ao ler a pasta do workspace.")
-    })?;
+    let entries = std::fs::read_dir(&target)
+        .map_err(|_| ApiError::internal("Falha ao ler a pasta do workspace."))?;
     let mut files = Vec::new();
     for entry in entries.take(MAX_FOLDER_ENTRIES) {
         let Ok(entry) = entry else { continue };
@@ -1005,14 +1016,20 @@ fn scan_knowledge_folder(
 /// Documento de uma entrada de `index-folder` (sem corte do conteúdo).
 pub fn build_folder_document(file: &FolderFile, now: &str) -> Value {
     let mut map = Map::new();
-    map.insert("name".to_owned(), Value::String(js_slice(&file.rel_name, 140)));
+    map.insert(
+        "name".to_owned(),
+        Value::String(js_slice(&file.rel_name, 140)),
+    );
     map.insert("category".to_owned(), Value::String(file.category.clone()));
     map.insert(
         "chunks".to_owned(),
         Value::from((js_len(&file.content) as f64 / 650.0).ceil().max(1.0) as i64),
     );
     map.insert("size_bytes".to_owned(), Value::from(file.size_bytes));
-    map.insert("file_type".to_owned(), Value::String(file.file_type.clone()));
+    map.insert(
+        "file_type".to_owned(),
+        Value::String(file.file_type.clone()),
+    );
     map.insert("indexed_at".to_owned(), Value::String(now.to_owned()));
     map.insert("content".to_owned(), Value::String(file.content.clone()));
     Value::Object(map)
@@ -1067,7 +1084,12 @@ async fn upload_document(
         let boundary = multipart_boundary(&content_type).ok_or_else(|| {
             KnowledgeError::detail(StatusCode::BAD_REQUEST, "Boundary multipart ausente.")
         })?;
-        let bytes = read_body(request, MAX_UPLOAD_BODY_BYTES, KnowledgeError::upload_too_large).await?;
+        let bytes = read_body(
+            request,
+            MAX_UPLOAD_BODY_BYTES,
+            KnowledgeError::upload_too_large,
+        )
+        .await?;
         let (name, cat, body) = parse_multipart_body(&bytes, &boundary);
         if let Some(name) = name {
             file_name = name;
@@ -1079,7 +1101,12 @@ async fn upload_document(
             content = body;
         }
     } else if is_json {
-        let bytes = read_body(request, MAX_JSON_BODY_BYTES, KnowledgeError::payload_too_large).await?;
+        let bytes = read_body(
+            request,
+            MAX_JSON_BODY_BYTES,
+            KnowledgeError::payload_too_large,
+        )
+        .await?;
         let body: Value = if bytes.is_empty() {
             Value::Object(Map::new())
         } else {
@@ -1128,9 +1155,8 @@ async fn index_folder(
             "Informe o caminho relativo da pasta dentro do workspace.",
         ));
     }
-    let base = std::env::current_dir().map_err(|_| {
-        ApiError::internal("Falha ao resolver o diretório do workspace.")
-    })?;
+    let base = std::env::current_dir()
+        .map_err(|_| ApiError::internal("Falha ao resolver o diretório do workspace."))?;
     // Leitura de disco é bloqueante: fora do runtime assíncrono.
     let scan_folder = raw_folder.clone();
     let scan_category = category.clone();
@@ -1205,8 +1231,14 @@ fn security_flags_payload(incoming: &Value, auto_distill_enabled: bool) -> Value
             .cloned()
             .unwrap_or(Value::Array(Vec::new())),
     );
-    map.insert("onboardingCompleted".to_owned(), boolean("onboardingCompleted"));
-    map.insert("brainAutoDistill".to_owned(), Value::Bool(auto_distill_enabled));
+    map.insert(
+        "onboardingCompleted".to_owned(),
+        boolean("onboardingCompleted"),
+    );
+    map.insert(
+        "brainAutoDistill".to_owned(),
+        Value::Bool(auto_distill_enabled),
+    );
     Value::Object(map)
 }
 
@@ -1286,7 +1318,10 @@ mod tests {
     async fn knowledge_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
-            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
         }
         let docs = json!([
             {"name":"arquitetura.md","category":"projeto","chunks":2,"size_bytes":10,"file_type":"md","indexed_at":"2026-01-01T00:00:00.000Z","content":"orquestração multiagente"},
@@ -1299,15 +1334,26 @@ mod tests {
             {"id":"m3","title":"Segredo","content":"pão","layer":"private","owner_user_id":"beto","tags":[],"pinned":false,"updated_at":"2026-01-03T00:00:00.000Z"}
         ]);
         seed_namespace(&builder, "brain_memories", &memories).await;
-        seed_namespace(&builder, "security_flags", &json!({"brainAutoDistill": false})).await;
+        seed_namespace(
+            &builder,
+            "security_flags",
+            &json!({"brainAutoDistill": false}),
+        )
+        .await;
         let fixture = builder.finish().await;
-        (AppState::new("4.2.1").with_storage(fixture.db.clone()), fixture)
+        (
+            AppState::new("4.2.1").with_storage(fixture.db.clone()),
+            fixture,
+        )
     }
 
     fn knowledge_writer(
         db: &std::path::Path,
         timeout_ms: u64,
-    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "knowledge",
@@ -1400,8 +1446,7 @@ mod tests {
         assert_eq!(response.json["counts"]["private"], 1);
         assert_eq!(response.json["counts"]["pinned"], 1);
         assert_eq!(response.json["auto_distill_enabled"], false);
-        assert!(response
-            .json["memories"]
+        assert!(response.json["memories"]
             .as_array()
             .unwrap()
             .iter()
@@ -1473,13 +1518,48 @@ mod tests {
         let (state, _fixture) = knowledge_app().await;
         let session = [("x-calmon-session", SESSION)];
         let boundary: &[(Method, &str, Option<&str>, StatusCode)] = &[
-            (Method::POST, "/api/v1/knowledge/index-text", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::DELETE, "/api/v1/knowledge/documents/arquitetura.md", None, StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/brain/memories", Some("{}"), StatusCode::METHOD_NOT_ALLOWED),
-            (Method::POST, "/api/v1/brain/distill", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::PUT, "/api/v1/brain/memories/m1", Some("{}"), StatusCode::NOT_FOUND),
-            (Method::DELETE, "/api/v1/brain/memories/m1", None, StatusCode::NOT_FOUND),
-            (Method::PUT, "/api/v1/brain/settings", Some("{}"), StatusCode::NOT_FOUND),
+            (
+                Method::POST,
+                "/api/v1/knowledge/index-text",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/knowledge/documents/arquitetura.md",
+                None,
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/brain/memories",
+                Some("{}"),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::POST,
+                "/api/v1/brain/distill",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::PUT,
+                "/api/v1/brain/memories/m1",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/brain/memories/m1",
+                None,
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::PUT,
+                "/api/v1/brain/settings",
+                Some("{}"),
+                StatusCode::NOT_FOUND,
+            ),
         ];
         for (method, uri, body, expected) in boundary {
             let response = send(state.clone(), method.clone(), uri, &session, *body).await;

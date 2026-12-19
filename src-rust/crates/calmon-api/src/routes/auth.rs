@@ -20,14 +20,14 @@
 //! | 14 | `PUT /auth/users/:username/password` | `requireAuth` + admin | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
 //! | 15 | `PATCH /auth/users/:username/status` | `requireAuth` + admin | `auth_users.is_active` + persiste | **migrada sob flag** (`auth`) |
 //! | 16 | `POST /mobile/pair` | `requireAuth` | gera token de dispositivo (sem banco) | **migrada** |
-//! | 17 | `GET /auth/local-security` | pública + loopback | `serverState.localSecurity` (hash/PIN) | adiada (estado em memória) |
-//! | 18 | `GET /auth/local-security/challenge` | pública + loopback | muta `challenge` + random | adiada (estado em memória) |
-//! | 19 | `POST /auth/local-security/setup` | `requireAuth` + admin | hash de PIN/chave WebAuthn | adiada (estado em memória) |
-//! | 20 | `POST /auth/local-security/unlock` | rate limit + loopback | `verifyPassword`/challenge + emite sessão | adiada (estado em memória) |
+//! | 17 | `GET /auth/local-security` | pública + loopback | `app_state_snapshots['local_security']` | **migrada** |
+//! | 18 | `GET /auth/local-security/challenge` | pública + loopback | desafio em memória do processo | **migrada sob flag** (`auth`) |
+//! | 19 | `POST /auth/local-security/setup` | `requireAuth` + admin | hash do PIN em `local_security` | **migrada sob flag** (`auth`) |
+//! | 20 | `POST /auth/local-security/unlock` | rate limit + loopback | `verifyPassword`/challenge + emite sessão | **migrada sob flag** (`auth`) |
 //! | 21 | `GET /user/profile` | `requireAuth` | `userProfiles` (memória) | **migrada** |
-//! | 22 | `POST /user/profile` | `requireAuth` | muta perfil + `persistAllUsersAndProfiles` | adiada (memória + persistência) |
+//! | 22 | `POST /user/profile` | `requireAuth` | `user_profiles` + `auth_users.display_name` | **migrada sob flag** (`auth`) |
 //! | 23 | `GET /learning/progress` | `requireAuth` | `learningProgress` (memória) | **migrada** |
-//! | 24 | `POST /learning/progress` | `requireAuth` | muta progresso + `persistAllUsersAndProfiles` | adiada (memória + persistência) |
+//! | 24 | `POST /learning/progress` | `requireAuth` | `learning_progress` | **migrada sob flag** (`auth`) |
 //!
 //! O briefing fala em 23 rotas; a contagem real de declarações no router é 24
 //! (a documentação de domínios também registra 24).
@@ -44,13 +44,27 @@
 //! reescrever credenciais a cada request. Sem o escritor as rotas continuam no
 //! Express (não registradas aqui), como nos demais domínios.
 //!
+//! ## Segurança local e perfis (`local_security`, `user_profiles`, `learning_progress`)
+//!
+//! As rotas de `local-security` e as escritas de `user/profile` e
+//! `learning/progress` usam os mesmos namespaces de `app_state_snapshots` que o
+//! Node grava por `persistStateNamespace` (`local_security`) e
+//! `persistAllUsersAndProfiles` (`user_profiles`, `learning_progress`, além de
+//! `auth_users`), sempre sob o lease `auth`. O `serverState.localSecurity` do
+//! Node é um objeto em memória hidratado no boot a partir de
+//! `app_state_snapshots['local_security']`; aqui o SQLite é a fonte durável (a
+//! leitura pública usa a conexão READ-ONLY) e o PIN/segredo é gravado como
+//! `passwordSalt`/`passwordHash` scrypt, exatamente o formato do Node (nunca em
+//! claro e nunca em log). O `challenge`/`challengeExpiresAt` continuam
+//! efêmeros: ficam num slot estático do processo (equivalente ao campo em
+//! memória do `serverState`, já que `AppState` não é editável nesta tarefa), de
+//! uso único e com validade de 5 minutos; não são persistidos no SQLite.
+//!
 //! ## Fronteira
 //!
-//! `POST /auth/register-personal`, as rotas de `local-security`, `POST
-//! /user/profile` e `POST /learning/progress` continuam no Express porque
-//! dependem do estado em memória do Node (`userProfiles`, `learningProgress`,
-//! `serverState.localSecurity` e o challenge) e da persistência desse estado por
-//! `persistAllUsersAndProfiles`/`persistStateNamespace`. O token de bootstrap
+//! `POST /auth/register-personal` continua no Express porque depende do estado
+//! em memória do Node (`userProfiles`) e da persistência por
+//! `persistAllUsersAndProfiles`. O token de bootstrap
 //! gerado no boot do Node (`console.log` em `authSessionManager.ts`) também
 //! permanece lá: o processo Axum não o recebe, então `/auth/bootstrap/exchange`
 //! no Axum aceita apenas os tokens de `calmon_BOOTSTRAP_TOKEN` (com a lista de
@@ -61,7 +75,7 @@
 //! inválido/acima do teto → 400; o proxy omite (nunca trunca) e o Express atende.
 
 use std::future::Future;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::extract::{Extension, Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -70,22 +84,23 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
-use calmon_storage::{js_slice, js_to_string, js_trim, js_truthy};
+use calmon_storage::{js_len, js_slice, js_to_string, js_trim, js_truthy, ReadOnlyDb};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::SqlitePool;
+use sqlx::{Row, SqlitePool};
 
 use crate::auth::{
     csrf_origin_guard, lookup_session, require_password_change_cleared, require_session, Role,
     SessionUser,
 };
 use crate::control_plane::auth_sessions::{
-    is_https_request, AuthSessionConfig, AuthSessionError, AuthSessionManager, BootstrapFailure,
-    SqliteAuthRepository,
+    is_https_request, random_base64url, verify_account_password, AuthSessionConfig,
+    AuthSessionError, AuthSessionManager, BootstrapFailure, SqliteAuthRepository,
 };
 use crate::control_plane::clock::{IdSource, OsIdSource, SystemClock};
+use crate::control_plane::password_hash::{hash_password, STORED_SEPARATOR};
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::writer::DomainWriteError;
@@ -110,6 +125,17 @@ const MAX_AUTH_PROFILES_BYTES: usize = 8_192;
 const MAX_USER_PROFILE_BYTES: usize = 8_192;
 const MAX_LEARNING_PROGRESS_BYTES: usize = 4_096;
 
+/// Namespace de `serverState.localSecurity` (`persistStateNamespace`).
+const LOCAL_SECURITY_NAMESPACE: &str = "local_security";
+/// Namespace da Map `userProfiles` (`persistAllUsersAndProfiles`).
+const USER_PROFILES_NAMESPACE: &str = "user_profiles";
+/// Namespace da Map `learningProgress` (`persistAllUsersAndProfiles`).
+const LEARNING_PROGRESS_NAMESPACE: &str = "learning_progress";
+/// Validade do desafio de desbloqueio (`Date.now() + 5 * 60_000`).
+const LOCAL_CHALLENGE_TTL_MS: i64 = 5 * 60_000;
+/// `crypto.randomBytes(32)` do desafio.
+const LOCAL_CHALLENGE_BYTES: usize = 32;
+
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.auth_writer.is_some();
 
@@ -121,6 +147,8 @@ pub fn router(state: AppState) -> Router<AppState> {
     let mut public_routes = Router::new()
         .route("/api/v1/auth/mode", get(mode))
         .route("/api/v1/auth/profiles", get(profiles))
+        // Leitura do snapshot durável: não precisa do lease nem do escritor.
+        .route("/api/v1/auth/local-security", get(local_security_status))
         // 501 estático: não depende de estado, banco nem credencial.
         .route("/api/v1/auth/firebase-session", post(firebase_session));
     if writes_enabled {
@@ -129,6 +157,16 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/auth/login", post(admin_token_login))
             .route("/api/v1/auth/bootstrap/exchange", post(bootstrap_exchange))
             .route("/api/v1/auth/local", post(local_login))
+            // Challenge e unlock ficam no MESMO processo: o desafio é
+            // memória do processo, então os dois só existem juntos.
+            .route(
+                "/api/v1/auth/local-security/challenge",
+                get(local_security_challenge),
+            )
+            .route(
+                "/api/v1/auth/local-security/unlock",
+                post(local_security_unlock),
+            )
             .route("/api/v1/auth/logout", post(logout));
     }
 
@@ -143,20 +181,37 @@ pub fn router(state: AppState) -> Router<AppState> {
     } else {
         get(list_users)
     };
+    let profile_route = if writes_enabled {
+        get(get_profile).post(save_profile)
+    } else {
+        get(get_profile)
+    };
+    let learning_route = if writes_enabled {
+        get(get_learning_progress).post(save_learning_progress)
+    } else {
+        get(get_learning_progress)
+    };
     let mut session_routes = Router::new()
         .route("/api/v1/auth/users", users_route)
-        .route("/api/v1/user/profile", get(get_profile))
-        .route("/api/v1/learning/progress", get(get_learning_progress))
+        .route("/api/v1/user/profile", profile_route)
+        .route("/api/v1/learning/progress", learning_route)
         // Pareamento móvel: só gera um token efêmero e lê headers, sem banco.
         .route("/api/v1/mobile/pair", post(mobile_pair));
     if writes_enabled {
         session_routes = session_routes
             .route("/api/v1/auth/change-password", post(change_password))
             .route(
+                "/api/v1/auth/local-security/setup",
+                post(local_security_setup),
+            )
+            .route(
                 "/api/v1/auth/users/{username}/password",
                 put(reset_user_password),
             )
-            .route("/api/v1/auth/users/{username}/status", patch(set_user_status));
+            .route(
+                "/api/v1/auth/users/{username}/status",
+                patch(set_user_status),
+            );
     }
     let session_routes = session_routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
@@ -603,6 +658,95 @@ fn body_string_first(body: &Value, keys: &[&str]) -> String {
     String::new()
 }
 
+// -------------------------------------------------- estado persistido (namespaces)
+
+/// `saveStateNamespace` de `server/brain/repos/maintenanceRepo.ts`.
+const SAVE_STATE_NAMESPACE_SQL: &str =
+    "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) \
+     VALUES (?1, ?2, ?3) \
+     ON CONFLICT(namespace) DO UPDATE SET \
+       payload_json = excluded.payload_json, \
+       updated_at = excluded.updated_at";
+/// `loadStateNamespace` do mesmo repositório.
+const LOAD_STATE_NAMESPACE_SQL: &str =
+    "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1";
+
+/// Lê um namespace como o `loadStateNamespace` do Node: ausente, tabela
+/// inexistente ou JSON inválido → `null` (o `safeJsonParse(..., null)`).
+async fn load_namespace(pool: &SqlitePool, namespace: &str) -> Result<Value, AuthRouteError> {
+    let payload: Option<String> = match sqlx::query_scalar(LOAD_STATE_NAMESPACE_SQL)
+        .bind(namespace)
+        .fetch_optional(pool)
+        .await
+    {
+        Ok(payload) => payload,
+        // Banco sem a tabela de snapshots = nada configurado.
+        Err(err) if err.to_string().contains("no such table") => None,
+        Err(err) => {
+            tracing::warn!(error = %err, namespace, "falha ao ler o estado persistido");
+            return Err(AuthRouteError::Api(ApiError::internal(
+                "Falha ao ler o estado persistido.",
+            )));
+        }
+    };
+    Ok(payload
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or(Value::Null))
+}
+
+/// Mesma leitura pela conexão READ-ONLY (rota pública sem lease).
+async fn load_namespace_read_only(
+    storage: &ReadOnlyDb,
+    namespace: &str,
+) -> Result<Value, AuthRouteError> {
+    let row = match storage
+        .fetch_optional(
+            LOAD_STATE_NAMESPACE_SQL,
+            &[calmon_storage::Param::Text(namespace.to_owned())],
+        )
+        .await
+    {
+        Ok(row) => row,
+        Err(err) if err.to_string().contains("no such table") => None,
+        Err(err) => {
+            tracing::warn!(error = %err, namespace, "falha ao ler o estado persistido");
+            return Err(AuthRouteError::Api(ApiError::internal(
+                "Falha ao ler o estado persistido.",
+            )));
+        }
+    };
+    Ok(row
+        .and_then(|row| row.try_get::<String, _>("payload_json").ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or(Value::Null))
+}
+
+/// `saveStateNamespace`: UPSERT do JSON com `updated_at` ISO.
+async fn save_namespace(
+    pool: &SqlitePool,
+    namespace: &str,
+    value: &Value,
+) -> Result<(), AuthRouteError> {
+    let payload = serde_json::to_string(value).map_err(|err| {
+        AuthRouteError::Api(ApiError::internal(format!(
+            "Falha ao serializar o estado de {namespace}: {err}"
+        )))
+    })?;
+    sqlx::query(SAVE_STATE_NAMESPACE_SQL)
+        .bind(namespace)
+        .bind(payload)
+        .bind(now_iso())
+        .execute(pool)
+        .await
+        .map_err(|err| {
+            tracing::warn!(error = %err, namespace, "falha ao gravar o estado persistido");
+            AuthRouteError::Api(ApiError::internal("Falha ao gravar o estado persistido."))
+        })?;
+    Ok(())
+}
+
+// --------------------------------------------------------------- segurança local
+
 /// `serverState.localSecurity?.enabled` lido do snapshot persistido por
 /// `persistStateNamespace(store, 'local_security', ls)`. Tabela/linha ausente ou
 /// JSON inválido = desabilitado, como o `?.` do Node sobre o objeto indefinido;
@@ -612,27 +756,139 @@ async fn local_security_enabled(pool: Option<&SqlitePool>) -> Result<bool, AuthR
     let Some(pool) = pool else {
         return Ok(false);
     };
-    let payload: Option<String> = match sqlx::query_scalar(
-        "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'local_security'",
-    )
-    .fetch_optional(pool)
-    .await
-    {
-        Ok(payload) => payload,
-        // Banco sem a tabela de snapshots = nada configurado.
-        Err(err) if err.to_string().contains("no such table") => None,
-        Err(err) => {
-            tracing::warn!(error = %err, "falha ao ler o estado de segurança local");
-            return Err(AuthRouteError::Api(ApiError::internal(
-                "Falha ao ler a segurança local.",
-            )));
-        }
-    };
-    let Some(payload) = payload else {
-        return Ok(false);
-    };
-    let value: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
+    let value = load_namespace(pool, LOCAL_SECURITY_NAMESPACE).await?;
     Ok(value.get("enabled").is_some_and(js_truthy))
+}
+
+/// Corpo de `GET /auth/local-security` a partir do snapshot (`ls || {enabled:
+/// false, method: 'none'}`; `||` = truthiness do JS em cada campo).
+fn local_security_status_body(ls: &Value) -> Value {
+    let field = |key: &str| ls.get(key);
+    let method = field("method")
+        .filter(|value| js_truthy(value))
+        .cloned()
+        .unwrap_or_else(|| Value::from("none"));
+    let password_hash = field("passwordHash").filter(|value| js_truthy(value));
+    let credential_id = field("webauthnCredentialId").filter(|value| js_truthy(value));
+    let has_credential = if method == Value::from("password") {
+        password_hash.is_some()
+    } else {
+        credential_id.is_some() || password_hash.is_some()
+    };
+    json!({
+        "enabled": field("enabled").is_some_and(js_truthy),
+        "method": method,
+        "hasCredential": has_credential,
+        "credentialId": credential_id.cloned().unwrap_or(Value::Null),
+        "hasPasswordFallback": password_hash.is_some(),
+    })
+}
+
+/// `hashPassword` + separação em `salt`/`hash` (colunas do Node). O PIN nunca
+/// vai para logs nem para o corpo de erro.
+fn hash_local_secret(secret: &str) -> Result<(String, String), AuthRouteError> {
+    let stored = hash_password(secret).map_err(|err| {
+        tracing::warn!(error = %err, "falha ao processar o segredo da segurança local");
+        AuthRouteError::Api(ApiError::internal("Falha ao processar a senha."))
+    })?;
+    let (salt, hash) = stored
+        .split_once(STORED_SEPARATOR)
+        .unwrap_or(("", stored.as_str()));
+    Ok((salt.to_owned(), hash.to_owned()))
+}
+
+/// Campo string do snapshot para o `verifyPassword` (`ls.passwordSalt` etc.).
+fn local_security_text(ls: &Value, key: &str) -> String {
+    ls.get(key)
+        .filter(|value| js_truthy(value))
+        .map(js_to_string)
+        .unwrap_or_default()
+}
+
+/// Desafio de desbloqueio em memória do processo: os campos `challenge` e
+/// `challengeExpiresAt` do `serverState.localSecurity` do Node, que nunca vão
+/// para o SQLite. Um único desafio por processo, de uso único.
+#[derive(Debug, Clone)]
+struct LocalChallenge {
+    value: String,
+    expires_at_ms: i64,
+}
+
+fn local_challenge_slot() -> &'static Mutex<Option<LocalChallenge>> {
+    static SLOT: OnceLock<Mutex<Option<LocalChallenge>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+fn lock_challenge() -> std::sync::MutexGuard<'static, Option<LocalChallenge>> {
+    local_challenge_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// `crypto.randomBytes(32).toString('base64url')` + expiração de 5 minutos,
+/// sobrescrevendo o desafio anterior (o Node muta o mesmo objeto).
+fn issue_local_challenge() -> String {
+    let challenge = random_base64url(&OsIdSource, LOCAL_CHALLENGE_BYTES);
+    *lock_challenge() = Some(LocalChallenge {
+        value: challenge.clone(),
+        expires_at_ms: crate::auth::now_ms().saturating_add(LOCAL_CHALLENGE_TTL_MS),
+    });
+    challenge
+}
+
+fn current_local_challenge() -> Option<LocalChallenge> {
+    lock_challenge().clone()
+}
+
+fn clear_local_challenge() {
+    *lock_challenge() = None;
+}
+
+// --------------------------------------------------- Maps do Node em namespaces
+
+/// Entradas `[chave, valor]` de uma Map do Node persistida por
+/// `persistAllUsersAndProfiles`, na ordem gravada. Entradas inválidas são
+/// descartadas como no `restoreMapFromNamespace` (`k && v`).
+fn map_entries(value: &Value) -> Vec<(String, Value)> {
+    let Some(items) = value.as_array() else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for item in items {
+        let Some(pair) = item.as_array() else {
+            continue;
+        };
+        let Some(key) = pair.first().and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(entry) = pair.get(1) else {
+            continue;
+        };
+        if key.is_empty() || !js_truthy(entry) {
+            continue;
+        }
+        entries.push((key.to_owned(), entry.clone()));
+    }
+    entries
+}
+
+/// `Array.from(map.entries())` de volta para o namespace.
+fn map_entries_value(entries: &[(String, Value)]) -> Value {
+    Value::Array(
+        entries
+            .iter()
+            .map(|(key, value)| json!([key, value]))
+            .collect(),
+    )
+}
+
+/// Inserção na ordem de uma `Map` do JS: chave existente mantém a posição.
+fn upsert_entry(entries: &mut Vec<(String, Value)>, key: &str, value: Value) {
+    if let Some(slot) = entries.iter_mut().find(|(existing, _)| existing == key) {
+        slot.1 = value;
+    } else {
+        entries.push((key.to_owned(), value));
+    }
 }
 
 // ------------------------------------------------------------------ públicas
@@ -704,7 +960,10 @@ fn is_loopback_ip(ip: &str) -> bool {
 /// é sempre loopback (o processo escuta só em 127.0.0.1), restando a regra do
 /// `X-Forwarded-For` confiado quando o socket é proxy conhecido.
 fn request_is_loopback(headers: &HeaderMap) -> bool {
-    match headers.get("x-forwarded-for").and_then(|value| value.to_str().ok()) {
+    match headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+    {
         Some(forwarded) => {
             let candidate = forwarded.split(',').next().unwrap_or("").trim();
             // XFF vazio não define o IP do cliente (getClientIp cai no socket).
@@ -771,6 +1030,39 @@ async fn profiles(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     }
 
     Ok(Json(json!({ "profiles": cards })))
+}
+
+/// 17. `GET /auth/local-security`: estado público da segurança local.
+///
+/// Disponível antes do login apenas em loopback (mesma regra do Express).
+async fn local_security_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, AuthRouteError> {
+    if !request_is_loopback(&headers) {
+        return Err(plain_error(
+            StatusCode::FORBIDDEN,
+            "Disponível apenas em localhost.",
+        ));
+    }
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para autenticação.",
+        ))
+    })?;
+    let ls = load_namespace_read_only(storage, LOCAL_SECURITY_NAMESPACE).await?;
+    Ok(Json(local_security_status_body(&ls)))
+}
+
+/// 18. `GET /auth/local-security/challenge`: emite o desafio de uso único.
+async fn local_security_challenge(headers: HeaderMap) -> Result<Json<Value>, AuthRouteError> {
+    if !request_is_loopback(&headers) {
+        return Err(plain_error(
+            StatusCode::FORBIDDEN,
+            "Disponível apenas em localhost.",
+        ));
+    }
+    Ok(Json(json!({ "challenge": issue_local_challenge() })))
 }
 
 // ------------------------------------------------------------------ sessão
@@ -856,7 +1148,10 @@ async fn get_profile(
 fn default_profile(session: &SessionUser) -> Value {
     let is_admin = session.role == Role::Admin;
     let mut out = Map::new();
-    out.insert("displayName".to_owned(), Value::from(session.display_name.clone()));
+    out.insert(
+        "displayName".to_owned(),
+        Value::from(session.display_name.clone()),
+    );
     out.insert(
         "avatarIcon".to_owned(),
         Value::from(js_slice(&session.display_name, 1).to_uppercase()),
@@ -879,6 +1174,81 @@ fn default_profile(session: &SessionUser) -> Value {
         Value::from(if is_admin { "engineering" } else { "simple" }),
     );
     Value::Object(out)
+}
+
+/// 22. `POST /user/profile`: mescla o corpo no perfil, atualiza o nome do
+/// usuário quando `displayName` é string não vazia e persiste os dois.
+async fn save_profile(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<AuthResponse, AuthRouteError> {
+    let body = body_value(body);
+    run_auth_write(&state, move |manager| async move {
+        let pool = lease_pool(&manager)?;
+        let mut entries = map_entries(&load_namespace(pool, USER_PROFILES_NAMESPACE).await?);
+        let previous = entries
+            .iter()
+            .find(|(key, _)| key == &session.username)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_else(|| Value::Object(Map::new()));
+        let previous_fields = match &previous {
+            Value::Object(fields) => fields.clone(),
+            _ => Map::new(),
+        };
+        // `{...prev, ...req.body}`: o corpo sobrepõe chave a chave na ordem do
+        // objeto original (spread de não-objeto não acrescenta nada aqui).
+        let mut merged = previous_fields.clone();
+        if let Value::Object(fields) = &body {
+            for (key, value) in fields {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+        // assistantName: String(body || prev || 'Calmon IA').trim().slice(0, 40) || 'Calmon IA'
+        let assistant_raw = body
+            .get("assistantName")
+            .filter(|value| js_truthy(value))
+            .or_else(|| {
+                previous_fields
+                    .get("assistantName")
+                    .filter(|value| js_truthy(value))
+            })
+            .map(js_to_string)
+            .unwrap_or_else(|| "Calmon IA".to_owned());
+        let assistant_name = js_slice(js_trim(&assistant_raw), 40);
+        let assistant_name = if assistant_name.is_empty() {
+            "Calmon IA".to_owned()
+        } else {
+            assistant_name
+        };
+        merged.insert("assistantName".to_owned(), Value::from(assistant_name));
+        // experienceMode: só o literal 'simple' escapa do padrão.
+        let experience_mode = if body.get("experienceMode") == Some(&Value::from("simple")) {
+            "simple"
+        } else {
+            "engineering"
+        };
+        merged.insert("experienceMode".to_owned(), Value::from(experience_mode));
+        if let Some(Value::String(display_name)) = body.get("displayName") {
+            let trimmed = js_trim(display_name).to_owned();
+            if !trimmed.is_empty() {
+                manager
+                    .update_display_name(&session.username, &js_slice(&trimmed, 80))
+                    .await
+                    .map_err(unexpected_auth_error)?;
+            }
+        }
+        upsert_entry(
+            &mut entries,
+            &session.username,
+            Value::Object(merged.clone()),
+        );
+        save_namespace(pool, USER_PROFILES_NAMESPACE, &map_entries_value(&entries)).await?;
+        Ok(AuthResponse::ok(
+            json!({ "status": "saved", "profile": merged }),
+        ))
+    })
+    .await
 }
 
 /// 23. `GET /learning/progress`.
@@ -910,6 +1280,37 @@ async fn get_learning_progress(
         }
     }
     Ok(Json(stored))
+}
+
+/// 24. `POST /learning/progress`: grava `{completed_modules, updated_at}`.
+async fn save_learning_progress(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<AuthResponse, AuthRouteError> {
+    let body = body_value(body);
+    run_auth_write(&state, move |manager| async move {
+        let pool = lease_pool(&manager)?;
+        let mut entries = map_entries(&load_namespace(pool, LEARNING_PROGRESS_NAMESPACE).await?);
+        // `Array.isArray(req.body?.completed_modules) ? ... : []`
+        let completed_modules = match body.get("completed_modules") {
+            Some(Value::Array(items)) => Value::Array(items.clone()),
+            _ => json!([]),
+        };
+        let next = json!({
+            "completed_modules": completed_modules,
+            "updated_at": now_iso(),
+        });
+        upsert_entry(&mut entries, &session.username, next.clone());
+        save_namespace(
+            pool,
+            LEARNING_PROGRESS_NAMESPACE,
+            &map_entries_value(&entries),
+        )
+        .await?;
+        Ok(AuthResponse::ok(next))
+    })
+    .await
 }
 
 // ------------------------------------------------------------------ escritas
@@ -1062,9 +1463,7 @@ async fn bootstrap_exchange(
     body: Option<Json<Value>>,
 ) -> Result<AuthResponse, AuthRouteError> {
     let ip = client_ip(&headers);
-    let decision = state
-        .rate_limiter
-        .check("auth/bootstrap", &ip, 5, 60_000);
+    let decision = state.rate_limiter.check("auth/bootstrap", &ip, 5, 60_000);
     if !decision.allowed {
         return Err(rate_limited(format!(
             "Muitas tentativas de bootstrap. Tente novamente em {}s.",
@@ -1140,6 +1539,240 @@ async fn local_login(
     .await
 }
 
+/// Pool gravável do lease já aberto por [`run_auth_write`].
+fn lease_pool(manager: &AuthSessionManager) -> Result<&SqlitePool, AuthRouteError> {
+    manager
+        .store()
+        .map(SqliteAuthRepository::pool)
+        .ok_or_else(|| {
+            AuthRouteError::Api(ApiError::service_unavailable(
+                "Escritor Rust de auth não configurado (CALMON_RUST_WRITES=auth).",
+            ))
+        })
+}
+
+/// 19. `POST /auth/local-security/setup` (admin): configura/desliga o PIN ou a
+/// credencial biométrica/facial.
+///
+/// O snapshot é mutado como o objeto `serverState.localSecurity` do Node
+/// (campos preservados) e regravado inteiro. Diferença declarada: o Node muta a
+/// memória antes de validar a senha de fallback (um 400 deixava o objeto
+/// alterado até o próximo boot); aqui nada é persistido quando a validação
+/// falha.
+async fn local_security_setup(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<AuthResponse, AuthRouteError> {
+    if session.role != Role::Admin {
+        return Err(plain_error(
+            StatusCode::FORBIDDEN,
+            "Apenas administradores podem configurar a segurança local.",
+        ));
+    }
+    let body = body_value(body);
+    let method = match body.get("method").filter(|value| js_truthy(value)) {
+        Some(value) => js_to_string(value),
+        None => "none".to_owned(),
+    };
+    run_auth_write(&state, move |manager| async move {
+        let pool = lease_pool(&manager)?;
+        let current = load_namespace(pool, LOCAL_SECURITY_NAMESPACE).await?;
+        let mut ls = match current {
+            Value::Object(fields) => fields,
+            _ => Map::new(),
+        };
+        match method.as_str() {
+            "none" => {
+                ls.insert("enabled".to_owned(), Value::Bool(false));
+                ls.insert("method".to_owned(), Value::from("none"));
+                for key in [
+                    "passwordSalt",
+                    "passwordHash",
+                    "webauthnCredentialId",
+                    "webauthnPublicKey",
+                ] {
+                    ls.remove(key);
+                }
+                save_namespace(pool, LOCAL_SECURITY_NAMESPACE, &Value::Object(ls)).await?;
+                Ok(AuthResponse::ok(json!({ "status": "disabled" })))
+            }
+            "password" => {
+                let password = body_string(&body, "password");
+                if js_len(&password) < 4 {
+                    return Err(plain_error(
+                        StatusCode::BAD_REQUEST,
+                        "A senha/PIN deve ter pelo menos 4 caracteres.",
+                    ));
+                }
+                let (salt, hash) = hash_local_secret(&password)?;
+                ls.insert("enabled".to_owned(), Value::Bool(true));
+                ls.insert("method".to_owned(), Value::from("password"));
+                ls.insert("passwordSalt".to_owned(), Value::from(salt));
+                ls.insert("passwordHash".to_owned(), Value::from(hash));
+                ls.remove("webauthnCredentialId");
+                ls.remove("webauthnPublicKey");
+                save_namespace(pool, LOCAL_SECURITY_NAMESPACE, &Value::Object(ls)).await?;
+                Ok(AuthResponse::ok(
+                    json!({ "status": "enabled", "method": "password" }),
+                ))
+            }
+            "biometric" | "face" => {
+                let credential_id = js_trim(&body_string(&body, "credentialId")).to_owned();
+                if credential_id.is_empty() {
+                    return Err(plain_error(
+                        StatusCode::BAD_REQUEST,
+                        "Credencial biométrica/facial obrigatória.",
+                    ));
+                }
+                let public_key = body_string(&body, "publicKey");
+                let fallback = body_string(&body, "password");
+                // Valida antes de mutar: o snapshot só muda com entrada válida.
+                if !fallback.is_empty() && js_len(&fallback) < 4 {
+                    return Err(plain_error(
+                        StatusCode::BAD_REQUEST,
+                        "A senha de fallback deve ter pelo menos 4 caracteres.",
+                    ));
+                }
+                ls.insert("enabled".to_owned(), Value::Bool(true));
+                ls.insert("method".to_owned(), Value::from(method.clone()));
+                ls.insert(
+                    "webauthnCredentialId".to_owned(),
+                    Value::from(credential_id),
+                );
+                ls.insert("webauthnPublicKey".to_owned(), Value::from(public_key));
+                if fallback.is_empty() {
+                    ls.remove("passwordSalt");
+                    ls.remove("passwordHash");
+                } else {
+                    let (salt, hash) = hash_local_secret(&fallback)?;
+                    ls.insert("passwordSalt".to_owned(), Value::from(salt));
+                    ls.insert("passwordHash".to_owned(), Value::from(hash));
+                }
+                save_namespace(pool, LOCAL_SECURITY_NAMESPACE, &Value::Object(ls)).await?;
+                Ok(AuthResponse::ok(
+                    json!({ "status": "enabled", "method": method }),
+                ))
+            }
+            _ => Err(plain_error(
+                StatusCode::BAD_REQUEST,
+                "Método de segurança inválido.",
+            )),
+        }
+    })
+    .await
+}
+
+/// 20. `POST /auth/local-security/unlock`: PIN/credencial local emite a sessão
+/// do admin.
+async fn local_security_unlock(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Result<AuthResponse, AuthRouteError> {
+    let decision = state
+        .rate_limiter
+        .check("auth/local", &client_ip(&headers), 10, 60_000);
+    if !decision.allowed {
+        return Err(rate_limited(format!(
+            "Muitas tentativas. Tente novamente em {}s.",
+            retry_seconds(decision.retry_after_ms)
+        )));
+    }
+    if !request_is_loopback(&headers) {
+        return Err(plain_error(
+            StatusCode::FORBIDDEN,
+            "Desbloqueio disponível apenas em localhost.",
+        ));
+    }
+    let body = body_value(body);
+    let is_https = is_https(&headers);
+    run_auth_write(&state, move |manager| async move {
+        let pool = lease_pool(&manager)?;
+        let ls = load_namespace(pool, LOCAL_SECURITY_NAMESPACE).await?;
+        if !ls.get("enabled").is_some_and(js_truthy) {
+            return Err(plain_error(
+                StatusCode::BAD_REQUEST,
+                "Segurança local não está habilitada.",
+            ));
+        }
+        let password = body_string(&body, "password");
+        let credential_id = js_trim(&body_string(&body, "credentialId")).to_owned();
+        let password_hash = local_security_text(&ls, "passwordHash");
+        if !password.is_empty() && password_hash.is_empty() {
+            return Err(plain_error(
+                StatusCode::BAD_REQUEST,
+                "Fallback por senha não configurado.",
+            ));
+        }
+        let challenge = body_string(&body, "challenge");
+        // Fallback por senha: vale sempre que houver hash (inclusive biométrico).
+        if !password.is_empty() && !password_hash.is_empty() {
+            let salt = local_security_text(&ls, "passwordSalt");
+            if salt.is_empty() || !verify_account_password(&password, &salt, &password_hash) {
+                return Err(plain_error(StatusCode::UNAUTHORIZED, "Senha/PIN inválido."));
+            }
+        } else if ls.get("method").and_then(Value::as_str) == Some("password") {
+            if password.is_empty() {
+                return Err(plain_error(
+                    StatusCode::BAD_REQUEST,
+                    "Senha/PIN obrigatório.",
+                ));
+            }
+            let salt = local_security_text(&ls, "passwordSalt");
+            if salt.is_empty()
+                || password_hash.is_empty()
+                || !verify_account_password(&password, &salt, &password_hash)
+            {
+                return Err(plain_error(StatusCode::UNAUTHORIZED, "Senha/PIN inválido."));
+            }
+        } else {
+            // biometric/face: credentialId + challenge (best-effort, sem
+            // verificação criptográfica completa, como no Express).
+            let expected = local_security_text(&ls, "webauthnCredentialId");
+            if credential_id.is_empty() || credential_id != expected {
+                return Err(plain_error(
+                    StatusCode::UNAUTHORIZED,
+                    "Credencial biométrica não reconhecida.",
+                ));
+            }
+            match current_local_challenge() {
+                Some(stored) if stored.value == challenge => {
+                    if stored.expires_at_ms < crate::auth::now_ms() {
+                        return Err(plain_error(
+                            StatusCode::UNAUTHORIZED,
+                            "Desafio de segurança expirado.",
+                        ));
+                    }
+                }
+                _ => {
+                    return Err(plain_error(
+                        StatusCode::UNAUTHORIZED,
+                        "Desafio de segurança inválido ou expirado.",
+                    ));
+                }
+            }
+            // Uso único: consumido só depois de todas as checagens.
+            clear_local_challenge();
+        }
+        let admin = manager
+            .user("admin")
+            .filter(|user| user.is_active)
+            .ok_or_else(|| {
+                plain_error(StatusCode::SERVICE_UNAVAILABLE, "Conta local indisponível.")
+            })?;
+        let created = manager.create_session_for_user(&admin, is_https).await;
+        Ok(AuthResponse::ok(json!({
+            "status": "unlocked",
+            "user_id": admin.username,
+            "role": admin.role.as_str(),
+            "session_token": created.session.session_id,
+        }))
+        .with_cookies(created.set_cookie))
+    })
+    .await
+}
+
 /// 10. `POST /auth/logout`: sem `requireAuth`; sempre limpa os cookies.
 async fn logout(
     State(state): State<AppState>,
@@ -1160,9 +1793,11 @@ fn change_password_error(err: AuthSessionError) -> AuthRouteError {
         e @ AuthSessionError::NewPasswordTooShort => {
             plain_error(StatusCode::BAD_REQUEST, e.to_string())
         }
-        e @ AuthSessionError::CurrentPasswordRequired => {
-            detail_error(StatusCode::BAD_REQUEST, "current_password_required", e.to_string())
-        }
+        e @ AuthSessionError::CurrentPasswordRequired => detail_error(
+            StatusCode::BAD_REQUEST,
+            "current_password_required",
+            e.to_string(),
+        ),
         e @ AuthSessionError::InvalidCurrentPassword => detail_error(
             StatusCode::UNAUTHORIZED,
             "invalid_current_password",
@@ -1375,6 +2010,8 @@ mod tests {
 
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
+    use axum::routing::post;
+    use axum::Router;
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use sqlx::Row;
@@ -1386,7 +2023,7 @@ mod tests {
     use crate::{build_app, state::AppState};
     use calmon_storage::WriterCoordinator;
 
-    use super::{iso_from_ms, run_auth_write, AuthRouteError};
+    use super::{iso_from_ms, local_challenge_slot, run_auth_write, AuthRouteError};
 
     const SESSION: &str = "sess-ana";
     const AUDITOR: &str = "sess-carla";
@@ -1432,11 +2069,7 @@ mod tests {
         }
     }
 
-    async fn send(
-        state: AppState,
-        uri: &str,
-        headers: &[(&str, &str)],
-    ) -> Reply {
+    async fn send(state: AppState, uri: &str, headers: &[(&str, &str)]) -> Reply {
         send_full(state, Method::GET, uri, headers, None).await
     }
 
@@ -1500,11 +2133,7 @@ mod tests {
             Arc::new(WriterCoordinator::new(lease_dir.path())),
             Duration::from_millis(2_000),
         );
-        (
-            state.with_auth_writer(Arc::new(writer)),
-            fixture,
-            lease_dir,
-        )
+        (state.with_auth_writer(Arc::new(writer)), fixture, lease_dir)
     }
 
     async fn writable_app() -> (AppState, Fixture, tempfile::TempDir) {
@@ -1541,12 +2170,7 @@ mod tests {
     #[tokio::test]
     async fn auth_mode_usa_header_de_loopback_do_proxy() {
         let (state, _fixture) = app().await;
-        let reply = send(
-            state,
-            "/api/v1/auth/mode",
-            &[("X-Calmon-Loopback", "1")],
-        )
-        .await;
+        let reply = send(state, "/api/v1/auth/mode", &[("X-Calmon-Loopback", "1")]).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(
             reply.json,
@@ -1598,7 +2222,12 @@ mod tests {
     #[tokio::test]
     async fn auth_mode_com_header_invalido_responde_400() {
         let (state, _fixture) = app().await;
-        let reply = send(state, "/api/v1/auth/mode", &[("X-Calmon-Loopback", "talvez")]).await;
+        let reply = send(
+            state,
+            "/api/v1/auth/mode",
+            &[("X-Calmon-Loopback", "talvez")],
+        )
+        .await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST);
         assert_eq!(reply.json["code"], "invalid_loopback_header");
     }
@@ -1617,12 +2246,7 @@ mod tests {
     #[tokio::test]
     async fn auth_me_devolve_usuario_kind_e_permissoes() {
         let (state, _fixture) = app().await;
-        let reply = send(
-            state,
-            "/api/v1/auth/me",
-            &[("x-calmon-session", SESSION)],
-        )
-        .await;
+        let reply = send(state, "/api/v1/auth/me", &[("x-calmon-session", SESSION)]).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(
             reply.json,
@@ -1651,7 +2275,10 @@ mod tests {
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(reply.json["username"], "dora");
         assert_eq!(reply.json["must_change_password"], true);
-        assert!(reply.json["permissions"].as_array().unwrap().contains(&json!("profile:read")));
+        assert!(reply.json["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("profile:read")));
     }
 
     #[tokio::test]
@@ -1722,7 +2349,10 @@ mod tests {
         let reply = send(
             state,
             "/api/v1/auth/users",
-            &[("x-calmon-session", AUDITOR), ("X-Calmon-Auth-Users", &users)],
+            &[
+                ("x-calmon-session", AUDITOR),
+                ("X-Calmon-Auth-Users", &users),
+            ],
         )
         .await;
         assert_eq!(reply.status, StatusCode::FORBIDDEN);
@@ -1739,13 +2369,19 @@ mod tests {
         let reply = send(
             state,
             "/api/v1/auth/users",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Auth-Users", &users)],
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Auth-Users", &users),
+            ],
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(reply.json["users"].as_array().unwrap().len(), 4);
         assert_eq!(reply.json["users"][1]["username"], "ana");
-        assert_eq!(reply.json["users"][1]["created_at"], "2026-01-02T00:00:00.000Z");
+        assert_eq!(
+            reply.json["users"][1]["created_at"],
+            "2026-01-02T00:00:00.000Z"
+        );
     }
 
     #[tokio::test]
@@ -1755,7 +2391,10 @@ mod tests {
         let reply = send(
             state,
             "/api/v1/user/profile",
-            &[("x-calmon-session", SESSION), ("X-Calmon-User-Profile", profile)],
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-User-Profile", profile),
+            ],
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK);
@@ -1771,7 +2410,10 @@ mod tests {
         let reply = send(
             state,
             "/api/v1/user/profile",
-            &[("x-calmon-session", SESSION), ("X-Calmon-User-Profile", "null")],
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-User-Profile", "null"),
+            ],
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK);
@@ -1952,7 +2594,10 @@ mod tests {
         );
         let rows = fixture
             .db
-            .fetch_all("SELECT session_id FROM auth_sessions WHERE session_id = 'sess-ana'", &[])
+            .fetch_all(
+                "SELECT session_id FROM auth_sessions WHERE session_id = 'sess-ana'",
+                &[],
+            )
             .await
             .unwrap();
         assert!(rows.is_empty());
@@ -1966,9 +2611,7 @@ mod tests {
             Method::POST,
             "/api/v1/auth/change-password",
             &json_body_headers(Some(SESSION)),
-            Some(
-                r#"{"current_password":"AdminSenha@2026!","new_password":"NovaSenha@2026!Ok"}"#,
-            ),
+            Some(r#"{"current_password":"AdminSenha@2026!","new_password":"NovaSenha@2026!Ok"}"#),
         )
         .await;
 
@@ -2044,16 +2687,17 @@ mod tests {
         )
         .await;
         assert_eq!(created.status, StatusCode::CREATED);
-        assert_eq!(created.json, json!({"status": "created", "username": "zara"}));
+        assert_eq!(
+            created.json,
+            json!({"status": "created", "username": "zara"})
+        );
 
         let duplicated = send_full(
             state.clone(),
             Method::POST,
             "/api/v1/auth/users",
             &json_body_headers(Some(SESSION)),
-            Some(
-                r#"{"username":"zara","display_name":"Zara","password":"ZaraSenha@2026!"}"#,
-            ),
+            Some(r#"{"username":"zara","display_name":"Zara","password":"ZaraSenha@2026!"}"#),
         )
         .await;
         assert_eq!(duplicated.status, StatusCode::CONFLICT);
@@ -2082,7 +2726,10 @@ mod tests {
         )
         .await;
         assert_eq!(status.status, StatusCode::OK);
-        assert_eq!(status.json, json!({"status": "updated", "is_active": false}));
+        assert_eq!(
+            status.json,
+            json!({"status": "updated", "is_active": false})
+        );
 
         let rows = fixture
             .db
@@ -2339,5 +2986,632 @@ mod tests {
         assert_eq!(iso_from_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_from_ms(1_766_000_000_123), "2025-12-17T19:33:20.123Z");
         assert_eq!(iso_from_ms(1_797_000_000_000), "2026-12-11T14:40:00.000Z");
+    }
+
+    // ---------- segurança local, perfil e progresso ----------
+
+    /// O desafio fica num slot do processo (como no `serverState` do Node):
+    /// os testes que o usam rodam em série para não se sobrescreverem.
+    fn challenge_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// JSON gravado em `app_state_snapshots` para o namespace.
+    async fn snapshot_json(fixture: &Fixture, namespace: &str) -> Value {
+        let rows = fixture
+            .db
+            .fetch_all(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+                &[calmon_storage::Param::Text(namespace.to_owned())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "namespace {namespace}");
+        serde_json::from_str(&rows[0].get::<String, _>("payload_json")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn local_security_status_le_o_snapshot_e_o_default() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let reply = send(state, "/api/v1/auth/local-security", &[]).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(
+            reply.json,
+            json!({
+                "enabled": false,
+                "method": "none",
+                "hasCredential": false,
+                "credentialId": null,
+                "hasPasswordFallback": false,
+            })
+        );
+
+        let (state, _fixture, _lease) = writable_app_with(Some(
+            r#"{"enabled":true,"method":"biometric","webauthnCredentialId":"cred-9","passwordHash":"h"}"#,
+        ))
+        .await;
+        let reply = send(state, "/api/v1/auth/local-security", &[]).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(
+            reply.json,
+            json!({
+                "enabled": true,
+                "method": "biometric",
+                "hasCredential": true,
+                "credentialId": "cred-9",
+                "hasPasswordFallback": true,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn local_security_status_sem_storage_responde_503() {
+        let state = AppState::new("4.3.0");
+        let reply = send(state, "/api/v1/auth/local-security", &[]).await;
+        assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(reply.json["code"], "service_unavailable");
+    }
+
+    #[tokio::test]
+    async fn local_security_status_e_challenge_fora_de_loopback_respondem_403() {
+        let (state, _fixture, _lease) = writable_app().await;
+        for uri in [
+            "/api/v1/auth/local-security",
+            "/api/v1/auth/local-security/challenge",
+        ] {
+            let reply = send(state.clone(), uri, &[("x-forwarded-for", "203.0.113.10")]).await;
+            assert_eq!(reply.status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(
+                reply.json,
+                json!({"detail": "Disponível apenas em localhost.", "code": "forbidden"}),
+                "{uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn local_security_challenge_emite_desafio_base64url() {
+        let _guard = challenge_guard();
+        let (state, _fixture, _lease) = writable_app().await;
+        let reply = send(state, "/api/v1/auth/local-security/challenge", &[]).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        let challenge = reply.json["challenge"].as_str().unwrap();
+        // 32 bytes em base64url sem padding.
+        assert_eq!(challenge.len(), 43);
+        assert!(challenge
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+    }
+
+    #[tokio::test]
+    async fn local_security_setup_password_persiste_hash_e_none_desliga() {
+        let (state, fixture, _lease) = writable_app().await;
+        let reply = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"method":"password","password":"1234"}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(
+            reply.json,
+            json!({"status": "enabled", "method": "password"})
+        );
+
+        let status = send(state.clone(), "/api/v1/auth/local-security", &[]).await;
+        assert_eq!(status.json["enabled"], true);
+        assert_eq!(status.json["method"], "password");
+        assert_eq!(status.json["hasPasswordFallback"], true);
+
+        let stored = snapshot_json(&fixture, "local_security").await;
+        assert_eq!(stored["enabled"], true);
+        assert_eq!(stored["method"], "password");
+        assert_eq!(stored["passwordSalt"].as_str().unwrap().len(), 32);
+        assert_eq!(stored["passwordHash"].as_str().unwrap().len(), 128);
+        // O PIN nunca aparece em claro no snapshot.
+        for value in stored.as_object().unwrap().values() {
+            assert_ne!(value, &json!("1234"));
+        }
+
+        // /auth/local passa a ser bloqueado enquanto a segurança local existe.
+        let blocked = send_full(state.clone(), Method::POST, "/api/v1/auth/local", &[], None).await;
+        assert_eq!(blocked.status, StatusCode::FORBIDDEN);
+        assert_eq!(blocked.json["code"], "local_security_enabled");
+
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"method":"none"}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json, json!({"status": "disabled"}));
+        let stored = snapshot_json(&fixture, "local_security").await;
+        assert_eq!(stored["enabled"], false);
+        assert_eq!(stored["method"], "none");
+        assert!(stored.get("passwordHash").is_none());
+        assert!(stored.get("passwordSalt").is_none());
+    }
+
+    #[tokio::test]
+    async fn local_security_setup_valida_pin_metodo_e_credencial() {
+        let (state, _fixture, _lease) = writable_app().await;
+        for (body, detail) in [
+            (
+                r#"{"method":"password","password":"123"}"#,
+                "A senha/PIN deve ter pelo menos 4 caracteres.",
+            ),
+            (
+                r#"{"method":"biometric"}"#,
+                "Credencial biométrica/facial obrigatória.",
+            ),
+            (
+                r#"{"method":"biometric","credentialId":"c","password":"1"}"#,
+                "A senha de fallback deve ter pelo menos 4 caracteres.",
+            ),
+            (r#"{"method":"magic"}"#, "Método de segurança inválido."),
+        ] {
+            let reply = send_full(
+                state.clone(),
+                Method::POST,
+                "/api/v1/auth/local-security/setup",
+                &json_body_headers(Some(SESSION)),
+                Some(body),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                reply.json,
+                json!({"detail": detail, "code": "api_error"}),
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn local_security_setup_exige_sessao_e_admin() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let no_session = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(None),
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(no_session.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(no_session.json["code"], "unauthorized");
+
+        let denied = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(AUDITOR)),
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(denied.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            denied.json,
+            json!({
+                "detail": "Apenas administradores podem configurar a segurança local.",
+                "code": "forbidden",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn local_security_setup_repetido_substitui_o_pin() {
+        let (state, _fixture, _lease) = writable_app().await;
+        for pin in ["1234", "5678"] {
+            let reply = send_full(
+                state.clone(),
+                Method::POST,
+                "/api/v1/auth/local-security/setup",
+                &json_body_headers(Some(SESSION)),
+                Some(&format!(r#"{{"method":"password","password":"{pin}"}}"#)),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::OK, "{pin}");
+        }
+        let old = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(r#"{"password":"1234"}"#),
+        )
+        .await;
+        assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+        let new = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(r#"{"password":"5678"}"#),
+        )
+        .await;
+        assert_eq!(new.status, StatusCode::OK);
+        assert_eq!(new.json["status"], "unlocked");
+    }
+
+    #[tokio::test]
+    async fn local_security_unlock_com_pin_emite_sessao() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let setup = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"method":"password","password":"1234"}"#),
+        )
+        .await;
+        assert_eq!(setup.status, StatusCode::OK);
+
+        let reply = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(r#"{"password":"1234"}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json["status"], "unlocked");
+        assert_eq!(reply.json["user_id"], "admin");
+        assert_eq!(reply.json["role"], "admin");
+        assert_eq!(reply.set_cookie.len(), 2);
+        let token = reply.json["session_token"].as_str().unwrap().to_owned();
+
+        let me = send(state, "/api/v1/auth/me", &[("x-calmon-session", &token)]).await;
+        assert_eq!(me.status, StatusCode::OK);
+        assert_eq!(me.json["username"], "admin");
+        assert_eq!(me.json["role"], "admin");
+    }
+
+    #[tokio::test]
+    async fn local_security_unlock_pin_errado_e_lockout_429() {
+        let (state, _fixture, _lease) = writable_app().await;
+        send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"method":"password","password":"1234"}"#),
+        )
+        .await;
+
+        let wrong = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(r#"{"password":"0000"}"#),
+        )
+        .await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            wrong.json,
+            json!({"detail": "Senha/PIN inválido.", "code": "unauthorized"})
+        );
+
+        // A tentativa acima já consumiu 1 do bucket compartilhado
+        // `auth/local` (10 por minuto, como no Node).
+        for _ in 0..9 {
+            state
+                .rate_limiter
+                .check("auth/local", "127.0.0.1", 10, 60_000);
+        }
+        let locked = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(r#"{"password":"1234"}"#),
+        )
+        .await;
+        assert_eq!(locked.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(locked.json["code"], "rate_limited");
+        assert!(locked.json["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Muitas tentativas."));
+    }
+
+    #[tokio::test]
+    async fn local_security_unlock_fora_de_loopback_ou_desabilitada() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let outside = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &[
+                ("content-type", "application/json"),
+                ("x-forwarded-for", "203.0.113.10"),
+            ],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(outside.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            outside.json,
+            json!({"detail": "Desbloqueio disponível apenas em localhost.", "code": "forbidden"})
+        );
+
+        let disabled = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(disabled.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            disabled.json,
+            json!({"detail": "Segurança local não está habilitada.", "code": "api_error"})
+        );
+    }
+
+    #[tokio::test]
+    async fn local_security_unlock_biometrico_valida_challenge_de_uso_unico() {
+        let _guard = challenge_guard();
+        let (state, _fixture, _lease) = writable_app().await;
+        let setup = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"method":"biometric","credentialId":"cred-1"}"#),
+        )
+        .await;
+        assert_eq!(setup.status, StatusCode::OK);
+
+        // Credencial errada: 401 antes de olhar o desafio.
+        let wrong_credential = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(r#"{"credentialId":"outra","challenge":"x"}"#),
+        )
+        .await;
+        assert_eq!(wrong_credential.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            wrong_credential.json,
+            json!({"detail": "Credencial biométrica não reconhecida.", "code": "unauthorized"})
+        );
+
+        let challenge = send(state.clone(), "/api/v1/auth/local-security/challenge", &[])
+            .await
+            .json["challenge"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let body = json!({"credentialId": "cred-1", "challenge": challenge}).to_string();
+        let ok = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(&body),
+        )
+        .await;
+        assert_eq!(ok.status, StatusCode::OK);
+        assert_eq!(ok.json["status"], "unlocked");
+
+        // Uso único: o mesmo desafio não vale de novo.
+        let again = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(&body),
+        )
+        .await;
+        assert_eq!(again.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            again.json,
+            json!({"detail": "Desafio de segurança inválido ou expirado.", "code": "unauthorized"})
+        );
+    }
+
+    #[tokio::test]
+    async fn local_security_unlock_biometrico_com_challenge_expirado() {
+        let _guard = challenge_guard();
+        let (state, _fixture, _lease) = writable_app().await;
+        send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"method":"face","credentialId":"face-1"}"#),
+        )
+        .await;
+        let challenge = send(state.clone(), "/api/v1/auth/local-security/challenge", &[])
+            .await
+            .json["challenge"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        // Expira o desafio em memória (o TTL real é de 5 minutos).
+        {
+            let mut slot = local_challenge_slot().lock().unwrap();
+            slot.as_mut().unwrap().expires_at_ms = 0;
+        }
+        let body = json!({"credentialId": "face-1", "challenge": challenge}).to_string();
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(&body),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            reply.json,
+            json!({"detail": "Desafio de segurança expirado.", "code": "unauthorized"})
+        );
+    }
+
+    #[tokio::test]
+    async fn user_profile_post_mescla_coercoes_e_persiste() {
+        let (state, fixture, _lease) = writable_app().await;
+        let reply = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/user/profile",
+            &json_body_headers(Some(SESSION)),
+            Some(
+                r#"{"displayName":"  Ana Maria  ","experienceMode":"simple","assistantName":"  Maria IA  ","customInstructions":"seja breve"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json["status"], "saved");
+        let profile = &reply.json["profile"];
+        // displayName do corpo fica cru no perfil, mas é trim/cortado em auth_users.
+        assert_eq!(profile["displayName"], "  Ana Maria  ");
+        assert_eq!(profile["assistantName"], "Maria IA");
+        assert_eq!(profile["experienceMode"], "simple");
+        assert_eq!(profile["customInstructions"], "seja breve");
+
+        let rows = fixture
+            .db
+            .fetch_all(
+                "SELECT display_name FROM auth_users WHERE username = 'ana'",
+                &[],
+            )
+            .await
+            .unwrap();
+        assert_eq!(rows[0].get::<String, _>("display_name"), "Ana Maria");
+
+        let stored = snapshot_json(&fixture, "user_profiles").await;
+        assert_eq!(stored[0][0], "ana");
+        assert_eq!(stored[0][1]["assistantName"], "Maria IA");
+
+        // Segunda chamada: assistantName vazio mantém o anterior e o modo volta
+        // ao padrão `engineering`.
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/user/profile",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"assistantName":""}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json["profile"]["assistantName"], "Maria IA");
+        assert_eq!(reply.json["profile"]["experienceMode"], "engineering");
+        assert_eq!(reply.json["profile"]["displayName"], "  Ana Maria  ");
+    }
+
+    #[tokio::test]
+    async fn user_profile_post_sem_sessao_responde_401() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/user/profile",
+            &json_body_headers(None),
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(reply.json["code"], "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn learning_progress_post_grava_ultimo_estado() {
+        let (state, fixture, _lease) = writable_app().await;
+        let reply = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/learning/progress",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"completed_modules":["m1","m2"],"updated_at":"ignorado"}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json["completed_modules"], json!(["m1", "m2"]));
+        assert_ne!(reply.json["updated_at"], "ignorado");
+        assert!(reply.json["updated_at"].as_str().unwrap().ends_with('Z'));
+
+        let stored = snapshot_json(&fixture, "learning_progress").await;
+        assert_eq!(stored[0][0], "ana");
+        assert_eq!(stored[0][1]["completed_modules"], json!(["m1", "m2"]));
+
+        // Não-array vira lista vazia e substitui o estado anterior.
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/learning/progress",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"completed_modules":"m3"}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json["completed_modules"], json!([]));
+        let stored = snapshot_json(&fixture, "learning_progress").await;
+        assert_eq!(stored.as_array().unwrap().len(), 1);
+        assert_eq!(stored[0][1]["completed_modules"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn local_security_escritas_nao_sao_expostas_sem_escritor() {
+        let (state, _fixture) = app().await;
+        for (method, uri) in [
+            (Method::GET, "/api/v1/auth/local-security/challenge"),
+            (Method::POST, "/api/v1/auth/local-security/unlock"),
+            (Method::POST, "/api/v1/auth/local-security/setup"),
+            (Method::POST, "/api/v1/user/profile"),
+            (Method::POST, "/api/v1/learning/progress"),
+        ] {
+            let reply = send_full(state.clone(), method.clone(), uri, &[], None).await;
+            // Sem escritor as rotas de escrita não existem. Nos caminhos que
+            // têm GET migrado, a cadeia do requireAuth roda antes do 405:
+            // sem sessão a resposta é 401.
+            let expected = if matches!(uri, "/api/v1/user/profile" | "/api/v1/learning/progress") {
+                StatusCode::UNAUTHORIZED
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(reply.status, expected, "{method} {uri}");
+        }
+        // A leitura da segurança local continua migrada.
+        let reply = send(state, "/api/v1/auth/local-security", &[]).await;
+        assert_eq!(reply.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn handler_de_escrita_de_auth_sem_escritor_responde_503() {
+        let (state, _fixture) = app().await;
+        let router = Router::new()
+            .route("/unlock", post(super::local_security_unlock))
+            .with_state(state);
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/unlock")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "service_unavailable");
+        assert!(json["detail"]
+            .as_str()
+            .unwrap()
+            .contains("CALMON_RUST_WRITES=auth"));
     }
 }
