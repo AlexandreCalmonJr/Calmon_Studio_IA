@@ -458,7 +458,13 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1134 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1142 testes verdes, 0 falhas.
+
+`POST /channels/webhook/:provider` e `POST /channels/bindings/:id/test-reply`
+migraram: webhook público com segredo em tempo constante, normalização da
+mensagem, vínculo ativo, run `channel_24x7` de 3 passos com IA no runtime e
+fallback local; o envio externo aos provedores segue adiado (sem cliente HTTP
+de saída nos canais), respondendo no formato do Node.
 
 O executor do scheduler passou a rodar rotinas do tipo `workflow` pelo núcleo
 compartilhado `execute_saved_workflow` (extraído do handler `POST

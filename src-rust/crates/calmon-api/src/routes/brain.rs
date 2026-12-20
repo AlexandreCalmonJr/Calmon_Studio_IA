@@ -52,15 +52,15 @@
 //! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
 //! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | **migrada** |
 //! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | **migrada sob flag** |
-//! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | envio externo real | adiada (rede externa) |
+//! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | busca o vínculo do dono + envio externo | **migrada parcialmente** (busca/formato; envio adiado) |
 //! | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | **migrada sob flag** |
-//! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | adiada (IA/estado do Node) |
+//! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | **migrada parcialmente** (inbound + IA; envio de saída adiado) |
 //! | 52 | `POST /openclaw/sync` | sessão | worker Python (`/openclaw/sync`) + workspace ativo | **migrada** (rota extra: não existe no Node) |
 //!
 //! ## Fronteira declarada
 //!
 //! As rotas adiadas dependem do worker Python (extração de fatos Hermes), do
-//! daemon do agendador, do gateway de canais (IA + envio externo), de
+//! daemon do agendador, do envio externo do gateway de canais, de
 //! ZIP/binário (bundle) ou do estado insubstituível do Node (perfis ativos,
 //! infraestrutura). O runtime MCP de discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
@@ -126,9 +126,10 @@
 //!
 //! ## Agendador, canais e backups
 //!
-//! O daemon 24/7 (`startDaemon`) e o executor do gateway de canais continuam
-//! no Express. `GET /scheduler/status` e `POST /scheduler/toggle` respondem no
-//! formato do Node (`{daemon: {...}}`) com o daemon parado e um campo `note`:
+//! O daemon 24/7 (`startDaemon`) e o envio externo do gateway de canais
+//! continuam no Express. `GET /scheduler/status` e `POST /scheduler/toggle`
+//! respondem no formato do Node (`{daemon: {...}}`) com o daemon parado e um
+//! campo `note`:
 //! nada do estado do daemon (`running`, contadores, in-flight, `started_at`) é
 //! gravado em `app_state_snapshots` ou em tabela, então não há o que aplicar
 //! do toggle além de devolver o estado padrão. `GET /scheduler/jobs`, o CRUD
@@ -161,6 +162,38 @@
 //! re-grava `saved_workflows`; aqui o mesmo ajuste é feito direto no snapshot
 //! `app_state_snapshots['saved_workflows']`.
 //!
+//! ## Webhook de canais e test-reply
+//!
+//! `POST /channels/webhook/:provider` é público no Node (sem sessão/CSRF):
+//! autentica pelo header `x-calmon-channel-secret` contra
+//! `CHANNEL_<PROVIDER>_WEBHOOK_SECRET`, com a mesma comparação em tempo
+//! constante (`timingSafeEqual`) e as mesmas respostas literais (400
+//! `Canal inválido.`, 401 `Assinatura de webhook ausente ou inválida (...)`,
+//! 404 `Nenhum vínculo ativo encontrado para ...`). O processamento inbound é
+//! o do Node: vínculo ativo por provider/chat, toque em `last_message_at`, run
+//! `channel_24x7` com três passos (`plan`, `model`, `response`), IA pelo
+//! runtime OpenAI-compatible ([`AppState::assistant_loop`], mesma instrução de
+//! sistema) e os mesmos fallbacks locais quando não há runtime ou o provedor
+//! falha. O recibo `{status:'routed', run_id, user_id, delivery}` é idêntico.
+//!
+//! O **envio da resposta de saída** (Telegram/Discord/Slack/WhatsApp) é
+//! adiado: o `calmon-api` não tem cliente HTTP de saída genérico. `delivery`
+//! mantém o formato `OutboundDeliveryResult`: `skipped_unconfigured` com o
+//! texto literal do Node quando o token do provedor não está no ambiente e
+//! `failed` com o motivo declarado quando está. `POST
+//! /channels/bindings/:id/test-reply` migra a busca do vínculo do dono (404
+//! literal) e devolve `{binding, delivery}` no mesmo formato; nenhum envio
+//! real acontece.
+//!
+//! Diferenças declaradas: `findChannelBinding` e
+//! `touchChannelBindingActivity` não existem no `BrainRepository`, então são
+//! SQL local sobre `connection()` (mesma query `enabled = 1 LIMIT 1` e mesmo
+//! UPDATE de `last_message_at`/`updated_at`). As escritas do webhook (toque +
+//! run + passos + fechamento) usam o lease `brain` em duas janelas
+//! transacionais: uma falha no fechamento desfaz o run em vez de deixá-lo
+//! `running` como no Node. Erros internos de SQLite viram 404 `{error}` como o
+//! catch do Node; erros de lease continuam 503/409.
+//!
 //! ## Escrita
 //!
 //! Só com `CALMON_RUST_WRITES` contendo `brain`: lease → epoch → conexão
@@ -168,7 +201,7 @@
 //! rotas de escrita não existem aqui e o Express atende como hoje.
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, patch, post, put};
@@ -226,6 +259,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/brain/channels/bindings",
             get(list_channel_bindings),
+        )
+        .route(
+            "/api/v1/brain/channels/bindings/{id}/test-reply",
+            post(test_channel_binding_reply),
         )
         .route("/api/v1/brain/backups", get(list_backups))
         // Export é leitura (não exige o lease). O import fica sempre
@@ -288,7 +325,13 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-    Router::new().merge(routes)
+    // O webhook de canais é público no Node (autentica pelo segredo do canal,
+    // não por sessão): fica fora das camadas de sessão/CSRF acima.
+    let public_routes = Router::new().route(
+        "/api/v1/brain/channels/webhook/{provider}",
+        post(channel_webhook),
+    );
+    Router::new().merge(routes).merge(public_routes)
 }
 
 /// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
@@ -3791,6 +3834,484 @@ async fn delete_channel_binding(
     Ok(Json(json!({ "deleted": deleted })))
 }
 
+// ==================== WEBHOOK DE CANAIS ====================
+
+/// `isValidChannelProvider` (`channelsAndScheduler.ts`).
+fn is_valid_channel_provider(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "telegram" | "discord" | "slack" | "whatsapp"
+    )
+}
+
+/// `verifyChannelWebhookToken`: segredo e token aparados e não vazios,
+/// comparados em tempo constante (o `crypto.timingSafeEqual` do Node).
+fn verify_channel_webhook_token(provided_token: &str, env_secret: Option<&str>) -> bool {
+    let secret = env_secret.unwrap_or("").trim();
+    if secret.is_empty() {
+        return false;
+    }
+    let provided = provided_token.trim();
+    if provided.is_empty() {
+        return false;
+    }
+    let a = provided.as_bytes();
+    let b = secret.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    // XOR acumulado: o tempo não depende da posição do primeiro byte diferente.
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// `SAFE_EXTERNAL_CHAT_ID_RE` do Node (`/^[@a-zA-Z0-9._:+-]{1,128}$/`).
+fn is_safe_external_chat_id(value: &str) -> bool {
+    let mut length = 0usize;
+    for ch in value.chars() {
+        if !matches!(ch, '@' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '.' | '_' | ':' | '+' | '-') {
+            return false;
+        }
+        length += 1;
+    }
+    (1..=128).contains(&length)
+}
+
+/// `sendChannelOutboundReply` até a borda de rede.
+///
+/// O `calmon-api` não tem cliente HTTP de saída genérico: o envio real aos
+/// provedores é adiado. O formato `OutboundDeliveryResult` e as validações
+/// (chat externo, texto, token do provedor) são os do Node; sem token a
+/// resposta é `skipped_unconfigured` com o texto literal, e com token é
+/// `failed` com o motivo declarado.
+fn channel_outbound_delivery(provider: &str, external_chat_id: &str, text: &str) -> Value {
+    let chat_id = external_chat_id.trim();
+    let message = text.trim();
+    if !is_safe_external_chat_id(chat_id) {
+        return json!({
+            "provider": provider,
+            "status": "failed",
+            "detail": "Identificador de chat externo em formato inválido.",
+        });
+    }
+    if message.is_empty() {
+        return json!({
+            "provider": provider,
+            "status": "failed",
+            "detail": "Texto da resposta de saída vazio.",
+        });
+    }
+    let (configured, unconfigured_detail) = match provider {
+        "telegram" => (
+            env_configured("TELEGRAM_BOT_TOKEN"),
+            "Defina TELEGRAM_BOT_TOKEN no servidor para enviar respostas ao Telegram.",
+        ),
+        "discord" => (
+            env_configured("DISCORD_BOT_TOKEN"),
+            "Defina DISCORD_BOT_TOKEN no servidor para enviar respostas ao Discord.",
+        ),
+        "slack" => (
+            env_configured("SLACK_BOT_TOKEN"),
+            "Defina SLACK_BOT_TOKEN no servidor para enviar respostas ao Slack.",
+        ),
+        "whatsapp" => (
+            env_configured("WHATSAPP_ACCESS_TOKEN") && env_configured("WHATSAPP_PHONE_NUMBER_ID"),
+            "Defina WHATSAPP_ACCESS_TOKEN e WHATSAPP_PHONE_NUMBER_ID no servidor para responder via WhatsApp.",
+        ),
+        _ => (false, "Canal inválido."),
+    };
+    if !configured {
+        return json!({
+            "provider": provider,
+            "status": "skipped_unconfigured",
+            "detail": unconfigured_detail,
+        });
+    }
+    json!({
+        "provider": provider,
+        "status": "failed",
+        "detail": "Envio externo indisponível no Axum: o cliente HTTP de saída dos canais não foi migrado.",
+    })
+}
+
+/// Campo texto de uma linha de `channel_bindings`.
+fn binding_text(binding: &Value, key: &str) -> String {
+    binding
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned()
+}
+
+/// `findChannelBinding(provider, externalChatId)` do store do Node: mesmo
+/// filtro `enabled = 1` e `LIMIT 1`. O `BrainRepository` não expõe a busca,
+/// então a linha é localizada por SQL e convertida por `list_channel_bindings`.
+fn find_channel_binding(
+    repo: &BrainRepository,
+    provider: &str,
+    external_chat_id: &str,
+) -> Result<Option<Value>, StorageError> {
+    let matched_id = {
+        let mut stmt = repo.connection().prepare(
+            "SELECT id FROM channel_bindings \
+             WHERE provider = ?1 AND external_chat_id = ?2 AND enabled = 1 LIMIT 1",
+        )?;
+        let mut rows = stmt.query((provider, external_chat_id))?;
+        match rows.next()? {
+            Some(row) => Some(row.get::<_, String>(0)?),
+            None => None,
+        }
+    };
+    let Some(matched_id) = matched_id else {
+        return Ok(None);
+    };
+    let bindings = repo.list_channel_bindings(None)?;
+    Ok(bindings
+        .as_array()
+        .and_then(|items| {
+            items.iter().find(|binding| {
+                binding.get("id").and_then(Value::as_str) == Some(matched_id.as_str())
+            })
+        })
+        .cloned())
+}
+
+/// Erro interno das escritas do webhook: o `catch` do Node responde 404
+/// `{error}` para qualquer falha de `routeInboundMessage` (inclusive SQLite).
+fn webhook_error(err: BrainError) -> BrainRouteError {
+    let message = match err {
+        BrainError::Message(message) => message,
+        BrainError::Storage(err) => {
+            tracing::warn!(error = %err, "falha de SQLite no webhook de canal");
+            match &err {
+                StorageError::Rusqlite(inner) => inner.to_string(),
+                other => other.to_string(),
+            }
+        }
+    };
+    BrainRouteError::Body {
+        status: StatusCode::NOT_FOUND,
+        body: json!({ "error": message }),
+    }
+}
+
+/// 49. `POST /channels/bindings/:id/test-reply`.
+///
+/// Busca o vínculo do dono (404 literal) e devolve `{binding, delivery}`. O
+/// envio externo é adiado: `delivery` segue o formato do Node, com o texto de
+/// "não configurado" quando falta o token do provedor.
+async fn test_channel_binding_reply(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let body = body_value(body);
+    // `typeof req.body?.text === 'string' ? req.body.text.slice(0, 500) : undefined`.
+    let sample_text = body
+        .get("text")
+        .and_then(Value::as_str)
+        .map(|text| js_slice(text, 500));
+    let user_id = session.username;
+    let bindings = run_read(&state, move |repo| {
+        repo.list_channel_bindings(Some(&user_id))
+    })
+    .await?;
+    let binding = bindings
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|binding| binding.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        })
+        .cloned();
+    let Some(binding) = binding else {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::NOT_FOUND,
+            body: json!({ "error": "Vínculo de canal não encontrado para este usuário." }),
+        });
+    };
+    let label = binding_text(&binding, "label");
+    let agent_role = binding_text(&binding, "agent_role");
+    let text = sample_text
+        .map(|text| js_trim(&text).to_owned())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| {
+            format!("[calmon Hub] Verificação de canal ativo para \"{label}\" (@{agent_role}).")
+        });
+    let delivery = channel_outbound_delivery(
+        &binding_text(&binding, "provider"),
+        &binding_text(&binding, "external_chat_id"),
+        &text,
+    );
+    Ok(Json(json!({ "binding": binding, "delivery": delivery })))
+}
+
+/// 51. `POST /channels/webhook/:provider` (público, segredo do canal).
+///
+/// Processa a mensagem inbound como o Node: vínculo ativo, toque de atividade,
+/// run `channel_24x7` de três passos, IA pelo runtime OpenAI-compatible quando
+/// presente (senão o fallback local do Node) e recibo
+/// `{status, run_id, user_id, delivery}`. O envio da resposta de saída é
+/// adiado (ver [`channel_outbound_delivery`]).
+async fn channel_webhook(
+    State(state): State<AppState>,
+    Path(provider): Path<String>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let provider = provider.trim().to_ascii_lowercase();
+    if !is_valid_channel_provider(&provider) {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::BAD_REQUEST,
+            body: json!({ "error": "Canal inválido." }),
+        });
+    }
+    let secret_env_key = format!("CHANNEL_{}_WEBHOOK_SECRET", provider.to_ascii_uppercase());
+    let provided_token = headers
+        .get("x-calmon-channel-secret")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let env_secret = std::env::var(&secret_env_key).ok();
+    if !verify_channel_webhook_token(provided_token, env_secret.as_deref()) {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::UNAUTHORIZED,
+            body: json!({
+                "error": format!(
+                    "Assinatura de webhook ausente ou inválida ({secret_env_key})."
+                ),
+            }),
+        });
+    }
+    let body = body_value(body);
+    let external_chat_id = optional_body_text(body.get("external_chat_id"))
+        .or_else(|| optional_body_text(body.get("chat_id")))
+        .unwrap_or_default();
+    let sender_name = js_slice(
+        &optional_body_text(body.get("sender_name")).unwrap_or_else(|| "Externo".to_owned()),
+        80,
+    );
+    let text = js_slice(&body_text(body.get("text")), 4000);
+
+    let lookup_provider = provider.clone();
+    let lookup_chat = external_chat_id.clone();
+    let binding = run_read(&state, move |repo| {
+        find_channel_binding(repo, &lookup_provider, &lookup_chat)
+    })
+    .await?;
+    let Some(binding) = binding else {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::NOT_FOUND,
+            body: json!({
+                "error": format!(
+                    "Nenhum vínculo ativo encontrado para {provider}:{external_chat_id}."
+                ),
+            }),
+        });
+    };
+
+    let user_id = binding_text(&binding, "user_id");    let agent_role = binding_text(&binding, "agent_role");
+    let workspace_slug = binding_text(&binding, "workspace_slug");
+    let binding_provider = binding_text(&binding, "provider");
+    let binding_chat = binding_text(&binding, "external_chat_id");
+    let provider_upper = binding_provider.to_ascii_uppercase();
+    let prompt = format!("[{binding_provider}/{sender_name}] {text}");
+
+    // 1) Toque de atividade + run + passo de plano sob o lease `brain`.
+    let plan_binding = binding.clone();
+    let plan_prompt = prompt.clone();
+    let plan_session = format!("chn_{binding_provider}_{binding_chat}");
+    let run_id = run_scheduler_write(&state, move |repo, runs| {
+        let now = repo.now_iso()?;
+        repo.connection().execute(
+            "UPDATE channel_bindings SET last_message_at = ?1, updated_at = ?1 WHERE id = ?2",
+            (now.as_str(), binding_text(&plan_binding, "id")),
+        )?;
+        let provider_label = binding_text(&plan_binding, "provider").to_ascii_uppercase();
+        let run = runs.create_agent_run(CreateAgentRunInput {
+            id: None,
+            session_id: plan_session,
+            user_id: binding_text(&plan_binding, "user_id"),
+            agent_role: binding_text(&plan_binding, "agent_role"),
+            agent_name: format!("{provider_label} Bridge"),
+            prompt: plan_prompt,
+            status: Some("running".to_owned()),
+            model_used: Some("channel_gateway".to_owned()),
+            execution_mode: Some("channel_24x7".to_owned()),
+            total_steps: Some(3),
+            checkpoint: Some(json!({
+                "provider": binding_text(&plan_binding, "provider"),
+                "binding_id": binding_text(&plan_binding, "id"),
+                "workspace_slug": binding_text(&plan_binding, "workspace_slug"),
+            })),
+        })?;
+        runs.append_agent_run_step(AppendRunStepInput {
+            id: None,
+            run_id: run.id.clone(),
+            step_index: 0,
+            kind: "plan".to_owned(),
+            title: format!("Mensagem recebida via {provider_label}"),
+            status: Some("completed".to_owned()),
+            duration_ms: Some(3),
+            input_summary: Some(format!(
+                "Canal {} ({})",
+                binding_text(&plan_binding, "label"),
+                binding_text(&plan_binding, "external_chat_id")
+            )),
+            output_summary: Some(format!(
+                "Isolado no usuário @{} / workspace {}",
+                binding_text(&plan_binding, "user_id"),
+                binding_text(&plan_binding, "workspace_slug")
+            )),
+            checkpoint_payload: None,
+            finished_at: None,
+        })?;
+        Ok(run.id)
+    })
+    .await?
+    .map_err(webhook_error)?;
+
+    // 2) Executa o agente fora do lease: runtime OpenAI-compatible quando
+    //    presente; sem ele, o fallback local do Node; erro vira a mensagem
+    //    durável do `catch` do executor.
+    let model_started = state.gateway.clock().now_ms();
+    let system_instruction = format!(
+        "Você é o especialista @{agent_role} do Calmon Studio respondendo a {sender_name} via {provider_upper} no workspace \"{workspace_slug}\". Seja claro, seguro e conciso em português."
+    );
+    let (reply, model_used) = match state.assistant_loop.as_ref() {
+        Some(runtime) => match crate::routes::chat::plain_inference(
+            &runtime.client,
+            &runtime.model,
+            &system_instruction,
+            &text,
+        )
+        .await
+        {
+            Ok(answer) => (js_trim(&answer).to_owned(), runtime.model.clone()),
+            Err(message) => (
+                format!(
+                    "Recebido no Calmon Studio Hub (@{agent_role}). Mensagem registrada na fila durável ({message})."
+                ),
+                "channel_gateway".to_owned(),
+            ),
+        },
+        None => (
+            format!(
+                "[calmon @{agent_role}] Mensagem de {sender_name} registrada no workspace \"{workspace_slug}\". Configure um provedor de IA para respostas automáticas completas."
+            ),
+            "channel_local_fallback".to_owned(),
+        ),
+    };
+    let reply = if reply.is_empty() {
+        format!(
+            "Mensagem recebida por @{agent_role} no workspace \"{workspace_slug}\": \"{}\".",
+            js_slice(&text, 160)
+        )
+    } else {
+        reply
+    };
+
+    // 3) Entrega (adiada) + passos finais + fechamento do run.
+    let delivery_started = state.gateway.clock().now_ms();
+    let delivery = channel_outbound_delivery(&binding_provider, &binding_chat, &reply);
+    let delivery_duration = (state.gateway.clock().now_ms() - delivery_started).max(1);
+    let delivery_status = delivery
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("failed")
+        .to_owned();
+    let delivery_detail = delivery
+        .get("detail")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let model_duration = (state.gateway.clock().now_ms() - model_started).max(1);
+
+    let finish_binding = binding.clone();
+    let finish_reply = reply.clone();
+    let finish_model = model_used.clone();
+    let finish_delivery_status = delivery_status.clone();
+    let finish_delivery_detail = delivery_detail.clone();
+    let finish_run = run_id.clone();
+    run_scheduler_write(&state, move |repo, runs| {
+        runs.append_agent_run_step(AppendRunStepInput {
+            id: None,
+            run_id: finish_run.clone(),
+            step_index: 1,
+            kind: "model".to_owned(),
+            title: format!(
+                "Resposta gerada por @{} ({})",
+                binding_text(&finish_binding, "agent_role"),
+                finish_model
+            ),
+            status: Some("completed".to_owned()),
+            duration_ms: Some(model_duration),
+            input_summary: Some(js_slice(&text, 220)),
+            output_summary: Some(js_slice(&finish_reply, 320)),
+            checkpoint_payload: None,
+            finished_at: None,
+        })?;
+        runs.append_agent_run_step(AppendRunStepInput {
+            id: None,
+            run_id: finish_run.clone(),
+            step_index: 2,
+            kind: "response".to_owned(),
+            title: format!(
+                "Envio de saída {} ({})",
+                binding_text(&finish_binding, "provider").to_ascii_uppercase(),
+                finish_delivery_status
+            ),
+            status: Some(
+                if finish_delivery_status == "failed" {
+                    "failed"
+                } else {
+                    "completed"
+                }
+                .to_owned(),
+            ),
+            duration_ms: Some(delivery_duration),
+            input_summary: None,
+            output_summary: Some(finish_delivery_detail),
+            checkpoint_payload: None,
+            finished_at: None,
+        })?;
+        runs.update_agent_run(
+            &finish_run,
+            UpdateAgentRunPatch {
+                status: Some("completed".to_owned()),
+                model_used: Some(finish_model),
+                final_summary: Some(format!(
+                    "{} [Saída {}: {}]",
+                    js_slice(&finish_reply, 420),
+                    binding_text(&finish_binding, "provider"),
+                    finish_delivery_status
+                )),
+                checkpoint: Some(json!({
+                    "provider": binding_text(&finish_binding, "provider"),
+                    "binding_id": binding_text(&finish_binding, "id"),
+                    "workspace_slug": binding_text(&finish_binding, "workspace_slug"),
+                    "outbound_status": finish_delivery_status,
+                })),
+                finished_at: Some(repo.now_iso()?),
+                ..UpdateAgentRunPatch::default()
+            },
+        )?;
+        Ok(())
+    })
+    .await?
+    .map_err(webhook_error)?;
+
+    Ok(Json(json!({
+        "status": "routed",
+        "run_id": run_id,
+        "user_id": user_id,
+        "delivery": delivery,
+    })))
+}
+
 /// 31. `GET /backups`: diretório derivado do `brain.db` + arquivos `.db`.
 async fn list_backups(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let listed = run_read(&state, |repo| repo.list_backups()).await?;
@@ -7099,6 +7620,380 @@ mod tests {
         assert_eq!(again.json, json!({ "deleted": false }));
     }
 
+    // ------------------------------------------ Webhook de canais
+
+    /// Serializa os testes que leem `CHANNEL_TELEGRAM_WEBHOOK_SECRET`.
+    static CHANNEL_WEBHOOK_SECRET: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Trava a variável de ambiente do webhook de canais e a limpa no início e
+    /// no fim (mesmo padrão do segredo HMAC do assistente).
+    struct ChannelSecretGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl ChannelSecretGuard {
+        fn new() -> Self {
+            let lock = CHANNEL_WEBHOOK_SECRET
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            std::env::remove_var("CHANNEL_TELEGRAM_WEBHOOK_SECRET");
+            Self { _lock: lock }
+        }
+
+        fn set(&self, secret: &str) {
+            std::env::set_var("CHANNEL_TELEGRAM_WEBHOOK_SECRET", secret);
+        }
+    }
+
+    impl Drop for ChannelSecretGuard {
+        fn drop(&mut self) {
+            std::env::remove_var("CHANNEL_TELEGRAM_WEBHOOK_SECRET");
+        }
+    }
+
+    /// Semeia um vínculo de canal direto no SQLite (sem passar pela validação
+    /// do upsert, para cenários de linha legada).
+    fn seed_channel_binding(
+        fixture: &Fixture,
+        id: &str,
+        provider: &str,
+        external_chat_id: &str,
+        user_id: &str,
+        enabled: bool,
+    ) {
+        let brain = calmon_storage::BrainRepository::writable(fixture.db.path()).unwrap();
+        brain
+            .connection()
+            .execute(
+                "INSERT INTO channel_bindings
+                    (id, user_id, provider, label, external_chat_id, agent_role,
+                     workspace_slug, webhook_secret_hint, enabled, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'Canal Teste', ?4, 'calmon_master', 'default', '', ?5,
+                         '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                (
+                    id,
+                    user_id,
+                    provider,
+                    external_chat_id,
+                    if enabled { 1 } else { 0 },
+                ),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn channel_webhook_token_compara_segredo_em_tempo_constante() {
+        assert!(super::verify_channel_webhook_token(
+            "segredo",
+            Some("segredo")
+        ));
+        assert!(super::verify_channel_webhook_token(
+            " segredo ",
+            Some(" segredo ")
+        ));
+        assert!(!super::verify_channel_webhook_token(
+            "errado",
+            Some("segredo")
+        ));
+        assert!(!super::verify_channel_webhook_token("segredo", None));
+        assert!(!super::verify_channel_webhook_token("", Some("segredo")));
+        assert!(!super::verify_channel_webhook_token(
+            "segredo",
+            Some("   ")
+        ));
+        assert!(!super::verify_channel_webhook_token(
+            "segredo-maior",
+            Some("segredo")
+        ));
+    }
+
+    #[tokio::test]
+    async fn channel_webhook_provider_invalido_responde_400() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/channels/webhook/email",
+            &[],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.json, json!({ "error": "Canal inválido." }));
+    }
+
+    #[tokio::test]
+    async fn channel_webhook_segredo_ausente_ou_invalido_responde_401() {
+        let secret = ChannelSecretGuard::new();
+        let (state, _fixture) = brain_app().await;
+
+        // Sem segredo no ambiente, qualquer token é inválido (provider
+        // normalizado para minúsculas e chave em maiúsculas).
+        let no_env = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/webhook/Telegram",
+            &[("x-calmon-channel-secret", "qualquer")],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(no_env.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            no_env.json,
+            json!({
+                "error": "Assinatura de webhook ausente ou inválida (CHANNEL_TELEGRAM_WEBHOOK_SECRET)."
+            })
+        );
+
+        // Com segredo configurado, token errado e header ausente continuam 401.
+        secret.set("segredo-canal");
+        let wrong = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/webhook/telegram",
+            &[("x-calmon-channel-secret", "errado")],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/channels/webhook/telegram",
+            &[],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn channel_webhook_binding_inexistente_ou_desligado_responde_404() {
+        let secret = ChannelSecretGuard::new();
+        secret.set("segredo-canal");
+        let (state, fixture) = brain_app().await;
+
+        let missing = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/webhook/telegram",
+            &[("x-calmon-channel-secret", "segredo-canal")],
+            Some(r#"{"external_chat_id":"@nao_existe","text":"oi"}"#),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@nao_existe." })
+        );
+
+        // Vínculo desligado não é encontrado (`enabled = 1` no filtro).
+        seed_channel_binding(&fixture, "chn_off", "telegram", "@desligado", "ana", false);
+        let disabled = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/channels/webhook/telegram",
+            &[("x-calmon-channel-secret", "segredo-canal")],
+            Some(r#"{"external_chat_id":"@desligado","text":"oi"}"#),
+        )
+        .await;
+        assert_eq!(disabled.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            disabled.json,
+            json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@desligado." })
+        );
+    }
+
+    #[tokio::test]
+    async fn channel_webhook_roteia_mensagem_com_ia_e_grava_run() {
+        let secret = ChannelSecretGuard::new();
+        secret.set("segredo-canal");
+        let (state, fixture) = brain_app().await;
+        create_scheduler_runs_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        seed_channel_binding(&fixture, "chn_tg", "telegram", "@canal_1", "ana", true);
+        let (base_url, server, captured) =
+            spawn_fake_provider(vec![text_round("Resposta do canal")]).await;
+        let state = state.with_assistant_loop(assistant_runtime(base_url));
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/channels/webhook/telegram",
+            &[("x-calmon-channel-secret", "segredo-canal")],
+            Some(r#"{"external_chat_id":"@canal_1","sender_name":"Ana","text":"oi, tudo bem?"}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["status"], "routed");
+        assert_eq!(response.json["user_id"], "ana");
+        let run_id = response.json["run_id"].as_str().unwrap().to_owned();
+        assert!(run_id.starts_with("run_"));
+        let delivery = &response.json["delivery"];
+        assert_eq!(delivery["provider"], "telegram");
+        let delivery_status = delivery["status"].as_str().unwrap();
+        assert!(
+            delivery_status == "skipped_unconfigured" || delivery_status == "failed",
+            "{delivery_status}"
+        );
+
+        // O pedido ao provedor levou a mensagem e a instrução do especialista.
+        let requests = captured.lock().unwrap().clone();
+        let sent = requests.first().expect("pedido ao provedor");
+        assert_eq!(sent["messages"][1]["content"], "oi, tudo bem?");
+        assert!(sent["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("especialista @calmon_master"));
+
+        // Run durável com os três passos do gateway e o binding tocado.
+        let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
+        let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        let run = &listed[0];
+        assert_eq!(run.id, run_id);
+        assert_eq!(run.status, "completed");
+        assert_eq!(run.model_used, "test-model");
+        assert_eq!(run.execution_mode, "channel_24x7");
+        assert_eq!(run.total_steps, 3);
+        assert_eq!(run.session_id, "chn_telegram_@canal_1");
+        assert_eq!(run.prompt, "[telegram/Ana] oi, tudo bem?");
+        assert!(run.final_summary.starts_with("Resposta do canal [Saída telegram: "));
+        assert!(run.checkpoint_json.contains("outbound_status"));
+        let steps = runs.list_agent_run_steps(&run.id).unwrap();
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[0].kind, "plan");
+        assert_eq!(steps[0].title, "Mensagem recebida via TELEGRAM");
+        assert_eq!(steps[1].kind, "model");
+        assert!(steps[1].title.contains("@calmon_master"));
+        assert_eq!(steps[1].output_summary, "Resposta do canal");
+        assert_eq!(steps[2].kind, "response");
+        assert_eq!(steps[2].status, if delivery_status == "failed" { "failed" } else { "completed" });
+
+        let brain = calmon_storage::BrainRepository::read_only(fixture.db.path()).unwrap();
+        let last_message_at: Option<String> = brain
+            .connection()
+            .query_row(
+                "SELECT last_message_at FROM channel_bindings WHERE id = 'chn_tg'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(last_message_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn channel_webhook_sem_runtime_usa_fallback_local() {
+        let secret = ChannelSecretGuard::new();
+        secret.set("segredo-canal");
+        let (state, fixture) = brain_app().await;
+        create_scheduler_runs_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        seed_channel_binding(&fixture, "chn_local", "telegram", "@canal_local", "ana", true);
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/channels/webhook/telegram",
+            &[("x-calmon-channel-secret", "segredo-canal")],
+            Some(r#"{"external_chat_id":"@canal_local","sender_name":"Ana","text":"oi"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["status"], "routed");
+
+        let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
+        let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].model_used, "channel_local_fallback");
+        let steps = runs.list_agent_run_steps(&listed[0].id).unwrap();
+        assert!(steps[1].output_summary.starts_with(
+            "[calmon @calmon_master] Mensagem de Ana registrada no workspace \"default\"."
+        ));
+    }
+
+    #[tokio::test]
+    async fn channel_webhook_sem_escritor_responde_503() {
+        let secret = ChannelSecretGuard::new();
+        secret.set("segredo-canal");
+        let (state, fixture) = brain_app().await;
+        seed_channel_binding(&fixture, "chn_nowriter", "telegram", "@canal_1", "ana", true);
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/channels/webhook/telegram",
+            &[("x-calmon-channel-secret", "segredo-canal")],
+            Some(r#"{"external_chat_id":"@canal_1","text":"oi"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "service_unavailable");
+    }
+
+    #[tokio::test]
+    async fn channel_test_reply_busca_vinculo_e_declara_envio_indisponivel() {
+        let (state, fixture) = brain_app().await;
+        seed_channel_binding(&fixture, "chn_tg_reply", "telegram", "@canal_1", "ana", true);
+        seed_channel_binding(&fixture, "chn_bad_chat", "discord", "id com espaço", "ana", true);
+        let auth = [("x-calmon-session", SESSION)];
+
+        // A busca é leitura: a rota existe e responde sem escritor `brain`.
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/bindings/chn_tg_reply/test-reply",
+            &auth,
+            Some(r#"{"text":"ping"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["binding"]["id"], "chn_tg_reply");
+        let delivery = &response.json["delivery"];
+        assert_eq!(delivery["provider"], "telegram");
+        let status = delivery["status"].as_str().unwrap();
+        assert!(status != "sent", "{status}");
+        let detail = delivery["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("TELEGRAM_BOT_TOKEN")
+                || detail.contains("Envio externo indisponível"),
+            "{detail}"
+        );
+
+        // Validação literal do chat externo (linha legada fora do upsert).
+        let bad_chat = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/bindings/chn_bad_chat/test-reply",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(bad_chat.json["delivery"]["status"], "failed");
+        assert_eq!(
+            bad_chat.json["delivery"]["detail"],
+            "Identificador de chat externo em formato inválido."
+        );
+
+        // Vínculo de outro dono/inexistente: 404 literal do Node.
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/channels/bindings/chn_x/test-reply",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            json!({ "error": "Vínculo de canal não encontrado para este usuário." })
+        );
+    }
+
     #[tokio::test]
     async fn backups_lista_e_cria_snapshot_sob_lease() {
         let (state, fixture) = brain_app().await;
@@ -7169,6 +8064,7 @@ mod tests {
             (Method::DELETE, "/api/v1/brain/scheduler/jobs/job_x"),
             (Method::GET, "/api/v1/brain/channels/bindings"),
             (Method::POST, "/api/v1/brain/channels/bindings"),
+            (Method::POST, "/api/v1/brain/channels/bindings/chn_x/test-reply"),
             (Method::DELETE, "/api/v1/brain/channels/bindings/chn_x"),
             (Method::GET, "/api/v1/brain/backups"),
             (Method::POST, "/api/v1/brain/backup"),
