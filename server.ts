@@ -37,6 +37,7 @@ import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
 import { redactSecrets } from './server/security/redaction.ts';
 import { securityHeaders } from './server/security/securityHeaders.ts';
 import { corsAllowlist } from './server/security/corsAllowlist.ts';
+import { getClientIp } from './server/security/rateLimiter.ts';
 import { jsonGzip } from './server/security/httpCompression.ts';
 import { jsonBodyLimits, payloadErrorHandler, DEFAULT_JSON_LIMIT } from './server/security/bodyLimits.ts';
 import {
@@ -112,7 +113,7 @@ import { generateCompanionBridgeScript } from './src/services/voice/voiceCompani
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'auth', 'voice', 'assistant', 'brain', 'integrations', 'brand-kits', 'presentations']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'auth', 'models', 'voice', 'assistant', 'brain', 'integrations', 'brand-kits', 'presentations']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -369,6 +370,27 @@ export function buildApiRouter(options?: {
       }
       if (localBrainStore.loadStateNamespace('context_sets') == null) {
         localBrainStore.saveStateNamespace('context_sets', serverState.contextSets);
+      }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+
+  // Auth: as escritas migradas regravam `user_profiles` e `learning_progress`
+  // (mapas em memória do Node) e o Axum não tem como semear o primeiro boot.
+  // Sem o snapshot, a primeira escrita Rust gravaria só a entrada do usuário da
+  // requisição e o reload do Node apagaria as demais da memória. Só grava o que
+  // ainda não existe, como nos demais domínios.
+  if (rustWriteDomains.has('auth')) {
+    try {
+      if (localBrainStore.loadStateNamespace('user_profiles') == null) {
+        localBrainStore.saveStateNamespace('user_profiles', Array.from(userProfiles.entries()));
+      }
+      if (localBrainStore.loadStateNamespace('learning_progress') == null) {
+        localBrainStore.saveStateNamespace(
+          'learning_progress',
+          Array.from(learningProgress.entries())
+        );
       }
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
@@ -3407,6 +3429,7 @@ export async function startServer() {
     app.post('/api/v1/coding/approvals/:id/decide', proxyStudiosWrite);
     app.post('/api/v1/mock-server/endpoints', proxyStudiosWrite);
     app.delete('/api/v1/mock-server/endpoints/:id', proxyStudiosWrite);
+    app.post('/api/v1/backend-studio/sql/apply-draft', proxyStudiosWrite);
   }
 
   // Fase 5 (Lote M): CALMON_RUST_WRITES contendo `studio-extensions` delega ao
@@ -4102,6 +4125,282 @@ export async function startServer() {
     { method: 'delete', path: '/api/v1/presentations/:id/slides/:slideId' },
     { method: 'post', path: '/api/v1/presentations/:id/ai-edit' },
   ]);
+
+  // ==================== ESCRITAS DE AUTH E MODELS (P0) ====================
+  // Com CALMON_RUST_WRITES=auth|models o Axum é o escritor desses domínios e
+  // este proxy atende ANTES do router Express. Diferente das escritas de
+  // skills/brain/etc., aqui o fallback é preservado: em 5xx, erro de rede ou
+  // timeout o corpo bruto volta ao pipeline do Express (`req._body`) e o
+  // handler original atende com o mesmo contrato do cliente.
+  //
+  // Rotas proxiadas:
+  // - auth: POST /auth/password-login, /auth/login, /auth/bootstrap/exchange
+  //   (só com token compartilhado), /auth/local, /auth/logout,
+  //   /auth/change-password e /auth/users; PUT /auth/users/:username/password;
+  //   PATCH /auth/users/:username/status; POST /user/profile e
+  //   /learning/progress.
+  // - models (escritas do lease): POST /models/hybrid-config;
+  //   PUT|DELETE /settings/provider-keys/:provider;
+  //   POST /settings/provider-keys/:provider/default; POST /models/vault;
+  //   DELETE /models/vault/:keyId; POST /models/vault/:keyId/default.
+  //
+  // Ficam fora (o Express continua atendendo):
+  // - /auth/register-personal: depende do `userProfiles` em memória do Node.
+  // - /auth/local-security/{challenge,setup,unlock}: o desafio é memória do
+  //   processo (challenge e unlock têm de viver no MESMO processo) e o setup
+  //   grava `local_security`, que só o Express recarrega hoje.
+  // - /auth/bootstrap/exchange sem `calmon_BOOTSTRAP_TOKEN` nos dois
+  //   processos: cada processo gera o próprio token no boot e o Axum não
+  //   conhece o token logado pelo Node.
+  // - /models/hardware (PUT): grava o snapshot `hardware_profile`, que o Node
+  //   NUNCA hidrata (hardwareProfiles/activeHardwareProfileId são memória);
+  //   proxiar dessincronizaria o estado do Node.
+  // - /models/hybrid-config/test e /settings/provider-keys/.../{test,health}:
+  //   probes HTTP reais continuam no Express (o Axum responde 503 adiado).
+  // - /auth/firebase-session e /mobile/pair já são proxiados no bloco de
+  //   leituras (501 estático e token efêmero, sem cookie).
+  //
+  // Memória do Node recarregada após 2xx:
+  // - auth: `users` (auth_users), `sessions` (auth_sessions), `userProfiles` e
+  //   `learningProgress` (namespaces homônimos).
+  // - models: `serverState.hybridConfig` a partir do JSON devolvido. O cofre
+  //   não tem cache em memória: as chaves vivem no SQLite e o cookie selado
+  //   devolvido pelo Axum é repassado ao cliente (Set-Cookie múltiplo).
+  //
+  // Set-Cookie: todos os cookies do upstream são repassados na ordem (sessão +
+  // CSRF no auth; cofre selado no models). Em 5xx/timeout nada é repassado.
+  const axumAuthModelsBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+  const AXUM_AUTH_MODELS_TIMEOUT_MS =
+    Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+  // O token de bootstrap gerado no boot é por processo. A grafia canônica do
+  // projeto é `calmon_BOOTSTRAP_TOKEN` (lida pelo Node e pelo Axum); com ela
+  // definida a lista é compartilhada e a troca pode ser proxiada.
+  const sharedBootstrapToken = String(process.env.calmon_BOOTSTRAP_TOKEN || '').trim();
+
+  // Recarrega do SQLite apenas o que os handlers de auth do Axum escrevem.
+  const refreshAuthMemoryFromSqlite = (): void => {
+    if (!localStore) return;
+    const store = localStore;
+    try {
+      for (const row of store.listAuthUsers()) {
+        const credentials = store.getAuthUserCredentials(row.username);
+        const existing = users.get(row.username);
+        users.set(row.username, {
+          ...row,
+          salt: credentials?.salt || row.salt || existing?.salt || '',
+          password_hash:
+            credentials?.password_hash || row.password_hash || existing?.password_hash || '',
+        });
+      }
+    } catch {
+      // Memória desatualizada não desfaz uma escrita já confirmada.
+    }
+    try {
+      // Remove sessões apagadas pelo Axum (logout/troca de senha) antes de
+      // adicionar as ativas: só o banco é a fonte durável.
+      for (const sessionId of Array.from(sessions.keys())) {
+        if (!store.getAuthSession(sessionId)) sessions.delete(sessionId);
+      }
+      for (const session of store.listActiveAuthSessions()) {
+        sessions.set(session.session_id, session);
+      }
+    } catch {
+      // Memória desatualizada não desfaz uma escrita já confirmada.
+    }
+    try {
+      const profiles =
+        store.loadStateNamespace<Array<[string, Record<string, string>]>>('user_profiles');
+      if (Array.isArray(profiles)) {
+        userProfiles.clear();
+        for (const [username, profile] of profiles) {
+          if (username && profile) userProfiles.set(username, profile);
+        }
+      }
+    } catch {
+      // Memória desatualizada não desfaz uma escrita já confirmada.
+    }
+    try {
+      const progress =
+        store.loadStateNamespace<
+          Array<[string, { completed_modules: string[]; updated_at: string }]>
+        >('learning_progress');
+      if (Array.isArray(progress)) {
+        learningProgress.clear();
+        for (const [username, entry] of progress) {
+          if (username && entry) learningProgress.set(username, entry);
+        }
+      }
+    } catch {
+      // Memória desatualizada não desfaz uma escrita já confirmada.
+    }
+  };
+
+  // ASCII puro para header HTTP (mesmo formato dos outros blocos de proxy).
+  const authModelsAsciiJson = (value: unknown): string =>
+    JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
+      `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+    );
+
+  // `X-Calmon-Hybrid-Config` é o estado que o POST de hybrid-config lê; acima
+  // do teto do Axum (2 KB) o header é OMITIDO (nunca truncado), o Axum responde
+  // 503 e o Express atende.
+  const hybridConfigWriteStateHeaders = (): Record<string, string> => {
+    const json = authModelsAsciiJson(serverState.hybridConfig);
+    if (Buffer.byteLength(json, 'utf8') > 2_048) return {};
+    return { 'X-Calmon-Hybrid-Config': json };
+  };
+
+  // O POST devolve a config mutada; copia apenas os campos conhecidos do tipo
+  // para não injetar chaves arbitrárias no serverState.
+  const applyHybridConfigPayload = (text: string): void => {
+    let parsed: Record<string, unknown>;
+    try {
+      const value = JSON.parse(text);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+      parsed = value as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    serverState.hybridConfig = {
+      ...serverState.hybridConfig,
+      ...(typeof parsed.provider_name === 'string'
+        ? { provider_name: parsed.provider_name }
+        : {}),
+      ...(typeof parsed.enabled === 'boolean' ? { enabled: parsed.enabled } : {}),
+      ...(typeof parsed.base_url === 'string' ? { base_url: parsed.base_url } : {}),
+      ...(typeof parsed.default_model === 'string'
+        ? { default_model: parsed.default_model }
+        : {}),
+      ...(typeof parsed.max_budget_usd === 'number'
+        ? { max_budget_usd: parsed.max_budget_usd }
+        : {}),
+      ...(typeof parsed.current_spend_usd === 'number'
+        ? { current_spend_usd: parsed.current_spend_usd }
+        : {}),
+      ...(typeof parsed.has_api_key === 'boolean'
+        ? { has_api_key: parsed.has_api_key }
+        : {}),
+    };
+  };
+
+  // Cliente original: o Axum escuta em loopback e trata a conexão como proxy,
+  // então XFF/XFP precisam ser os que o Express usaria (rate limit, gate de
+  // loopback e cookies Secure iguais aos do handler original).
+  const authModelsForwardedClientHeaders = (req: Request): Record<string, string> => {
+    const headers: Record<string, string> = { 'x-forwarded-for': getClientIp(req) };
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').trim();
+    if (forwardedProto) headers['x-forwarded-proto'] = forwardedProto;
+    else if (req.secure) headers['x-forwarded-proto'] = 'https';
+    return headers;
+  };
+
+  const proxyAuthModelsWrite =
+    (options: {
+      stateHeaders?: (req: Request) => Record<string, string>;
+      afterSuccess?: (req: Request, bodyText: string) => void;
+    } = {}) =>
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumAuthModelsBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...authModelsForwardedClientHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(options.stateHeaders?.(req) || {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_AUTH_MODELS_TIMEOUT_MS),
+        });
+        if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+        const text = await upstream.text();
+        res.status(upstream.status);
+        // Múltiplos Set-Cookie (sessão+CSRF ou cofre selado) na ordem do Axum.
+        const setCookies = upstream.headers.getSetCookie();
+        if (setCookies.length > 0) res.setHeader('Set-Cookie', setCookies);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) {
+          try {
+            options.afterSuccess?.(req, text);
+          } catch {
+            // Sincronização best-effort: a escrita já foi confirmada.
+          }
+        }
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível no Axum; usando Express:`,
+          err instanceof Error ? err.message : err
+        );
+        // O corpo já foi consumido: devolve ao pipeline do Express, cujo
+        // parser respeita req._body.
+        if (body) {
+          try {
+            req.body = JSON.parse(body.toString('utf8'));
+          } catch {
+            res.status(400).json({
+              error: 'Bad Request',
+              detail: 'JSON inválido no corpo da requisição.',
+              code: 'invalid_json',
+              status: 400,
+            });
+            return;
+          }
+          (req as Request & { _body?: boolean })._body = true;
+        }
+        next();
+      }
+    };
+
+  if (rustWriteDomains.has('auth')) {
+    const proxyAuthWrite = proxyAuthModelsWrite({
+      afterSuccess: () => refreshAuthMemoryFromSqlite(),
+    });
+    app.post('/api/v1/auth/password-login', proxyAuthWrite);
+    app.post('/api/v1/auth/login', proxyAuthWrite);
+    // Sem token compartilhado o Axum não conhece o token gerado no boot do Node.
+    if (sharedBootstrapToken) app.post('/api/v1/auth/bootstrap/exchange', proxyAuthWrite);
+    app.post('/api/v1/auth/local', proxyAuthWrite);
+    app.post('/api/v1/auth/logout', proxyAuthWrite);
+    app.post('/api/v1/auth/change-password', proxyAuthWrite);
+    app.post('/api/v1/auth/users', proxyAuthWrite);
+    app.put('/api/v1/auth/users/:username/password', proxyAuthWrite);
+    app.patch('/api/v1/auth/users/:username/status', proxyAuthWrite);
+    app.post('/api/v1/user/profile', proxyAuthWrite);
+    app.post('/api/v1/learning/progress', proxyAuthWrite);
+  }
+
+  if (rustWriteDomains.has('models')) {
+    const proxyModelsWrite = proxyAuthModelsWrite({
+      stateHeaders: (req) =>
+        req.path === '/api/v1/models/hybrid-config' ? hybridConfigWriteStateHeaders() : {},
+      afterSuccess: (req, text) => {
+        // Só o POST de hybrid-config muda estado em memória do Node; as
+        // escritas do cofre não têm cache (SQLite + cookie do cliente).
+        if (req.method === 'POST' && req.path === '/api/v1/models/hybrid-config') {
+          applyHybridConfigPayload(text);
+        }
+      },
+    });
+    app.post('/api/v1/models/hybrid-config', proxyModelsWrite);
+    app.put('/api/v1/settings/provider-keys/:provider', proxyModelsWrite);
+    app.delete('/api/v1/settings/provider-keys/:provider', proxyModelsWrite);
+    app.post('/api/v1/settings/provider-keys/:provider/default', proxyModelsWrite);
+    app.post('/api/v1/models/vault', proxyModelsWrite);
+    app.delete('/api/v1/models/vault/:keyId', proxyModelsWrite);
+    app.post('/api/v1/models/vault/:keyId/default', proxyModelsWrite);
+  }
 
   app.use(
     '/api/v1',

@@ -44,11 +44,11 @@
 //! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO e grava a sessão sob lease | **migrada** |
 //! | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | adiada (runtime MCP) |
 //! | 40 | `GET /scheduler/status` | sessão | daemon em memória (nada persistido) | **migrada** (sem daemon; declarado) |
-//! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | adiada (executor) |
+//! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | **migrada** (ciclo único; daemon 24/7 no Express) |
 //! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon (memória) | **migrada** (sem daemon; nada persistível) |
 //! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | **migrada** (daemon declarado) |
 //! | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | **migrada sob flag** |
-//! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP) + grava runs | adiada (executor) |
+//! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP) + grava runs | **migrada** (executor; workflow adiado) |
 //! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
 //! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | **migrada** |
 //! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | **migrada sob flag** |
@@ -60,8 +60,8 @@
 //! ## Fronteira declarada
 //!
 //! As rotas adiadas dependem do worker Python (extração de fatos Hermes), do
-//! executor do daemon do agendador e do gateway de canais (IA + envio externo),
-//! de ZIP/binário (bundle) ou do estado insubstituível do Node (perfis ativos,
+//! daemon do agendador, do gateway de canais (IA + envio externo), de
+//! ZIP/binário (bundle) ou do estado insubstituível do Node (perfis ativos,
 //! infraestrutura). O runtime MCP de discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
@@ -126,16 +126,31 @@
 //!
 //! ## Agendador, canais e backups
 //!
-//! O daemon 24/7 (`startDaemon`/`tickDueJobs`) e o executor do gateway de
-//! canais continuam no Express. `GET /scheduler/status` e
-//! `POST /scheduler/toggle` respondem no formato do Node
-//! (`{daemon: {...}}`) com o daemon parado e um campo `note`: nada do estado
-//! do daemon (`running`, contadores, in-flight, `started_at`) é gravado em
-//! `app_state_snapshots` ou em tabela, então não há o que aplicar do toggle
-//! além de devolver o estado padrão. `GET /scheduler/jobs`, o CRUD de rotinas
-//! e o CRUD de vínculos de canal leem/gravam `scheduled_jobs` e
-//! `channel_bindings`. O `webhook_secret_hint` e a prontidão de saída vêm do
-//! ambiente do processo, como no Node. `POST /backup` grava o snapshot
+//! O daemon 24/7 (`startDaemon`) e o executor do gateway de canais continuam
+//! no Express. `GET /scheduler/status` e `POST /scheduler/toggle` respondem no
+//! formato do Node (`{daemon: {...}}`) com o daemon parado e um campo `note`:
+//! nada do estado do daemon (`running`, contadores, in-flight, `started_at`) é
+//! gravado em `app_state_snapshots` ou em tabela, então não há o que aplicar
+//! do toggle além de devolver o estado padrão. `GET /scheduler/jobs`, o CRUD
+//! de rotinas e o CRUD de vínculos de canal leem/gravam `scheduled_jobs` e
+//! `channel_bindings`.
+//!
+//! `POST /scheduler/tick` e `POST /scheduler/jobs/:id/run` portam o executor
+//! (`tickDueJobs`/`triggerJobNow`/`executeJob`): seleção das rotinas devidas
+//! (`enabled`, fora de execução e `next_run_at <= agora`), run + dois passos em
+//! `agent_runs`/`agent_run_steps`, atualização de `last_run_at`,
+//! `last_status` e `next_run_at`, e o recibo `{job, runId, outputSummary,
+//! status}`. O tick do Axum executa UM ciclo (como o Node chamado manualmente);
+//! o loop de 30s segue no Express. Travas anti-duplicação continuam em memória
+//! do processo. `agent_prompt` usa o runtime OpenAI-compatible
+//! ([`AppState::assistant_loop`]) quando presente e, sem ele, registra a falha
+//! (o Node cairia no modo local "concluído"); `mcp_tool` invoca pelo supervisor
+//! MCP; `workflow` é registrado como falha declarada porque o `run_workflow`
+//! de `routes/workflows.rs` não é compartilhado nesta fatia. O executor do
+//! Node não emite evento WS próprio (os eventos do runner de fluxo ficam no
+//! Express junto com a execução de fluxos). O `webhook_secret_hint` e a
+//! prontidão de saída vêm do ambiente do processo, como no Node.
+//! `POST /backup` grava o snapshot
 //! `VACUUM INTO` e o `audit_logs`; o log em memória
 //! (`serverState.serverLogs`) e o broadcast em tempo real não existem no
 //! Axum, e a fila serial (`laneQueue`) do Node não é usada aqui. Ao remover
@@ -157,14 +172,16 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Extension, Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{
-    js_len, js_slice, js_string, js_trim, js_truthy, BrainError, BrainRepository,
-    RecordSandboxSessionInput, StorageError,
+    js_len, js_slice, js_string, js_trim, js_truthy, AppendRunStepInput, BrainError,
+    BrainRepository, CreateAgentRunInput, DurableRunsRepository, RecordSandboxSessionInput,
+    StorageError, UpdateAgentRunPatch,
 };
 use serde_json::{json, Map, Value};
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
+use crate::control_plane::clock::parse_iso_ms;
 use crate::control_plane::mcp_supervisor::{
     DiscoveryStatus, McpRuntimeSupervisor, McpServerModel, McpSupervisorStore, McpToolDescriptor,
 };
@@ -183,7 +200,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/brain/memory/entries", get(list_memory_entries))
         .route("/api/v1/brain/memory/search", post(memory_search))
         .route("/api/v1/brain/python/status", get(python_status))
-        .route("/api/v1/brain/python/extract-facts", post(python_extract_facts))
+        .route(
+            "/api/v1/brain/python/extract-facts",
+            post(python_extract_facts),
+        )
         .route("/api/v1/brain/python/reindex", post(python_reindex))
         .route("/api/v1/brain/openclaw/sync", post(openclaw_sync))
         .route("/api/v1/brain/lanes", get(list_lanes))
@@ -192,6 +212,13 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/brain/sandbox/exec", post(execute_sandbox))
         .route("/api/v1/brain/scheduler/status", get(scheduler_status))
         .route("/api/v1/brain/scheduler/toggle", post(toggle_scheduler))
+        // Tick e execução manual gravam runs/datas: registrados sempre para
+        // responder 503 sem o escritor `brain` (como `POST /import`).
+        .route("/api/v1/brain/scheduler/tick", post(tick_scheduler))
+        .route(
+            "/api/v1/brain/scheduler/jobs/{id}/run",
+            post(run_scheduler_job),
+        )
         .route("/api/v1/brain/scheduler/jobs", get(list_scheduler_jobs))
         .route(
             "/api/v1/brain/channels/bindings",
@@ -2847,7 +2874,7 @@ fn scheduler_daemon_status() -> Value {
         "due_executed_count": 0,
         "in_flight_jobs": 0,
         "last_error": Value::Null,
-        "note": "Daemon 24/7 permanece no servidor Express (Node); o Axum não executa ciclos do agendador.",
+        "note": "Daemon 24/7 permanece no servidor Express (Node); o Axum só executa o ciclo manual de POST /scheduler/tick.",
     })
 }
 
@@ -2951,6 +2978,649 @@ async fn delete_scheduler_job(
     .await?
     .map_err(|err| operation_error(err, StatusCode::INTERNAL_SERVER_ERROR))?;
     Ok(Json(json!({ "deleted": deleted })))
+}
+
+// ==================== EXECUÇÃO DO AGENDADOR ====================
+
+/// `runningJobIds` do `PersistentSchedulerService`, compartilhado no processo.
+///
+/// O daemon 24/7 vive no Express, mas a trava anti-duplicação do executor é
+/// reproduzida aqui para o tick e o disparo manual do Axum não rodarem a mesma
+/// rotina duas vezes ao mesmo tempo.
+fn running_job_ids() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static RUNNING: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    RUNNING.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
+
+fn lock_running_jobs() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>> {
+    running_job_ids()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// `runningJobIds.has(id)` do filtro do `tickDueJobs`.
+fn is_job_running(id: &str) -> bool {
+    lock_running_jobs().contains(id)
+}
+
+/// Trava RAII: remove o id no fim da execução (`finally` do Node).
+struct RunningJobGuard {
+    id: String,
+}
+
+impl RunningJobGuard {
+    fn acquire(id: &str) -> Option<Self> {
+        if !lock_running_jobs().insert(id.to_owned()) {
+            return None;
+        }
+        Some(Self { id: id.to_owned() })
+    }
+}
+
+impl Drop for RunningJobGuard {
+    fn drop(&mut self) {
+        lock_running_jobs().remove(&self.id);
+    }
+}
+
+/// Falha ao executar uma rotina.
+enum SchedulerJobError {
+    /// `throw new Error(...)` do Node (a rota do run responde 404 `{error}`).
+    Message(String),
+    /// Lease/SQLite no envelope da convenção (503/409/500).
+    Route(BrainRouteError),
+}
+
+impl From<BrainRouteError> for SchedulerJobError {
+    fn from(value: BrainRouteError) -> Self {
+        Self::Route(value)
+    }
+}
+
+/// Escrita do agendador sob o lease `brain`.
+///
+/// Abre o repositório do cérebro (rotina/datas) e o de runs duráveis
+/// (`agent_runs`/`agent_run_steps`) na mesma janela do lease; as duas conexões
+/// curtas são fechadas antes do release, como nas demais escritas.
+async fn run_scheduler_write<T, F>(
+    state: &AppState,
+    op: F,
+) -> Result<Result<T, BrainError>, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&BrainRepository, &DurableRunsRepository) -> Result<T, BrainError> + Send + 'static,
+{
+    let writer = state.brain_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de brain não configurado (CALMON_RUST_WRITES=brain).",
+        )
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease(|db_path| {
+            let repo = BrainRepository::writable(db_path)?;
+            let runs = DurableRunsRepository::writable(db_path)?;
+            Ok(op(&repo, &runs))
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita do agendador falhou: {err}")))?
+    .map_err(|err| BrainRouteError::Api(err.into_api_error(domain)))
+}
+
+/// Campo texto de uma linha de `scheduled_jobs` (`String(row.campo || '')`).
+fn job_text(job: &Value, key: &str) -> String {
+    job.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned()
+}
+
+/// Entrada do upsert usada SÓ para recalcular `next_run_at` (mesmo motor de
+/// cron do `POST /scheduler/jobs`); nome/destino vazios viram placeholders
+/// para não bloquear o cálculo e são restaurados no UPDATE seguinte.
+fn scheduler_recompute_input(job: &Value) -> Value {
+    let payload = job
+        .get("payload_json")
+        .and_then(Value::as_str)
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .filter(|value| value.is_object() || value.is_array())
+        .unwrap_or_else(|| json!({}));
+    let name = job_text(job, "name");
+    let target_ref = job_text(job, "target_ref");
+    json!({
+        "id": job.get("id").cloned().unwrap_or(Value::Null),
+        "user_id": job.get("user_id").cloned().unwrap_or(Value::Null),
+        "name": if name.trim().is_empty() { "Rotina agendada".to_owned() } else { name },
+        "cron_expr": job.get("cron_expr").cloned().unwrap_or(Value::Null),
+        "target_type": job.get("target_type").cloned().unwrap_or(Value::Null),
+        "target_ref": if target_ref.trim().is_empty() { "-".to_owned() } else { target_ref },
+        "payload": payload,
+        "enabled": job.get("enabled").cloned().unwrap_or(Value::Bool(true)),
+    })
+}
+
+/// `markScheduledJobExecuted` (`durableRunsRepo.ts`): grava `last_run_at`,
+/// `last_status` e o próximo `next_run_at`, devolvendo a rotina atualizada
+/// (`listScheduledJobs(user_id).find(...)`, com o fallback do Node).
+///
+/// O `next_run_at` vem do upsert (mesma contagem de cron, ancorada no agora do
+/// SQLite) porque `calmon-storage` não expõe `computeNextRunIso`; o UPDATE
+/// literal restaura nome/destino/payload originais e aplica as três colunas.
+fn mark_scheduled_job_executed(
+    repo: &BrainRepository,
+    job: &Value,
+    status: &str,
+) -> Result<Value, BrainError> {
+    let id = job_text(job, "id");
+    let user_id = job_text(job, "user_id");
+    let name = job_text(job, "name");
+    let target_ref = job_text(job, "target_ref");
+    let payload_json = job_text(job, "payload_json");
+    // O Node faz só UPDATE: rotina removida durante a execução não renasce.
+    let exists: bool = repo.connection().query_row(
+        "SELECT EXISTS(SELECT 1 FROM scheduled_jobs WHERE id = ?1)",
+        [id.as_str()],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        let mut fallback = job.clone();
+        if let Value::Object(map) = &mut fallback {
+            map.insert("last_status".to_owned(), Value::String(status.to_owned()));
+        }
+        return Ok(fallback);
+    }
+    let now = repo.now_iso()?;
+    let next_run_at = match repo.upsert_scheduled_job(&scheduler_recompute_input(job)) {
+        Ok(value) => value
+            .get("next_run_at")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        // Cron inválido: o fallback do Node é agora + 1h.
+        Err(_) => repo.connection().query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 hour')",
+            [],
+            |row| row.get(0),
+        )?,
+    };
+    repo.connection().execute(
+        "UPDATE scheduled_jobs
+         SET name = ?1, target_ref = ?2, payload_json = ?3, last_run_at = ?4,
+             last_status = ?5, next_run_at = ?6, updated_at = ?7
+         WHERE id = ?8",
+        (
+            name,
+            target_ref,
+            payload_json,
+            now.as_str(),
+            status,
+            next_run_at.as_str(),
+            now.as_str(),
+            id.as_str(),
+        ),
+    )?;
+    let listed = repo.list_scheduled_jobs(Some(&user_id))?;
+    Ok(listed
+        .as_array()
+        .and_then(|jobs| {
+            jobs.iter()
+                .find(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))
+                .cloned()
+        })
+        .unwrap_or_else(|| {
+            let mut fallback = job.clone();
+            if let Value::Object(map) = &mut fallback {
+                map.insert("last_status".to_owned(), Value::String(status.to_owned()));
+                map.insert("next_run_at".to_owned(), Value::String(next_run_at));
+            }
+            fallback
+        }))
+}
+
+/// Filtro de `tickDueJobs`: habilitada, fora de execução e `next_run_at <= now`.
+fn job_is_due(job: &Value, now_ms: i64) -> bool {
+    if !job.get("enabled").map(js_truthy).unwrap_or(false) {
+        return false;
+    }
+    if is_job_running(&job_text(job, "id")) {
+        return false;
+    }
+    let Some(next_run_at) = job.get("next_run_at").and_then(Value::as_str) else {
+        return false;
+    };
+    if next_run_at.is_empty() {
+        return false;
+    }
+    matches!(parse_iso_ms(next_run_at), Some(due_ms) if due_ms <= now_ms)
+}
+
+/// Resultado de um alvo executado (`ScheduledJobExecutionResult` do Node).
+struct SchedulerExecOutcome {
+    output: String,
+    model_used: String,
+    status: &'static str,
+}
+
+/// `job.target_ref.includes(':') ? split(':', 2) : ['', target_ref]`.
+fn split_mcp_target(target_ref: &str) -> (String, String) {
+    if target_ref.contains(':') {
+        let mut parts = target_ref.splitn(3, ':');
+        let server = parts.next().unwrap_or("").to_owned();
+        // O limite 2 do `split` descarta o restante depois da segunda parte.
+        let tool = parts.next().unwrap_or("").to_owned();
+        (server, tool)
+    } else {
+        (String::new(), target_ref.to_owned())
+    }
+}
+
+/// `agent_prompt`: runtime OpenAI-compatible quando presente, senão falha
+/// registrada (o Node cairia no modo local "concluído", declarado no cabeçalho).
+async fn execute_agent_prompt(
+    state: &AppState,
+    job: &Value,
+) -> Result<SchedulerExecOutcome, String> {
+    let name = job_text(job, "name");
+    let cron_expr = job_text(job, "cron_expr");
+    let target_ref = job_text(job, "target_ref");
+    let Some(runtime) = state.assistant_loop.as_ref() else {
+        return Ok(SchedulerExecOutcome {
+            output: format!("Rotina \"{name}\" não executada: runtime de IA indisponível no Axum."),
+            model_used: "scheduler_engine".to_owned(),
+            status: "failed",
+        });
+    };
+    let system_instruction = format!(
+        "Você é o Agendador Autônomo 24/7 do Calmon Studio executando a rotina \"{name}\" ({cron_expr}). Responda de forma objetiva, acionável e em português."
+    );
+    match crate::routes::chat::plain_inference(
+        &runtime.client,
+        &runtime.model,
+        &system_instruction,
+        &target_ref,
+    )
+    .await
+    {
+        Ok(text) => Ok(SchedulerExecOutcome {
+            output: if text.is_empty() {
+                format!("Rotina \"{name}\" concluída.")
+            } else {
+                text
+            },
+            model_used: runtime.model.clone(),
+            status: "completed",
+        }),
+        // Mesmo fallback do Node quando o provedor falha.
+        Err(message) => Ok(SchedulerExecOutcome {
+            output: format!(
+                "Rotina \"{name}\" executada com registro local (provedor indisponível: {message})."
+            ),
+            model_used: "scheduler_local_fallback".to_owned(),
+            status: "completed",
+        }),
+    }
+}
+
+/// `mcp_tool`: servidor aprovado por id (antes do `:`) ou por nome da
+/// ferramenta, e invocação pelo supervisor MCP.
+async fn execute_mcp_job(state: &AppState, job: &Value) -> Result<SchedulerExecOutcome, String> {
+    let target_ref = job_text(job, "target_ref");
+    let (server_id, tool_name) = split_mcp_target(&target_ref);
+    let rows = read_mcp_server_rows(state)
+        .await
+        .map_err(|error| route_failure_text(error, "Falha ao listar os servidores MCP."))?;
+    let approved: Vec<(Value, McpServerModel)> = rows
+        .iter()
+        .filter_map(|row| {
+            let server = mcp_server_model(row).ok()?;
+            server.is_approved.then(|| (row.clone(), server))
+        })
+        .collect();
+    let target = if server_id.is_empty() {
+        approved
+            .iter()
+            .find(|(_, server)| server.tools.iter().any(|tool| tool.name == tool_name))
+    } else {
+        approved.iter().find(|(_, server)| server.id == server_id)
+    };
+    let Some((_, server)) = target else {
+        return Ok(SchedulerExecOutcome {
+            output: format!(
+                "Nenhum servidor MCP aprovado encontrado para a ferramenta \"{target_ref}\"."
+            ),
+            model_used: "mcp_supervisor".to_owned(),
+            status: "failed",
+        });
+    };
+    let arguments =
+        serde_json::from_str::<Value>(&job_text(job, "payload_json")).unwrap_or_else(|_| json!({}));
+    let snapshot = BrainMcpSnapshotStore {
+        workspaces_dir: ensure_workspaces_dir(state)
+            .map_err(|error| route_failure_text(error, "Falha ao preparar o workspace MCP."))?,
+        servers: vec![server.clone()],
+    };
+    let invoked = McpRuntimeSupervisor::new(snapshot)
+        .invoke_tool(server, &tool_name, arguments, None)
+        .await?;
+    Ok(SchedulerExecOutcome {
+        output: invoked.summary,
+        model_used: format!("mcp:{}", server.name),
+        status: "completed",
+    })
+}
+
+/// `jobExecutor` do `brainRouter.ts`: despacha pelo `target_type`.
+///
+/// `workflow` fica adiado: o `run_workflow` de `routes/workflows.rs` não é
+/// compartilhado e o dono deste arquivo não pode expô-lo, então a rotina é
+/// registrada como falha com a fronteira declarada (o Express executa o fluxo).
+async fn execute_job_target(state: &AppState, job: &Value) -> Result<SchedulerExecOutcome, String> {
+    let target_type = job_text(job, "target_type");
+    if target_type == "workflow" {
+        let target_ref = job_text(job, "target_ref");
+        return Ok(SchedulerExecOutcome {
+            output: format!(
+                "Fluxo \"{target_ref}\" não executado no Axum: a execução de fluxos pelo agendador segue no Express."
+            ),
+            model_used: "workflow_runner".to_owned(),
+            status: "failed",
+        });
+    }
+    if target_type == "mcp_tool" {
+        return execute_mcp_job(state, job).await;
+    }
+    execute_agent_prompt(state, job).await
+}
+
+/// Resultado final de uma rotina para `agent_runs`/`agent_run_steps`.
+struct SchedulerRunRecord {
+    step_kind: &'static str,
+    step_title: String,
+    final_status: &'static str,
+    step_output: String,
+    model_used: String,
+    summary: String,
+    run_error: Option<String>,
+}
+
+/// Executa e registra uma rotina (`executeJob` do `PersistentSchedulerService`).
+async fn execute_scheduled_job(
+    state: &AppState,
+    job: &Value,
+    trigger_mode: &'static str,
+) -> Result<Value, SchedulerJobError> {
+    let job_id = job_text(job, "id");
+    let job_name = job_text(job, "name");
+    let job_type = job_text(job, "target_type");
+    let Some(_running) = RunningJobGuard::acquire(&job_id) else {
+        return Err(SchedulerJobError::Message(format!(
+            "Rotina \"{job_name}\" já está em execução no momento."
+        )));
+    };
+    let started_ms = state.gateway.clock().now_ms();
+
+    // 1) Cria o run e o passo de plano antes de executar (como o Node).
+    let plan_duration = (state.gateway.clock().now_ms() - started_ms).max(1);
+    let plan_job = job.clone();
+    let run_id = run_sandbox_write(state, move |runs| {
+        let run = runs.create_agent_run(CreateAgentRunInput {
+            id: None,
+            session_id: format!("sched_{}", job_text(&plan_job, "id")),
+            user_id: job_text(&plan_job, "user_id"),
+            agent_role: "calmon_master".to_owned(),
+            agent_name: "Agendador 24/7".to_owned(),
+            prompt: format!(
+                "[Agendado: {}] {}",
+                job_text(&plan_job, "name"),
+                job_text(&plan_job, "target_ref")
+            ),
+            status: Some("running".to_owned()),
+            model_used: Some("scheduler_engine".to_owned()),
+            execution_mode: Some(
+                if trigger_mode == "daemon_24x7" {
+                    "scheduled_daemon"
+                } else {
+                    "scheduled_manual"
+                }
+                .to_owned(),
+            ),
+            total_steps: Some(2),
+            checkpoint: Some(json!({
+                "job_id": job_text(&plan_job, "id"),
+                "cron_expr": job_text(&plan_job, "cron_expr"),
+                "target_type": job_text(&plan_job, "target_type"),
+                "trigger_mode": trigger_mode,
+            })),
+        })?;
+        runs.append_agent_run_step(AppendRunStepInput {
+            id: None,
+            run_id: run.id.clone(),
+            step_index: 0,
+            kind: "plan".to_owned(),
+            title: format!(
+                "Disparo {} ({})",
+                if trigger_mode == "daemon_24x7" {
+                    "automático 24/7"
+                } else {
+                    "manual"
+                },
+                job_text(&plan_job, "cron_expr")
+            ),
+            status: Some("completed".to_owned()),
+            duration_ms: Some(plan_duration),
+            input_summary: Some(format!(
+                "{}: {}",
+                job_text(&plan_job, "target_type"),
+                job_text(&plan_job, "target_ref")
+            )),
+            output_summary: Some(format!(
+                "Rotina \"{}\" validada e enfileirada para @{}.",
+                job_text(&plan_job, "name"),
+                job_text(&plan_job, "user_id")
+            )),
+            checkpoint_payload: None,
+            finished_at: None,
+        })?;
+        Ok(run.id)
+    })
+    .await
+    .map_err(SchedulerJobError::Route)?
+    .map_err(|err| SchedulerJobError::Route(storage_error(err)))?;
+
+    // 2) Executa o alvo (IA/MCP/Fluxo) fora do lease.
+    let exec_started_ms = state.gateway.clock().now_ms();
+    let outcome = execute_job_target(state, job).await;
+    let exec_duration = (state.gateway.clock().now_ms() - exec_started_ms).max(1);
+
+    let record = match outcome {
+        Ok(outcome) => {
+            let final_status = if outcome.status == "failed" {
+                "failed"
+            } else {
+                "completed"
+            };
+            let trimmed = js_trim(&outcome.output);
+            let summary = if trimmed.is_empty() {
+                format!("Job \"{job_name}\" finalizado.")
+            } else {
+                js_slice(trimmed, 1000)
+            };
+            let model_used = if outcome.model_used.is_empty() {
+                "scheduler_engine".to_owned()
+            } else {
+                outcome.model_used
+            };
+            SchedulerRunRecord {
+                step_kind: if job_type == "mcp_tool" {
+                    "mcp"
+                } else {
+                    "model"
+                },
+                step_title: if final_status == "completed" {
+                    format!("Execução concluída ({model_used})")
+                } else {
+                    "Falha na execução da rotina".to_owned()
+                },
+                final_status,
+                step_output: js_slice(&summary, 320),
+                model_used,
+                run_error: if final_status == "failed" {
+                    Some(summary.clone())
+                } else {
+                    None
+                },
+                summary,
+            }
+        }
+        Err(message) => SchedulerRunRecord {
+            step_kind: "response",
+            step_title: "Execução interrompida por erro".to_owned(),
+            final_status: "failed",
+            step_output: js_slice(&message, 300),
+            model_used: "scheduler_engine".to_owned(),
+            run_error: Some(js_slice(&message, 500)),
+            summary: message,
+        },
+    };
+
+    // 3) Fecha o run (passo final + update) e reagenda a rotina na mesma escrita.
+    let final_job = job.clone();
+    let final_run = run_id.clone();
+    let final_summary = record.summary.clone();
+    let final_model = record.model_used.clone();
+    let final_status = record.final_status.to_owned();
+    let updated_job = run_scheduler_write(state, move |repo, runs| {
+        runs.append_agent_run_step(AppendRunStepInput {
+            id: None,
+            run_id: final_run.clone(),
+            step_index: 1,
+            kind: record.step_kind.to_owned(),
+            title: record.step_title,
+            status: Some(record.final_status.to_owned()),
+            duration_ms: Some(exec_duration),
+            input_summary: Some(js_slice(&job_text(&final_job, "target_ref"), 220)),
+            output_summary: Some(record.step_output),
+            checkpoint_payload: None,
+            finished_at: None,
+        })?;
+        runs.update_agent_run(
+            &final_run,
+            UpdateAgentRunPatch {
+                status: Some(final_status.clone()),
+                model_used: Some(final_model),
+                final_summary: Some(final_summary),
+                error_message: Some(record.run_error),
+                finished_at: Some(repo.now_iso()?),
+                ..UpdateAgentRunPatch::default()
+            },
+        )?;
+        mark_scheduled_job_executed(repo, &final_job, &final_status)
+    })
+    .await
+    .map_err(SchedulerJobError::Route)?
+    .map_err(|err| match err {
+        BrainError::Message(message) => SchedulerJobError::Message(message),
+        BrainError::Storage(err) => SchedulerJobError::Route(storage_error(err)),
+    })?;
+
+    Ok(json!({
+        "job": updated_job,
+        "runId": run_id,
+        "outputSummary": record.summary,
+        "status": record.final_status,
+    }))
+}
+
+/// 41. `POST /scheduler/tick`: UM ciclo do agendador (o daemon 24/7 fica no
+/// Express). Sem `nowMs` no corpo, usa o relógio do processo.
+async fn tick_scheduler(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
+    if state.brain_writer.is_none() {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust de brain não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    }
+    let now_ms = state.gateway.clock().now_ms();
+    let jobs = run_read(&state, |repo| repo.list_scheduled_jobs(None)).await?;
+    let due: Vec<Value> = jobs
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|job| job_is_due(job, now_ms))
+        .collect();
+    let mut executed = Vec::new();
+    for job in due {
+        match execute_scheduled_job(&state, &job, "daemon_24x7").await {
+            Ok(receipt) => executed.push(receipt),
+            // `tickDueJobs` guarda o erro e segue para as demais rotinas.
+            Err(error) => {
+                let message = match error {
+                    SchedulerJobError::Message(message) => message,
+                    SchedulerJobError::Route(error) => {
+                        route_failure_text(error, "Erro no disparo automático")
+                    }
+                };
+                tracing::warn!(error = %message, "falha ao disparar rotina agendada");
+            }
+        }
+    }
+    Ok(Json(json!({
+        "status": scheduler_daemon_status(),
+        "executed": executed,
+    })))
+}
+
+/// 45. `POST /scheduler/jobs/:id/run`: executa agora a rotina do dono.
+async fn run_scheduler_job(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    if state.brain_writer.is_none() {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust de brain não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    }
+    let user_id = session.username;
+    let lookup_user = user_id.clone();
+    let jobs = run_read(&state, move |repo| {
+        repo.list_scheduled_jobs(Some(&lookup_user))
+    })
+    .await?;
+    let job = jobs
+        .as_array()
+        .and_then(|jobs| {
+            jobs.iter()
+                .find(|job| job.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        })
+        .cloned();
+    let Some(job) = job else {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::NOT_FOUND,
+            body: json!({ "error": "Agendamento não encontrado para este usuário." }),
+        });
+    };
+    let receipt = execute_scheduled_job(&state, &job, "manual")
+        .await
+        .map_err(|error| match error {
+            // O catch do Node responde 404 `{error}` para qualquer falha do serviço.
+            SchedulerJobError::Message(message) => BrainRouteError::Body {
+                status: StatusCode::NOT_FOUND,
+                body: json!({
+                    "error": if message.is_empty() {
+                        "Agendamento não encontrado.".to_owned()
+                    } else {
+                        message
+                    }
+                }),
+            },
+            SchedulerJobError::Route(error) => error,
+        })?;
+    Ok(Json(receipt))
 }
 
 /// `Boolean((env[name] || '').trim())` do Node.
@@ -3813,10 +4483,7 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
 
         if let Some(items) = pack.get("workflows").and_then(Value::as_array) {
             for workflow in items {
-                let title = workflow
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let title = workflow.get("title").and_then(Value::as_str).unwrap_or("");
                 let exists: i64 = conn.query_row(
                     "SELECT COUNT(*) FROM workflows WHERE lower(title) = lower(?1)",
                     [title],
@@ -3876,10 +4543,7 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
 
         if let Some(items) = pack.get("knowledge").and_then(Value::as_array) {
             for document in items {
-                let name = document
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let name = document.get("name").and_then(Value::as_str).unwrap_or("");
                 let exists: i64 = conn.query_row(
                     "SELECT COUNT(*) FROM knowledge_documents WHERE name = ?1",
                     [name],
@@ -5667,6 +6331,517 @@ mod tests {
             .starts_with("Informe o destino"));
     }
 
+    // ------------------------------------------ Agendador (execução)
+
+    /// Schema mínimo de runs do agendador (`models.ts`, migração v3).
+    const SCHEDULER_RUNS_DDL: &[&str] = &[
+        "CREATE TABLE agent_runs (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            user_id TEXT NOT NULL DEFAULT 'admin',
+            agent_role TEXT NOT NULL DEFAULT 'calmon_master',
+            agent_name TEXT NOT NULL DEFAULT 'calmon',
+            prompt TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            model_used TEXT NOT NULL DEFAULT '',
+            execution_mode TEXT NOT NULL DEFAULT 'hybrid',
+            current_step_index INTEGER NOT NULL DEFAULT 0,
+            total_steps INTEGER NOT NULL DEFAULT 0,
+            final_summary TEXT NOT NULL DEFAULT '',
+            checkpoint_json TEXT NOT NULL DEFAULT '{}',
+            error_message TEXT,
+            started_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT
+        )",
+        "CREATE TABLE agent_run_steps (
+            id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            input_summary TEXT NOT NULL DEFAULT '',
+            output_summary TEXT NOT NULL DEFAULT '',
+            checkpoint_payload_json TEXT NOT NULL DEFAULT '{}',
+            started_at TEXT NOT NULL,
+            finished_at TEXT
+        )",
+    ];
+
+    fn create_scheduler_runs_tables(fixture: &Fixture) {
+        let runs = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
+        for statement in SCHEDULER_RUNS_DDL {
+            runs.connection().execute(statement, []).unwrap();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn seed_scheduled_job(
+        fixture: &Fixture,
+        id: &str,
+        user_id: &str,
+        target_type: &str,
+        target_ref: &str,
+        next_run_at: Option<&str>,
+        enabled: bool,
+    ) {
+        let brain = calmon_storage::BrainRepository::writable(fixture.db.path()).unwrap();
+        brain
+            .connection()
+            .execute(
+                "INSERT INTO scheduled_jobs
+                    (id, user_id, name, cron_expr, target_type, target_ref, payload_json,
+                     enabled, next_run_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, '* * * * *', ?4, ?5, '{}', ?6, ?7,
+                         '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                (
+                    id,
+                    user_id,
+                    format!("Rotina {id}"),
+                    target_type,
+                    target_ref,
+                    if enabled { 1 } else { 0 },
+                    next_run_at,
+                ),
+            )
+            .unwrap();
+    }
+
+    /// Linha de `scheduled_jobs` lida direto do SQLite.
+    fn scheduled_job_row(
+        fixture: &Fixture,
+        id: &str,
+    ) -> (Option<String>, Option<String>, Option<String>) {
+        let brain = calmon_storage::BrainRepository::writable(fixture.db.path()).unwrap();
+        brain
+            .connection()
+            .query_row(
+                "SELECT last_run_at, last_status, next_run_at FROM scheduled_jobs WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    }
+
+    // Fake OpenAI-compatible local para exercitar o caminho de IA do executor.
+    #[derive(Clone)]
+    struct FakeProvider {
+        scripts: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
+        captured: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+    }
+
+    async fn provider_handler(
+        axum::extract::State(fake): axum::extract::State<FakeProvider>,
+        body: axum::body::Bytes,
+    ) -> axum::response::Response {
+        fake.captured
+            .lock()
+            .map(|mut captured| captured.push(serde_json::from_slice(&body).unwrap_or(Value::Null)))
+            .ok();
+        let script = fake
+            .scripts
+            .lock()
+            .ok()
+            .and_then(|mut scripts| scripts.pop_front())
+            .unwrap_or_default();
+        axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "text/event-stream")
+            .body(Body::from(script))
+            .unwrap_or_default()
+    }
+
+    async fn spawn_fake_provider(
+        scripts: Vec<String>,
+    ) -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("porta");
+        let address = listener.local_addr().expect("endereço");
+        let fake = FakeProvider {
+            scripts: std::sync::Arc::new(std::sync::Mutex::new(scripts.into())),
+            captured: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        };
+        let captured = fake.captured.clone();
+        let app = axum::Router::new()
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(provider_handler),
+            )
+            .with_state(fake);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}/v1"), task, captured)
+    }
+
+    fn sse(payload: Value) -> String {
+        format!(
+            "data: {}\n\n",
+            serde_json::to_string(&payload).unwrap_or_default()
+        )
+    }
+
+    fn text_round(text: &str) -> String {
+        [
+            sse(json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
+            sse(json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] })),
+            "data: [DONE]\n\n".to_owned(),
+        ]
+        .concat()
+    }
+
+    fn assistant_runtime(
+        base_url: String,
+    ) -> std::sync::Arc<crate::control_plane::assistant_loop::AssistantRuntime> {
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .expect("cliente");
+        std::sync::Arc::new(crate::control_plane::assistant_loop::AssistantRuntime {
+            client,
+            model: "test-model".to_owned(),
+            max_steps: 1,
+        })
+    }
+
+    #[tokio::test]
+    async fn scheduler_tick_sem_jobs_devidos_nao_executa_nada() {
+        let (state, fixture) = brain_app().await;
+        create_scheduler_runs_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+
+        // Futura e desligada não são devidas.
+        seed_scheduled_job(
+            &fixture,
+            "job_future",
+            "ana",
+            "agent_prompt",
+            "x",
+            Some("2999-01-01T00:00:00.000Z"),
+            true,
+        );
+        seed_scheduled_job(
+            &fixture,
+            "job_off",
+            "ana",
+            "agent_prompt",
+            "y",
+            Some("2020-01-01T00:00:00.000Z"),
+            false,
+        );
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/scheduler/tick",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["executed"], json!([]));
+        assert_eq!(response.json["status"]["running"], false);
+        let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
+        assert!(runs.list_agent_runs(None, None, None).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn scheduler_tick_executa_devidos_por_tipo_e_atualiza_datas() {
+        let (state, fixture) = brain_app().await;
+        create_scheduler_runs_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let past = "2020-01-01T00:00:00.000Z";
+
+        seed_scheduled_job(
+            &fixture,
+            "job_tick_ai",
+            "ana",
+            "agent_prompt",
+            "resuma o dia",
+            Some(past),
+            true,
+        );
+        seed_scheduled_job(
+            &fixture,
+            "job_tick_mcp",
+            "ana",
+            "mcp_tool",
+            "tool_x",
+            Some(past),
+            true,
+        );
+        seed_scheduled_job(
+            &fixture,
+            "job_tick_flow",
+            "ana",
+            "workflow",
+            "wf_1",
+            Some(past),
+            true,
+        );
+        seed_scheduled_job(
+            &fixture,
+            "job_tick_future",
+            "ana",
+            "agent_prompt",
+            "futuro",
+            Some("2999-01-01T00:00:00.000Z"),
+            true,
+        );
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/scheduler/tick",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let executed = response.json["executed"].as_array().unwrap();
+        assert_eq!(executed.len(), 3);
+        for receipt in executed {
+            // Sem IA/MCP/execução de fluxo no teste, cada rotina vira falha registrada.
+            assert_eq!(receipt["status"], "failed");
+            assert!(receipt["runId"].as_str().unwrap().starts_with("run_"));
+        }
+        let by_target: std::collections::HashMap<String, Value> = executed
+            .iter()
+            .map(|receipt| {
+                (
+                    receipt["job"]["target_type"].as_str().unwrap().to_owned(),
+                    receipt.clone(),
+                )
+            })
+            .collect();
+        assert!(by_target["agent_prompt"]["outputSummary"]
+            .as_str()
+            .unwrap()
+            .contains("runtime de IA indisponível"));
+        assert_eq!(
+            by_target["mcp_tool"]["outputSummary"],
+            "Nenhum servidor MCP aprovado encontrado para a ferramenta \"tool_x\"."
+        );
+        assert!(by_target["workflow"]["outputSummary"]
+            .as_str()
+            .unwrap()
+            .contains("segue no Express"));
+
+        // As três rotinas devidas foram reagendadas e marcadas como falhas.
+        for id in ["job_tick_ai", "job_tick_mcp", "job_tick_flow"] {
+            let (last_run_at, last_status, next_run_at) = scheduled_job_row(&fixture, id);
+            assert!(last_run_at.is_some(), "{id}");
+            assert_eq!(last_status.as_deref(), Some("failed"), "{id}");
+            assert_ne!(next_run_at.as_deref(), Some(past), "{id}");
+        }
+        // A futura não foi tocada.
+        let (last_run_at, last_status, _) = scheduled_job_row(&fixture, "job_tick_future");
+        assert!(last_run_at.is_none());
+        assert!(last_status.is_none());
+
+        let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
+        let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
+        assert_eq!(listed.len(), 3);
+        for run in listed {
+            assert_eq!(run.status, "failed");
+            assert_eq!(run.execution_mode, "scheduled_daemon");
+            assert_eq!(run.total_steps, 2);
+            let steps = runs.list_agent_run_steps(&run.id).unwrap();
+            assert_eq!(steps.len(), 2);
+            assert_eq!(steps[0].kind, "plan");
+        }
+    }
+
+    #[tokio::test]
+    async fn scheduler_job_run_feliz_com_runtime_de_ia() {
+        let (state, fixture) = brain_app().await;
+        create_scheduler_runs_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        seed_scheduled_job(
+            &fixture,
+            "job_run_ai",
+            "ana",
+            "agent_prompt",
+            "resuma o dia",
+            Some("2999-01-01T00:00:00.000Z"),
+            true,
+        );
+        let (base_url, server, captured) =
+            spawn_fake_provider(vec![text_round("Resumo do dia pronto.")]).await;
+        let state = state.with_assistant_loop(assistant_runtime(base_url));
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs/job_run_ai/run",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["status"], "completed");
+        assert_eq!(response.json["outputSummary"], "Resumo do dia pronto.");
+        assert!(response.json["runId"].as_str().unwrap().starts_with("run_"));
+        assert_eq!(response.json["job"]["last_status"], "completed");
+        assert!(response.json["job"]["last_run_at"].is_string());
+
+        let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
+        let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].status, "completed");
+        assert_eq!(listed[0].model_used, "test-model");
+        assert_eq!(listed[0].final_summary, "Resumo do dia pronto.");
+        assert_eq!(listed[0].execution_mode, "scheduled_manual");
+        assert!(listed[0].error_message.is_none());
+        let steps = runs.list_agent_run_steps(&listed[0].id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].kind, "plan");
+        assert_eq!(steps[1].kind, "model");
+        assert_eq!(steps[1].status, "completed");
+
+        let requests = captured.lock().unwrap().clone();
+        let sent = requests.first().expect("pedido ao provedor");
+        assert_eq!(sent["messages"][1]["content"], "resuma o dia");
+        assert!(sent["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Agendador Autônomo 24/7"));
+    }
+
+    #[tokio::test]
+    async fn scheduler_job_run_404_inexistente_ou_outro_dono() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        seed_scheduled_job(
+            &fixture,
+            "job_owner_ana",
+            "ana",
+            "agent_prompt",
+            "x",
+            Some("2999-01-01T00:00:00.000Z"),
+            true,
+        );
+
+        let other_owner = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs/job_owner_ana/run",
+            &[("x-calmon-session", "sess-carla")],
+            None,
+        )
+        .await;
+        assert_eq!(other_owner.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            other_owner.json,
+            json!({ "error": "Agendamento não encontrado para este usuário." })
+        );
+
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs/job_inexistente/run",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            json!({ "error": "Agendamento não encontrado para este usuário." })
+        );
+    }
+
+    #[tokio::test]
+    async fn scheduler_job_com_ia_sem_runtime_registra_falha() {
+        let (state, fixture) = brain_app().await;
+        create_scheduler_runs_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        seed_scheduled_job(
+            &fixture,
+            "job_no_ai",
+            "ana",
+            "agent_prompt",
+            "sem runtime",
+            Some("2999-01-01T00:00:00.000Z"),
+            true,
+        );
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs/job_no_ai/run",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["status"], "failed");
+        assert!(response.json["outputSummary"]
+            .as_str()
+            .unwrap()
+            .contains("runtime de IA indisponível"));
+        assert_eq!(response.json["job"]["last_status"], "failed");
+
+        let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
+        let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].status, "failed");
+        assert!(listed[0]
+            .error_message
+            .as_deref()
+            .unwrap()
+            .contains("runtime de IA indisponível"));
+        let steps = runs.list_agent_run_steps(&listed[0].id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[1].status, "failed");
+    }
+
+    #[tokio::test]
+    async fn scheduler_tick_e_run_sem_sessao_respondem_401() {
+        let (state, _fixture) = brain_app().await;
+        for uri in [
+            "/api/v1/brain/scheduler/tick",
+            "/api/v1/brain/scheduler/jobs/job_x/run",
+        ] {
+            let response = send(state.clone(), Method::POST, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized", "{uri}");
+            assert!(response.json.get("error").is_none(), "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn scheduler_tick_e_run_sem_escritor_respondem_503() {
+        let (state, _fixture) = brain_app().await;
+        for uri in [
+            "/api/v1/brain/scheduler/tick",
+            "/api/v1/brain/scheduler/jobs/job_x/run",
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                None,
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            assert_eq!(response.json["code"], "service_unavailable", "{uri}");
+        }
+    }
+
     #[tokio::test]
     async fn channels_bindings_crud_e_prontidao_de_saida() {
         let (state, fixture) = brain_app().await;
@@ -6015,10 +7190,7 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["schemaVersion"], "1.0");
         assert_eq!(response.json["format"], "calmon-brain-pack");
-        assert!(response.json["exportedAt"]
-            .as_str()
-            .unwrap()
-            .ends_with('Z'));
+        assert!(response.json["exportedAt"].as_str().unwrap().ends_with('Z'));
         assert_eq!(response.json["sourceBrain"]["name"], "Local");
         assert_eq!(response.json["sourceBrain"]["mode"], "local_sqlite");
         assert_eq!(response.json["sourceBrain"]["databaseEngine"], "SQLite");
@@ -6037,7 +7209,10 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             json!(["tutor"])
         );
         assert_eq!(response.json["workflows"][0]["title"], "Fluxo Um");
-        assert_eq!(response.json["workflows"][0]["nodes"], json!([{"id": "n1"}]));
+        assert_eq!(
+            response.json["workflows"][0]["nodes"],
+            json!([{"id": "n1"}])
+        );
         assert_eq!(response.json["knowledge"][0]["name"], "manual.md");
         assert_eq!(
             response.json["knowledge"][0]["content"],

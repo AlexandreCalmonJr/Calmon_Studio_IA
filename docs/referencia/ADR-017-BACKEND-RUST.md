@@ -458,7 +458,9 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1114 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1132 testes verdes, 0 falhas.
+
+O proxy ganhou as escritas de `auth`/`models` (repasse dos `Set-Cookie`, recarga de `users`/`sessions`/perfis/progresso/`hybridConfig` após 2xx) e o executor do scheduler migrou (`POST /scheduler/tick` e `/scheduler/jobs/:id/run`, com `agent_prompt` no runtime e `mcp_tool` no supervisor; execução de `workflow` segue no Express).
 
 O proxy ganhou passthrough de SSE (`proxyStreamRoute`: `/chat/stream`,
 `/assistant/command/stream`, `/agents/:role/stream`, `/coding/run/stream` e
