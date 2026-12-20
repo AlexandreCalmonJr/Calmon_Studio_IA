@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1142 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1148 testes verdes, 0 falhas.
+
+`health`, `schema`, `profiles/:id/activate` e `mcp/runtime` migraram; `info`,
+`profiles/:id/ping`, `infra/diagnostics` e `postgres/migrate` seguem adiados por
+dependerem de adaptadores/rede do Node, e `apps`/`mock` pertencem ao domínio
+`studios`.
 
 `POST /channels/webhook/:provider` e `POST /channels/bindings/:id/test-reply`
 migraram: webhook público com segredo em tempo constante, normalização da
