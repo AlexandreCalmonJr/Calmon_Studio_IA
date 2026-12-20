@@ -10,7 +10,7 @@
 //! | 4 | `PUT /models/hardware` | sessão | grava `app_state_snapshots['hardware_profile']` | **migrada sob flag** (`models`, lease) |
 //! | 5 | `PUT /models/providers` | sessão + admin | muta conectividade/config híbrida do Node | adiada (estado do Node) |
 //! | 6 | `POST /models/recommendations/apply` | sessão | muta `agentsList`/`agentVersions` + advisor | adiada (estado do Node + multi-namespace) |
-//! | 7 | `POST /models/arena` | sessão | IA (`runHybridInference`) + cofre | adiada (IA + cofre) |
+//! | 7 | `POST /models/arena` | sessão | IA (runtime OpenAI-compatible) + cofre/cookie/env | **migrada** (provedor injetado) |
 //! | 8 | `GET /models/hybrid-config` | sessão | header `X-Calmon-Hybrid-Config` + cofre/cookie/env | **migrada** (estado pelo header) |
 //! | 9 | `POST /models/hybrid-config` | sessão | grava cofre (cifra) + cookie; devolve a config mutada | **migrada sob flag** (`models`, lease) |
 //! | 10 | `POST /models/hybrid-config/test` | sessão | probes HTTP de provedores/Ollama | **migrada parcial** (probes adiados) |
@@ -38,8 +38,8 @@
 //! cifram/decifram/selam usam `vault.rs` sob o lease do domínio `models`
 //! (`CALMON_RUST_WRITES=models`, lease/epoch do `DomainWriter`) ou apenas leem
 //! metadados pelo `ModelsRepository` READ-ONLY. Continuam no Express as rotas
-//! que dependem de `serverState` mutável, probes HTTP, IA, SSE ou do PIN da
-//! Sentinela (1, 5–7, 12, 13, 26). A rota 21 só faz `SELECT` de metadados (a
+//! que dependem de `serverState` mutável, probes HTTP, IA nativa, SSE ou do PIN
+//! da Sentinela (1, 5, 6, 12, 13, 26). A rota 21 só faz `SELECT` de metadados (a
 //! coluna `encrypted_api_key` nem é lida).
 //!
 //! ## Estado via headers internos (o Node segue fonte da verdade)
@@ -110,6 +110,37 @@
 //! `rate_limited_until=null` e `gemini_health=null` ("não configurado"), e o
 //! `daily_token_limit` do `PUT` não é aplicado aqui.
 //!
+//! ## Arena (`POST /models/arena`)
+//!
+//! O corpo é lido como o Express (`String(body?.prompt || '').trim()`, modelos
+//! com default `gemini-4-hydrogen`/`gemini-3.1-flash-lite`, coerção de
+//! `String(...)`); prompt vazio → **400** `{detail}`. Cada lado roda em paralelo
+//! (`Promise.all`/`tokio::join!`):
+//!
+//! - a credencial é resolvida na MESMA ordem do Node: provedor inferido do
+//!   modelo (cofre ativo → cookie selado → env), chave salva cujo
+//!   `default_model`/`enabled_models` casa com o modelo pedido (o balanceio por
+//!   tokens do Node é memória do processo: aqui vale a primeira na ordem do
+//!   cofre), default do cofre → default do cookie → primeira chave de env;
+//! - quando o Node usaria o provedor externo resolvido, o lado chama a base URL
+//!   OpenAI-compatible dele (`{base}/chat/completions`); a Anthropic nativa do
+//!   Node não é portada e cai no runtime;
+//! - sem credencial externa, o runtime OpenAI-compatible injetado substitui
+//!   Gemini/Ollama: modelo pedido quando concreto, `runtime.model` para
+//!   `gemini-*`/`auto`/vazio. Gemini, Ollama nativo e a busca web
+//!   (`enable_web_search`) do Node seguem no Express.
+//!
+//! A resposta é o mesmo `{left, right}` dos dois retornos do `runSide`, com os
+//! campos literais do Node: sucesso `{model_requested, model_used,
+//! execution_mode, provider, latency_ms, text, reasoning, routing_note?,
+//! sources}`; falha `{model_requested, model_used, execution_mode, provider,
+//! latency_ms: 0, text: '', error}` com `execution_mode`/`provider` inferidos do
+//! modelo (`gemini-*`/provedor externo → `ONLINE`). Sem runtime e sem
+//! credencial externa, os dois lados saem com o erro de "Nenhum provedor de IA
+//! disponível" (o Node responde 200, nunca 503, porque o `runSide` captura). Não
+//! há votação/pontuação no servidor: a escolha do vencedor é do frontend. A rota
+//! só lê o cofre, então não exige writer.
+//!
 //! ## Escrita sob flag
 //!
 //! `CALMON_RUST_WRITES=models` liga as escritas do cofre: `POST /models/vault`,
@@ -123,6 +154,9 @@
 //! (`KEYVAULT_MASTER_KEY`/`JWT_SECRET`) a rota responde 503; o Node cairia num
 //! seed efêmero.
 
+use std::time::Instant;
+
+use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Json, Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -134,11 +168,13 @@ use calmon_contracts::{
     AgentRecommendationSummary, CuratedHfModel, DetectProviderResponse, JsNumber,
     ProviderVaultKeyItem, ProviderVaultKeysResponse,
 };
+use calmon_services::provider::OpenAiClient;
 use calmon_services::python_worker::{PythonWorker, PythonWorkerConfig};
 use calmon_storage::{
     build_secure_vault_cookie_header, decrypt_provider_secret, encrypt_provider_secret,
-    external_provider, external_provider_name, js_slice_range, js_string, js_trim, js_truthy,
-    mask_api_key, normalize_js_numbers, normalize_provider_id, seal_vault_cookie_envelope,
+    external_provider, external_provider_name, infer_external_provider_from_model,
+    is_gemini_model_id, js_slice_range, js_string, js_trim, js_truthy, mask_api_key,
+    normalize_js_numbers, normalize_provider_id, seal_vault_cookie_envelope,
     unseal_vault_cookie_envelope, validate_provider_base_url, vault_key_from_env, CookieVaultEntry,
     CookieVaultEnvelope, EncryptedVaultRecord, ModelsRepository, Param, ProviderVaultKeyRecord,
     ReadOnlyDb, StorageError, UpsertProviderVaultKeyInput, VaultRepoError, VaultRepository,
@@ -150,6 +186,7 @@ use sqlx::Row;
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
+use crate::control_plane::assistant_loop::AssistantRuntime;
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::writer::DomainWriteError;
@@ -222,6 +259,7 @@ pub fn router(state: AppState) -> Router<AppState> {
 
     let session_routes = Router::new()
         .route("/api/v1/models/detect-provider", post(detect_provider))
+        .route("/api/v1/models/arena", post(arena))
         // GET sempre; PUT responde 503 sem o lease `models` (o handler checa o
         // writer), em vez de sumir a rota.
         .route(
@@ -2499,6 +2537,348 @@ fn storage_error(err: StorageError) -> ApiError {
     ApiError::internal("Falha ao consultar as credenciais do cofre.")
 }
 
+// ---------------------------------------------------------------------------
+// Arena (`POST /models/arena`).
+//
+// O Node roda cada lado com `runHybridInference` (Gemini/Ollama/externo) e
+// resolve a credencial pelo cofre/cookie/env. O runtime Rust é um provedor
+// OpenAI-compatible injetado: quando a credencial externa do modelo existe (e o
+// Node a usaria), o lado fala direto com ela pelo mesmo protocolo; nos demais
+// casos usa o runtime, que substitui Gemini/Ollama. A Anthropic nativa fica no
+// Express (o cliente Rust só fala o protocolo OpenAI-compatible).
+// ---------------------------------------------------------------------------
+
+/// Instrução de sistema do Node (`systemInstruction` + sufixo do ecossistema).
+fn arena_system_prompt() -> String {
+    const ARENA_INSTRUCTION: &str = "Você está em um comparativo lado a lado (Modo Arena). Entregue sua melhor resposta clara, precisa e objetiva em português.";
+    format!(
+        "{ARENA_INSTRUCTION}\n\nVocê atua dentro do ecossistema Calmon IA AI Hub como Calmon IA. \
+         Responda em português do Brasil claro, objetivo, estruturado em Markdown limpo \
+         quando útil e sem expor detalhes técnicos internos desnecessários."
+    )
+}
+
+/// `String(body?.[field] || default).trim()`.
+fn arena_model(body: &Value, field: &str, default: &str) -> String {
+    let raw = match body.get(field) {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => default.to_owned(),
+    };
+    js_trim(&raw).to_owned()
+}
+
+/// Credencial de ambiente: a do provedor inferido do modelo ou a primeira.
+fn resolve_env_credential(requested: &str) -> Option<ResolvedCredential> {
+    let from = |provider: &str| {
+        get_env_provider_credential(provider).map(|env| ResolvedCredential {
+            provider: provider.to_owned(),
+            api_key: env.api_key,
+            base_url: env.base_url,
+            model: env.model,
+        })
+    };
+    if let Some(provider) = infer_external_provider_from_model(requested) {
+        if let Some(credential) = from(provider) {
+            return Some(credential);
+        }
+    }
+    EXTERNAL_PROVIDER_IDS
+        .iter()
+        .find_map(|provider| from(provider))
+}
+
+/// Credenciais dos dois lados na precedência do `resolveExternalCredentialForRequest`.
+///
+/// Sem chave mestra ou SQLite só as variáveis de ambiente entram (o cofre e o
+/// cookie selado ficam ilegíveis, como um registro que não decifra no Node).
+async fn resolve_arena_credentials(
+    state: &AppState,
+    headers: &HeaderMap,
+    owner: &str,
+    model_a: &str,
+    model_b: &str,
+) -> (Option<ResolvedCredential>, Option<ResolvedCredential>) {
+    let key = vault_key().ok();
+    let cookie_env = key.and_then(|key| read_vault_cookie_envelope(headers, owner, &key));
+    let Some(key) = key else {
+        return (resolve_env_credential(model_a), resolve_env_credential(model_b));
+    };
+    if state.storage.is_none() {
+        return (resolve_env_credential(model_a), resolve_env_credential(model_b));
+    }
+
+    let owner = owner.to_owned();
+    let (read_a, read_b) = (model_a.to_owned(), model_b.to_owned());
+    let read = run_models_read(state, move |repo| {
+        let records = repo
+            .list_provider_vault_key_records(&owner)
+            .map_err(|err| ModelsError::Api(storage_error(err)))?;
+        let default_db = repo
+            .get_default_encrypted_provider_vault_record(&owner)
+            .map_err(|err| ModelsError::Api(storage_error(err)))?;
+        let resolve = |requested: &str| -> Result<Option<ResolvedCredential>, ModelsError> {
+            let inferred = infer_external_provider_from_model(requested);
+            if let Some(provider) = inferred {
+                let db_record = repo
+                    .get_encrypted_provider_vault_record(&owner, provider)
+                    .map_err(|err| ModelsError::Api(storage_error(err)))?;
+                if let Some(credential) = resolve_provider_credential(
+                    provider,
+                    db_record.as_ref(),
+                    cookie_env.as_ref(),
+                    &key,
+                ) {
+                    return Ok(Some(credential));
+                }
+            }
+
+            let clean = js_trim(requested).to_lowercase();
+            if !clean.is_empty() {
+                // `selectLeastUsedKeyCandidate` depende das cotas em memória do
+                // Node: aqui vale a primeira chave na ordem do cofre
+                // (`is_default DESC, updated_at DESC`).
+                let chosen = records.iter().find(|record| {
+                    normalize_provider_id(&record.provider).is_some()
+                        && (record.default_model.to_lowercase() == clean
+                            || record
+                                .enabled_models
+                                .iter()
+                                .any(|model| model.to_lowercase() == clean))
+                });
+                if let Some(chosen) = chosen {
+                    let db_record = repo
+                        .get_encrypted_provider_vault_record(&owner, &chosen.key_id)
+                        .map_err(|err| ModelsError::Api(storage_error(err)))?;
+                    if let Some(record) = db_record.as_ref() {
+                        if let Some(provider) = normalize_provider_id(&record.provider) {
+                            if let Some(mut credential) =
+                                credential_from_record(provider, record, &key)
+                            {
+                                credential.model = js_trim(requested).to_owned();
+                                return Ok(Some(credential));
+                            }
+                        }
+                    }
+                }
+            }
+
+            Ok(resolve_default_credential(
+                default_db.as_ref(),
+                cookie_env.as_ref(),
+                &key,
+            ))
+        };
+        Ok((resolve(&read_a)?, resolve(&read_b)?))
+    })
+    .await;
+
+    match read {
+        Ok(credentials) => credentials,
+        Err(_) => {
+            // O cofre é um enriquecimento: falha de leitura não derruba a Arena
+            // (o Node cairia no catch do `runSide`).
+            (resolve_env_credential(model_a), resolve_env_credential(model_b))
+        }
+    }
+}
+
+/// Lado bem-sucedido do `runSide` (mesmos nomes de campo do Node).
+fn arena_success_side(
+    model_requested: &str,
+    model_used: &str,
+    provider: &str,
+    execution_mode: &str,
+    latency_ms: i64,
+    text: &str,
+    routing_note: Option<String>,
+) -> Value {
+    let mut side = Map::new();
+    side.insert(
+        "model_requested".to_owned(),
+        Value::String(model_requested.to_owned()),
+    );
+    side.insert("model_used".to_owned(), Value::String(model_used.to_owned()));
+    side.insert(
+        "execution_mode".to_owned(),
+        Value::String(execution_mode.to_owned()),
+    );
+    side.insert("provider".to_owned(), Value::String(provider.to_owned()));
+    side.insert("latency_ms".to_owned(), Value::from(latency_ms));
+    side.insert("text".to_owned(), Value::String(text.to_owned()));
+    side.insert("reasoning".to_owned(), Value::String(String::new()));
+    if let Some(note) = routing_note {
+        side.insert("routing_note".to_owned(), Value::String(note));
+    }
+    side.insert("sources".to_owned(), Value::Array(Vec::new()));
+    Value::Object(side)
+}
+
+/// Lado com erro do `runSide` (o catch literal do Node).
+fn arena_error_side(model_id: &str, message: String) -> Value {
+    let inferred = infer_external_provider_from_model(model_id);
+    let gemini = model_id.starts_with("gemini-");
+    let provider = inferred.unwrap_or(if gemini { "gemini" } else { "ollama" });
+    let execution_mode = if gemini || inferred.is_some() {
+        "ONLINE"
+    } else {
+        "LOCAL"
+    };
+    let error = if message.is_empty() {
+        "Falha na inferência.".to_owned()
+    } else {
+        message
+    };
+    serde_json::json!({
+        "model_requested": model_id,
+        "model_used": model_id,
+        "execution_mode": execution_mode,
+        "provider": provider,
+        "latency_ms": 0,
+        "text": "",
+        "error": error,
+    })
+}
+
+/// Modelo enviado ao runtime: o pedido quando é um id concreto; o modelo do
+/// runtime para `gemini-*`, `auto` e vazio (o runtime substitui Gemini/Ollama).
+fn runtime_model_for(requested: &str, runtime_model: &str) -> String {
+    if requested.is_empty()
+        || requested == "auto"
+        || requested == "auto_hybrid"
+        || is_gemini_model_id(requested)
+    {
+        runtime_model.to_owned()
+    } else {
+        requested.to_owned()
+    }
+}
+
+/// Um lado da Arena: credencial externa quando o Node a usaria; senão runtime.
+async fn run_arena_side(
+    runtime: Option<&AssistantRuntime>,
+    model_id: &str,
+    credential: Option<&ResolvedCredential>,
+    prompt: &str,
+    system: &str,
+) -> Value {
+    let inferred = infer_external_provider_from_model(model_id);
+
+    // `shouldUseExternal` + a condição interna do `runHybridInference`.
+    let external = credential.filter(|credential| {
+        inferred.is_some()
+            || (!model_id.is_empty()
+                && !is_gemini_model_id(model_id)
+                && model_id == credential.model)
+    });
+    let external = external.filter(|credential| {
+        (inferred.is_none()
+            || Some(credential.provider.as_str()) == inferred
+            || credential.provider == "custom"
+            || credential.model == model_id)
+            // O cliente Rust fala só OpenAI-compatible (Bearer); a Anthropic
+            // nativa do Node não é portada.
+            && credential.provider != "anthropic"
+    });
+
+    let started = Instant::now();
+    let (outcome, model_used, provider) = if let Some(credential) = external {
+        let model = if model_id.is_empty() {
+            credential.model.clone()
+        } else {
+            model_id.to_owned()
+        };
+        let outcome = match OpenAiClient::builder(&credential.base_url, &credential.api_key).build() {
+            Ok(client) => crate::routes::chat::plain_inference(&client, &model, system, prompt).await,
+            Err(err) => Err(err.to_string()),
+        };
+        (outcome, model, credential.provider.clone())
+    } else if let Some(runtime) = runtime {
+        let model = runtime_model_for(model_id, &runtime.model);
+        (
+            crate::routes::chat::plain_inference(&runtime.client, &model, system, prompt).await,
+            model,
+            "openai_compatible".to_owned(),
+        )
+    } else {
+        return arena_error_side(
+            model_id,
+            "Nenhum provedor de IA disponível. Configure uma chave de API em Configurações > Chaves de API ou instale um modelo local no Ollama.".to_owned(),
+        );
+    };
+    let latency_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+
+    match outcome {
+        Ok(text) => {
+            let routing_note = (!model_id.is_empty() && model_used != model_id).then(|| {
+                format!(
+                    "Modelo \"{model_id}\" executado como \"{model_used}\" no runtime OpenAI-compatible."
+                )
+            });
+            arena_success_side(
+                model_id,
+                &model_used,
+                &provider,
+                "ONLINE",
+                latency_ms,
+                &text,
+                routing_note,
+            )
+        }
+        Err(message) => arena_error_side(model_id, message),
+    }
+}
+
+/// `POST /api/v1/models/arena`.
+async fn arena(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ModelsError> {
+    let body: Value = if body.is_empty() {
+        Value::Object(Map::new())
+    } else {
+        serde_json::from_slice(&body).map_err(|_| ModelsError::InvalidJson)?
+    };
+    let prompt = js_trim(&body_string(&body, "prompt")).to_owned();
+    let model_a = arena_model(&body, "model_a", "gemini-4-hydrogen");
+    let model_b = arena_model(&body, "model_b", "gemini-3.1-flash-lite");
+    // `enable_web_search` só tem efeito no grounding do Gemini do Node; o
+    // runtime OpenAI-compatible não tem busca web.
+    let _enable_web_search = body.get("enable_web_search").map(js_truthy).unwrap_or(false);
+
+    if prompt.is_empty() {
+        return Err(ModelsError::Detail(
+            StatusCode::BAD_REQUEST,
+            "Digite um prompt para comparar os modelos na Arena.".to_owned(),
+        ));
+    }
+
+    let (left_credential, right_credential) =
+        resolve_arena_credentials(&state, &headers, &session.username, &model_a, &model_b).await;
+    let runtime = state.assistant_loop.clone();
+    let system = arena_system_prompt();
+
+    let (left, right) = tokio::join!(
+        run_arena_side(
+            runtime.as_deref(),
+            &model_a,
+            left_credential.as_ref(),
+            &prompt,
+            &system
+        ),
+        run_arena_side(
+            runtime.as_deref(),
+            &model_b,
+            right_credential.as_ref(),
+            &prompt,
+            &system
+        ),
+    );
+
+    Ok(Json(serde_json::json!({ "left": left, "right": right })))
+}
+
 /// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
@@ -3273,6 +3653,7 @@ mod tests {
     const HARDWARE: &str = "/api/v1/models/hardware";
     const RECOMMENDATIONS: &str = "/api/v1/models/agent-recommendations";
     const DETECT: &str = "/api/v1/models/detect-provider";
+    const ARENA: &str = "/api/v1/models/arena";
     const VAULT: &str = "/api/v1/models/vault";
     const VAULT_KEY_ID: &str = "/api/v1/models/vault/session_openai";
 
@@ -3631,6 +4012,7 @@ mod tests {
             (Method::GET, HARDWARE),
             (Method::GET, RECOMMENDATIONS),
             (Method::POST, DETECT),
+            (Method::POST, ARENA),
             (Method::PUT, HARDWARE),
             (Method::GET, "/api/v1/settings/provider-keys"),
             (Method::GET, "/api/v1/models/hybrid-config"),
@@ -4047,7 +4429,6 @@ mod tests {
             (Method::GET, "/api/v1/models"),
             (Method::PUT, "/api/v1/models/providers"),
             (Method::POST, "/api/v1/models/recommendations/apply"),
-            (Method::POST, "/api/v1/models/arena"),
             (Method::GET, "/api/v1/models/huggingface/search"),
             (Method::POST, "/api/v1/models/huggingface/install"),
             (Method::POST, "/api/v1/models/calmon-ia/provision"),
@@ -5048,5 +5429,322 @@ mod tests {
                 "ollama_latency_ms",
             ]
         );
+    }
+
+    // ---- `POST /models/arena` contra um provedor SSE falso ----
+
+    use std::sync::Mutex;
+
+    use axum::body::Bytes as AxumBytes;
+    use axum::extract::State as AxumState;
+    use axum::routing::post as axum_post;
+    use axum::Router as AxumRouter;
+    use tokio::net::TcpListener;
+
+    use crate::control_plane::assistant_loop::AssistantRuntime;
+    use calmon_services::provider::OpenAiClient;
+
+    #[derive(Clone, Default)]
+    struct ArenaProvider {
+        captured: Arc<Mutex<Vec<serde_json::Value>>>,
+    }
+
+    /// Provedor OpenAI-compatible falso: ecoa o modelo pedido no texto e falha
+    /// quando o modelo contém "falha".
+    async fn arena_provider_handler(
+        AxumState(fake): AxumState<ArenaProvider>,
+        body: AxumBytes,
+    ) -> axum::response::Response {
+        let payload: serde_json::Value =
+            serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+        if let Ok(mut captured) = fake.captured.lock() {
+            captured.push(payload.clone());
+        }
+        let model = payload
+            .get("model")
+            .and_then(|model| model.as_str())
+            .unwrap_or("")
+            .to_owned();
+        if model.contains("falha") {
+            return axum::response::Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .body(Body::from("provedor fora do ar"))
+                .unwrap();
+        }
+        let script = [
+            format!(
+                "data: {}\n\n",
+                serde_json::json!({
+                    "choices": [{ "index": 0, "delta": { "content": format!("resposta de {model}") } }]
+                })
+            ),
+            format!(
+                "data: {}\n\n",
+                serde_json::json!({
+                    "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }]
+                })
+            ),
+            "data: [DONE]\n\n".to_owned(),
+        ]
+        .concat();
+        axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "text/event-stream")
+            .body(Body::from(script))
+            .unwrap()
+    }
+
+    async fn spawn_arena_provider() -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        Arc<Mutex<Vec<serde_json::Value>>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let fake = ArenaProvider::default();
+        let captured = fake.captured.clone();
+        let app = AxumRouter::new()
+            .route("/v1/chat/completions", axum_post(arena_provider_handler))
+            .with_state(fake);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}/v1"), task, captured)
+    }
+
+    /// App com o runtime injetado apontando para o provedor falso.
+    async fn arena_app() -> (
+        AppState,
+        Fixture,
+        String,
+        tokio::task::JoinHandle<()>,
+        Arc<Mutex<Vec<serde_json::Value>>>,
+    ) {
+        let (state, fixture) = app().await;
+        let (base_url, server, captured) = spawn_arena_provider().await;
+        let client = OpenAiClient::builder(base_url.clone(), "test")
+            .build()
+            .expect("cliente");
+        let runtime = AssistantRuntime {
+            client,
+            model: "runtime-model".to_owned(),
+            max_steps: 2,
+        };
+        (
+            state.with_assistant_loop(Arc::new(runtime)),
+            fixture,
+            base_url,
+            server,
+            captured,
+        )
+    }
+
+    #[tokio::test]
+    async fn arena_roda_os_dois_lados_em_paralelo_no_runtime() {
+        let _env = clean_provider_env();
+        let (state, _fixture, _base_url, server, captured) = arena_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            ARENA,
+            &json_headers(vec![]),
+            r#"{"prompt":"  Explique phishing  ","model_a":"gemini-4-hydrogen","model_b":"qwen2.5:7b"}"#,
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let left = &response.json["left"];
+        assert_eq!(left["model_requested"], "gemini-4-hydrogen");
+        assert_eq!(left["model_used"], "runtime-model");
+        assert_eq!(left["provider"], "openai_compatible");
+        assert_eq!(left["execution_mode"], "ONLINE");
+        assert_eq!(left["text"], "resposta de runtime-model");
+        assert_eq!(left["reasoning"], "");
+        assert_eq!(left["sources"], serde_json::json!([]));
+        assert!(left["routing_note"].is_string());
+        assert!(left.get("error").is_none());
+
+        let right = &response.json["right"];
+        assert_eq!(right["model_requested"], "qwen2.5:7b");
+        assert_eq!(right["model_used"], "qwen2.5:7b");
+        assert_eq!(right["text"], "resposta de qwen2.5:7b");
+        assert!(right.get("routing_note").is_none());
+
+        // As duas chamadas chegaram ao provedor com o prompt normalizado.
+        let captured = captured.lock().unwrap();
+        assert_eq!(captured.len(), 2);
+        for request in captured.iter() {
+            let messages = request["messages"].as_array().unwrap();
+            assert!(messages[0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Modo Arena"));
+            assert_eq!(messages[1]["content"], "Explique phishing");
+        }
+    }
+
+    #[tokio::test]
+    async fn arena_sem_prompt_responde_400_com_a_mensagem_do_express() {
+        let (state, _fixture) = app().await;
+        let response = send(
+            state,
+            Method::POST,
+            ARENA,
+            &json_headers(vec![]),
+            r#"{"prompt":"   "}"#,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response.json,
+            serde_json::json!({ "detail": "Digite um prompt para comparar os modelos na Arena." })
+        );
+    }
+
+    #[tokio::test]
+    async fn arena_modelo_invalido_responde_400_invalid_json() {
+        // O Node não valida modelos (`String(...).trim()`): o único 400 do
+        // corpo é o parser do Express, reproduzido pelo `ModelsError::InvalidJson`.
+        let (state, _fixture) = app().await;
+        let response = send(
+            state,
+            Method::POST,
+            ARENA,
+            &json_headers(vec![]),
+            r#"{"prompt":"oi","model_a": }"#,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.json["code"], "invalid_json");
+        assert_eq!(response.json["status"], 400);
+    }
+
+    #[tokio::test]
+    async fn arena_coage_modelos_como_o_express() {
+        let _env = clean_provider_env();
+        let (state, _fixture, _base_url, server, captured) = arena_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            ARENA,
+            &json_headers(vec![]),
+            r#"{"prompt":"oi","model_a":42,"model_b":"   "}"#,
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        // `String(42)` e `String('   ').trim()`: nenhum modelo é recusado.
+        assert_eq!(response.json["left"]["model_requested"], "42");
+        assert_eq!(response.json["left"]["model_used"], "42");
+        assert_eq!(response.json["right"]["model_requested"], "");
+        assert_eq!(response.json["right"]["model_used"], "runtime-model");
+
+        let models: Vec<String> = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|request| request["model"].as_str().map(str::to_owned))
+            .collect();
+        assert!(models.contains(&"42".to_owned()), "{models:?}");
+        assert!(models.contains(&"runtime-model".to_owned()), "{models:?}");
+    }
+
+    #[tokio::test]
+    async fn arena_erro_do_provedor_vira_lado_com_erro_como_o_node() {
+        let _env = clean_provider_env();
+        let (state, _fixture, _base_url, server, _captured) = arena_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            ARENA,
+            &json_headers(vec![]),
+            r#"{"prompt":"oi","model_a":"falha-model","model_b":"gemini-4-hydrogen"}"#,
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let left = &response.json["left"];
+        assert_eq!(left["model_requested"], "falha-model");
+        assert_eq!(left["model_used"], "falha-model");
+        assert_eq!(left["execution_mode"], "LOCAL");
+        assert_eq!(left["provider"], "ollama");
+        assert_eq!(left["latency_ms"], 0);
+        assert_eq!(left["text"], "");
+        assert!(left.get("reasoning").is_none());
+        assert!(left.get("sources").is_none());
+        let error = left["error"].as_str().unwrap();
+        assert!(error.contains("HTTP 500"), "{error}");
+        // O outro lado não é afetado pela falha.
+        assert_eq!(response.json["right"]["text"], "resposta de runtime-model");
+    }
+
+    #[tokio::test]
+    async fn arena_sem_runtime_devolve_lados_com_erro_como_o_node() {
+        let _env = clean_provider_env();
+        let (state, _fixture) = app().await;
+        let response = send(
+            state,
+            Method::POST,
+            ARENA,
+            &json_headers(vec![]),
+            r#"{"prompt":"oi","model_a":"gpt-4o-mini","model_b":"gemini-3.1-flash-lite"}"#,
+        )
+        .await;
+
+        // O `runSide` do Node captura a falha: a resposta é 200 com os lados.
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let expected = "Nenhum provedor de IA disponível. Configure uma chave de API em Configurações > Chaves de API ou instale um modelo local no Ollama.";
+        assert_eq!(response.json["left"]["error"], expected);
+        assert_eq!(response.json["left"]["model_used"], "gpt-4o-mini");
+        assert_eq!(response.json["left"]["execution_mode"], "ONLINE");
+        assert_eq!(response.json["left"]["provider"], "openai");
+        assert_eq!(response.json["right"]["error"], expected);
+        assert_eq!(response.json["right"]["execution_mode"], "ONLINE");
+        assert_eq!(response.json["right"]["provider"], "gemini");
+    }
+
+    #[tokio::test]
+    async fn arena_usa_a_credencial_do_cofre_quando_o_node_usaria() {
+        init_vault_key_env();
+        let _env = clean_provider_env();
+        let (state, fixture, base_url, server, _captured) = arena_app().await;
+        let key = vault_key_from_env().unwrap();
+        let repo = VaultRepository::writable(fixture.db.path()).unwrap();
+        repo.upsert_provider_vault_key(&UpsertProviderVaultKeyInput {
+            key_id: "session_openai".to_owned(),
+            owner_user_id: "ana".to_owned(),
+            provider: "openai".to_owned(),
+            label: "OpenAI".to_owned(),
+            encrypted_api_key: Some(encrypt_provider_secret("sk-cofre", &key).unwrap()),
+            masked_key: Some(mask_api_key("sk-cofre")),
+            base_url: base_url.clone(),
+            default_model: "gpt-arena".to_owned(),
+            detected_models: None,
+            enabled_models: None,
+            is_active: true,
+            is_default: true,
+        })
+        .unwrap();
+
+        let response = send(
+            state,
+            Method::POST,
+            ARENA,
+            &json_headers(vec![]),
+            r#"{"prompt":"oi","model_a":"gpt-arena","model_b":"gemini-4-hydrogen"}"#,
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        // O modelo inferido (gpt-*) usa a credencial do cofre: o provedor do
+        // lado é o dono da chave, não o runtime.
+        assert_eq!(response.json["left"]["provider"], "openai");
+        assert_eq!(response.json["left"]["model_used"], "gpt-arena");
+        assert_eq!(response.json["left"]["text"], "resposta de gpt-arena");
+        assert_eq!(response.json["right"]["provider"], "openai_compatible");
     }
 }

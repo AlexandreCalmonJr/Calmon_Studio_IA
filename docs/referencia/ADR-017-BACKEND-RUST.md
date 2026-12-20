@@ -458,7 +458,13 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1072 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1099 testes verdes, 0 falhas.
+
+`POST /maestro/route`, `POST /artifacts/inline-edit`, `POST /models/arena` e
+`POST /studio-projects/:id/documents` migraram: decisão do Maestro com cache
+semântica (conectores de rede seguem no Express), edição inline de artefato com
+versões e diff, arena de modelos com o cofre e documento de projeto com
+chunking + embeddings do worker.
 
 `GET /packs`, `POST /packs/:packId/install` e `DELETE /packs/:packId` migraram
 (catálogo mesclado, upsert/remoção com auditoria e filtro de `agents_list`;

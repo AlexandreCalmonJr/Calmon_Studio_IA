@@ -5,7 +5,7 @@
 //! | # | Rota | Auth | Estado / banco | Situação |
 //! |---|---|---|---|---|
 //! | 1 | `GET /maestro/playbooks` | `requireAuth` | constante estática `ENRICHED_AGENT_PLAYBOOKS` | **migrada** |
-//! | 2 | `POST /maestro/route` | `requireAuth` | motor de roteamento do Maestro + cache semântica (grava) + conectores externos | adiada (IA do Maestro + cache de escrita) |
+//! | 2 | `POST /maestro/route` | `requireAuth` | motor de roteamento do Maestro + leitura da cache semântica; conectores BCB/OpenAlex (e a gravação que depende deles) adiados | **migrada** (núcleo offline) |
 //! | 3 | `POST /maestro/excel-dashboard` | `requireAuth` | função pura `buildExcelGenUiDashboard` | **migrada** |
 //! | 4 | `POST /offline-brain/cache` | `requireAuth` | grava `offline_semantic_cache` | **migrada sob flag** |
 //! | 5 | `POST /offline-brain/query` | `requireAuth` | lê `offline_semantic_cache` | **migrada** |
@@ -20,17 +20,23 @@
 //!
 //! As rotas 9–11 são integrações do Maestro com serviços externos (BCB,
 //! OpenAlex, Open Food Facts): o valor e a disponibilidade vêm da rede, fora
-//! do processo, e o Node já é dono dos conectores (`domainConnectors.ts`)
-//! usados também pela rota 2. A rota 2 combina o motor de roteamento do
-//! Maestro (IA de orquestração) com escrita na cache semântica e com esses
-//! conectores; portá-la exigiria duplicar a regra do motor antes de ele ter
-//! dono em Rust. As 4 restantes ficam em Express até esses contratos.
+//! do processo, e o Node já é dono dos conectores (`domainConnectors.ts`).
+//! A rota 2 migrou o núcleo determinístico: o motor de roteamento já portado
+//! em `control_plane/maestro_engine.rs`, a validação do prompt e a leitura da
+//! cache semântica. Os dois ramos de conector de domínio (BCB/OpenAlex) e a
+//! gravação da cache que depende deles seguem adiados: o Axum não tem cliente
+//! HTTP e o Node chama os conectores dentro de `try/catch`, então sem rede a
+//! rota responde o hit da cache (`offlineCacheHit`) ou
+//! `{decision, cachedHit: null}` — exatamente o que o Express devolve quando o
+//! `fetch` falha. As rotas 9–11 continuam no Express.
 //!
 //! ## Escrita
 //!
 //! Só com `CALMON_RUST_WRITES` contendo `maestro`: lease → epoch → conexão
 //! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
-//! rotas 4/7/8 não existem aqui e o Express atende como hoje.
+//! rotas 4/7/8 não existem aqui e o Express atende como hoje. A rota 2 não
+//! grava no caminho migrado: o único `storeSemanticCache` do handler Express
+//! acontece depois de um card de domínio, no ramo de conector adiado.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -39,14 +45,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use calmon_storage::{
-    build_excel_gen_ui_dashboard, js_string, js_truthy, maestro_playbooks, MaestroRepository,
-    StorageError,
+    build_excel_gen_ui_dashboard, is_js_whitespace, js_string, js_truthy, maestro_playbooks,
+    MaestroRepository, StorageError,
 };
 use serde_json::{Map, Value};
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
+use crate::control_plane::maestro_engine::{route_maestro_command, MaestroActionKind};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -62,6 +69,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.maestro_writer.is_some();
     let mut session_routes = Router::new()
         .route("/api/v1/maestro/playbooks", get(playbooks))
+        .route("/api/v1/maestro/route", post(route_command))
         .route("/api/v1/maestro/excel-dashboard", post(excel_dashboard))
         .route("/api/v1/offline-brain/query", post(query_cache))
         .route("/api/v1/offline-brain/queue", get(list_queue));
@@ -80,10 +88,12 @@ pub fn router(state: AppState) -> Router<AppState> {
 }
 
 /// Erro local: o 400 de `POST /offline-brain/cache` do Express responde só
-/// `{detail}` (sem `code`); [`ApiError`] cobre 401/403/503/500.
+/// `{detail}` (sem `code`) e o de `POST /maestro/route` responde
+/// `{detail, code}`; [`ApiError`] cobre 401/403/503/500.
 enum MaestroError {
     Api(ApiError),
     Detail { status: StatusCode, detail: String },
+    DetailCode { status: StatusCode, detail: String, code: &'static str },
 }
 
 impl From<ApiError> for MaestroError {
@@ -98,6 +108,13 @@ impl IntoResponse for MaestroError {
             Self::Api(error) => error.into_response(),
             Self::Detail { status, detail } => {
                 (status, Json(serde_json::json!({ "detail": detail }))).into_response()
+            }
+            Self::DetailCode {
+                status,
+                detail,
+                code,
+            } => {
+                (status, Json(serde_json::json!({ "detail": detail, "code": code }))).into_response()
             }
         }
     }
@@ -177,6 +194,72 @@ async fn playbooks() -> Json<Value> {
     let mut out = Map::new();
     out.insert("playbooks".to_owned(), maestro_playbooks());
     Json(Value::Object(out))
+}
+
+/// 2. `POST /maestro/route`.
+///
+/// Reproduz o handler do Express no que é determinístico offline: valida o
+/// prompt (400 literal), decide a rota pelo motor do Maestro e consulta a
+/// cache semântica do dono. Os conectores de domínio (BCB/OpenAlex) seguem
+/// adiados: o Node os chama dentro de `try/catch`, então sem rede a resposta é
+/// o hit da cache (`offlineCacheHit`) ou `{decision, cachedHit: null}`. A
+/// gravação da cache só acontece depois de um card de domínio bem-sucedido e
+/// por isso continua no ramo adiado.
+async fn route_command(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, MaestroError> {
+    let body = body_value(body);
+    let prompt = string_or(body.get("prompt"), "");
+    let prompt = prompt.trim_matches(is_js_whitespace).to_owned();
+    if prompt.is_empty() {
+        return Err(MaestroError::DetailCode {
+            status: StatusCode::BAD_REQUEST,
+            detail: "Comando obrigatório.".to_owned(),
+            code: "MAESTRO_EMPTY_PROMPT",
+        });
+    }
+
+    let decision = route_maestro_command(&prompt);
+    let is_domain_action = matches!(
+        decision.action_kind,
+        MaestroActionKind::Economia | MaestroActionKind::Ciencia
+    );
+    let decision = serde_json::to_value(&decision).unwrap_or(Value::Null);
+
+    let user_id = session.username;
+    let question = prompt;
+    let cached = run_read(&state, move |repo| {
+        repo.query_semantic_cache(&user_id, &question, SEMANTIC_CACHE_THRESHOLD)
+    })
+    .await?;
+
+    // Ramo de conector adiado: sem rede o `try` do Node lança e o `catch`
+    // responde o hit da cache; sem hit, cai no `{decision, cachedHit}` final.
+    if is_domain_action {
+        if let Some(hit) = &cached {
+            let mut out = Map::new();
+            out.insert("decision".to_owned(), decision);
+            out.insert("offlineCacheHit".to_owned(), Value::Bool(true));
+            out.insert(
+                "spokenText".to_owned(),
+                Value::String(format!(
+                    "{} (via Cérebro Offline: {})",
+                    hit.answer, hit.source_label
+                )),
+            );
+            return Ok(Json(Value::Object(out)));
+        }
+    }
+
+    let mut out = Map::new();
+    out.insert("decision".to_owned(), decision);
+    out.insert(
+        "cachedHit".to_owned(),
+        cached.map_or(Value::Null, |hit| hit.to_json()),
+    );
+    Ok(Json(Value::Object(out)))
 }
 
 /// 3. `POST /maestro/excel-dashboard` (função pura).
@@ -393,6 +476,37 @@ mod tests {
                 .execute(builder.pool())
                 .await
                 .unwrap();
+        }
+        let fixture = builder.finish().await;
+        (
+            AppState::new("4.3.0").with_storage(fixture.db.clone()),
+            fixture,
+        )
+    }
+
+    /// Banco com a cache semântica já semeada para o dono `ana`, usando o
+    /// mesmo `id` que o Node geraria (`semantic_cache_id`).
+    async fn maestro_app_with_cache(entries: &[(&str, &str, &str)]) -> (AppState, Fixture) {
+        let builder = FixtureBuilder::new().await;
+        for statement in BASE_DDL {
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
+        }
+        for (question, answer, source_label) in entries {
+            sqlx::query(
+                "INSERT INTO offline_semantic_cache
+                    (id, user_id, question_norm, answer, source_label, updated_at)
+                 VALUES (?1, 'ana', ?2, ?3, ?4, '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(calmon_storage::semantic_cache_id("ana", question))
+            .bind(*question)
+            .bind(*answer)
+            .bind(*source_label)
+            .execute(builder.pool())
+            .await
+            .unwrap();
         }
         let fixture = builder.finish().await;
         (
@@ -639,5 +753,145 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    // ── POST /maestro/route ────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn rota_de_dominio_usa_a_cache_offline_no_ramo_de_rede_adiado() {
+        let (state, _fixture) =
+            maestro_app_with_cache(&[("qual a selic", "15% ao ano", "BCB")]).await;
+        // O caminho offline não grava: a rota responde sem escritor.
+        assert!(state.maestro_writer.is_none());
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/maestro/route",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"  qual a selic  "}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["decision"]["actionKind"], "economia");
+        assert_eq!(response.json["decision"]["specialistLabelPt"], "Economia");
+        assert_eq!(response.json["offlineCacheHit"], true);
+        assert_eq!(
+            response.json["spokenText"],
+            "15% ao ano (via Cérebro Offline: BCB)"
+        );
+        assert!(response.json.get("card").is_none());
+        assert!(response.json.get("cachedHit").is_none());
+    }
+
+    #[tokio::test]
+    async fn rota_de_dominio_sem_cache_responde_cached_hit_nulo() {
+        let (state, _fixture) = maestro_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/maestro/route",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"me traga artigos científicos do arXiv"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["decision"]["actionKind"], "ciencia");
+        assert_eq!(response.json["cachedHit"], Value::Null);
+        assert!(response.json.get("offlineCacheHit").is_none());
+    }
+
+    #[tokio::test]
+    async fn rota_chat_devolve_o_hit_da_cache() {
+        let (state, _fixture) = maestro_app_with_cache(&[(
+            "como fazer um bolo",
+            "Misture os ingredientes.",
+            "Cérebro Local",
+        )])
+        .await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/maestro/route",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"como fazer um bolo"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["decision"]["actionKind"], "chat");
+        assert_eq!(
+            response.json["cachedHit"],
+            json!({
+                "answer": "Misture os ingredientes.",
+                "sourceLabel": "Cérebro Local",
+                "similarity": 1,
+            })
+        );
+        assert!(response.json.get("offlineCacheHit").is_none());
+    }
+
+    #[tokio::test]
+    async fn rota_chat_sem_cache_responde_cached_hit_nulo() {
+        let (state, _fixture) = maestro_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/maestro/route",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"oi, tudo bem?"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["decision"]["actionKind"], "chat");
+        assert_eq!(response.json["cachedHit"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn rota_com_prompt_vazio_responde_400() {
+        let (state, _fixture) = maestro_app().await;
+        for body in [Some(r#"{"prompt":"   "}"#), None] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/maestro/route",
+                &[("x-calmon-session", SESSION)],
+                body,
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST);
+            assert_eq!(
+                response.json,
+                json!({"detail": "Comando obrigatório.", "code": "MAESTRO_EMPTY_PROMPT"})
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn rota_sem_sessao_responde_401() {
+        let (state, _fixture) = maestro_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/maestro/route",
+            &[],
+            Some(r#"{"prompt":"olá"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
+    }
+
+    /// O único `storeSemanticCache` da rota vive no ramo de conector adiado;
+    /// o limite compartilhado com as rotas de escrita é o 503 do `run_write`
+    /// quando não há escritor configurado.
+    #[tokio::test]
+    async fn run_write_sem_writer_responde_503() {
+        use axum::response::IntoResponse;
+        let (state, _fixture) = maestro_app().await;
+        let error = super::run_write(&state, |_repo| Ok(())).await.unwrap_err();
+        let response = error.into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "service_unavailable");
     }
 }
