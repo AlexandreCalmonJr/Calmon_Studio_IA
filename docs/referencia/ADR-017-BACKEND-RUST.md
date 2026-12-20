@@ -458,7 +458,14 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1057 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1072 testes verdes, 0 falhas.
+
+`GET /packs`, `POST /packs/:packId/install` e `DELETE /packs/:packId` migraram
+(catálogo mesclado, upsert/remoção com auditoria e filtro de `agents_list`;
+`updates`, `registry` e `apply` de versões seguem adiadas). As 12 rotas
+restantes de integrações ficaram documentadas como adiadas (rede externa,
+segredos/mapas em memória do Express e escrita multi-namespace), com teste de
+fronteira 404 no Axum.
 
 `GET/POST /agents/:role/package/export|import` migraram sobre o módulo ZIP
 (manifesto, SHA-256, limites, segredos e transação sob o lease `agents`; o

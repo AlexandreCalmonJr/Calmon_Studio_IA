@@ -1,12 +1,12 @@
 //! Domínio `integrations` (server/routes/integrationsRouter.ts) — Lote U.
 //!
-//! ## Enumeração das 15 rotas
+//! ## Enumeração das 18 rotas
 //!
 //! | # | Rota | Auth | Estado Node / SQLite / rede | Corpo/resposta | Situação |
 //! |---|---|---|---|---|---|
 //! | 1 | `GET /integrations` | sessão | `integrationConnectors`, `providerConnectivity`, `contextSets` | `{connectors,context_sets}` | **migrada** (estado via header) |
 //! | 2 | `PUT /integrations/:id` | sessão | muta conector + `integrationSecrets` (memória); grava `integration_connectors`+`context_sets` | conector; 404 | **migrada sob flag** |
-//! | 3 | `POST /integrations/github/inspect` | sessão | rede GitHub; muta conector; persiste | inspeção; 400 | adiada (rede externa) |
+//! | 3 | `POST /integrations/github/inspect` | sessão | rede GitHub; muta conector; persiste | inspeção; 400 | adiada (rede + segredo em memória) |
 //! | 4 | `POST /integrations/github/import-skill` | sessão | rede GitHub; muta skills/contextSets; persiste | `{skill,context_set,inspection}`; 201/400 | adiada (rede + multi-namespace) |
 //! | 5 | `POST /integrations/figma/sync` | sessão | rede Figma + SSRF guard; muta conector/contextSets | `{pack,context_set,connector}`; 201/400 | adiada (rede externa) |
 //! | 6 | `POST /integrations/context-sets` | sessão | grava `context_sets` (+ conectores) | context set; 201/400 | **migrada sob flag** |
@@ -14,19 +14,34 @@
 //! | 8 | `DELETE /integrations/context-sets/:id` | sessão | remove context set; persiste | `{deleted:true}` | **migrada sob flag** |
 //! | 9 | `GET /github/history` | sessão | `githubInspectionStore` (Map em memória) + constante | `{examples,items}` | **migrada** (estado via header) |
 //! | 10 | `POST /github/inspect` | sessão | rede GitHub (+ IA opcional); muta o Map | inspeção; 400 | adiada (rede/IA) |
-//! | 11 | `POST /github/incorporate` | sessão | muta agents/skills/knowledge e persiste 4 namespaces | `{mode,inspection,created,message}`; 201/400/404 | adiada (estado insubstituível do Node) |
-//! | 12 | `GET /integrations/oauth/github/start` | sessão | mapa OAuth em memória + redirect externo | 302; 501 | adiada (OAuth) |
-//! | 13 | `GET /integrations/oauth/github/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
-//! | 14 | `GET /integrations/oauth/google/start` | sessão | mapa OAuth em memória + redirect externo | 302; 501 | adiada (OAuth) |
-//! | 15 | `GET /integrations/oauth/google/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
+//! | 11 | `POST /github/incorporate` | sessão | muta agents/skills/knowledge e persiste 4 namespaces | `{mode,inspection,created,message}`; 201/400/404 | adiada (memória do Node + multi-namespace) |
+//! | 12 | `GET /integrations/oauth/:provider/status` | sessão | `oauthClientCredentials` (Map em memória) + env | status; 404 | adiada (estado em memória) |
+//! | 13 | `POST /integrations/oauth/:provider/credentials` | sessão | grava `oauthClientCredentials` (memória) | status; 400/404 | adiada (estado em memória) |
+//! | 14 | `DELETE /integrations/oauth/:provider/credentials` | sessão | apaga `oauthClientCredentials` (memória) | status; 404 | adiada (estado em memória) |
+//! | 15 | `GET /integrations/oauth/github/start` | sessão | `oauthStates` em memória + redirect externo | 302; 501 | adiada (OAuth) |
+//! | 16 | `GET /integrations/oauth/github/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
+//! | 17 | `GET /integrations/oauth/google/start` | sessão | `oauthStates` em memória + redirect externo | 302; 501 | adiada (OAuth) |
+//! | 18 | `GET /integrations/oauth/google/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
 //!
 //! ## Fronteira declarada
 //!
-//! As 9 adiadas dependem de rede externa (GitHub/Figma/Google), de IA opcional
-//! (`/github/inspect`), do mapa OAuth em memória do processo (state de uso
-//! único) ou de mutações multi-namespace do estado do Node
-//! (`/github/incorporate` mexe em agentes, skills e conhecimento). Elas seguem
-//! no Express.
+//! As 12 adiadas exigem algo que o Axum não possui hoje:
+//!
+//! - **rede externa**: 3, 4, 5, 10 (GitHub/Figma) e 16, 18 (troca do code
+//!   OAuth por token no GitHub/Google);
+//! - **IA opcional**: 10 (`inspectGitHubRepoDetailed`);
+//! - **segredos/mapas em memória do Express sem equivalente**: `integrationSecrets`
+//!   (3, 4, 5), `githubInspectionStore` (10, 11), `oauthClientCredentials`
+//!   (12-18) e `oauthStates` (15-18);
+//! - **mutações multi-namespace de outros domínios**: 4 (`skills_list`,
+//!   `context_sets` e snapshot do workspace), 11 (`skills_list`,
+//!   `knowledge_docs`, espelhos `agents`/`skills`/`knowledge`/`workflows` e
+//!   `agent_versions`) e 16/18 (conector + segredo em memória).
+//!
+//! Além disso, o proxy do Express (`server.ts`) só encaminha ao Axum as 6 rotas
+//! já migradas: nenhuma adiada recebe os headers de estado e, no modo frontdoor
+//! (Axum na frente), um 503 de POST não tem fallback. Migrá-las sem essa ligação
+//! as deixaria inalcançáveis ou quebradas. Elas seguem no Express.
 //!
 //! ## Leitura
 //!
@@ -806,5 +821,46 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    /// As 12 rotas adiadas não existem no Axum (404 do envelope); o proxy do
+    /// Express continua atendendo cada uma. Inclui as 3 de credenciais OAuth e
+    /// os 2 callbacks públicos.
+    #[tokio::test]
+    async fn dominio_integrations_adiado_nao_e_exposto_no_axum() {
+        let (state, _fixture) = integrations_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        let deferred = [
+            (Method::POST, "/api/v1/integrations/github/inspect"),
+            (Method::POST, "/api/v1/integrations/github/import-skill"),
+            (Method::POST, "/api/v1/integrations/figma/sync"),
+            (Method::POST, "/api/v1/github/inspect"),
+            (Method::POST, "/api/v1/github/incorporate"),
+            (Method::GET, "/api/v1/integrations/oauth/github/status"),
+            (
+                Method::POST,
+                "/api/v1/integrations/oauth/github/credentials",
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/integrations/oauth/github/credentials",
+            ),
+            (Method::GET, "/api/v1/integrations/oauth/github/start"),
+            (
+                Method::GET,
+                "/api/v1/integrations/oauth/github/callback?code=c&state=s",
+            ),
+            (Method::GET, "/api/v1/integrations/oauth/google/start"),
+            (
+                Method::GET,
+                "/api/v1/integrations/oauth/google/callback?code=c&state=s",
+            ),
+        ];
+        for (method, uri) in deferred {
+            let label = format!("{method} {uri}");
+            let response = send(state.clone(), method, uri, &auth, Some("{}")).await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{label}");
+            assert_eq!(response.json["code"], "not_found", "{label}");
+        }
     }
 }
