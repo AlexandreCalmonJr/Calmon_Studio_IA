@@ -15,7 +15,7 @@
 //! | 8 | `GET /mock-server/endpoints` | sessão | lê `serverState.mockEndpoints` | array | — | **migrada** |
 //! | 9 | `POST /mock-server/endpoints` | sessão | muta lista + persiste | registro; 201 | — | **migrada sob flag** |
 //! | 10 | `DELETE /mock-server/endpoints/:id` | sessão | muta lista + persiste | `{deleted:true}` | — | **migrada sob flag** |
-//! | 11 | `ALL /mock(/*)?` | sessão | lê mock endpoints; `setTimeout` até 2 s | status/corpo arbitrários | — | adiada (latência > timeout do proxy) |
+//! | 11 | `ALL /mock(/*)?` | sessao | le mock endpoints; latencia ate 2 s | status/corpo arbitrarios | - | **migrada** (timeout de 2 s do proxy de leitura)
 //! | 12 | `GET /backend-studio/databases/:projectId` | sessão | dataDir (`.db/.sqlite/.sqlite3`) | array | — | **migrada** |
 //! | 13 | `POST /backend-studio/sql/inspect` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
 //! | 14 | `POST /backend-studio/sql/query` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
@@ -91,6 +91,8 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(list_coding_messages),
         )
         .route("/api/v1/mock-server/endpoints", get(list_mock_endpoints))
+        .route("/api/v1/mock", axum::routing::any(mock_endpoint))
+        .route("/api/v1/mock/{*rest}", axum::routing::any(mock_endpoint))
         .route(
             "/api/v1/backend-studio/databases/{project_id}",
             get(backend_databases),
@@ -1652,6 +1654,92 @@ async fn coding_run_stream(
     response
 }
 
+/// `ALL /mock(/*)?`: responde o endpoint simulado configurado.
+///
+/// Lê `mock_endpoints` do snapshot, casa método + caminho, aplica a latência
+/// (máx. 2 s) e devolve o status/corpo gravados; sem correspondência, 404 com o
+/// mesmo JSON do Node.
+async fn mock_endpoint(
+    State(state): State<AppState>,
+    method: axum::http::Method,
+    uri: axum::http::Uri,
+) -> Response {
+    let path = uri.path();
+    let sub_path = path
+        .strip_prefix("/api/v1/mock")
+        .map(|rest| {
+            if rest.is_empty() {
+                "/".to_owned()
+            } else {
+                rest.to_owned()
+            }
+        })
+        .unwrap_or_else(|| path.to_owned());
+    let Some(snapshot_path) = state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+    else {
+        return ApiError::service_unavailable("Storage SQLite não configurado para studios.")
+            .into_response();
+    };
+    let endpoints = tokio::task::spawn_blocking(move || {
+        let repo = calmon_storage::AgentsRepository::read_only(snapshot_path)?;
+        let items: Vec<Value> = repo
+            .load_namespace(calmon_storage::MOCK_ENDPOINTS_NAMESPACE)?
+            .unwrap_or_default();
+        Ok::<_, calmon_storage::StorageError>(items)
+    })
+    .await;
+    let endpoints = match endpoints {
+        Ok(Ok(items)) => items,
+        Ok(Err(error)) => {
+            return ApiError::internal(format!("Falha ao ler endpoints simulados: {error}"))
+                .into_response()
+        }
+        Err(error) => {
+            return ApiError::internal(format!("Tarefa do mock falhou: {error}")).into_response()
+        }
+    };
+    let method_name = method.as_str().to_uppercase();
+    let matched = endpoints.into_iter().find(|endpoint| {
+        endpoint
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            && endpoint.get("method").and_then(Value::as_str) == Some(method_name.as_str())
+            && endpoint.get("path").and_then(Value::as_str) == Some(sub_path.as_str())
+    });
+    let Some(matched) = matched else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "Endpoint simulado nao encontrado",
+                "method": method_name,
+                "path": sub_path,
+            })),
+        )
+            .into_response();
+    };
+    let latency = matched
+        .get("latency_ms")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+        .max(0.0)
+        .min(2000.0);
+    if latency > 0.0 {
+        tokio::time::sleep(std::time::Duration::from_secs_f64(latency / 1000.0)).await;
+    }
+    let status = matched
+        .get("status_code")
+        .and_then(Value::as_u64)
+        .and_then(|code| u16::try_from(code).ok())
+        .and_then(|code| StatusCode::from_u16(code).ok())
+        .unwrap_or(StatusCode::OK);
+    let body = matched.get("response_body").cloned().unwrap_or(Value::Null);
+    (status, Json(body)).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1864,6 +1952,43 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["role"], "user");
         assert_eq!(messages[1]["content"], "Plano de implementação.");
+    }
+
+    #[tokio::test]
+    async fn mock_responde_endpoint_configurado() {
+        let (state, fixture) = studios_app().await;
+        {
+            let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+            chat.connection()
+                .execute(
+                    "INSERT OR REPLACE INTO app_state_snapshots (namespace, payload_json, updated_at)
+                     VALUES ('mock_endpoints', ?1, '2026-01-01T00:00:00.000Z')",
+                    [r#"[{"id":"m1","name":"Hello","method":"GET","path":"/hello","status_code":201,"latency_ms":0,"response_body":{"ok":true},"enabled":true,"created_at":"2026-01-01T00:00:00.000Z"}]"#],
+                )
+                .unwrap();
+        }
+        let response = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/mock/hello",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        assert_eq!(response.json["ok"], true);
+
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/mock/nada",
+            &[("x-calmon-session", SESSION)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.json["error"], "Endpoint simulado nao encontrado");
+        assert_eq!(missing.json["path"], "/nada");
     }
 
     async fn studios_app() -> (AppState, Fixture) {

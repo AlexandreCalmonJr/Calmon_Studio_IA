@@ -458,7 +458,11 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1158 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1159 testes verdes, 0 falhas.
+
+`ALL /mock(/*)?` migrou em `routes/studios.rs`: o catch-all lê `mock_endpoints`
+do snapshot, casa método + caminho, aplica a latência (até 2 s) e devolve o
+status/corpo configurados, com o 404 literal do Node quando não há match.
 
 `GET /assistant/metrics` migrou com o registro de métricas do assistente portado
 (`control_plane/assistant_metrics.rs`): contadores por status, percentis de
