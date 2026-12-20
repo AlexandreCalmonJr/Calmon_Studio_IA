@@ -23,6 +23,7 @@ pub mod artifact_storage;
 pub mod assistant_bridge;
 pub mod assistant_llm;
 pub mod assistant_loop;
+pub mod assistant_metrics;
 pub mod audit;
 pub mod auth_sessions;
 pub mod automation_executor;

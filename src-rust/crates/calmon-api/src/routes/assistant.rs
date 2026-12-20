@@ -6,7 +6,7 @@
 //! | # | Rota | Auth | Estado / banco / IA / SO | Situação |
 //! |---|---|---|---|---|
 //! | 1 | `GET /assistant/playbooks` | sessão | constante estática | **migrada** |
-//! | 2 | `GET /assistant/metrics` | sessão + admin | métricas em memória do Node | adiada (estado do Node) |
+//! | 2 | `GET /assistant/metrics` | sessão + admin | métricas em memória (`AssistantMetrics` no `AppState`) | **migrada** |
 //! | 3 | `POST /assistant/command` | sessão/companion + rate limit | IA + ferramentas + memória | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
 //! | 4 | `POST /assistant/command/stream` | idem + gate | SSE | **migrada sob flag** (eventos `token`/`tool`/`final`/`error`) |
 //! | 5 | `GET /assistant/sessions` | sessão | lê `assistant_sessions`/mensagens | **migrada** |
@@ -54,11 +54,11 @@
 //!
 //! ## Fronteira
 //!
-//! As 17 adiadas dependem de IA/SSE (`command`, `command/stream`), xlsx binário
-//! (`excel-dashboard`), rede externa (`connectors/*`, `briefing/live`), execução
-//! no SO (`system/*`), cofre/PIN (`security/pin*`), estado efêmero do Node
-//! (`metrics`, `winget-validate`, `mobile/pair*`, `mobile/devices*`) ou auth de
-//! companion + escrita do domínio notebooks (`upload-to-folder`).
+//! As 14 adiadas dependem de xlsx binário (`excel-dashboard`), rede externa
+//! (`connectors/*`, `briefing/live`), execução no SO (`system/*`), cofre/PIN
+//! (`security/pin*`), estado efêmero do Node (`winget-validate`,
+//! `mobile/pair*`, `mobile/devices*`) ou auth de companion + escrita do
+//! domínio notebooks (`upload-to-folder`).
 //!
 //! O webhook de automação é público (HMAC opcional via `CALMON_WEBHOOK_SECRET`,
 //! header `x-calmon-signature`) e por isso é registrado fora das camadas de
@@ -88,7 +88,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::control_plane::automation_executor::{
     execute_automation_rule, AutomationActionKind, AutomationExecutionResult,
@@ -125,6 +125,7 @@ pub fn router(state: AppState) -> Router<AppState> {
 
     let mut routes = Router::new()
         .route("/api/v1/assistant/playbooks", get(playbooks))
+        .route("/api/v1/assistant/metrics", get(metrics))
         .route("/api/v1/assistant/sessions", get(sessions_list))
         .route("/api/v1/assistant/sessions/{sessionId}", sessions_item)
         .route("/api/v1/assistant/governance", governance)
@@ -349,6 +350,33 @@ async fn playbooks() -> Json<Value> {
     let mut out = Map::new();
     out.insert("playbooks".to_owned(), maestro_playbooks());
     Json(Value::Object(out))
+}
+
+/// 2. `GET /assistant/metrics` (sessão + admin): snapshot do Node com o texto
+/// Prometheus anexado (`{...snapshot, prometheus}`).
+async fn metrics(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, AssistantError> {
+    if session.role != Role::Admin {
+        return Err(AssistantError::express(
+            StatusCode::FORBIDDEN,
+            json!({
+                "detail": "Permissão insuficiente. Esta ação requer perfil: admin.",
+                "code": "forbidden",
+            }),
+        ));
+    }
+    let metrics = state.assistant_metrics.as_ref();
+    let mut out = match metrics.snapshot() {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    out.insert(
+        "prometheus".to_owned(),
+        Value::String(metrics.render_prometheus()),
+    );
+    Ok(Json(Value::Object(out)))
 }
 
 /// 5. `GET /assistant/sessions`.
@@ -1640,12 +1668,14 @@ async fn run_assistant_command(
                 if chunk.is_empty() {
                     continue;
                 }
+                state.assistant_metrics.record_tokens(1);
                 accumulated.push_str(&chunk);
                 if let Some(events) = &mut stream_events {
                     let _ = events.send(serde_json::json!({ "type": "token", "chunk": chunk }));
                 }
             }
             AssistantEvent::ToolStart { tool } => {
+                state.assistant_metrics.record_tool_call(&tool);
                 if let Some(events) = &mut stream_events {
                     let _ = events.send(serde_json::json!({
                         "type": "tool",
@@ -1655,7 +1685,17 @@ async fn run_assistant_command(
                     }));
                 }
             }
-            AssistantEvent::ToolOutput { tool, status, .. } => {
+            AssistantEvent::ToolOutput {
+                tool,
+                status,
+                is_error,
+                ..
+            } => {
+                if is_error {
+                    state
+                        .assistant_metrics
+                        .record_error(&format!("tool:{tool}"));
+                }
                 if let Some(events) = &mut stream_events {
                     let _ = events.send(serde_json::json!({
                         "type": "tool",
@@ -1666,6 +1706,9 @@ async fn run_assistant_command(
                 }
             }
             AssistantEvent::ApprovalRequired { approval } => {
+                state
+                    .assistant_metrics
+                    .record_tool_call(&approval.capability_id);
                 if let Some(events) = &mut stream_events {
                     let _ = events.send(serde_json::json!({
                         "type": "tool",
@@ -1675,7 +1718,11 @@ async fn run_assistant_command(
                     }));
                 }
             }
-            AssistantEvent::Done { .. } | AssistantEvent::Error { .. } => {}
+            AssistantEvent::Done { .. } => {}
+            AssistantEvent::Error { error } => {
+                state.assistant_metrics.record_error("assistant_loop");
+                tracing::warn!(error = %error, "erro no loop do assistente");
+            }
         }
     }
     let result = match handle.await {
@@ -1709,10 +1756,51 @@ async fn run_assistant_command(
     })
 }
 
+/// Duração em ms inteiros, como `Date.now() - start` do Node.
+fn elapsed_ms(started: Instant) -> f64 {
+    started.elapsed().as_millis() as f64
+}
+
+/// Registra a requisição no formato do middleware de métricas do Node
+/// (`status` HTTP → `ok`/`error`/`rate_limited` + duração) e guarda um erro
+/// interno por rota/status para as respostas >= 400.
+fn record_assistant_request(
+    state: &AppState,
+    route: &str,
+    started: Instant,
+    status: StatusCode,
+) {
+    let label = crate::control_plane::assistant_metrics::status_label(status.as_u16());
+    state
+        .assistant_metrics
+        .record_command(label, elapsed_ms(started));
+    if status.as_u16() >= 400 {
+        state
+            .assistant_metrics
+            .record_error(&format!("{route}:{label}"));
+    }
+}
+
 /// `POST /assistant/command`.
+///
+/// Mede a resposta inteira como o `measureAssistantCommand` do Node: conta por
+/// status HTTP e guarda a duração mesmo em 422/423/502.
 async fn assistant_command(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    let started = Instant::now();
+    let response = assistant_command_response(&state, &session, headers, body).await;
+    record_assistant_request(&state, "assistant/command", started, response.status());
+    response
+}
+
+/// Corpo de `POST /assistant/command` (sem a medição).
+async fn assistant_command_response(
+    state: &AppState,
+    session: &SessionUser,
     headers: HeaderMap,
     body: Option<Json<Value>>,
 ) -> Response {
@@ -1728,7 +1816,7 @@ async fn assistant_command(
         Ok(input) => input,
         Err(error) => return error.into_response(),
     };
-    match run_assistant_command(&state, &session, &input, None).await {
+    match run_assistant_command(state, session, &input, None).await {
         Ok(outcome) => Json(Value::Object(outcome.payload())).into_response(),
         Err(message) => (
             StatusCode::BAD_GATEWAY,
@@ -1747,17 +1835,38 @@ async fn assistant_command_stream(
 ) -> Response {
     use crate::routes::chat::{contain, ContainmentKind};
 
+    let started = Instant::now();
     if let Err(error) = contain(ContainmentKind::ChatInference, &headers) {
-        return error.into_response();
+        let response = error.into_response();
+        record_assistant_request(
+            &state,
+            "assistant/command/stream",
+            started,
+            response.status(),
+        );
+        return response;
     }
     let body = body
         .map(|Json(value)| value)
         .unwrap_or(Value::Object(Map::new()));
     let input = match validate_assistant_command(&body) {
         Ok(input) => input,
-        Err(error) => return error.into_response(),
+        Err(error) => {
+            let response = error.into_response();
+            record_assistant_request(
+                &state,
+                "assistant/command/stream",
+                started,
+                response.status(),
+            );
+            return response;
+        }
     };
 
+    // Como o portão de streams do Node: o gauge fica ativo enquanto a resposta
+    // SSE existir e a métrica da rota fecha junto com o stream.
+    let metrics = state.assistant_metrics.clone();
+    metrics.stream_started();
     let (sender, receiver) = mpsc::unbounded_channel::<Value>();
     tokio::spawn(async move {
         let (events_sender, mut events_receiver) = mpsc::unbounded_channel::<Value>();
@@ -1774,13 +1883,18 @@ async fn assistant_command_stream(
                 payload.extend(outcome.payload());
                 let _ = sender.send(Value::Object(payload));
             }
-            _ => {
+            Ok(Err(_)) | Err(_) => {
+                metrics.record_error("assistant/command/stream");
                 let _ = sender.send(serde_json::json!({
                     "type": "error",
                     "detail": "Falha ao processar o comando.",
                 }));
             }
         }
+        // A resposta SSE sempre termina 200 (erros viram evento `error`), como
+        // o middleware do Node mediria no `finish`.
+        metrics.record_command("ok", elapsed_ms(started));
+        metrics.stream_ended();
     });
 
     let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
@@ -2052,6 +2166,176 @@ mod tests {
         assert_eq!(kinds.first(), Some(&"token"));
         assert_eq!(kinds.last(), Some(&"final"));
         assert_eq!(events.last().unwrap()["reply"], "Stream do assistente.");
+    }
+
+    #[tokio::test]
+    async fn metricas_incrementam_apos_command_e_stream() {
+        let (state, _fixture) = assistant_app().await;
+        let (base_url, server) = spawn_fake(vec![text_round("Um."), text_round("Dois.")]).await;
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .unwrap();
+        let state = state.with_assistant_loop(std::sync::Arc::new(
+            crate::control_plane::assistant_loop::AssistantRuntime {
+                client,
+                model: "test-model".to_owned(),
+                max_steps: 2,
+            },
+        ));
+        let auth = [("x-calmon-session", SESSION)];
+
+        let command = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/command",
+            &auth,
+            Some(r#"{"prompt":"Oi"}"#),
+        )
+        .await;
+        assert_eq!(command.status, StatusCode::OK, "{}", command.body);
+
+        let stream = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/command/stream",
+            &auth,
+            Some(r#"{"prompt":"Oi de novo"}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(stream.status, StatusCode::OK);
+
+        // A validação (422) também é medida, como no middleware do Node.
+        let invalid = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/command",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let snapshot = state.assistant_metrics.snapshot();
+        assert_eq!(snapshot["commandTotal"]["ok"], 2);
+        assert_eq!(snapshot["commandTotal"]["error"], 1);
+        assert_eq!(snapshot["commandDurationMs"]["count"], 3);
+        assert_eq!(snapshot["streamActive"], 0, "stream termina e libera o gauge");
+        assert!(state.assistant_metrics.tokens_total() >= 2);
+        assert!(state.assistant_metrics.tool_calls_total().is_empty());
+
+        let prometheus = state.assistant_metrics.render_prometheus();
+        assert!(prometheus.contains("assistant_command_total{status=\"ok\"} 2"));
+        assert!(prometheus.contains("assistant_command_total{status=\"error\"} 1"));
+        assert!(prometheus.contains("assistant_stream_active 0"));
+    }
+
+    #[tokio::test]
+    async fn metricas_respondem_snapshot_e_prometheus_do_node() {
+        let (state, _fixture) = assistant_app().await;
+        let metrics = state.assistant_metrics.clone();
+        metrics.record_command("ok", 12.0);
+        metrics.record_command("ok", 30.0);
+        metrics.record_command("error", 500.0);
+        metrics.record_rate_limited("assistant/command");
+        metrics.stream_started();
+
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/assistant/metrics",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let keys = response
+            .json
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            keys,
+            [
+                "commandTotal",
+                "commandDurationMs",
+                "rateLimitedTotal",
+                "streamActive",
+                "prometheus",
+            ]
+        );
+        assert_eq!(response.json["commandTotal"], json!({"ok": 2, "error": 1}));
+        assert_eq!(
+            response.json["commandDurationMs"],
+            json!({"count": 3, "p50": 30, "p95": 500})
+        );
+        assert_eq!(
+            response.json["rateLimitedTotal"],
+            json!({"assistant/command": 1})
+        );
+        assert_eq!(response.json["streamActive"], 1);
+        assert_eq!(
+            response.json["prometheus"],
+            concat!(
+                "assistant_command_total{status=\"ok\"} 2\n",
+                "assistant_command_total{status=\"error\"} 1\n",
+                "assistant_command_duration_ms{quantile=\"0.5\"} 30\n",
+                "assistant_command_duration_ms{quantile=\"0.95\"} 500\n",
+                "assistant_rate_limited_total{route=\"assistant_command\"} 1\n",
+                "assistant_stream_active 1\n",
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn metricas_exigem_sessao_e_perfil_admin() {
+        let (state, _fixture) = assistant_app().await;
+        let uri = "/api/v1/assistant/metrics";
+
+        let anonymous = send(state.clone(), Method::GET, uri, &[], None).await;
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(anonymous.json["code"], "unauthorized");
+
+        let forbidden = send(
+            state.clone(),
+            Method::GET,
+            uri,
+            &[("x-calmon-session", "sess-carla")],
+            None,
+        )
+        .await;
+        assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            forbidden.json,
+            json!({
+                "detail": "Permissão insuficiente. Esta ação requer perfil: admin.",
+                "code": "forbidden",
+            })
+        );
+
+        let allowed = send(
+            state,
+            Method::GET,
+            uri,
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(allowed.status, StatusCode::OK);
+        assert_eq!(
+            allowed.json["commandDurationMs"],
+            json!({"count": 0, "p50": 0, "p95": 0})
+        );
+        assert_eq!(
+            allowed.json["prometheus"],
+            concat!(
+                "assistant_command_duration_ms{quantile=\"0.5\"} 0\n",
+                "assistant_command_duration_ms{quantile=\"0.95\"} 0\n",
+                "assistant_stream_active 0\n",
+            )
+        );
     }
 
     async fn assistant_app() -> (AppState, Fixture) {

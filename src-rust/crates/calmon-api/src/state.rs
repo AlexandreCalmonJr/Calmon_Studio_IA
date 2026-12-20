@@ -4,6 +4,7 @@ use calmon_contracts::PonytailState;
 use calmon_storage::ReadOnlyDb;
 
 use crate::control_plane::assistant_loop::AssistantRuntime;
+use crate::control_plane::assistant_metrics::AssistantMetrics;
 use crate::control_plane::clock::{OsIdSource, SystemClock};
 use crate::control_plane::domains::FirstDomainState;
 use crate::control_plane::gateway::ToolGateway;
@@ -133,6 +134,11 @@ pub struct AppState {
     /// `POST /control-plane/assistant/stream` fora do roteador (flag
     /// `CALMON_RUST_ASSISTANT_LOOP`).
     pub assistant_loop: Option<Arc<AssistantRuntime>>,
+    /// Métricas do assistente antes guardadas em variáveis de módulo do Node
+    /// (`assistantMetrics.ts`): comandos por status, duração p50/p95, rate
+    /// limit, streams ativos e contadores internos de tokens/ferramentas/erros.
+    /// Compartilhada pelas rotas de comando e por `GET /assistant/metrics`.
+    pub assistant_metrics: Arc<AssistantMetrics>,
     /// Estado de rate limit/cota do chat (o SQLite do Node vira store em
     /// memória até a persistência sob lease ser portada).
     pub chat_activity: Arc<Mutex<crate::control_plane::chat_guard::InMemoryChatActivityStore>>,
@@ -191,6 +197,7 @@ impl AppState {
             gateway,
             domains,
             assistant_loop: None,
+            assistant_metrics: Arc::new(AssistantMetrics::new()),
             chat_activity: Arc::new(Mutex::new(
                 crate::control_plane::chat_guard::InMemoryChatActivityStore::new(),
             )),

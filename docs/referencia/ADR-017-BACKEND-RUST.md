@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1148 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1158 testes verdes, 0 falhas.
+
+`GET /assistant/metrics` migrou com o registro de métricas do assistente portado
+(`control_plane/assistant_metrics.rs`): contadores por status, percentis de
+duração, rate limit, gauge de stream e o texto Prometheus no formato do Node,
+alimentados pelas rotas `command`/`command/stream`.
 
 `health`, `schema`, `profiles/:id/activate` e `mcp/runtime` migraram; `info`,
 `profiles/:id/ping`, `infra/diagnostics` e `postgres/migrate` seguem adiados por
