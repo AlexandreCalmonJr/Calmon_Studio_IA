@@ -115,7 +115,7 @@ export function OverviewPage() {
     void load();
   }, [load]);
 
-  const { health, resources, approvals, packs, agents, tasks, projects, brain } = snapshot;
+  const { health, resources, approvals, agents, tasks, projects, brain } = snapshot;
 
   const pendingApprovals = approvals?.filter((item) => item.status === 'pending').length;
   const totalTasks = tasks?.length;
@@ -206,7 +206,7 @@ export function OverviewPage() {
           <KpiCard
             label="Agentes em Execução"
             value={value(queueActive ?? '—', health !== undefined || resources !== undefined)}
-            detail={`${agents?.length ?? '—'} agente(s) · ${packs?.summary?.installedCount ?? '—'} pacote(s)${
+            detail={`${agents?.length ?? '—'} agente(s) · ${projects?.length ?? '—'} projeto(s)${
               queueWaiting ? ` · ${queueWaiting} na fila` : ''
             }`}
             spark={<Sparkline id="kpi-2" variant="flat" />}

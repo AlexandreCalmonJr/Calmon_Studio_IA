@@ -547,13 +547,92 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
 
   // --- OAuth (GitHub e Google) ---
   const oauthStates = new Map<string, { provider: string; createdAt: number }>();
+  /** Credenciais OAuth informadas pelo usuário na UI (só em memória, nunca persistidas). */
+  const oauthClientCredentials = new Map<
+    string,
+    { clientId: string; clientSecret: string; updatedAt: number }
+  >();
+
+  const oauthProviderOf = (raw: unknown): 'github' | 'google' | null => {
+    const value = String(raw || '').toLowerCase();
+    return value === 'github' || value === 'google' ? value : null;
+  };
+
+  const oauthCredentialsFor = (provider: 'github' | 'google') => {
+    const stored = oauthClientCredentials.get(provider);
+    const envId = provider === 'github' ? process.env.GITHUB_CLIENT_ID : process.env.GOOGLE_CLIENT_ID;
+    const envSecret =
+      provider === 'github' ? process.env.GITHUB_CLIENT_SECRET : process.env.GOOGLE_CLIENT_SECRET;
+    const clientId = stored?.clientId || envId || '';
+    const clientSecret = stored?.clientSecret || envSecret || '';
+    return {
+      clientId,
+      clientSecret,
+      source: stored ? ('user' as const) : clientId || clientSecret ? ('env' as const) : null,
+    };
+  };
 
   const getBaseUrl = (req: Request) => process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
 
+  router.get('/integrations/oauth/:provider/status', requireAuth, (req: Request, res: Response) => {
+    const provider = oauthProviderOf(req.params.provider);
+    if (!provider) {
+      res.status(404).json({ detail: 'Provedor OAuth desconhecido.' });
+      return;
+    }
+    const { clientId, clientSecret, source } = oauthCredentialsFor(provider);
+    res.json({
+      provider,
+      configured: Boolean(clientId && clientSecret),
+      source,
+      client_id_masked: clientId ? maskSecret(clientId) : '',
+    });
+  });
+
+  // O usuário traz as próprias credenciais do app instalado (sem env obrigatório).
+  router.post('/integrations/oauth/:provider/credentials', requireAuth, (req: Request, res: Response) => {
+    const provider = oauthProviderOf(req.params.provider);
+    if (!provider) {
+      res.status(404).json({ detail: 'Provedor OAuth desconhecido.' });
+      return;
+    }
+    const clientId = String(req.body?.client_id || '').trim();
+    const clientSecret = String(req.body?.client_secret || '').trim();
+    if (!clientId || !clientSecret) {
+      res.status(400).json({ detail: 'Informe client_id e client_secret.' });
+      return;
+    }
+    oauthClientCredentials.set(provider, { clientId, clientSecret, updatedAt: Date.now() });
+    res.json({
+      provider,
+      configured: true,
+      source: 'user',
+      client_id_masked: maskSecret(clientId),
+    });
+  });
+
+  router.delete('/integrations/oauth/:provider/credentials', requireAuth, (req: Request, res: Response) => {
+    const provider = oauthProviderOf(req.params.provider);
+    if (!provider) {
+      res.status(404).json({ detail: 'Provedor OAuth desconhecido.' });
+      return;
+    }
+    oauthClientCredentials.delete(provider);
+    const { clientId, clientSecret, source } = oauthCredentialsFor(provider);
+    res.json({
+      provider,
+      configured: Boolean(clientId && clientSecret),
+      source,
+      client_id_masked: clientId ? maskSecret(clientId) : '',
+    });
+  });
+
   router.get('/integrations/oauth/github/start', requireAuth, (req: Request, res: Response) => {
-    const clientId = process.env.GITHUB_CLIENT_ID;
+    const clientId = oauthCredentialsFor('github').clientId;
     if (!clientId) {
-      res.status(501).json({ detail: 'GITHUB_CLIENT_ID não configurado no servidor.' });
+      res.status(501).json({
+        detail: 'Credenciais do GitHub não configuradas: informe na Loja (ou no ambiente).',
+      });
       return;
     }
     const state = crypto.randomUUID();
@@ -572,10 +651,9 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       return;
     }
     oauthStates.delete(state);
-    const clientId = process.env.GITHUB_CLIENT_ID;
-    const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+    const { clientId, clientSecret } = oauthCredentialsFor('github');
     if (!clientId || !clientSecret) {
-      res.status(501).send('Credenciais GitHub ausentes.');
+      res.status(501).send('Credenciais do GitHub ausentes: informe na Loja (ou no ambiente).');
       return;
     }
     try {
@@ -598,7 +676,7 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         conn.last_synced_at = nowIso();
         persistIntegrations();
       }
-      res.redirect('/settings?tab=integrations&connected=github');
+      res.redirect('/?oauth=github');
     } catch (err) {
       console.error('[OAuth] GitHub callback failed:', err);
       res.status(500).send('Erro no callback do GitHub.');
@@ -606,9 +684,11 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
   });
 
   router.get('/integrations/oauth/google/start', requireAuth, (req: Request, res: Response) => {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientId = oauthCredentialsFor('google').clientId;
     if (!clientId) {
-      res.status(501).json({ detail: 'GOOGLE_CLIENT_ID não configurado no servidor.' });
+      res.status(501).json({
+        detail: 'Credenciais do Google não configuradas: informe na Loja (ou no ambiente).',
+      });
       return;
     }
     const state = crypto.randomUUID();
@@ -633,10 +713,9 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       return;
     }
     oauthStates.delete(state);
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const { clientId, clientSecret } = oauthCredentialsFor('google');
     if (!clientId || !clientSecret) {
-      res.status(501).send('Credenciais Google ausentes.');
+      res.status(501).send('Credenciais do Google ausentes: informe na Loja (ou no ambiente).');
       return;
     }
     try {
@@ -665,7 +744,7 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         conn.last_synced_at = nowIso();
         persistIntegrations();
       }
-      res.redirect('/settings?tab=integrations&connected=google');
+      res.redirect('/?oauth=google');
     } catch (err) {
       console.error('[OAuth] Google callback failed:', err);
       res.status(500).send('Erro no callback do Google.');

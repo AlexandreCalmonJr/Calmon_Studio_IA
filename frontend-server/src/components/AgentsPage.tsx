@@ -6,11 +6,11 @@ import {
   Image,
   MessageSquare,
   Palette,
+  Pencil,
   Plus,
   Rocket,
   Search,
   Shield,
-  SlidersHorizontal,
   Sparkles,
   User,
   Users,
@@ -22,13 +22,10 @@ import {
   type AgentSummary,
   type UsageQuotaSnapshot,
 } from '../lib/agents';
+import { fetchHybridConfig } from '../lib/billing';
+import { fetchModelsInventory, type ModelsInventory } from '../lib/models';
 
-type DirectoryTab =
-  | 'Todos'
-  | 'Meus Agentes'
-  | 'Modelos'
-  | 'Configurações Gerais'
-  | 'Permissões';
+type DirectoryTab = 'Todos' | 'Meus Agentes' | 'Modelos';
 
 type AgentIcon =
   | 'rocket'
@@ -43,13 +40,7 @@ type AgentIcon =
 
 type AgentOrigin = 'Criado por você' | 'Global';
 
-const DIRECTORY_TABS: DirectoryTab[] = [
-  'Todos',
-  'Meus Agentes',
-  'Modelos',
-  'Configurações Gerais',
-  'Permissões',
-];
+const DIRECTORY_TABS: DirectoryTab[] = ['Todos', 'Meus Agentes', 'Modelos'];
 
 const CATEGORY_LABELS: Record<string, string> = {
   orchestration: 'Orquestração',
@@ -108,15 +99,16 @@ const formatCount = (value: number): string => value.toLocaleString('pt-BR');
 interface AgentsPageProps {
   /** Abre a página de edição/criação de agente. */
   onCreateAgent?: () => void;
+  /** Abre o editor já no agente do card. */
+  onEditAgent?: (role: string) => void;
 }
 
-export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
+export function AgentsPage({ onCreateAgent, onEditAgent }: AgentsPageProps) {
   const [activeTab, setActiveTab] = useState<DirectoryTab>('Todos');
   const [search, setSearch] = useState('');
   const [autoUpdate, setAutoUpdate] = useState(true);
-  const [shareWithTeam, setShareWithTeam] = useState(true);
-  const [defaultModel, setDefaultModel] = useState('GPT-4o / Calmon LLM');
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [defaultModel, setDefaultModel] = useState('');
+  const [models, setModels] = useState<ModelsInventory | null>(null);
 
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [quota, setQuota] = useState<UsageQuotaSnapshot | null>(null);
@@ -126,7 +118,12 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
   const load = useCallback(async () => {
     setLoading(true);
     setErrors({});
-    const [agentsRes, quotaRes] = await Promise.allSettled([fetchAgents(), fetchUsageQuota()]);
+    const [agentsRes, quotaRes, configRes, modelsRes] = await Promise.allSettled([
+      fetchAgents(),
+      fetchUsageQuota(),
+      fetchHybridConfig(),
+      fetchModelsInventory(),
+    ]);
     const next: Partial<Record<'agents' | 'quota', string>> = {};
     const reason = (error: unknown) =>
       error instanceof Error ? error.message : 'Falha ao carregar.';
@@ -134,6 +131,10 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
     else next.agents = reason(agentsRes.reason);
     if (quotaRes.status === 'fulfilled') setQuota(quotaRes.value);
     else next.quota = reason(quotaRes.reason);
+    if (configRes.status === 'fulfilled') {
+      if (configRes.value.default_model) setDefaultModel(configRes.value.default_model);
+    }
+    if (modelsRes.status === 'fulfilled') setModels(modelsRes.value);
     setErrors(next);
     setLoading(false);
   }, []);
@@ -141,6 +142,26 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // "Atualizações Automáticas" ligada = recarrega o diretório a cada 30s.
+  useEffect(() => {
+    if (!autoUpdate) return;
+    const timer = window.setInterval(() => {
+      void load();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [autoUpdate, load]);
+
+  const modelOptions = useMemo(() => {
+    const names = new Set<string>();
+    if (defaultModel) names.add(defaultModel);
+    if (models?.active_model) names.add(models.active_model);
+    if (models?.hybrid_gateway?.model) names.add(models.hybrid_gateway.model);
+    for (const item of models?.online_models ?? []) if (item.name) names.add(item.name);
+    for (const item of models?.local_models ?? []) if (item.name) names.add(item.name);
+    return Array.from(names);
+  }, [models, defaultModel]);
+
 
   const filteredAgents = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -157,7 +178,12 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
       const matchesSearch =
         !query ||
         haystack.some((value) => typeof value === 'string' && value.toLowerCase().includes(query));
-      const matchesTab = activeTab === 'Meus Agentes' ? Boolean(agent.is_custom) : true;
+      const matchesTab =
+        activeTab === 'Meus Agentes'
+          ? Boolean(agent.is_custom)
+          : activeTab === 'Modelos'
+            ? !agent.is_custom
+            : true;
       return matchesSearch && matchesTab;
     });
   }, [agents, search, activeTab]);
@@ -241,16 +267,8 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar agentes..."
             aria-label="Buscar agentes"
-            className="w-full h-9 pl-9 pr-9 rounded-xl bg-white/90 border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] placeholder:text-[#9A948A] focus:outline-none focus:border-[#C9C2B6]"
+            className="w-full h-9 pl-9 pr-3 rounded-xl bg-white/90 border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] placeholder:text-[#9A948A] focus:outline-none focus:border-[#C9C2B6]"
           />
-          <button
-            type="button"
-            title="Filtros avançados"
-            aria-label="Filtros avançados"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7A756C] hover:text-[#1E1D1B] cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-          </button>
         </div>
 
         {/* Underline Tabs */}
@@ -349,6 +367,15 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
                       <span>{origin}</span>
                       <span>•</span>
                       <span className="text-[#4B7B5C] font-medium">Ativo</span>
+                      <button
+                        type="button"
+                        onClick={() => onEditAgent?.(agent.role)}
+                        aria-label={`Editar ${agentName(agent)}`}
+                        title="Editar agente"
+                        className="ml-auto w-6 h-6 rounded-md flex items-center justify-center text-[#8C877E] hover:bg-[#F3F0EA] hover:text-[#1E1D1B] transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 );
@@ -390,44 +417,51 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
                 </button>
               </label>
 
-              <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <label className="flex items-center justify-between gap-3 opacity-60">
                 <span className="text-[12.5px] text-[#4A4640]">
                   Compartilhar com a equipe
                 </span>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={shareWithTeam}
-                  onClick={() => setShareWithTeam((v) => !v)}
-                  className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer ${
-                    shareWithTeam ? 'bg-[#1E1D1B]' : 'bg-[#D6D0C4]'
-                  }`}
+                  aria-checked={false}
+                  aria-label="Compartilhar com a equipe (indisponível no modo single-user)"
+                  disabled
+                  className="w-9 h-5 rounded-full p-0.5 transition-colors cursor-not-allowed bg-[#D6D0C4]"
                 >
-                  <span
-                    className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                      shareWithTeam ? 'translate-x-4' : 'translate-x-0'
-                    }`}
-                  />
+                  <span className="block w-4 h-4 rounded-full bg-white transition-transform translate-x-0" />
                 </button>
               </label>
+              <p className="m-0 -mt-1 text-[10.5px] text-[#8C877E]">
+                Indisponível no modo single-user.
+              </p>
             </div>
           </div>
 
           <div className="mt-6">
             <div className="text-[12.5px] font-semibold text-[#1E1D1B] mb-2">
-              Modelo padrão
+              Modelo padrão do gateway
             </div>
             <select
               value={defaultModel}
-              onChange={(e) => setDefaultModel(e.target.value)}
               aria-label="Modelo padrão do diretório"
-              className="w-full h-9 rounded-xl bg-white border border-[#E5E0D6] px-3 text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
+              disabled
+              className="w-full h-9 rounded-xl bg-white border border-[#E5E0D6] px-3 text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6] disabled:opacity-60"
             >
-              <option>GPT-4o / Calmon LLM</option>
-              <option>Gemini 4 Hydrogen</option>
-              <option>Claude Sonnet 4</option>
-              <option>Local Llama 3.3</option>
+              {modelOptions.length === 0 ? (
+                <option value="">Nenhum modelo disponível</option>
+              ) : (
+                modelOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))
+              )}
             </select>
+            <p className="m-0 mt-1.5 text-[10.5px] text-[#8C877E]">
+              Somente leitura: o modelo principal é definido fora daqui. Para escolher o modelo de
+              um agente, use “Roteamento de Modelo” no editor do especialista.
+            </p>
           </div>
 
           <div className="mt-6">
@@ -453,19 +487,6 @@ export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
               />
             </div>
             <div className="text-[11.5px] text-[#7A756C] mt-2">{quotaLabel}</div>
-          </div>
-
-          <div className="mt-5">
-            <button
-              type="button"
-              onClick={() => {
-                setSavedNotice(true);
-                setTimeout(() => setSavedNotice(false), 1800);
-              }}
-              className="px-4 py-2 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
-            >
-              {savedNotice ? 'Salvo!' : 'Salvar alterações'}
-            </button>
           </div>
         </aside>
       </div>

@@ -22,12 +22,3 @@ export const saveWebhooksConfig = (config: WebhooksConfig): Promise<WebhooksConf
 
 export const testWebhooksNotification = (): Promise<{ status?: string; message?: string }> =>
   apiJson<{ status?: string; message?: string }>('/system/webhooks/test', { method: 'POST' });
-
-export interface PacksInventory {
-  installed_pack_ids?: string[];
-  packs?: Array<{ id: string; name?: string }>;
-  custom_packs?: Array<{ id: string; name?: string }>;
-}
-
-export const fetchPacksInventory = (): Promise<PacksInventory> =>
-  apiJson<PacksInventory>('/packs');

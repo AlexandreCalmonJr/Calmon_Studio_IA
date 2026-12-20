@@ -46,23 +46,6 @@ export interface OverviewApproval {
   requested_at?: string;
 }
 
-// --- Pacotes modulares ---
-
-export interface OverviewPackSummary {
-  totalPacks?: number;
-  installedCount?: number;
-  unlockedModulesCount?: number;
-  bundledAgentsCount?: number;
-  studyTracksCount?: number;
-}
-
-export interface OverviewPacks {
-  packs?: Array<{ id: string; name?: string; installed?: boolean; version?: string }>;
-  installed_pack_ids?: string[];
-  unlocked_tabs?: string[];
-  summary?: OverviewPackSummary;
-}
-
 // --- Agentes ---
 
 export interface OverviewAgent {
@@ -135,7 +118,6 @@ export interface OverviewSnapshot {
   health: OverviewHealth;
   resources: OverviewResources;
   approvals: OverviewApproval[];
-  packs: OverviewPacks;
   agents: OverviewAgent[];
   tasks: OverviewTask[];
   projects: OverviewProject[];
@@ -148,7 +130,6 @@ export const OVERVIEW_SOURCE_LABELS: Record<OverviewSource, string> = {
   health: 'saúde do sistema',
   resources: 'recursos do sistema',
   approvals: 'aprovações',
-  packs: 'pacotes',
   agents: 'agentes',
   tasks: 'tarefas',
   projects: 'projetos do workspace',
@@ -174,9 +155,6 @@ export async function fetchOverviewApprovals(): Promise<OverviewApproval[]> {
   return Array.isArray(data) ? data : (data.approvals ?? []);
 }
 
-export const fetchOverviewPacks = (): Promise<OverviewPacks> =>
-  apiJson<OverviewPacks>('/packs');
-
 export const fetchOverviewAgents = (): Promise<OverviewAgent[]> =>
   apiJson<OverviewAgent[]>('/agents');
 
@@ -193,12 +171,11 @@ const errorMessage = (reason: unknown): string =>
   reason instanceof Error ? reason.message : 'Falha ao carregar';
 
 export async function loadOverview(): Promise<OverviewLoadResult> {
-  const [health, resources, approvals, packs, agents, tasks, projects, brain] =
+  const [health, resources, approvals, agents, tasks, projects, brain] =
     await Promise.allSettled([
       fetchOverviewHealth(),
       fetchOverviewResources(),
       fetchOverviewApprovals(),
-      fetchOverviewPacks(),
       fetchOverviewAgents(),
       fetchOverviewTasks(),
       fetchOverviewProjects(),
@@ -214,8 +191,6 @@ export async function loadOverview(): Promise<OverviewLoadResult> {
   else errors.resources = errorMessage(resources.reason);
   if (approvals.status === 'fulfilled') data.approvals = approvals.value;
   else errors.approvals = errorMessage(approvals.reason);
-  if (packs.status === 'fulfilled') data.packs = packs.value;
-  else errors.packs = errorMessage(packs.reason);
   if (agents.status === 'fulfilled') data.agents = agents.value;
   else errors.agents = errorMessage(agents.reason);
   if (tasks.status === 'fulfilled') data.tasks = tasks.value;

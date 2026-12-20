@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { FRONTEND_URL, openFrontendApp } from './frontendServerAuth';
 
 /**
  * Smoke do frontend novo (`frontend-server`, Vite em 127.0.0.1:5174).
@@ -11,8 +12,6 @@ import { expect, test } from '@playwright/test';
  * Requer o dev server do frontend-server rodando (npm run dev nele). Sem ele,
  * o teste é pulado em vez de falhar.
  */
-const FRONTEND_URL = process.env.FRONTEND_SERVER_URL || 'http://127.0.0.1:5174';
-
 const ROUTES = [
   'AI Studio',
   'Visão Geral',
@@ -41,24 +40,13 @@ const ROUTES = [
 test('o novo frontend abre todas as rotas sem erro JS e sem overflow', async ({ page }) => {
   test.setTimeout(180_000);
 
-  const reachable = await page
-    .goto(FRONTEND_URL, { waitUntil: 'domcontentloaded', timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!reachable) {
+  const ready = await openFrontendApp(page);
+  if (!ready) {
     test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
     return;
   }
 
-  await page.setViewportSize({ width: 1440, height: 900 });
-  // Sessão local-first em 1 clique quando a tela de login aparece.
-  await page
-    .getByRole('button', { name: 'Entrar localmente' })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
-
   const sidebar = page.locator('aside').first();
-  await expect(sidebar).toBeVisible({ timeout: 15_000 });
 
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));

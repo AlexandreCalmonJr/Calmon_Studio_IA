@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Plug } from 'lucide-react';
 import {
-  fetchPacksInventory,
   fetchWebhooksConfig,
   saveWebhooksConfig,
   testWebhooksNotification,
-  type PacksInventory,
   type WebhooksConfig,
 } from '../lib/integrations';
+import { fetchIntegrationsStore, type IntegrationConnector } from '../lib/integrationsStore';
 import { Alert, Badge, Button, Card, Field, Switch, Table, TableBody, TableHead, TableRow, Tabs, Td, TextInput, Th } from './ui';
 import { INTEGRATIONS_CATALOG } from '../lib/integrationsCatalog';
 
@@ -31,11 +30,11 @@ export function IntegrationsPanel() {
     null
   );
   const [tab, setTab] = useState<'webhooks' | 'conectores'>('webhooks');
-  const [packs, setPacks] = useState<PacksInventory | null>(null);
+  const [connectors, setConnectors] = useState<IntegrationConnector[]>([]);
 
   useEffect(() => {
-    fetchPacksInventory()
-      .then(setPacks)
+    fetchIntegrationsStore()
+      .then((store) => setConnectors(Array.isArray(store.connectors) ? store.connectors : []))
       .catch(() => undefined);
   }, []);
 
@@ -105,16 +104,9 @@ export function IntegrationsPanel() {
     }
   };
 
-  const packNamesById = new Map<string, string>();
-  for (const pack of [...(packs?.packs ?? []), ...(packs?.custom_packs ?? [])]) {
-    packNamesById.set(pack.id, pack.name || pack.id);
-  }
-  const installedNames = [
-    ...new Set([
-      ...(packs?.installed_pack_ids ?? []).map((id) => packNamesById.get(id) || id),
-      ...(packs?.custom_packs ?? []).map((pack) => pack.name || pack.id),
-    ]),
-  ];
+  const connectedNames = connectors
+    .filter((connector) => connector.connected)
+    .map((connector) => connector.name || connector.id);
 
   return (
     <div className="flex flex-col gap-5">
@@ -235,15 +227,15 @@ export function IntegrationsPanel() {
       ) : (
       <>
       <Card
-        title="Instalado da Loja Unificada"
-        description="Pacotes oficiais e personalizados ativos nesta instância."
-        actions={<Badge tone="neutral">{installedNames.length}</Badge>}
+        title="Extensões conectadas"
+        description="Conectores de integração ativos nesta instância."
+        actions={<Badge tone="neutral">{connectedNames.length}</Badge>}
       >
         <div className="flex flex-wrap gap-1.5">
-          {installedNames.length === 0 ? (
-            <span className="text-[12px] text-[#7A756C]">Nenhum pacote instalado.</span>
+          {connectedNames.length === 0 ? (
+            <span className="text-[12px] text-[#7A756C]">Nenhum conector conectado.</span>
           ) : (
-            installedNames.map((name) => (
+            connectedNames.map((name) => (
               <Badge key={name} tone="success">
                 {name}
               </Badge>

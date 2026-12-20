@@ -6,7 +6,6 @@ import {
   requireAuth,
   nowIso,
   broadcastRealtimeEvent,
-  getActiveHardwareProfile,
   persistStateNamespace,
   UserAccount,
 } from '../state/serverState.ts';
@@ -19,11 +18,12 @@ import {
   parseWorkflowPromptToGraph,
   validateCronSchedule,
 } from '../../src/services/agents/multiOrchestrator.ts';
-import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
   runRoundtableDeliberation,
   generateStructuredArtifact,
 } from '../studios/artifactEngine.ts';
+import { PersistentSchedulerService } from '../infra/channelsAndScheduler.ts';
+import { executeSavedWorkflow, requestWorkflowCancellation, type SavedWorkflowRecord } from '../workflows/workflowRunner.ts';
 
 export interface WorkflowsRouterDeps {
   store?: LocalSqliteBrainStore;
@@ -80,6 +80,7 @@ const workflowTemplates = [
 export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
   const { store } = deps;
   const router = express.Router();
+  const schedulerService = store ? new PersistentSchedulerService(store) : null;
 
   const persistWorkflows = () => {
     persistStateNamespace(store, 'saved_workflows', serverState.savedWorkflows);
@@ -92,6 +93,46 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
         knowledge: serverState.knowledgeDocs as any[],
       });
     }
+  };
+
+  const userIdFromReq = (req: Request): string =>
+    (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin';
+
+  /**
+   * Espelha o agendamento do fluxo em uma rotina real do daemon 24/7
+   * (`scheduled_jobs`, target_type `workflow`) e remove quando desligado.
+   */
+  const syncScheduledJob = (workflow: SavedWorkflowRecord, userId: string) => {
+    if (!store || !schedulerService || !workflow?.id) return;
+    const existing = store
+      .listScheduledJobs()
+      .find((job) => job.target_type === 'workflow' && job.target_ref === workflow.id);
+    if (!workflow.schedule_enabled) {
+      if (existing) store.deleteScheduledJob(existing.id, existing.user_id);
+      return;
+    }
+    try {
+      schedulerService.createOrUpdateJob({
+        id: existing?.id,
+        user_id: existing?.user_id || userId,
+        name: `Fluxo: ${workflow.title}`.slice(0, 120),
+        cron_expr: String(workflow.schedule_cron || '0 8 * * *'),
+        target_type: 'workflow',
+        target_ref: workflow.id,
+        payload: { workflow_id: workflow.id },
+        enabled: true,
+      });
+    } catch {
+      // Cron inválido já é validado nas rotas; não derruba o salvamento do fluxo.
+    }
+  };
+
+  const removeScheduledJobs = (workflowId: string) => {
+    if (!store) return;
+    store
+      .listScheduledJobs()
+      .filter((job) => job.target_type === 'workflow' && job.target_ref === workflowId)
+      .forEach((job) => store.deleteScheduledJob(job.id, job.user_id));
   };
 
   // --- FASE 4: ESCRITÓRIO ISOMÉTRICO VIVO, MESA REDONDA, FLOW ARCHITECT & FÁBRICA DE ARTEFATOS ---
@@ -203,10 +244,14 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
   });
 
   // --- WORKFLOWS (FLOW ARCHITECT + RUNNER + CRON) ---
-  router.get('/workflows', requireAuth, (_req: Request, res: Response) => {
+  router.get('/workflows', requireAuth, (req: Request, res: Response) => {
+    const requested = Number(req.query.limit);
+    const runLimit = Number.isFinite(requested)
+      ? Math.min(60, Math.max(1, Math.floor(requested)))
+      : 20;
     res.json({
       workflows: serverState.savedWorkflows,
-      runs: serverState.workflowRuns.slice(0, 20),
+      runs: serverState.workflowRuns.slice(0, runLimit),
       templates: workflowTemplates,
     });
   });
@@ -228,6 +273,7 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
     };
     serverState.savedWorkflows.unshift(created);
     persistWorkflows();
+    syncScheduledJob(created as SavedWorkflowRecord, userIdFromReq(req));
     res.status(201).json(created);
   });
 
@@ -254,6 +300,7 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
     };
     serverState.savedWorkflows.unshift(created);
     persistWorkflows();
+    syncScheduledJob(created as SavedWorkflowRecord, userIdFromReq(req));
     res.status(201).json(created);
   });
 
@@ -278,12 +325,14 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
     if (Array.isArray(req.body?.connections)) wf.connections = req.body.connections;
     wf.updated_at = nowIso();
     persistWorkflows();
+    syncScheduledJob(wf as SavedWorkflowRecord, userIdFromReq(req));
     res.json(wf);
   });
 
   router.delete('/workflows/:id', requireAuth, (req: Request, res: Response) => {
     serverState.savedWorkflows = serverState.savedWorkflows.filter((w: any) => w.id !== req.params.id);
     persistWorkflows();
+    removeScheduledJobs(String(req.params.id));
     res.json({ deleted: true });
   });
 
@@ -293,124 +342,21 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
       res.status(404).json({ detail: 'Fluxo não encontrado para execução.' });
       return;
     }
-    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
-    const startedAt = nowIso();
-    wf.last_run_status = 'running';
-
-    const stepResults: Array<{
-      node_id: string;
-      title: string;
-      status: 'success' | 'error';
-      output: string;
-      duration_ms: number;
-    }> = [];
-
-    for (const node of wf.nodes) {
-      const t0 = Date.now();
-      broadcastRealtimeEvent('workflow_run_progress', {
-        workflow_id: wf.id,
-        node_id: node.id,
-        status: 'running',
-      });
-      if (node.agentRole) {
-        const officeEv = {
-          agent_role: node.agentRole,
-          agent_name: node.title.split(' · ')[0],
-          zone: 'desk' as const,
-          activity: `Fluxo: ${wf.title.slice(0, 32)}`,
-          mood: 'creating' as const,
-          updated_at: nowIso(),
-        };
-        serverState.officeAgentStatuses.set(node.agentRole, officeEv);
-        broadcastRealtimeEvent('office_agent_event', officeEv);
-      }
-
-      let output = '';
-      if (node.type === 'trigger') {
-        output = wf.schedule_enabled
-          ? `Gatilho validado (${wf.schedule_label} · ${wf.schedule_cron}).`
-          : 'Execução iniciada manualmente pelo painel Flow Architect.';
-      } else if (node.type === 'agent') {
-        const agent = serverState.agentsList.find((a) => a.role === node.agentRole) || serverState.agentsList[0];
-        const activeHw = getActiveHardwareProfile();
-        try {
-          const aiRes = await runHybridInference({
-            prompt: `${node.config?.prompt || wf.description || wf.title}. Entregue um resumo prático em 3 tópicos curtos.`,
-            systemInstruction: agent.system_prompt,
-            requestedModel: agent.preferred_model,
-            routingPolicy: agent.routing_policy,
-            ollamaBaseUrl: activeHw.ollama_url,
-            ollamaConnected: serverState.providerConnectivity.ollama_connected,
-            geminiConnected: serverState.providerConnectivity.gemini_connected,
-            enableWebSearch: node.agentRole === 'research_analyst',
-            assistantName: 'Calmon IA',
-            agentName: agent.name,
-            agentProperName: agent.proper_name,
-          });
-          output = aiRes.text.slice(0, 420);
-        } catch {
-          output = `${node.title} concluiu a etapa com entregas estruturadas para "${wf.title}".`;
-        }
-      } else {
-        const mem: BrainMemoryItem = {
-          id: `mem_wf_${crypto.randomBytes(4).toString('hex')}`,
-          title: `Fluxo concluído: ${wf.title}`,
-          content: stepResults.map((s) => `${s.title}: ${s.output}`).join('\n').slice(0, 480) || wf.description,
-          layer: 'private',
-          owner_user_id: user?.username || 'admin',
-          owner_name: user?.display_name || 'Usuário',
-          agent_role: wf.nodes.find((n: any) => n.agentRole)?.agentRole || 'calmon_master',
-          agent_name: 'Flow Architect',
-          source_kind: 'chat_research',
-          source_label: `Rotina · ${wf.title}`,
-          source_url: null,
-          tags: ['fluxo', 'automacao', 'flow-architect'],
-          pinned: false,
-          confidence: 0.92,
-          embedding: computeTextEmbedding(`${wf.title} ${wf.description}`),
-          created_at: nowIso(),
-          updated_at: nowIso(),
-        };
-        serverState.brainMemories.unshift(mem);
-        persistStateNamespace(store, 'brain_memories', serverState.brainMemories.slice(0, 300));
-        broadcastRealtimeEvent('brain_memory_updated', { action: 'created', memory: mem });
-        output = 'Resultado salvo automaticamente no Segundo Cérebro e notificação pronta.';
-      }
-
-      const durationMs = Math.max(45, Date.now() - t0);
-      stepResults.push({
-        node_id: node.id,
-        title: node.title,
-        status: 'success',
-        output,
-        duration_ms: durationMs,
-      });
-
-      broadcastRealtimeEvent('workflow_run_progress', {
-        workflow_id: wf.id,
-        node_id: node.id,
-        status: 'success',
-      });
-    }
-
-    const finishedAt = nowIso();
-    wf.last_run_at = finishedAt;
-    wf.last_run_status = 'success';
-    wf.updated_at = finishedAt;
-
-    const runRecord = {
-      id: `run_${crypto.randomBytes(5).toString('hex')}`,
-      workflow_id: wf.id,
-      workflow_title: wf.title,
-      status: 'success' as const,
-      steps: stepResults,
-      summary: `Fluxo "${wf.title}" executado com sucesso (${stepResults.length}/${wf.nodes.length} etapas concluídas).`,
-      started_at: startedAt,
-      finished_at: finishedAt,
-    };
-    serverState.workflowRuns.unshift(runRecord);
-    persistWorkflows();
+    const runRecord = await executeSavedWorkflow(wf as SavedWorkflowRecord, {
+      store,
+      user: (req as Request & { calmonUser?: UserAccount }).calmonUser,
+    });
     res.json(runRecord);
+  });
+
+  router.post('/workflows/:id/cancel', requireAuth, (req: Request, res: Response) => {
+    const cancelled = requestWorkflowCancellation(String(req.params.id));
+    res.json({
+      cancelled,
+      detail: cancelled
+        ? 'Cancelamento solicitado; a execução para após o passo atual.'
+        : 'Nenhuma execução ativa para este fluxo.',
+    });
   });
 
   // --- FÁBRICA DE ARTEFATOS REAIS (PPTX, PDF, PNG) ---

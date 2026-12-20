@@ -63,6 +63,22 @@ function normalizeSafeIdePath(rawPath: string): string {
   return rel;
 }
 
+/**
+ * Caminho do arquivo relativo ao projeto. O import grava `files` prefixados com
+ * a pasta do projeto (`docs/arquivo.md` com `path: "docs"`), então removemos o
+ * prefixo antes de resolver no disco para não virar `docs/docs/arquivo.md`.
+ */
+function projectRelativeFilePath(projectPath: string, filePath: string): string {
+  const base = String(projectPath || '')
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '');
+  const target = String(filePath || '').replace(/\\/g, '/');
+  if (base && base !== '.' && base !== '/' && target.startsWith(`${base}/`)) {
+    return target.slice(base.length + 1);
+  }
+  return filePath;
+}
+
 function buildDeterministicIdeProposal(
   filePath: string,
   currentContent: string,
@@ -208,7 +224,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     const baseDir = projectPath && fs.existsSync(projectPath) ? projectPath : process.cwd();
     let resolved: string;
     try {
-      resolved = resolveSafeProjectFilePath(baseDir, filePath);
+      resolved = resolveSafeProjectFilePath(baseDir, projectRelativeFilePath(projectPath, filePath));
     } catch (err: any) {
       fail(res, 400, 'path_outside_workspace', err?.message || 'Caminho de arquivo fora do workspace.');
       return;
@@ -241,7 +257,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     const projectPath = project && typeof project.path === 'string' ? project.path : '';
     const baseDir = projectPath && fs.existsSync(projectPath) ? projectPath : process.cwd();
     try {
-      resolveSafeProjectFilePath(baseDir, filePath);
+      resolveSafeProjectFilePath(baseDir, projectRelativeFilePath(projectPath, filePath));
     } catch (err: any) {
       fail(res, 400, 'path_outside_workspace', err?.message || 'Caminho fora do workspace permitido.');
       return;

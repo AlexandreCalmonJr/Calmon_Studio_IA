@@ -37,6 +37,8 @@ import {
   verifyChannelWebhookToken,
 } from '../infra/channelsAndScheduler.ts';
 import { runHybridInference } from '../providers/hybridAiEngine.ts';
+import { executeSavedWorkflow, findSavedWorkflow } from '../workflows/workflowRunner.ts';
+import { persistStateNamespace, serverState } from '../state/serverState.ts';
 
 export interface BrainRouterDeps {
   store: LocalSqliteBrainStore;
@@ -73,6 +75,25 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
   const mcpSupervisor = deps.infra?.mcpSupervisor || createMcpRuntimeSupervisor(store);
   const schedulerService = new PersistentSchedulerService(store, {
     jobExecutor: async (job) => {
+      if (job.target_type === 'workflow') {
+        const workflow = findSavedWorkflow(job.target_ref);
+        if (!workflow) {
+          return {
+            output: `Fluxo "${job.target_ref}" não encontrado para a rotina "${job.name}".`,
+            modelUsed: 'workflow_runner',
+            status: 'failed',
+          };
+        }
+        const run = await executeSavedWorkflow(workflow, {
+          store,
+          user: { username: job.user_id },
+        });
+        return {
+          output: run.summary,
+          modelUsed: 'workflow_runner',
+          status: run.status === 'error' ? 'failed' : 'completed',
+        };
+      }
       if (job.target_type === 'mcp_tool') {
         const [maybeServerId, maybeTool] = job.target_ref.includes(':')
           ? job.target_ref.split(':', 2)
@@ -1139,7 +1160,17 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
 
   router.delete('/scheduler/jobs/:id', requireAuth, (req, res) => {
     const userId = getUserIdFromReq(req);
+    const job = store.listScheduledJobs(userId).find((item) => item.id === req.params.id);
     const deleted = schedulerService.deleteJob(String(req.params.id), userId);
+    // Rotina de fluxo removida no Agendador: desliga o agendamento do fluxo.
+    if (deleted && job?.target_type === 'workflow') {
+      const workflow = serverState.savedWorkflows.find((wf: any) => wf.id === job.target_ref);
+      if (workflow?.schedule_enabled) {
+        workflow.schedule_enabled = false;
+        workflow.updated_at = new Date().toISOString();
+        persistStateNamespace(store, 'saved_workflows', serverState.savedWorkflows);
+      }
+    }
     res.json({ deleted });
   });
 

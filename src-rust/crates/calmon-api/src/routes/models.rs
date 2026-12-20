@@ -724,51 +724,48 @@ async fn save_hardware_profile(
 
     // Estado lido, mutado e gravado sob o MESMO lease: dois PUTs concorrentes
     // não perdem atualização (o Express muta a memória de forma atômica).
-    let hardware = run_models_write(&state, move |repo| {
-        let persisted = read_app_state_sync(repo, HARDWARE_PROFILE_NAMESPACE)?;
-        let mut hardware =
-            resolve_hardware_state(header_state.as_ref(), persisted.as_ref(), &headers)?;
+    let hardware =
+        run_models_write(&state, move |repo| {
+            let persisted = read_app_state_sync(repo, HARDWARE_PROFILE_NAMESPACE)?;
+            let mut hardware =
+                resolve_hardware_state(header_state.as_ref(), persisted.as_ref(), &headers)?;
 
-        // `incomingProfile && typeof incomingProfile === 'object'` (array conta).
-        let incoming_profile = body
-            .get("profile")
-            .filter(|value| value.is_object() || value.is_array());
-        let incoming_active = match body.get("active_profile_id") {
-            Some(value) if js_truthy(value) => Some(js_string(value)),
-            _ => None,
-        };
+            // `incomingProfile && typeof incomingProfile === 'object'` (array conta).
+            let incoming_profile = body
+                .get("profile")
+                .filter(|value| value.is_object() || value.is_array());
+            let incoming_active = match body.get("active_profile_id") {
+                Some(value) if js_truthy(value) => Some(js_string(value)),
+                _ => None,
+            };
 
-        if let Some(raw) = incoming_profile {
-            let normalized = normalize_hardware_profile(raw);
-            let id = normalized.get("id").map(js_string).unwrap_or_default();
-            match hardware
-                .profiles
-                .iter()
-                .position(|profile| profile.get("id").map(js_string).as_deref() == Some(id.as_str()))
-            {
-                Some(index) => hardware.profiles[index] = normalized,
-                None => hardware.profiles.push(normalized),
+            if let Some(raw) = incoming_profile {
+                let normalized = normalize_hardware_profile(raw);
+                let id = normalized.get("id").map(js_string).unwrap_or_default();
+                match hardware.profiles.iter().position(|profile| {
+                    profile.get("id").map(js_string).as_deref() == Some(id.as_str())
+                }) {
+                    Some(index) => hardware.profiles[index] = normalized,
+                    None => hardware.profiles.push(normalized),
+                }
+                hardware.active_profile_id = id;
+            } else if let Some(active) = incoming_active {
+                if hardware.profiles.iter().any(|profile| {
+                    profile.get("id").map(js_string).as_deref() == Some(active.as_str())
+                }) {
+                    hardware.active_profile_id = active;
+                }
             }
-            hardware.active_profile_id = id;
-        } else if let Some(active) = incoming_active {
-            if hardware
-                .profiles
-                .iter()
-                .any(|profile| profile.get("id").map(js_string).as_deref() == Some(active.as_str()))
-            {
-                hardware.active_profile_id = active;
-            }
-        }
 
-        let to_persist = serde_json::json!({
-            "profiles": hardware.profiles.clone(),
-            "active_profile_id": hardware.active_profile_id.clone(),
-            "provider_connectivity": Value::Object(hardware.connectivity.clone()),
-        });
-        save_app_state(repo, HARDWARE_PROFILE_NAMESPACE, &to_persist)?;
-        Ok(hardware)
-    })
-    .await?;
+            let to_persist = serde_json::json!({
+                "profiles": hardware.profiles.clone(),
+                "active_profile_id": hardware.active_profile_id.clone(),
+                "provider_connectivity": Value::Object(hardware.connectivity.clone()),
+            });
+            save_app_state(repo, HARDWARE_PROFILE_NAMESPACE, &to_persist)?;
+            Ok(hardware)
+        })
+        .await?;
 
     let agents = agents
         .and_then(|value| value.as_array().cloned())
@@ -3012,8 +3009,7 @@ fn recommendation_for_agent(
             .iter()
             .any(|model| model.to_lowercase().contains(&prefix.to_lowercase()))
     };
-    let pick =
-        |domain: &str| pick_best_local_model(domain, hardware, hf_connected, &has_installed);
+    let pick = |domain: &str| pick_best_local_model(domain, hardware, hf_connected, &has_installed);
     let domain = classify_role_domain(&agent.role, agent.category.as_deref());
 
     // Segurança prefere execução local por privacidade.
@@ -3145,14 +3141,7 @@ fn recommendation_for_agent(
     let (model, vram_req) = pick("general");
     let fit = evaluate_vram_fit(vram_req, hardware);
     recommendation_entry(
-        agent,
-        model,
-        "LOCAL",
-        "ollama",
-        fit.tier,
-        fit.label,
-        fit.reason,
-        vram_req,
+        agent, model, "LOCAL", "ollama", fit.tier, fit.label, fit.reason, vram_req,
     )
 }
 

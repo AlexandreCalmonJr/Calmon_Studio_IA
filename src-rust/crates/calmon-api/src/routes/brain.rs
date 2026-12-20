@@ -4090,11 +4090,7 @@ mod tests {
 
     /// Worker Python falso (FastAPI em Axum) que responde `POST /openclaw/sync`
     /// com o formato do worker real e guarda o corpo enviado.
-    async fn fake_openclaw_worker() -> (
-        String,
-        OpenClawCapture,
-        tokio::task::JoinHandle<()>,
-    ) {
+    async fn fake_openclaw_worker() -> (String, OpenClawCapture, tokio::task::JoinHandle<()>) {
         async fn handler(
             axum::extract::State(captured): axum::extract::State<OpenClawCapture>,
             axum::Json(body): axum::Json<Value>,

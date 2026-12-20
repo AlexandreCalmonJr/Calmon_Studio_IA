@@ -41,12 +41,22 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (!res.ok) {
     const data = (await res
       .json()
-      .catch(() => null)) as { detail?: string; error?: string; code?: string } | null;
-    const error = new Error(
-      data?.detail || data?.error || `Falha na requisição (HTTP ${res.status}).`
-    ) as ApiError;
+      .catch(() => null)) as { detail?: unknown; error?: unknown; code?: string } | null;
+    const nestedError =
+      data?.error && typeof data.error === 'object'
+        ? (data.error as { message?: unknown; code?: unknown })
+        : null;
+    const message =
+      (typeof data?.detail === 'string' && data.detail) ||
+      (typeof data?.error === 'string' && data.error) ||
+      (nestedError && typeof nestedError.message === 'string' && nestedError.message) ||
+      (nestedError && typeof nestedError.code === 'string' && nestedError.code) ||
+      `Falha na requisição (HTTP ${res.status}).`;
+    const error = new Error(message) as ApiError;
     error.status = res.status;
-    if (data?.code) error.code = data.code;
+    const code =
+      data?.code || (nestedError && typeof nestedError.code === 'string' ? nestedError.code : '');
+    if (code) error.code = code;
     throw error;
   }
   return res;

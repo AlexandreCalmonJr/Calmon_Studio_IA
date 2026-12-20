@@ -9,13 +9,16 @@ import {
   Presentation,
   RefreshCw,
   Search,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
   categoryLabel,
+  deleteKnowledgeDocument,
   fetchKnowledgeDocuments,
   fileTypeLabel,
   formatRelativeTime,
+  indexKnowledgeFolder,
   knowledgeGroup,
   summarizeKnowledge,
   uploadKnowledgeDocument,
@@ -23,6 +26,7 @@ import {
   type KnowledgeGroup,
 } from '../lib/knowledge';
 import { formatBytes } from '../lib/storage';
+import { Alert, Button, Field, Modal, TextInput } from './ui';
 
 type KnowledgeTab = 'Todos' | KnowledgeGroup;
 
@@ -62,6 +66,14 @@ export function KnowledgePage() {
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [deleteTarget, setDeleteTarget] = useState<KnowledgeDocument | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [folderPath, setFolderPath] = useState('');
+  const [folderCategory, setFolderCategory] = useState('projeto');
+  const [indexingFolder, setIndexingFolder] = useState(false);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -123,6 +135,41 @@ export function KnowledgePage() {
   };
 
   const openFilePicker = () => fileInputRef.current?.click();
+
+  const handleDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteKnowledgeDocument(deleteTarget.name);
+      setDeleteTarget(null);
+      await load();
+      setNotice(`Documento "${deleteTarget.name}" removido.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao remover o documento.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleIndexFolder = async () => {
+    const folder = folderPath.trim();
+    if (!folder || indexingFolder) return;
+    setIndexingFolder(true);
+    setFolderError(null);
+    try {
+      const result = await indexKnowledgeFolder(folder, folderCategory.trim() || 'projeto');
+      setFolderModalOpen(false);
+      setFolderPath('');
+      await load();
+      setNotice(
+        `Pasta "${result.folder ?? folder}" indexada: ${result.indexed_count ?? 0} arquivo(s).`
+      );
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : 'Falha ao indexar a pasta.');
+    } finally {
+      setIndexingFolder(false);
+    }
+  };
 
   return (
     <div className="flex-1 min-w-0 h-full flex overflow-hidden">
@@ -257,8 +304,7 @@ export function KnowledgePage() {
               </button>
               <button
                 type="button"
-                disabled
-                title="Fontes externas ainda não estão disponíveis nesta tela"
+                onClick={() => setFolderModalOpen(true)}
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[1.8]" />
@@ -266,6 +312,20 @@ export function KnowledgePage() {
               </button>
             </div>
           </div>
+
+          {notice ? (
+            <div className="relative">
+              <Alert tone="success">{notice}</Alert>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Fechar aviso"
+                className="absolute right-2 top-2 text-[#3A7D52] hover:text-[#1E1D1B] cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          ) : null}
 
           {/* 4 Summary Metric Cards */}
           <div className="flex flex-wrap gap-3">
@@ -386,6 +446,15 @@ export function KnowledgePage() {
                       <div className="col-span-2 flex items-center justify-end gap-1.5 text-[12px] text-[#6E6A63]">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#B4AEA2]" />
                         <span>Indexado</span>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(doc)}
+                          aria-label={`Excluir documento ${doc.name}`}
+                          title="Excluir documento"
+                          className="ml-1 rounded-md p-1 text-[#8C877E] hover:bg-[#F3F0EA] hover:text-[#B4473A] transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
                   ))
@@ -434,6 +503,94 @@ export function KnowledgePage() {
           </div>
         </div>
       </main>
+
+      {deleteTarget ? (
+        <Modal
+          title="Excluir documento?"
+          description={deleteTarget.name}
+          onClose={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button size="sm" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+                Cancelar
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => void handleDelete()}
+                disabled={deleting}
+              >
+                {deleting ? 'Excluindo…' : 'Excluir'}
+              </Button>
+            </div>
+          }
+        >
+          <p className="m-0 text-[12px] leading-relaxed text-[#57534E]">
+            O documento sai do índice de conhecimento local. O arquivo original no disco não é
+            apagado.
+          </p>
+        </Modal>
+      ) : null}
+
+      {folderModalOpen ? (
+        <Modal
+          title="Adicionar fonte"
+          description="Indexa os arquivos de texto de uma pasta do workspace"
+          onClose={() => {
+            if (!indexingFolder) setFolderModalOpen(false);
+          }}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                onClick={() => setFolderModalOpen(false)}
+                disabled={indexingFolder}
+              >
+                Cancelar
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => void handleIndexFolder()}
+                disabled={indexingFolder || !folderPath.trim()}
+              >
+                {indexingFolder ? 'Indexando…' : 'Indexar pasta'}
+              </Button>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            {folderError ? <Alert tone="danger">{folderError}</Alert> : null}
+            <Field
+              label="Caminho relativo da pasta"
+              htmlFor="knowledge-folder-path"
+              hint="Relativo ao diretório de trabalho do servidor (ex.: docs/referencia)."
+            >
+              <TextInput
+                id="knowledge-folder-path"
+                value={folderPath}
+                onChange={(event) => setFolderPath(event.target.value)}
+                placeholder="ex.: docs/referencia"
+                disabled={indexingFolder}
+              />
+            </Field>
+            <Field
+              label="Categoria"
+              htmlFor="knowledge-folder-category"
+              hint="Agrupa os documentos na lista (ex.: projeto, manuais)."
+            >
+              <TextInput
+                id="knowledge-folder-category"
+                value={folderCategory}
+                onChange={(event) => setFolderCategory(event.target.value)}
+                disabled={indexingFolder}
+              />
+            </Field>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

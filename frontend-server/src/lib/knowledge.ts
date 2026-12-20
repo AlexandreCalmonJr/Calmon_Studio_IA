@@ -27,6 +27,28 @@ export interface KnowledgeUploadResponse extends KnowledgeDocument {
 export const fetchKnowledgeDocuments = (): Promise<KnowledgeDocument[]> =>
   apiJson<KnowledgeDocument[]>('/knowledge/documents');
 
+/** Remove um documento indexado (`DELETE /knowledge/documents/:name`). */
+export const deleteKnowledgeDocument = (name: string): Promise<{ deleted: boolean }> =>
+  apiJson<{ deleted: boolean }>(`/knowledge/documents/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  });
+
+export interface IndexFolderResponse {
+  status?: string;
+  folder?: string;
+  indexed_count?: number;
+}
+
+/** Indexa os arquivos de texto de uma pasta relativa ao workspace do servidor. */
+export const indexKnowledgeFolder = (
+  folderPath: string,
+  category = 'projeto'
+): Promise<IndexFolderResponse> =>
+  apiJson<IndexFolderResponse>('/knowledge/index-folder', {
+    method: 'POST',
+    body: JSON.stringify({ folder_path: folderPath, category }),
+  });
+
 /**
  * Indexa um arquivo de texto pelo contrato JSON de `/knowledge/upload`.
  * O mesmo endpoint aceita multipart, mas o `apiFetch` do frontend força

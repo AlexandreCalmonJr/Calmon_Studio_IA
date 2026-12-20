@@ -14,7 +14,7 @@ import { GitRepositoriesPage } from './components/GitRepositoriesPage';
 import { BackendStudioPage } from './components/BackendStudioPage';
 import { AppBuilderPage } from './components/AppBuilderPage';
 import { PackagesStudioPage } from './components/PackagesStudioPage';
-import { UnifiedStorePage } from './components/UnifiedStorePage';
+import { StorePage } from './components/StorePage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
 import { CompareModelsPage } from './components/CompareModelsPage';
 import { ArtifactsWorkspacePage } from './components/ArtifactsWorkspacePage';
@@ -81,6 +81,8 @@ function loadChatWorkspace(): PersistedChatWorkspace | null {
 export function App() {
   const [activeNav, setActiveNav] = useState<NavSectionId>('ai-studio');
   const [showSetup, setShowSetup] = useState(false);
+  /** Agente aberto pelo card do diretório (null = editor no padrão). */
+  const [editingAgentRole, setEditingAgentRole] = useState<string | null>(null);
   /** Comando capturado pelo wake word, entregue ao Modo Live ao abrir. */
   const [pendingWakeCommand, setPendingWakeCommand] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -468,7 +470,7 @@ export function App() {
       ) : activeNav === 'estudio-pacotes' ? (
         <PackagesStudioPage />
       ) : activeNav === 'loja-unificada' ? (
-        <UnifiedStorePage />
+        <StorePage />
       ) : activeNav === 'biblioteca-prompts' ? (
         <PromptsLibraryPage />
       ) : activeNav === 'modo-comparar' ? (
@@ -480,7 +482,7 @@ export function App() {
       ) : activeNav === 'fluxos' ? (
         <FlowsPage />
       ) : activeNav === 'editar-agente' ? (
-        <EditAgentPage />
+        <EditAgentPage initialRole={editingAgentRole} />
       ) : activeNav === 'estudio-voz-audio' ? (
         <VoiceAudioStudioPage />
       ) : activeNav === 'git-repositorios' ? (
@@ -490,7 +492,16 @@ export function App() {
       ) : activeNav === 'app-builder' ? (
         <AppBuilderPage />
       ) : activeNav === 'agentes' ? (
-        <AgentsPage onCreateAgent={() => setActiveNav('editar-agente')} />
+        <AgentsPage
+          onCreateAgent={() => {
+            setEditingAgentRole(null);
+            setActiveNav('editar-agente');
+          }}
+          onEditAgent={(role) => {
+            setEditingAgentRole(role);
+            setActiveNav('editar-agente');
+          }}
+        />
       ) : activeNav === 'approvals' ? (
         <ApprovalsPage />
       ) : activeNav === 'skills' ? (
