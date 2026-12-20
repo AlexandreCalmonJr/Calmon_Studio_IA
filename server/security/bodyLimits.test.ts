@@ -32,6 +32,9 @@ test('resolveJsonLimit separa rotas grandes das demais', () => {
   assert.equal(resolveJsonLimit('/voice/transcribe'), LARGE_JSON_LIMIT);
   assert.equal(resolveJsonLimit('/media/images'), LARGE_JSON_LIMIT);
   assert.equal(resolveJsonLimit('/assistant/excel-dashboard'), LARGE_JSON_LIMIT);
+  assert.equal(resolveJsonLimit('/ontology/extract'), LARGE_JSON_LIMIT);
+  assert.equal(resolveJsonLimit('/ontology'), LARGE_JSON_LIMIT);
+  assert.equal(resolveJsonLimit('/ontologyx'), DEFAULT_JSON_LIMIT);
   assert.equal(resolveJsonLimit('/agents'), DEFAULT_JSON_LIMIT);
   assert.equal(resolveJsonLimit('/voicechat'), DEFAULT_JSON_LIMIT);
 });

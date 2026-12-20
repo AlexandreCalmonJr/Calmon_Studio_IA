@@ -81,6 +81,7 @@ import {
   createWorkspaceRouter,
   createSkillsRouter,
   createKnowledgeRouter,
+  createOntologyRouter,
   createIntegrationsRouter,
   createWorkflowsRouter,
   createSecurityRouter,
@@ -415,6 +416,7 @@ export function buildApiRouter(options?: {
   api.use(createIntelligenceRouter());
   api.use(createSkillsRouter({ store: localBrainStore }));
   api.use(createKnowledgeRouter({ store: localBrainStore }));
+  api.use(createOntologyRouter());
   api.use(createIntegrationsRouter({ store: localBrainStore }));
   api.use(createWorkflowsRouter({ store: localBrainStore }));
   api.use(createSecurityRouter({ store: localBrainStore }));

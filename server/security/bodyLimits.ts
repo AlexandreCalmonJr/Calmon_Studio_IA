@@ -19,6 +19,7 @@ const LARGE_PAYLOAD_PATHS: RegExp[] = [
   /^\/voice(\/|$)/,
   /^\/media(\/|$)/,
   /^\/assistant\/excel-dashboard$/,
+  /^\/ontology(\/|$)/,
 ];
 
 export function resolveJsonLimit(pathname: string): string {

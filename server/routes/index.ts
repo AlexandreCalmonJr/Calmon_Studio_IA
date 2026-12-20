@@ -16,3 +16,4 @@ export * from './mediaRouter.ts';
 export * from './presentationsRouter.ts';
 export * from './brandKitsRouter.ts';
 export * from './intelligenceRouter.ts';
+export * from './ontologyRouter.ts';
