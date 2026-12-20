@@ -55,7 +55,7 @@
 //! Regras de segurança preservadas nas rotas migradas: path guard
 //! (`resolveSafeProjectFilePath`), hard-block de segredos/bancos, Vault Lock e
 //! allowlist de extensões (`normalizeSafeIdePath`, usada por `ide/apply`).
-//! `GET /workspace/projects/:id/export-zip` � servido pelo Axum (ZIP armazenado).
+//! `GET /workspace/projects/:id/export-zip` é servido pelo Axum (ZIP armazenado).
 
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};

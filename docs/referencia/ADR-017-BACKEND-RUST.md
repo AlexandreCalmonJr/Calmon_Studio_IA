@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1132 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1134 testes verdes, 0 falhas.
+
+O executor do scheduler passou a rodar rotinas do tipo `workflow` pelo núcleo
+compartilhado `execute_saved_workflow` (extraído do handler `POST
+/workflows/:id/run`), gravando run/resumo e datas como o Node; fluxo
+inexistente vira falha registrada sem derrubar o `tick`.
 
 O proxy ganhou as escritas de `auth`/`models` (repasse dos `Set-Cookie`, recarga de `users`/`sessions`/perfis/progresso/`hybridConfig` após 2xx) e o executor do scheduler migrou (`POST /scheduler/tick` e `/scheduler/jobs/:id/run`, com `agent_prompt` no runtime e `mcp_tool` no supervisor; execução de `workflow` segue no Express).
 

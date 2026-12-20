@@ -48,7 +48,7 @@
 //! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon (memória) | **migrada** (sem daemon; nada persistível) |
 //! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | **migrada** (daemon declarado) |
 //! | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | **migrada sob flag** |
-//! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP) + grava runs | **migrada** (executor; workflow adiado) |
+//! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP/fluxo) + grava runs | **migrada** (executor completo) |
 //! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
 //! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | **migrada** |
 //! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | **migrada sob flag** |
@@ -145,10 +145,13 @@
 //! do processo. `agent_prompt` usa o runtime OpenAI-compatible
 //! ([`AppState::assistant_loop`]) quando presente e, sem ele, registra a falha
 //! (o Node cairia no modo local "concluído"); `mcp_tool` invoca pelo supervisor
-//! MCP; `workflow` é registrado como falha declarada porque o `run_workflow`
-//! de `routes/workflows.rs` não é compartilhado nesta fatia. O executor do
-//! Node não emite evento WS próprio (os eventos do runner de fluxo ficam no
-//! Express junto com a execução de fluxos). O `webhook_secret_hint` e a
+//! MCP; `workflow` chama o mesmo núcleo da rota `POST /workflows/:id/run`
+//! ([`crate::routes::workflows::execute_saved_workflow`]), que executa os nós,
+//! grava o run/`last_run_*` do fluxo e as memórias do Segundo Cérebro sob o
+//! lease `workflows` (domínio separado do `brain`, liberado antes de o alvo
+//! rodar). O executor do Node não emite evento WS próprio (os eventos do
+//! runner de fluxo ficam no Express junto com a execução de fluxos). O
+//! `webhook_secret_hint` e a
 //! prontidão de saída vêm do ambiente do processo, como no Node.
 //! `POST /backup` grava o snapshot
 //! `VACUUM INTO` e o `audit_logs`; o log em memória
@@ -3313,20 +3316,52 @@ async fn execute_mcp_job(state: &AppState, job: &Value) -> Result<SchedulerExecO
 
 /// `jobExecutor` do `brainRouter.ts`: despacha pelo `target_type`.
 ///
-/// `workflow` fica adiado: o `run_workflow` de `routes/workflows.rs` não é
-/// compartilhado e o dono deste arquivo não pode expô-lo, então a rotina é
-/// registrada como falha com a fronteira declarada (o Express executa o fluxo).
+/// `workflow` executa pelo mesmo núcleo da rota `POST /workflows/:id/run`
+/// ([`crate::routes::workflows::execute_saved_workflow`]): o lease `brain`
+/// desta rotina já foi liberado antes do alvo rodar (o run é fechado numa
+/// escrita posterior), então o lease `workflows` do runner não disputa o mesmo
+/// arquivo de lease com esta tarefa. Fluxo inexistente vira falha registrada
+/// com a mensagem do Node; erro de lease/SQLite sobe para o `catch` do run.
 async fn execute_job_target(state: &AppState, job: &Value) -> Result<SchedulerExecOutcome, String> {
     let target_type = job_text(job, "target_type");
     if target_type == "workflow" {
         let target_ref = job_text(job, "target_ref");
-        return Ok(SchedulerExecOutcome {
-            output: format!(
-                "Fluxo \"{target_ref}\" não executado no Axum: a execução de fluxos pelo agendador segue no Express."
-            ),
-            model_used: "workflow_runner".to_owned(),
-            status: "failed",
-        });
+        let job_name = job_text(job, "name");
+        let owner = job_text(job, "user_id");
+        // O dono da rotina dispara o fluxo; o Node passa só `{username}`,
+        // então o nome de exibição cai no default do runner.
+        return match crate::routes::workflows::execute_saved_workflow(
+            state,
+            &owner,
+            "Usuário",
+            &target_ref,
+        )
+        .await
+        {
+            Ok(run) => {
+                let summary = run
+                    .get("summary")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let failed = run.get("status").and_then(Value::as_str) == Some("error");
+                Ok(SchedulerExecOutcome {
+                    output: summary,
+                    model_used: "workflow_runner".to_owned(),
+                    status: if failed { "failed" } else { "completed" },
+                })
+            }
+            Err(crate::routes::workflows::WorkflowRunError::NotFound) => {
+                Ok(SchedulerExecOutcome {
+                    output: format!(
+                        "Fluxo \"{target_ref}\" não encontrado para a rotina \"{job_name}\"."
+                    ),
+                    model_used: "workflow_runner".to_owned(),
+                    status: "failed",
+                })
+            }
+            Err(error) => Err(error.message()),
+        };
     }
     if target_type == "mcp_tool" {
         return execute_mcp_job(state, job).await;
@@ -4920,6 +4955,33 @@ mod tests {
             std::time::Duration::from_millis(timeout_ms),
         );
         (std::sync::Arc::new(writer), lease_dir)
+    }
+
+    /// Escritores `brain` + `workflows` no MESMO coordenador de lease (como em
+    /// produção, onde todos os domínios compartilham `writer.json`).
+    fn scheduler_writers(
+        db: &std::path::Path,
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
+        let lease_dir = tempfile::tempdir().unwrap();
+        let coordinator =
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path()));
+        let brain = std::sync::Arc::new(crate::writer::DomainWriter::new(
+            "brain",
+            db,
+            coordinator.clone(),
+            std::time::Duration::from_millis(500),
+        ));
+        let workflows = std::sync::Arc::new(crate::writer::DomainWriter::new(
+            "workflows",
+            db,
+            coordinator,
+            std::time::Duration::from_millis(500),
+        ));
+        (brain, workflows, lease_dir)
     }
 
     #[tokio::test]
@@ -6609,7 +6671,7 @@ mod tests {
         let executed = response.json["executed"].as_array().unwrap();
         assert_eq!(executed.len(), 3);
         for receipt in executed {
-            // Sem IA/MCP/execução de fluxo no teste, cada rotina vira falha registrada.
+            // Sem IA/MCP e sem fluxo semeado, cada rotina vira falha registrada.
             assert_eq!(receipt["status"], "failed");
             assert!(receipt["runId"].as_str().unwrap().starts_with("run_"));
         }
@@ -6633,7 +6695,7 @@ mod tests {
         assert!(by_target["workflow"]["outputSummary"]
             .as_str()
             .unwrap()
-            .contains("segue no Express"));
+            .contains("não encontrado para a rotina"));
 
         // As três rotinas devidas foram reagendadas e marcadas como falhas.
         for id in ["job_tick_ai", "job_tick_mcp", "job_tick_flow"] {
@@ -6658,6 +6720,106 @@ mod tests {
             assert_eq!(steps.len(), 2);
             assert_eq!(steps[0].kind, "plan");
         }
+    }
+
+    #[tokio::test]
+    async fn scheduler_rotina_de_workflow_executa_fluxo_e_registra_run() {
+        let (state, fixture) = brain_app().await;
+        create_scheduler_runs_tables(&fixture);
+        let (brain, workflows, _lease_dir) = scheduler_writers(fixture.db.path());
+        let state = state
+            .with_brain_writer(brain)
+            .with_workflows_writer(workflows);
+
+        // Fluxo semeado no mesmo snapshot que o runner lê.
+        let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        agents
+            .save_namespace(
+                calmon_storage::SAVED_WORKFLOWS_NAMESPACE,
+                &json!([{
+                    "id": "wf_sched",
+                    "title": "Fluxo Agendado",
+                    "description": "resumo diário",
+                    "schedule_enabled": true,
+                    "schedule_label": "Diário às 09:00",
+                    "schedule_cron": "0 9 * * *",
+                    "nodes": [
+                        { "id": "n1", "title": "Gatilho", "type": "trigger" },
+                        { "id": "n2", "title": "Entrega", "type": "memory" }
+                    ]
+                }]),
+            )
+            .unwrap();
+        seed_scheduled_job(
+            &fixture,
+            "job_flow_tick",
+            "ana",
+            "workflow",
+            "wf_sched",
+            Some("2020-01-01T00:00:00.000Z"),
+            true,
+        );
+
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/tick",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let executed = response.json["executed"].as_array().unwrap();
+        assert_eq!(executed.len(), 1);
+        assert_eq!(executed[0]["status"], "completed");
+        assert_eq!(executed[0]["job"]["last_status"], "completed");
+        let summary = executed[0]["outputSummary"].as_str().unwrap();
+        assert!(summary.contains("executado com sucesso (2/2 etapas"), "{summary}");
+
+        // Run persistido no snapshot e datas/status do fluxo atualizados.
+        let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
+        let runs = repo.load_runs().unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["workflow_id"], "wf_sched");
+        assert_eq!(runs[0]["status"], "success");
+        assert_eq!(runs[0]["steps"].as_array().unwrap().len(), 2);
+        let saved = repo.load_workflows().unwrap();
+        assert_eq!(saved[0]["last_run_status"], "success");
+        assert!(saved[0]["last_run_at"].is_string());
+
+        // A rotina foi reagendada e marcada como concluída.
+        let (last_run_at, last_status, next_run_at) = scheduled_job_row(&fixture, "job_flow_tick");
+        assert!(last_run_at.is_some());
+        assert_eq!(last_status.as_deref(), Some("completed"));
+        assert_ne!(next_run_at.as_deref(), Some("2020-01-01T00:00:00.000Z"));
+
+        // Disparo manual de fluxo inexistente: falha registrada, rota 200.
+        seed_scheduled_job(
+            &fixture,
+            "job_flow_missing",
+            "ana",
+            "workflow",
+            "wf_missing",
+            None,
+            true,
+        );
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs/job_flow_missing/run",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json["status"], "failed");
+        assert_eq!(
+            missing.json["outputSummary"],
+            "Fluxo \"wf_missing\" não encontrado para a rotina \"Rotina job_flow_missing\"."
+        );
+        assert_eq!(missing.json["job"]["last_status"], "failed");
+        let (_, last_status, _) = scheduled_job_row(&fixture, "job_flow_missing");
+        assert_eq!(last_status.as_deref(), Some("failed"));
     }
 
     #[tokio::test]

@@ -268,7 +268,7 @@ fn state_header<'a>(
 
 /// Erro das rotas de escrita: o Express responde 400/404 como `{detail, code}`
 /// (o wrapper da API acrescenta o code) e o lease/SQLite no envelope padrão.
-enum WorkflowRouteError {
+pub(crate) enum WorkflowRouteError {
     Api(ApiError),
     Detail {
         status: StatusCode,
@@ -435,28 +435,90 @@ fn hex_suffix(bytes: usize) -> String {
     buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Erro do núcleo de execução de um fluxo salvo ([`execute_saved_workflow`]).
+///
+/// O handler HTTP traduz `NotFound` no mesmo 404 `{detail, code}` do Express;
+/// o executor do Agendador (`brain.rs`) registra a falha no run sem derrubar o
+/// tick.
+pub(crate) enum WorkflowRunError {
+    /// Fluxo inexistente no snapshot `saved_workflows`.
+    NotFound,
+    /// Falha de storage/escrita no formato das rotas de workflows.
+    Route(WorkflowRouteError),
+}
+
+impl WorkflowRunError {
+    /// Mensagem do erro para o executor do Agendador (`err?.message` do Node).
+    pub(crate) fn message(&self) -> String {
+        match self {
+            Self::NotFound => "Fluxo não encontrado para execução.".to_owned(),
+            Self::Route(WorkflowRouteError::Api(error)) => error.detail.clone(),
+            Self::Route(WorkflowRouteError::Detail { detail, .. }) => detail.clone(),
+        }
+    }
+
+    /// Tradução para a resposta HTTP da rota `POST /workflows/:id/run`.
+    fn into_route_error(self) -> WorkflowRouteError {
+        match self {
+            Self::NotFound => WorkflowRouteError::Detail {
+                status: StatusCode::NOT_FOUND,
+                detail: "Fluxo não encontrado para execução.".to_owned(),
+                code: "not_found",
+            },
+            Self::Route(error) => error,
+        }
+    }
+}
+
 /// `POST /workflows/:id/run`: executa os nós do fluxo e persiste o run.
 ///
-/// Os nós `trigger` validam o gatilho, os `agent` chamam o runtime
-/// OpenAI-compatible (com fallback textual quando o provedor falha, como o Node)
-/// e os demais gravam uma memória no Segundo Cérebro. O snapshot
-/// (`saved_workflows`, `workflow_runs`, `brain_memories`) é gravado sob o lease
-/// `workflows`; os eventos WS de progresso continuam no Express nesta fase.
+/// Mesmo núcleo do Agendador ([`execute_saved_workflow`]); os eventos WS de
+/// progresso continuam no Express nesta fase.
 async fn run_workflow(
     State(state): State<AppState>,
     axum::extract::Extension(session): axum::extract::Extension<crate::auth::SessionUser>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WorkflowRouteError> {
+    let owner_name = if session.display_name.is_empty() {
+        "Usuário".to_owned()
+    } else {
+        session.display_name.clone()
+    };
+    execute_saved_workflow(&state, &session.username, &owner_name, &id)
+        .await
+        .map(Json)
+        .map_err(WorkflowRunError::into_route_error)
+}
+
+/// Núcleo compartilhado de execução de um fluxo salvo.
+///
+/// Executa os nós do fluxo e persiste o run no snapshot: os nós `trigger`
+/// validam o gatilho, os `agent` chamam o runtime OpenAI-compatible (com
+/// fallback textual quando o provedor falha, como o Node) e os demais gravam
+/// uma memória no Segundo Cérebro. `saved_workflows` (datas/status),
+/// `workflow_runs` e `brain_memories` são gravados sob o lease `workflows`.
+///
+/// Usado pelo handler HTTP e pelo executor do Agendador (`brain.rs`, rotina
+/// `target_type: "workflow"`); `owner`/`owner_name` identificam quem disparou
+/// a execução.
+pub(crate) async fn execute_saved_workflow(
+    state: &AppState,
+    owner: &str,
+    owner_name: &str,
+    workflow_id: &str,
+) -> Result<Value, WorkflowRunError> {
     let path = state
         .storage
         .as_deref()
         .map(|storage| storage.path().to_path_buf())
         .ok_or_else(|| {
-            ApiError::service_unavailable("Storage SQLite não configurado para workflows.")
+            WorkflowRunError::Route(WorkflowRouteError::Api(
+                ApiError::service_unavailable("Storage SQLite não configurado para workflows."),
+            ))
         })?;
 
     let load_path = path.clone();
-    let lookup_id = id.clone();
+    let lookup_id = workflow_id.to_owned();
     let workflow = tokio::task::spawn_blocking(move || {
         let repo = WorkflowsRepository::read_only(load_path)?;
         let workflows = repo.load_workflows()?;
@@ -467,14 +529,18 @@ async fn run_workflow(
         )
     })
     .await
-    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de workflows falhou: {err}")))?
-    .map_err(|err| ApiError::internal(format!("Falha ao ler os fluxos: {err}")))?;
+    .map_err(|err| {
+        WorkflowRunError::Route(WorkflowRouteError::Api(ApiError::internal(format!(
+            "Tarefa de leitura de workflows falhou: {err}"
+        ))))
+    })?
+    .map_err(|err| {
+        WorkflowRunError::Route(WorkflowRouteError::Api(ApiError::internal(format!(
+            "Falha ao ler os fluxos: {err}"
+        ))))
+    })?;
     let Some(workflow) = workflow else {
-        return Err(WorkflowRouteError::Detail {
-            status: StatusCode::NOT_FOUND,
-            detail: "Fluxo não encontrado para execução.".to_owned(),
-            code: "not_found",
-        });
+        return Err(WorkflowRunError::NotFound);
     };
 
     let catalog_path = path.clone();
@@ -482,8 +548,16 @@ async fn run_workflow(
         crate::routes::chat::load_turn_snapshots(&catalog_path, None)
     })
     .await
-    .map_err(|err| ApiError::internal(format!("Tarefa de snapshots falhou: {err}")))?
-    .map_err(|err| ApiError::internal(format!("Falha ao ler o catálogo de agentes: {err}")))?;
+    .map_err(|err| {
+        WorkflowRunError::Route(WorkflowRouteError::Api(ApiError::internal(format!(
+            "Tarefa de snapshots falhou: {err}"
+        ))))
+    })?
+    .map_err(|err| {
+        WorkflowRunError::Route(WorkflowRouteError::Api(ApiError::internal(format!(
+            "Falha ao ler o catálogo de agentes: {err}"
+        ))))
+    })?;
 
     let title = workflow
         .get("title")
@@ -515,12 +589,6 @@ async fn run_workflow(
         .cloned()
         .unwrap_or_default();
     let started_at = state.gateway.clock().now_iso();
-    let owner = session.username.clone();
-    let owner_name = if session.display_name.is_empty() {
-        "Usuário".to_owned()
-    } else {
-        session.display_name.clone()
-    };
     let runtime = state.assistant_loop.clone();
     let mut step_results: Vec<Value> = Vec::new();
     let mut memories: Vec<Value> = Vec::new();
@@ -612,8 +680,8 @@ async fn run_workflow(
                     "title": format!("Fluxo concluído: {title}"),
                     "content": content,
                     "layer": "private",
-                    "owner_user_id": &owner,
-                    "owner_name": &owner_name,
+                    "owner_user_id": owner,
+                    "owner_name": owner_name,
                     "agent_role": first_role,
                     "agent_name": "Flow Architect",
                     "source_kind": "chat_research",
@@ -648,7 +716,7 @@ async fn run_workflow(
     let finished_at = state.gateway.clock().now_iso();
     let run_record = serde_json::json!({
         "id": format!("run_{}", hex_suffix(5)),
-        "workflow_id": &id,
+        "workflow_id": workflow_id,
         "workflow_title": &title,
         "status": "success",
         "steps": &step_results,
@@ -662,9 +730,9 @@ async fn run_workflow(
     });
     let response_record = run_record.clone();
 
-    let write_id = id.clone();
+    let write_id = workflow_id.to_owned();
     let write_finished = finished_at;
-    run_namespace_write(&state, move |db_path| {
+    run_namespace_write(state, move |db_path| {
         let agents = calmon_storage::AgentsRepository::writable(db_path)?;
         let mut workflows: Vec<Value> = agents
             .load_namespace(calmon_storage::SAVED_WORKFLOWS_NAMESPACE)?
@@ -713,9 +781,10 @@ async fn run_workflow(
         }
         Ok(())
     })
-    .await?;
+    .await
+    .map_err(WorkflowRunError::Route)?;
 
-    Ok(Json(response_record))
+    Ok(response_record)
 }
 
 // ------------------------------------------------------- Mesa Redonda (office)
@@ -1773,6 +1842,60 @@ mod tests {
             missing.json["detail"],
             "Fluxo não encontrado para execução."
         );
+    }
+
+    #[tokio::test]
+    async fn execute_saved_workflow_direto_persiste_e_sinaliza_fluxo_inexistente() {
+        let (state, fixture) = workflow_app().await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+
+        let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
+        let now = repo.now_iso().unwrap();
+        repo.create_workflow(
+            &serde_json::json!({
+                "title": "Fluxo Direto",
+                "nodes": [
+                    {"id": "n1", "title": "Gatilho", "type": "trigger"},
+                    {"id": "n2", "title": "Memória", "type": "memory"}
+                ]
+            }),
+            &now,
+            Some("wf_direto"),
+        )
+        .unwrap();
+        drop(repo);
+
+        match super::execute_saved_workflow(&state, "ana", "Ana", "wf_direto").await {
+            Ok(run) => {
+                assert_eq!(run["status"], "success");
+                assert_eq!(run["workflow_id"], "wf_direto");
+                assert!(run["id"].as_str().unwrap().starts_with("run_"));
+                assert_eq!(run["steps"].as_array().unwrap().len(), 2);
+                assert!(run["steps"][1]["output"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Segundo Cérebro"));
+            }
+            Err(_) => panic!("execução direta deveria concluir"),
+        }
+
+        let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
+        assert_eq!(repo.load_workflows().unwrap()[0]["last_run_status"], "success");
+        assert_eq!(repo.load_runs().unwrap().len(), 1);
+        let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let brain: Vec<serde_json::Value> = agents
+            .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)
+            .unwrap()
+            .unwrap_or_default();
+        assert_eq!(brain.len(), 1);
+        assert_eq!(brain[0]["owner_user_id"], "ana");
+        assert_eq!(brain[0]["owner_name"], "Ana");
+
+        assert!(matches!(
+            super::execute_saved_workflow(&state, "ana", "Ana", "wf_inexistente").await,
+            Err(super::WorkflowRunError::NotFound)
+        ));
     }
 
     #[tokio::test]
