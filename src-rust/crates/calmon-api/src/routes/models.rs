@@ -2601,10 +2601,16 @@ async fn resolve_arena_credentials(
     let key = vault_key().ok();
     let cookie_env = key.and_then(|key| read_vault_cookie_envelope(headers, owner, &key));
     let Some(key) = key else {
-        return (resolve_env_credential(model_a), resolve_env_credential(model_b));
+        return (
+            resolve_env_credential(model_a),
+            resolve_env_credential(model_b),
+        );
     };
     if state.storage.is_none() {
-        return (resolve_env_credential(model_a), resolve_env_credential(model_b));
+        return (
+            resolve_env_credential(model_a),
+            resolve_env_credential(model_b),
+        );
     }
 
     let owner = owner.to_owned();
@@ -2677,7 +2683,10 @@ async fn resolve_arena_credentials(
         Err(_) => {
             // O cofre é um enriquecimento: falha de leitura não derruba a Arena
             // (o Node cairia no catch do `runSide`).
-            (resolve_env_credential(model_a), resolve_env_credential(model_b))
+            (
+                resolve_env_credential(model_a),
+                resolve_env_credential(model_b),
+            )
         }
     }
 }
@@ -2697,7 +2706,10 @@ fn arena_success_side(
         "model_requested".to_owned(),
         Value::String(model_requested.to_owned()),
     );
-    side.insert("model_used".to_owned(), Value::String(model_used.to_owned()));
+    side.insert(
+        "model_used".to_owned(),
+        Value::String(model_used.to_owned()),
+    );
     side.insert(
         "execution_mode".to_owned(),
         Value::String(execution_mode.to_owned()),
@@ -2787,8 +2799,11 @@ async fn run_arena_side(
         } else {
             model_id.to_owned()
         };
-        let outcome = match OpenAiClient::builder(&credential.base_url, &credential.api_key).build() {
-            Ok(client) => crate::routes::chat::plain_inference(&client, &model, system, prompt).await,
+        let outcome = match OpenAiClient::builder(&credential.base_url, &credential.api_key).build()
+        {
+            Ok(client) => {
+                crate::routes::chat::plain_inference(&client, &model, system, prompt).await
+            }
             Err(err) => Err(err.to_string()),
         };
         (outcome, model, credential.provider.clone())
@@ -2845,7 +2860,10 @@ async fn arena(
     let model_b = arena_model(&body, "model_b", "gemini-3.1-flash-lite");
     // `enable_web_search` só tem efeito no grounding do Gemini do Node; o
     // runtime OpenAI-compatible não tem busca web.
-    let _enable_web_search = body.get("enable_web_search").map(js_truthy).unwrap_or(false);
+    let _enable_web_search = body
+        .get("enable_web_search")
+        .map(js_truthy)
+        .unwrap_or(false);
 
     if prompt.is_empty() {
         return Err(ModelsError::Detail(

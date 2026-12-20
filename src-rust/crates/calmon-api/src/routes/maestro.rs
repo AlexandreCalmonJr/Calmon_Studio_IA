@@ -92,8 +92,15 @@ pub fn router(state: AppState) -> Router<AppState> {
 /// `{detail, code}`; [`ApiError`] cobre 401/403/503/500.
 enum MaestroError {
     Api(ApiError),
-    Detail { status: StatusCode, detail: String },
-    DetailCode { status: StatusCode, detail: String, code: &'static str },
+    Detail {
+        status: StatusCode,
+        detail: String,
+    },
+    DetailCode {
+        status: StatusCode,
+        detail: String,
+        code: &'static str,
+    },
 }
 
 impl From<ApiError> for MaestroError {
@@ -113,9 +120,11 @@ impl IntoResponse for MaestroError {
                 status,
                 detail,
                 code,
-            } => {
-                (status, Json(serde_json::json!({ "detail": detail, "code": code }))).into_response()
-            }
+            } => (
+                status,
+                Json(serde_json::json!({ "detail": detail, "code": code })),
+            )
+                .into_response(),
         }
     }
 }

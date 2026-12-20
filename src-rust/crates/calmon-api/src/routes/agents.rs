@@ -206,9 +206,15 @@ pub fn router(state: AppState) -> Router<AppState> {
 /// envelope padrão de [`ApiError`].
 enum AgentsError {
     Api(ApiError),
-    Detail { status: StatusCode, detail: String },
+    Detail {
+        status: StatusCode,
+        detail: String,
+    },
     /// Resposta de erro com campos extras do Express (`errors`, `findings`).
-    Body { status: StatusCode, body: Value },
+    Body {
+        status: StatusCode,
+        body: Value,
+    },
 }
 
 impl From<ApiError> for AgentsError {
@@ -925,9 +931,9 @@ async fn import_agent_package(
             let core = repo.get_agent_core(&owner, &role)?;
             let agents: Option<Value> = repo.load_namespace(AGENTS_LIST_NAMESPACE)?;
             let agent = agents.and_then(|value| match value {
-                Value::Array(items) => items.into_iter().find(|item| {
-                    item.get("role").and_then(Value::as_str) == Some(role.as_str())
-                }),
+                Value::Array(items) => items
+                    .into_iter()
+                    .find(|item| item.get("role").and_then(Value::as_str) == Some(role.as_str())),
                 _ => None,
             });
             Ok((core, agent))
@@ -996,8 +1002,7 @@ async fn import_agent_package(
             ))
         }
     };
-    let mut by_name: std::collections::HashMap<&str, &[u8]> =
-        std::collections::HashMap::new();
+    let mut by_name: std::collections::HashMap<&str, &[u8]> = std::collections::HashMap::new();
     let mut file_names: Vec<&str> = Vec::new();
     for entry in &entries {
         if entry.is_dir {
@@ -1032,9 +1037,8 @@ async fn import_agent_package(
             "manifest.json ausente no pacote.",
         ));
     };
-    let manifest: Value = serde_json::from_str(&manifest_text).map_err(|_| {
-        AgentsError::detail(StatusCode::BAD_REQUEST, "manifest.json inválido.")
-    })?;
+    let manifest: Value = serde_json::from_str(&manifest_text)
+        .map_err(|_| AgentsError::detail(StatusCode::BAD_REQUEST, "manifest.json inválido."))?;
     let format_ok =
         manifest.get("format") == Some(&Value::String(PACKAGE_MANIFEST_FORMAT.to_owned()));
     let version_ok = manifest
@@ -1263,11 +1267,9 @@ fn sha256_hex(text: &str) -> String {
 
 /// Janela deslizante do `ensureWriteBudget` (30 operações por minuto por dono).
 fn package_write_budget_exceeded(owner_user_id: &str) -> bool {
-    static BUCKETS: OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, Vec<Instant>>>,
-    > = OnceLock::new();
-    let buckets = BUCKETS
-        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    static BUCKETS: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<Instant>>>> =
+        OnceLock::new();
+    let buckets = BUCKETS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let Ok(mut buckets) = buckets.lock() else {
         return false;
     };
@@ -1302,7 +1304,10 @@ fn package_view(
             .unwrap_or("")
             .to_owned()
     };
-    let references: Vec<Value> = references.iter().map(AgentReference::summary_json).collect();
+    let references: Vec<Value> = references
+        .iter()
+        .map(AgentReference::summary_json)
+        .collect();
     let blueprint_version = core
         .get("blueprint_version")
         .and_then(Value::as_i64)
@@ -1329,9 +1334,7 @@ fn package_view(
 
 /// `evaluateAgentCoreReadiness` de `agentCoreEngine.ts`.
 fn evaluate_agent_core_readiness(core: &Value) -> Value {
-    let text = |key: &str| -> &str {
-        core.get(key).and_then(Value::as_str).unwrap_or("")
-    };
+    let text = |key: &str| -> &str { core.get(key).and_then(Value::as_str).unwrap_or("") };
     let has_soul = js_len(js_trim(text("soul_markdown"))) >= 30;
     let has_memory = js_len(js_trim(text("memory_markdown"))) >= 20;
     let has_skill = js_len(js_trim(text("skill_markdown"))) >= 30;
@@ -3501,7 +3504,13 @@ mod tests {
             .unwrap();
         let status = response.status();
         let headers = response.headers().clone();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes().to_vec();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
         RawResponse {
             status,
             headers,
@@ -3518,7 +3527,10 @@ mod tests {
         };
         let path = fixture.db.path().to_path_buf();
         let connection = calmon_storage::ChatRepository::writable(&path).unwrap();
-        connection.connection().execute_batch(AGENT_CORES_DDL).unwrap();
+        connection
+            .connection()
+            .execute_batch(AGENT_CORES_DDL)
+            .unwrap();
         connection
             .connection()
             .execute_batch(&format!(
@@ -3558,7 +3570,9 @@ mod tests {
         });
         let manifest_text = serde_json::to_string_pretty(&manifest).unwrap();
         let mut writer = crate::control_plane::zip::ZipWriter::new();
-        writer.add_entry("manifest.json", manifest_text.as_bytes(), 0).unwrap();
+        writer
+            .add_entry("manifest.json", manifest_text.as_bytes(), 0)
+            .unwrap();
         for (path, content) in files {
             writer.add_entry(path, content.as_bytes(), 0).unwrap();
         }
@@ -3648,7 +3662,13 @@ mod tests {
         let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(
             names,
-            ["manifest.json", "SOUL.md", "MEMORY.md", "SKILL.md", "references/a.md"]
+            [
+                "manifest.json",
+                "SOUL.md",
+                "MEMORY.md",
+                "SKILL.md",
+                "references/a.md"
+            ]
         );
         assert_eq!(entries[1].data, SOUL.as_bytes());
         assert_eq!(entries[4].data, b"conteudo");
@@ -3796,7 +3816,10 @@ mod tests {
         .await;
         assert_eq!(empty.status, StatusCode::BAD_REQUEST);
         let json: Value = serde_json::from_slice(&empty.bytes).unwrap();
-        assert_eq!(json["detail"], "Envie o pacote .zip no corpo da requisição.");
+        assert_eq!(
+            json["detail"],
+            "Envie o pacote .zip no corpo da requisição."
+        );
 
         let wrong_type = send_raw(
             state,

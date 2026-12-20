@@ -646,10 +646,7 @@ async fn add_project_document(
     };
 
     // `doc.chunk_count || 0` e `doc.embedding_model || 'local-hybrid-256'`.
-    let mut chunks_indexed = doc
-        .get("chunk_count")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
+    let mut chunks_indexed = doc.get("chunk_count").and_then(Value::as_i64).unwrap_or(0);
     let mut embedding_model = doc
         .get("embedding_model")
         .and_then(Value::as_str)
@@ -808,10 +805,7 @@ fn insert_project_document(
     document.insert("source_type".to_owned(), Value::from(source_type));
     document.insert("content".to_owned(), Value::from(content));
     document.insert("size_bytes".to_owned(), Value::from(size_bytes));
-    document.insert(
-        "chunk_count".to_owned(),
-        Value::from(chunks.len() as i64),
-    );
+    document.insert("chunk_count".to_owned(), Value::from(chunks.len() as i64));
     document.insert(
         "embedding_model".to_owned(),
         Value::from(LOCAL_EMBEDDING_MODEL),
@@ -1030,12 +1024,8 @@ fn flush_long_paragraph(block: &str, chunks: &mut Vec<String>) {
     let length = js_len(block);
     let mut cursor = 0;
     while cursor < length {
-        let piece = js_trim(&js_slice_range(
-            block,
-            cursor,
-            cursor + DOCUMENT_CHUNK_SIZE,
-        ))
-        .to_owned();
+        let piece =
+            js_trim(&js_slice_range(block, cursor, cursor + DOCUMENT_CHUNK_SIZE)).to_owned();
         if !piece.is_empty() {
             chunks.push(piece);
         }
@@ -1382,8 +1372,10 @@ async fn inline_edit(
         _ => "refactor".to_owned(),
     };
     let action = js_trim(&raw_action).to_lowercase();
-    let custom_instruction =
-        js_slice(js_trim(&string_or_empty(body.get("custom_instruction"))), 600);
+    let custom_instruction = js_slice(
+        js_trim(&string_or_empty(body.get("custom_instruction"))),
+        600,
+    );
     let title = js_slice(
         &match body.get("title") {
             Some(value) if js_truthy(value) => js_string(value),
@@ -1424,10 +1416,8 @@ async fn inline_edit(
         "custom" if !custom_instruction.is_empty() => custom_instruction.clone(),
         "custom" => "Aprimore o trecho selecionado conforme solicitado.".to_owned(),
         // `refactor` e o fallback do mapa de ações.
-        _ => {
-            "Refatore para maior legibilidade, segurança e boas práticas, preservando o contrato."
-                .to_owned()
-        }
+        _ => "Refatore para maior legibilidade, segurança e boas práticas, preservando o contrato."
+            .to_owned(),
     };
 
     let target_excerpt = if selection_text.is_empty() {
@@ -1445,7 +1435,10 @@ async fn inline_edit(
         )
     };
 
-    let runtime = state.assistant_loop.clone().ok_or_else(|| bad_gateway(NO_AI_PROVIDER))?;
+    let runtime = state
+        .assistant_loop
+        .clone()
+        .ok_or_else(|| bad_gateway(NO_AI_PROVIDER))?;
     // `req.body.model` ou o modelo padrão do runtime; `auto` delega ao runtime.
     let model = match body.get("model") {
         Some(value) if js_truthy(value) => js_string(value),
@@ -2673,7 +2666,10 @@ mod tests {
             assert_eq!(first.json["updated_content"], "const b = 2;");
             assert_eq!(first.json["model_used"], "test-model");
             assert_eq!(first.json["version"]["version_number"], 2);
-            assert_eq!(first.json["version"]["edit_note"], "Ajuste IA (fix) · test-model");
+            assert_eq!(
+                first.json["version"]["edit_note"],
+                "Ajuste IA (fix) · test-model"
+            );
             assert_eq!(
                 first.json["diff"],
                 json!([
@@ -2748,10 +2744,7 @@ mod tests {
             )
             .await;
             assert_eq!(response.status, StatusCode::BAD_REQUEST);
-            assert_eq!(
-                response.json["detail"],
-                "Conteúdo do artefato está vazio."
-            );
+            assert_eq!(response.json["detail"], "Conteúdo do artefato está vazio.");
             assert_eq!(response.json["code"], "api_error");
         }
 
@@ -2865,7 +2858,10 @@ mod tests {
             captured: Arc<Mutex<Vec<Value>>>,
         }
 
-        async fn embeddings_handler(State(fake): State<FakeEmbeddings>, body: Bytes) -> Json<Value> {
+        async fn embeddings_handler(
+            State(fake): State<FakeEmbeddings>,
+            body: Bytes,
+        ) -> Json<Value> {
             let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
             fake.captured
                 .lock()
@@ -2890,8 +2886,8 @@ mod tests {
             Json(json!({ "model": "fake-embedding", "dimensions": 384, "vectors": vectors }))
         }
 
-        async fn spawn_embeddings(
-        ) -> (String, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>) {
+        async fn spawn_embeddings() -> (String, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>)
+        {
             let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta");
             let address = listener.local_addr().expect("endereço");
             let fake = FakeEmbeddings {
@@ -2947,9 +2943,9 @@ mod tests {
             let (base_url, captured, server) = spawn_embeddings().await;
             let state = state
                 .with_studio_extensions_writer(writer)
-                .with_python_worker(
-                    calmon_services::python_worker::PythonWorkerConfig::new(base_url),
-                );
+                .with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(
+                    base_url,
+                ));
 
             let response = send(
                 state,
@@ -3042,11 +3038,9 @@ mod tests {
             let (writer, _lease_dir) = studio_writer(fixture.db.path(), 500);
             let state = state
                 .with_studio_extensions_writer(writer)
-                .with_python_worker(
-                    calmon_services::python_worker::PythonWorkerConfig::new(
-                        "http://127.0.0.1:1",
-                    ),
-                );
+                .with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(
+                    "http://127.0.0.1:1",
+                ));
             let response = send(
                 state,
                 Method::POST,

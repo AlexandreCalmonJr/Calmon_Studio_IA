@@ -2990,7 +2990,10 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({"ok": true, "action": "lock_screen", "tier": 1}));
+        assert_eq!(
+            body,
+            json!({"ok": true, "action": "lock_screen", "tier": 1})
+        );
         assert_eq!(fake.calls(), vec!["lock_screen"]);
 
         let fake = Arc::new(FakeSystemActions {
@@ -3083,7 +3086,10 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({"ok": true, "action": "power_sleep", "tier": 2}));
+        assert_eq!(
+            body,
+            json!({"ok": true, "action": "power_sleep", "tier": 2})
+        );
         assert_eq!(fake.calls(), vec!["power_sleep"]);
 
         let saved = read_namespace(&fixture, "approvals").await;
@@ -3133,10 +3139,7 @@ mod tests {
             state.clone(),
             Method::POST,
             SYSTEM_ACTION,
-            &[
-                ("x-calmon-session", ADMIN),
-                ("x-calmon-kill-switch", "1"),
-            ],
+            &[("x-calmon-session", ADMIN), ("x-calmon-kill-switch", "1")],
             Some(r#"{"action":"lock_screen"}"#),
         )
         .await;
@@ -3153,10 +3156,7 @@ mod tests {
             state,
             Method::POST,
             SYSTEM_ACTION,
-            &[
-                ("x-calmon-session", ADMIN),
-                ("x-calmon-kill-switch", "x"),
-            ],
+            &[("x-calmon-session", ADMIN), ("x-calmon-kill-switch", "x")],
             Some("{}"),
         )
         .await;
@@ -3229,7 +3229,10 @@ mod tests {
             super::sanitize_service_name("Spooler; Remove-Item C:\\"),
             "SpoolerRemove-ItemC"
         );
-        assert_eq!(super::sanitize_service_name("meu.servico_1-2"), "meu.servico_1-2");
+        assert_eq!(
+            super::sanitize_service_name("meu.servico_1-2"),
+            "meu.servico_1-2"
+        );
         assert_eq!(super::sanitize_service_name("'; whoami; '"), "whoami");
     }
 }

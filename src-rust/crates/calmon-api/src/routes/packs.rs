@@ -79,7 +79,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         // senha pendente, como o `requireAuth`.
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
-        .route_layer(middleware::from_fn_with_state(state.clone(), require_session));
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_session,
+        ));
 
     // Estúdio de Pacotes: `requireAuth` + `requirePackStudioRole`.
     let mut studio_routes = Router::new().route("/api/v1/admin/packs", get(list_admin_packs));
@@ -504,7 +507,10 @@ fn packs_payload_without_seeding(
 
     let mut payload = Map::new();
     payload.insert("packs".to_owned(), Value::Array(packs));
-    payload.insert("custom_packs".to_owned(), Value::Array(custom_packs.clone()));
+    payload.insert(
+        "custom_packs".to_owned(),
+        Value::Array(custom_packs.clone()),
+    );
     payload.insert(
         "installed_pack_ids".to_owned(),
         Value::Array(installed_ids.iter().cloned().map(Value::String).collect()),
@@ -1071,7 +1077,10 @@ mod tests {
         let state = state.with_packs_writer(writer);
         for (method, uri) in [
             (Method::GET, "/api/v1/packs"),
-            (Method::POST, "/api/v1/packs/engineering_architecture/install"),
+            (
+                Method::POST,
+                "/api/v1/packs/engineering_architecture/install",
+            ),
             (Method::DELETE, "/api/v1/packs/engineering_architecture"),
         ] {
             let response = send(state.clone(), method.clone(), uri, &[], None).await;
@@ -1111,9 +1120,7 @@ mod tests {
         let repo = calmon_storage::PacksRepository::writable(fixture.db.path()).unwrap();
         let total: i64 = repo
             .connection()
-            .query_row("SELECT COUNT(*) FROM installed_packs", [], |row| {
-                row.get(0)
-            })
+            .query_row("SELECT COUNT(*) FROM installed_packs", [], |row| row.get(0))
             .unwrap();
         assert_eq!(total, 0);
     }
@@ -1482,7 +1489,10 @@ mod tests {
             .acquire(calmon_storage::WriterMode::Rust)
             .unwrap();
         for (method, uri) in [
-            (Method::POST, "/api/v1/packs/engineering_architecture/install"),
+            (
+                Method::POST,
+                "/api/v1/packs/engineering_architecture/install",
+            ),
             (Method::DELETE, "/api/v1/packs/engineering_architecture"),
         ] {
             let response = send(
