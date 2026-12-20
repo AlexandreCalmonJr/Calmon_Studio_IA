@@ -7,7 +7,8 @@
  *   GET    /api/v1/notebooks/folders/:id/sources
  *   POST   /api/v1/notebooks/folders/:id/query
  *   GET    /api/v1/notebooks/folders/:id/deliverables
- * Adiadas (o Node continua o único escritor do SQLite):
+ * Migradas sob `CALMON_RUST_WRITES=notebooks` (o Axum as expõe no processo do
+ * contrato; o comportamento completo fica em rust-writes-notebooks.mjs):
  *   POST   /api/v1/notebooks/folders
  *   DELETE /api/v1/notebooks/folders/:id
  *   POST   /api/v1/notebooks/folders/:id/sources
@@ -18,9 +19,9 @@
  *
  * Para cada rota: sucesso autenticado, 401 sem credencial e 403 quando
  * aplicável. Nas migradas compara Express sem proxy × Express com proxy × Axum
- * direto (o Axum lê o SQLite do proxy); nas adiadas prova que o proxy não as
- * intercepta (Express on/off idênticos) e que o Axum não as expõe (404/405).
- * Só campos voláteis são normalizados: ids aleatórios e timestamps.
+ * direto (o Axum lê o SQLite do proxy); nas sob flag o Axum roda com a flag e o
+ * 401 é comparado (o fluxo autenticado continua provado no Express). Só campos
+ * voláteis são normalizados: ids aleatórios e timestamps.
  *
  * Sobe 2 Express (diretórios SQLite separados, o Axum lê o do proxy) + 1 Axum
  * em portas livres e encerra todos os processos no finally.
@@ -313,6 +314,9 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag e a semeadura
+        // continua no Express).
+        CALMON_RUST_WRITES: 'notebooks',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -565,40 +569,34 @@ async function main() {
     }
     log('PASS pastas inexistentes → 200 com lista vazia (Axum × Express idênticos)');
 
-    // --- Adiadas: fronteira Axum 404/405 + 401 Express proxy on/off ---
-    const deferred = [
-      { label: 'POST folders', method: 'POST', route: FOLDERS, body: { name: 'X' }, axumStatus: 405 },
-      { label: 'DELETE folder', method: 'DELETE', route: folderPath(seededOn.folderId), axumStatus: 404 },
-      { label: 'POST sources', method: 'POST', route: sourcesPath(seededOn.folderId), body: { title: 'X', content: 'Y' }, axumStatus: 405 },
-      { label: 'POST upload', method: 'POST', route: uploadPath(seededOn.folderId), body: { filename: 'a.txt', base64: 'aGVsbG8=' }, axumStatus: 404 },
-      { label: 'PATCH source', method: 'PATCH', route: sourcePath(seededOn.folderId, seededOn.sourceId), body: { selected: false }, axumStatus: 404 },
-      { label: 'DELETE source', method: 'DELETE', route: sourcePath(seededOn.folderId, seededOn.draftSourceId), axumStatus: 404 },
-      { label: 'POST deliverables', method: 'POST', route: deliverablesPath(seededOn.folderId), body: { kind: 'quiz' }, axumStatus: 405 },
+    // --- Migradas sob flag: fronteira Axum 401 + 401 Express proxy on/off ---
+    const flagWrites = [
+      { label: 'POST folders', method: 'POST', route: FOLDERS, body: { name: 'X' } },
+      { label: 'DELETE folder', method: 'DELETE', route: folderPath(seededOn.folderId) },
+      { label: 'POST sources', method: 'POST', route: sourcesPath(seededOn.folderId), body: { title: 'X', content: 'Y' } },
+      { label: 'POST upload', method: 'POST', route: uploadPath(seededOn.folderId), body: { filename: 'a.txt', base64: 'aGVsbG8=' } },
+      { label: 'PATCH source', method: 'PATCH', route: sourcePath(seededOn.folderId, seededOn.sourceId), body: { selected: false } },
+      { label: 'DELETE source', method: 'DELETE', route: sourcePath(seededOn.folderId, seededOn.draftSourceId) },
+      { label: 'POST deliverables', method: 'POST', route: deliverablesPath(seededOn.folderId), body: { kind: 'quiz' } },
     ];
-    for (const entry of deferred) {
+    for (const entry of flagWrites) {
       const off401 = await fetchJson(expressOffBase, entry.route, { method: entry.method, body: entry.body });
       const on401 = await fetchJson(expressOnBase, entry.route, { method: entry.method, body: entry.body });
       expectStatus(off401, 401, `${entry.label} sem credencial (Express)`);
       assert.deepEqual(on401.json, off401.json, `${entry.label}: 401 divergente (proxy × Express)`);
 
+      // Sem credencial o Axum autentica antes do handler: prova que a rota
+      // existe sob a flag sem disparar a escrita.
       const axum = await fetchJson(axumBase, entry.route, {
         method: entry.method,
-        headers: hOn,
         body: entry.body,
       });
-      assert.equal(
-        axum.status,
-        entry.axumStatus,
-        `${entry.label}: Axum deveria responder ${entry.axumStatus}, veio ${axum.status}: ${axum.text}`
-      );
-      if (entry.axumStatus === 404) {
-        assert.equal(axum.json.code, 'not_found', entry.label);
-        assert.equal(axum.json.detail, axum.json.error, entry.label);
-      }
-      log(`PASS ${entry.label} → 401 Express (on/off) · Axum ${axum.status} (adiada)`);
+      expectStatus(axum, 401, `${entry.label} sem credencial (Axum)`);
+      assert.deepEqual(axum.json, off401.json, `${entry.label}: 401 divergente (Axum × Express)`);
+      log(`PASS ${entry.label} → 401 Express (on/off) · Axum 401 (migrada sob flag)`);
     }
 
-    // --- Adiadas: sucesso autenticado continua no Express (on/off idênticos) ---
+    // --- Sob flag: sucesso autenticado continua no Express (on/off idênticos) ---
     // Os dois Express têm bancos separados, logo ids próprios: a rota pode
     // variar por instância (routeOff/routeOn).
     async function runBoth(entry) {
@@ -715,7 +713,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio notebooks completo (11 rotas: 4 migradas, 7 adiadas documentadas)');
+    log('PASS domínio notebooks completo (11 rotas: 4 leituras + 7 sob flag migradas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

@@ -2,7 +2,7 @@
 /**
  * Contrato único do domínio `assistant` (46 rotas, Lote S da Fase 4).
  *
- * Migradas (17 leituras + 10 escritas sob flag):
+ * Migradas (18 leituras + 11 escritas sob flag):
  *   GET  /api/v1/assistant/playbooks
  *   GET  /api/v1/assistant/sessions
  *   GET  /api/v1/assistant/sessions/:sessionId
@@ -20,14 +20,19 @@
  *   GET  /api/v1/assistant/automations
  *   GET  /api/v1/assistant/automations/runs
  *   GET  /api/v1/assistant/automations/outbox
- *   (+ as 10 escritas sob flag, provadas em rust-writes-assistant)
- * Adiadas (19): IA/SSE, xlsx, rede externa, SO, cofre/PIN, estado do Node,
- * companion e executor de automações (listadas em DEFERRED).
+ *   POST /api/v1/assistant/automations/webhook/:id (público, HMAC opcional)
+ *   (+ as 11 escritas sob flag, provadas em rust-writes-assistant)
+ * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor; neste contrato
+ * o runtime não é configurado, então o Axum responde 404):
+ *   POST /api/v1/assistant/command · POST /api/v1/assistant/command/stream
+ * Adiadas (15): xlsx, rede externa, SO, cofre/PIN, estado do Node e companion
+ * (listadas em DEFERRED).
  *
  * Semeia o MESMO banco (SQLite direto, após o boot) nos dois Express e compara
- * Express sem proxy × Express com proxy × Axum direto. As 19 adiadas e as 10
- * escritas sem flag comparam off/on e exigem Axum 404/405. Nenhum aviso
- * [axum-proxy] é aceito. Encerra tudo no finally.
+ * Express sem proxy × Express com proxy × Axum direto. As 15 adiadas comparam
+ * off/on e exigem Axum 404; as 11 escritas sob flag comparam off/on e exigem
+ * Axum 401 sem credencial. Nenhum aviso [axum-proxy] é aceito. Encerra tudo no
+ * finally.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -61,11 +66,9 @@ const AUTOMATIONS = '/api/v1/assistant/automations';
 const AUTOMATION_RUNS = '/api/v1/assistant/automations/runs';
 const OUTBOX = '/api/v1/assistant/automations/outbox';
 
-/** As 19 rotas adiadas (método, caminho, status esperado no Axum). */
+/** As 15 rotas adiadas (método, caminho, status esperado no Axum). */
 const DEFERRED = [
   ['GET', '/api/v1/assistant/metrics', 404],
-  ['POST', '/api/v1/assistant/command', 404],
-  ['POST', '/api/v1/assistant/command/stream', 404],
   ['POST', '/api/v1/assistant/excel-dashboard', 404],
   ['POST', '/api/v1/assistant/connectors/home-assistant', 404],
   ['POST', '/api/v1/assistant/connectors/youtube-search', 404],
@@ -80,22 +83,27 @@ const DEFERRED = [
   ['GET', '/api/v1/assistant/mobile/devices', 404],
   ['POST', '/api/v1/assistant/mobile/devices/revoke', 404],
   ['POST', '/api/v1/assistant/mobile/upload-to-folder', 404],
-  ['POST', '/api/v1/assistant/automations/webhook/auto_x', 404],
-  ['POST', '/api/v1/assistant/automations/auto_x/run', 404],
 ];
 
-/** As 10 escritas sob flag: sem flag o Axum responde 405/404. */
-const WRITES_WITHOUT_FLAG = [
-  ['DELETE', '/api/v1/assistant/sessions/sess_hud_1', 405],
-  ['PUT', GOVERNANCE, 405],
-  ['DELETE', MEMORIES, 405],
-  ['POST', '/api/v1/assistant/brain/restore', 404],
-  ['POST', OFFLINE_QUEUE, 405],
-  ['POST', '/api/v1/assistant/offline/sync', 404],
-  ['POST', '/api/v1/assistant/notifications/ack', 404],
-  ['POST', '/api/v1/assistant/notifications/ack-all', 404],
-  ['POST', '/api/v1/assistant/automations/outbox/aout_x/ack', 404],
-  ['POST', '/api/v1/assistant/automations/decide', 404],
+/** As 11 escritas sob flag: sem credencial o Axum responde 401. */
+const FLAG_WRITES = [
+  ['DELETE', '/api/v1/assistant/sessions/sess_hud_1'],
+  ['PUT', GOVERNANCE],
+  ['DELETE', MEMORIES],
+  ['POST', '/api/v1/assistant/brain/restore'],
+  ['POST', OFFLINE_QUEUE],
+  ['POST', '/api/v1/assistant/offline/sync'],
+  ['POST', '/api/v1/assistant/notifications/ack'],
+  ['POST', '/api/v1/assistant/notifications/ack-all'],
+  ['POST', '/api/v1/assistant/automations/outbox/aout_x/ack'],
+  ['POST', '/api/v1/assistant/automations/decide'],
+  ['POST', '/api/v1/assistant/automations/auto_x/run'],
+];
+
+/** Sob runtime de IA: sem provedor o Axum não registra as rotas. */
+const RUNTIME_ROUTES = [
+  ['POST', '/api/v1/assistant/command'],
+  ['POST', '/api/v1/assistant/command/stream'],
 ];
 
 const children = [];
@@ -416,6 +424,8 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag).
+        CALMON_RUST_WRITES: 'assistant',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -569,8 +579,20 @@ async function main() {
     assert.deepEqual(csrf[2].json, csrf[0].json, '403 CSRF divergente (Axum × Express)');
     log(`PASS POST ${VOLUME} → 403 CSRF × 3 backends`);
 
-    // ===================== escritas sem flag + adiadas =====================
-    for (const [method, route, axumStatus] of [...WRITES_WITHOUT_FLAG, ...DEFERRED]) {
+    // ===================== escritas sob flag + adiadas + runtime =====================
+    // Sem credencial o Axum autentica antes do handler: prova que as rotas
+    // existem sob a flag sem disparar a escrita.
+    for (const [method, route] of FLAG_WRITES) {
+      const hasBody = method !== 'GET' && method !== 'DELETE';
+      const off = await fetchJson(expressOffBase, route, { method, ...(hasBody ? { body: {} } : {}) });
+      const on = await fetchJson(expressOnBase, route, { method, ...(hasBody ? { body: {} } : {}) });
+      assert.equal(off.status, on.status, `${method} ${route}: status divergente (proxy × Express)`);
+      assert.deepEqual(on.json, off.json, `${method} ${route}: corpo divergente (proxy × Express)`);
+
+      const axum = await fetchJson(axumBase, route, { method, ...(hasBody ? { body: {} } : {}) });
+      expectStatus(axum, 401, `Axum ${method} ${route} sem credencial`);
+    }
+    for (const [method, route, axumStatus] of [...DEFERRED, ...RUNTIME_ROUTES.map(([m, r]) => [m, r, 404])]) {
       const hasBody = method !== 'GET' && method !== 'DELETE';
       const off = await fetchJson(expressOffBase, route, { method, ...(hasBody ? { body: {} } : {}) });
       const on = await fetchJson(expressOnBase, route, { method, ...(hasBody ? { body: {} } : {}) });
@@ -588,8 +610,19 @@ async function main() {
         `Axum ${method} ${route}: esperado ${axumStatus}, veio ${axum.status}: ${axum.text}`
       );
     }
+    // Webhook público migrado: o Express mantém o contrato e o Axum registra a
+    // rota (o status autenticado do Axum depende do executor e não é comparado).
+    {
+      const route = '/api/v1/assistant/automations/webhook/auto_x';
+      const off = await fetchJson(expressOffBase, route, { method: 'POST', body: {} });
+      const on = await fetchJson(expressOnBase, route, { method: 'POST', body: {} });
+      const axum = await fetchJson(axumBase, route, { method: 'POST', body: {} });
+      assert.equal(on.status, off.status, `webhook status divergente (proxy × Express)`);
+      assert.deepEqual(on.json, off.json, 'webhook corpo divergente (proxy × Express)');
+      assert.notEqual(axum.status, 404, 'webhook deveria estar registrado no Axum');
+    }
     log(
-      `PASS ${WRITES_WITHOUT_FLAG.length} escritas sem flag + ${DEFERRED.length} adiadas → Express off/on idênticos · Axum 404/405`
+      `PASS ${FLAG_WRITES.length} escritas sob flag (Axum 401) + ${DEFERRED.length} adiadas e ${RUNTIME_ROUTES.length} de IA (Axum 404) + webhook`
     );
 
     // Nenhum fallback silencioso durante o contrato inteiro.
@@ -597,7 +630,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio assistant completo (46 rotas: 17 leituras + 10 escritas sob flag, 19 adiadas documentadas)');
+    log('PASS domínio assistant completo (46 rotas: 18 leituras + 11 sob flag + 2 de IA; 15 adiadas documentadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

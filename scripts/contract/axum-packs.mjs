@@ -3,11 +3,11 @@
  * Contrato do domínio `packs` (Lote H): Express (proxy off/on) × Axum.
  *
  * Cobre as 10 rotas de `server/routes/packsRouter.ts`:
- *  - 4 migradas nesta fase: `GET /admin/packs` (leitura, default) e
- *    `POST/PUT/DELETE /admin/packs[...]` (escrita sob CALMON_RUST_WRITES=packs);
- *  - 6 adiadas: `GET /packs`, `GET /packs/updates`, `GET /packs/registry`,
- *    `POST /packs/:packId/install`, `DELETE /packs/:packId` e
- *    `POST /admin/packs/updates/apply`.
+ *  - 7 migradas nesta fase: `GET /packs`, `GET /admin/packs` (leituras, default)
+ *    e `POST/PUT/DELETE /admin/packs[...]`, `POST /packs/:packId/install` e
+ *    `DELETE /packs/:packId` (escritas sob CALMON_RUST_WRITES=packs);
+ *  - 3 adiadas: `GET /packs/updates`, `GET /packs/registry` e
+ *    `POST /admin/packs/updates/apply` (version engine/rede externa).
  *
  * Para cada rota:
  *  - migrada: 401 sem credencial nos 3 backends; 403 cookie-only sem CSRF;
@@ -253,16 +253,15 @@ function assertCatalogInSync() {
 
 /** Rotas adiadas: método, caminho e status esperado no Express autenticado. */
 const DEFERRED_ROUTES = [
-  { method: 'GET', route: '/api/v1/packs', expected: 200 },
-  { method: 'GET', route: '/api/v1/packs/updates', expected: 200 },
-  { method: 'GET', route: '/api/v1/packs/registry', expected: 200 },
-  { method: 'POST', route: '/api/v1/packs/engineering_architecture/install', expected: 200 },
-  { method: 'DELETE', route: '/api/v1/packs/engineering_architecture', expected: 200 },
+  // `/packs/{pack_id}` existe para DELETE sob a flag: GET colide e responde 405.
+  { method: 'GET', route: '/api/v1/packs/updates', expected: 200, axum: 405 },
+  { method: 'GET', route: '/api/v1/packs/registry', expected: 200, axum: 405 },
   {
     method: 'POST',
     route: '/api/v1/admin/packs/updates/apply',
     body: { target_type: 'invalido' },
     expected: 400,
+    axum: 404,
   },
 ];
 
@@ -324,25 +323,27 @@ async function main() {
 
     // ---------------- 401 das 10 rotas nos 3 backends ----------------
     const ALL_ROUTES = [
-      { method: 'GET', route: '/api/v1/packs', migrated: false },
-      { method: 'GET', route: '/api/v1/packs/updates', migrated: false },
-      { method: 'GET', route: '/api/v1/packs/registry', migrated: false },
-      { method: 'POST', route: '/api/v1/packs/engineering_architecture/install', migrated: false },
-      { method: 'DELETE', route: '/api/v1/packs/engineering_architecture', migrated: false },
+      { method: 'GET', route: '/api/v1/packs', migrated: true },
+      // Colidem com DELETE /packs/{pack_id} (sob flag): sem credencial o Axum
+      // responde 401; com sessão, 405.
+      { method: 'GET', route: '/api/v1/packs/updates', migrated: false, axum: 401 },
+      { method: 'GET', route: '/api/v1/packs/registry', migrated: false, axum: 401 },
+      { method: 'POST', route: '/api/v1/packs/engineering_architecture/install', migrated: true },
+      { method: 'DELETE', route: '/api/v1/packs/engineering_architecture', migrated: true },
       { method: 'POST', route: '/api/v1/admin/packs/updates/apply', migrated: false },
       { method: 'GET', route: '/api/v1/admin/packs', migrated: true },
       { method: 'POST', route: '/api/v1/admin/packs', migrated: true },
       { method: 'PUT', route: '/api/v1/admin/packs/pacote_x', migrated: true },
       { method: 'DELETE', route: '/api/v1/admin/packs/pacote_x', migrated: true },
     ];
-    for (const { method, route, migrated } of ALL_ROUTES) {
+    for (const { method, route, migrated, axum: axumExpected } of ALL_ROUTES) {
       const off = await fetchJson(expressOffBase, route, { method });
       const on = await fetchJson(expressOnBase, route, { method });
       expectStatus(off, 401, `401 sem proxy ${method} ${route}`);
       expectStatus(on, 401, `401 com proxy ${method} ${route}`);
       same(on.json, off.json, `401 ${method} ${route}`);
       const axum = await fetchJson(axumBase, route, { method });
-      if (migrated) {
+      if (migrated || axumExpected === 401) {
         expectStatus(axum, 401, `401 Axum ${method} ${route}`);
         same(axum.json, off.json, `401 Axum ${method} ${route}`);
       } else {
@@ -350,7 +351,24 @@ async function main() {
         assert.equal(axum.json.code, 'not_found', `envelope inesperado do Axum em ${method} ${route}`);
       }
     }
-    log('PASS 401/404 das 10 rotas (Express off/on idênticos; Axum só expõe as 4 migradas)');
+    log('PASS 401/404 das 10 rotas (Express off/on idênticos; Axum só expõe as 7 migradas)');
+
+    // ---------------- GET /packs migrada: 200 × 3 backends ----------------
+    {
+      const off = await fetchJson(expressOffBase, '/api/v1/packs', { headers: hOff });
+      const on = await fetchJson(expressOnBase, '/api/v1/packs', { headers: hOn });
+      const axum = await fetchJson(axumBase, '/api/v1/packs', { headers: hOn });
+      for (const [label, response] of [
+        ['Express sem proxy', off],
+        ['Express com proxy', on],
+        ['Axum', axum],
+      ]) {
+        expectStatus(response, 200, `${label} GET /packs`);
+      }
+      same(on.json, off.json, 'GET /packs (proxy × Express)');
+      same(axum.json, off.json, 'GET /packs (Axum × Express)');
+      log('PASS GET /packs 200 (Express off/on e Axum idênticos)');
+    }
 
     // ---------------- 403 cookie-only sem CSRF nas escritas migradas ----------------
     const cookieOnly = (cookie) => ({ cookie });
@@ -472,18 +490,20 @@ async function main() {
     }
     log('PASS sequência admin idêntica no Axum direto');
 
-    // ---------------- 6 rotas adiadas: Express funciona, Axum 404 ----------------
-    for (const { method, route, body, expected } of DEFERRED_ROUTES) {
+    // ---------------- 3 rotas adiadas: Express funciona, Axum 404 ----------------
+    for (const { method, route, body, expected, axum: axumExpected } of DEFERRED_ROUTES) {
       const off = await fetchJson(expressOffBase, route, { method, headers: hOff, body });
       const on = await fetchJson(expressOnBase, route, { method, headers: hOn, body });
       expectStatus(off, expected, `Express sem proxy ${method} ${route}`);
       expectStatus(on, expected, `Express com proxy ${method} ${route}`);
       same(on.json, off.json, `adiada ${method} ${route} (off × on)`);
       const axum = await fetchJson(axumBase, route, { method, headers: hOn, body });
-      expectStatus(axum, 404, `Axum não deveria expor ${method} ${route}`);
-      assert.equal(axum.json.code, 'not_found', `envelope do Axum em ${method} ${route}`);
+      expectStatus(axum, axumExpected, `Axum não deveria expor ${method} ${route}`);
+      if (axumExpected === 404) {
+        assert.equal(axum.json.code, 'not_found', `envelope do Axum em ${method} ${route}`);
+      }
     }
-    log('PASS 6 rotas adiadas (Express autenticado mantém o contrato; Axum 404)');
+    log('PASS 3 rotas adiadas (Express autenticado mantém o contrato; Axum 404/405)');
 
     // Nenhum fallback silencioso: o Axum esteve de pé durante todo o contrato.
     await delay(250);

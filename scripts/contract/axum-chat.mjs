@@ -2,16 +2,19 @@
 /**
  * Contrato único do domínio `chat` (21 rotas, Lote O da Fase 4).
  *
- * Migradas (leitura):
+ * Migradas (leitura/execução):
  *   GET /chat/sessions · GET /chat/sessions/:id · GET /chat/search
- *   GET /chat/sessions/:id/export · GET /tasks
- * Migradas sob flag (fronteira neste contrato; escritas no rust-writes):
- *   PATCH/DELETE /chat/sessions/:id · POST /chat/sessions/:id/fork|branch
- * Adiadas (IA/SSE, sandbox, binário, motor de runs, cofre, tasks):
- *   POST /chat · POST /chat/stream · POST /chat/compare · GET /chat/preflight
- *   GET /chat/runs · GET /chat/runs/stats · GET /chat/runs/:runId
- *   POST /chat/runs/:runId/sandbox · POST /chat/runs/:runId/resume
+ *   GET /chat/sessions/:id/export · GET /tasks · GET /chat/preflight
+ *   POST /chat/compare · GET /chat/runs · GET /chat/runs/stats
+ *   GET /chat/runs/:runId · POST /chat/runs/:runId/sandbox
+ *   POST /chat/runs/:runId/resume
  *   GET /chat/runs/:runId/artifacts/:artifactId/download
+ * Migradas sob `CALMON_RUST_WRITES=chat`:
+ *   PATCH/DELETE /chat/sessions/:id · POST /chat/sessions/:id/fork|branch
+ * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor injetado; neste
+ * contrato o runtime não é configurado, então o Axum responde 404):
+ *   POST /chat · POST /chat/stream
+ * Adiadas (memória do Node é a fonte de `deleted`/`purged_count`):
  *   DELETE /tasks/:id · POST /tasks/purge
  *
  * Para cada rota migrada compara Express sem proxy × Express com proxy × Axum
@@ -335,6 +338,8 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas de sessão (o proxy segue sem a flag neste contrato).
+        CALMON_RUST_WRITES: 'chat',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -475,7 +480,7 @@ async function main() {
     assert.deepEqual(tasksAxum.json, tasksOff.json);
     log('PASS GET /tasks (tasksList da memória via header)');
 
-    // --- 401 em todas as 21 rotas (Express off/on; Axum só nas registradas) ---
+    // --- 401 nas 21 rotas (Express off/on; Axum nas registradas) ---
     const readRoutes = [
       '/api/v1/chat/sessions',
       '/api/v1/chat/sessions/sess_contract_1',
@@ -494,32 +499,16 @@ async function main() {
       expectStatus(off, 401, `Express sem proxy ${route}`);
       assert.deepEqual(on.json, off.json, `401 divergente (proxy × Express) em ${route}`);
       const axum = await fetchJson(axumBase, route);
-      if (
-        [
-          '/api/v1/chat/sessions',
-          '/api/v1/chat/sessions/sess_contract_1',
-          '/api/v1/chat/search?query=x',
-          '/api/v1/chat/sessions/sess_contract_1/export',
-          '/api/v1/tasks',
-        ].includes(route)
-      ) {
-        assert.deepEqual(axum.json, off.json, `401 divergente (Axum × Express) em ${route}`);
-      } else {
-        expectStatus(axum, 404, `Axum rota adiada ${route}`);
-      }
+      assert.deepEqual(axum.json, off.json, `401 divergente (Axum × Express) em ${route}`);
     }
     const writeRoutes = [
       ['POST', '/api/v1/chat/compare'],
-      ['POST', '/api/v1/chat'],
-      ['POST', '/api/v1/chat/stream'],
       ['POST', '/api/v1/chat/runs/run_x/sandbox'],
       ['POST', '/api/v1/chat/runs/run_x/resume'],
       ['PATCH', '/api/v1/chat/sessions/sess_contract_1'],
       ['DELETE', '/api/v1/chat/sessions/sess_contract_1'],
       ['POST', '/api/v1/chat/sessions/sess_contract_1/fork'],
       ['POST', '/api/v1/chat/sessions/sess_contract_1/branch'],
-      ['DELETE', '/api/v1/tasks/task_contract_1'],
-      ['POST', '/api/v1/tasks/purge'],
     ];
     for (const [method, route] of writeRoutes) {
       const off = await fetchJson(expressOffBase, route, { method, body: {} });
@@ -527,16 +516,35 @@ async function main() {
       expectStatus(off, 401, `Express sem proxy ${method} ${route}`);
       assert.deepEqual(on.json, off.json, `401 divergente (proxy × Express) em ${method} ${route}`);
       const axum = await fetchJson(axumBase, route, { method, body: {} });
-      if (['PATCH', 'DELETE'].includes(method) && route.startsWith('/api/v1/chat/sessions/')) {
-        // Sem a flag o método não existe, mas o middleware de sessão roda
-        // antes do 405: com credencial válida o Axum responde 405.
-        const axumAuth = await fetchJson(axumBase, route, { method, headers: hOn, body: {} });
-        expectStatus(axumAuth, 405, `Axum ${method} ${route} sem flag`);
-      } else {
-        expectStatus(axum, 404, `Axum ${method} ${route} adiada`);
-      }
+      assert.deepEqual(
+        axum.json,
+        off.json,
+        `401 divergente (Axum × Express) em ${method} ${route}`
+      );
     }
-    log('PASS 401 em 21 rotas (Express off/on) · Axum 404/405 nas adiadas');
+    // POST /chat e /chat/stream só existem com runtime de IA injetado; neste
+    // contrato não há provedor, então o Axum não registra as rotas.
+    for (const route of ['/api/v1/chat', '/api/v1/chat/stream']) {
+      const off = await fetchJson(expressOffBase, route, { method: 'POST', body: {} });
+      const on = await fetchJson(expressOnBase, route, { method: 'POST', body: {} });
+      expectStatus(off, 401, `Express sem proxy POST ${route}`);
+      assert.deepEqual(on.json, off.json, `401 divergente (proxy × Express) em POST ${route}`);
+      const axum = await fetchJson(axumBase, route, { method: 'POST', body: {} });
+      expectStatus(axum, 404, `Axum POST ${route} sem runtime`);
+    }
+    // Tasks: as mutações dependem da memória do Node e continuam no Express.
+    for (const [method, route] of [
+      ['DELETE', '/api/v1/tasks/task_contract_1'],
+      ['POST', '/api/v1/tasks/purge'],
+    ]) {
+      const off = await fetchJson(expressOffBase, route, { method, body: {} });
+      const on = await fetchJson(expressOnBase, route, { method, body: {} });
+      expectStatus(off, 401, `Express sem proxy ${method} ${route}`);
+      assert.deepEqual(on.json, off.json, `401 divergente (proxy × Express) em ${method} ${route}`);
+      const axum = await fetchJson(axumBase, route, { method, body: {} });
+      expectStatus(axum, 404, `Axum ${method} ${route} (adiada)`);
+    }
+    log('PASS 401 em 21 rotas (Express off/on) · Axum 404 só em POST /chat(/stream) sem runtime e tasks');
 
     // --- 403 do CSRF em escrita cookie-only (Express off/on) ---
     const csrfOff = await fetchJson(expressOffBase, '/api/v1/chat/sessions/sess_contract_1', {
@@ -553,7 +561,7 @@ async function main() {
     assert.deepEqual(csrfOn.json, csrfOff.json, '403 CSRF divergente (proxy × Express)');
     log('PASS 403 do guard CSRF (cookie sem X-CSRF-Token)');
 
-    // --- fronteira das rotas adiadas que respondem antes de IA/sandbox ---
+    // --- fronteira do sandbox de run inexistente (Express × Axum) ---
     const sandboxOff = await fetchJson(expressOffBase, '/api/v1/chat/runs/run_x/sandbox', {
       method: 'POST',
       headers: hOff,
@@ -564,16 +572,23 @@ async function main() {
       headers: hOn,
       body: { command: 'git' },
     });
+    const sandboxAxum = await fetchJson(axumBase, '/api/v1/chat/runs/run_x/sandbox', {
+      method: 'POST',
+      headers: hOn,
+      body: { command: 'git' },
+    });
     expectStatus(sandboxOff, 404, 'Express sandbox de run inexistente');
     assert.deepEqual(sandboxOn.json, sandboxOff.json);
-    log('PASS fronteira POST /chat/runs/:runId/sandbox (404 do Express, adiada)');
+    expectStatus(sandboxAxum, 404, 'Axum sandbox de run inexistente');
+    assert.deepEqual(sandboxAxum.json, sandboxOff.json);
+    log('PASS fronteira POST /chat/runs/:runId/sandbox (404 idêntico Express × Axum)');
 
     // Prova de que as chamadas proxied foram atendidas pelo Axum.
     await delay(250);
     const proxyWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(proxyWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio chat: 21 rotas (5 migradas + 4 sob flag + 12 adiadas documentadas)');
+    log('PASS domínio chat: 21 rotas (13 migradas + 4 sob flag + 2 sob runtime + 2 adiadas documentadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

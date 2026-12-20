@@ -2,14 +2,15 @@
 /**
  * Contrato do domínio `integrations` (Lote U): Express (proxy off/on) × Axum.
  *
- * Cobre as 15 rotas de `server/routes/integrationsRouter.ts`:
+ * Cobre as 18 rotas de `server/routes/integrationsRouter.ts`:
  *  - 2 migradas de leitura (default): `GET /integrations`, `GET /github/history`;
  *  - 4 migradas de escrita sob CALMON_RUST_WRITES=integrations:
  *    `PUT /integrations/:id`, `POST /integrations/context-sets`,
  *    `PUT /integrations/context-sets/:id/agents`,
  *    `DELETE /integrations/context-sets/:id`;
- *  - 9 adiadas: GitHub inspect/import-skill, Figma sync, GitHub inspect,
- *    GitHub incorporate e os 4 endpoints de OAuth.
+ *  - 12 adiadas: GitHub inspect/import-skill, Figma sync, GitHub inspect,
+ *    GitHub incorporate e os endpoints de OAuth (status/credentials/start e
+ *    callbacks).
  *
  * Para cada rota:
  *  - migrada: 401 sem credencial nos 3 backends; 403 cookie-only sem CSRF;
@@ -251,6 +252,9 @@ const ALL_ROUTES = [
   { method: 'GET', route: '/api/v1/github/history', migrated: true },
   { method: 'POST', route: '/api/v1/github/inspect', migrated: false },
   { method: 'POST', route: '/api/v1/github/incorporate', migrated: false },
+  { method: 'GET', route: '/api/v1/integrations/oauth/github/status', migrated: false },
+  { method: 'POST', route: '/api/v1/integrations/oauth/github/credentials', migrated: false },
+  { method: 'DELETE', route: '/api/v1/integrations/oauth/github/credentials', migrated: false },
   { method: 'GET', route: '/api/v1/integrations/oauth/github/start', migrated: false },
   { method: 'GET', route: '/api/v1/integrations/oauth/google/start', migrated: false },
 ];
@@ -310,7 +314,7 @@ async function main() {
     const hOff = { 'X-calmon-Session': sessionOff.token };
     const hOn = { 'X-calmon-Session': sessionOn.token };
 
-    // ---------------- 401 das 13 rotas com requireAuth ----------------
+    // ---------------- 401 das 16 rotas com requireAuth ----------------
     for (const { method, route, migrated } of ALL_ROUTES) {
       const off = await fetchJson(expressOffBase, route, { method });
       const on = await fetchJson(expressOnBase, route, { method });
@@ -326,7 +330,7 @@ async function main() {
         assert.equal(axum.json.code, 'not_found', `envelope inesperado do Axum em ${method} ${route}`);
       }
     }
-    log('PASS 401/404 das 13 rotas com auth (Express off/on idênticos; Axum só expõe as 6 migradas)');
+    log('PASS 401/404 das 16 rotas com auth (Express off/on idênticos; Axum só expõe as 6 migradas)');
 
     // ---------------- callbacks OAuth (públicos) ----------------
     for (const provider of ['github', 'google']) {

@@ -6,11 +6,11 @@
  *  - 5 leituras migradas: `GET /security/cyber-shield-status`,
  *    `GET /security/policy-templates`, `POST /security/red-team/:projectId`,
  *    `GET /security/permissions-matrix` e `GET /security/sentinel`;
- *  - 3 escritas sob `CALMON_RUST_WRITES=security`: `POST /security/network-isolation`,
- *    `POST /security/apply-policy` e `PUT /security/permissions-matrix/:agentRole`;
- *  - 4 adiadas: `POST /security/scan-cves/:projectId`,
- *    `POST /security/sentinel/scan`, `POST /security/sentinel/incidents/:id/playbook`
- *    e `POST /security/sentinel/vault`.
+ *  - 4 escritas sob `CALMON_RUST_WRITES=security`: `POST /security/network-isolation`,
+ *    `POST /security/apply-policy`, `PUT /security/permissions-matrix/:agentRole`
+ *    e `POST /security/sentinel/vault`;
+ *  - 3 adiadas: `POST /security/scan-cves/:projectId`,
+ *    `POST /security/sentinel/scan` e `POST /security/sentinel/incidents/:id/playbook`.
  *
  * Para cada rota:
  *  - migrada: 401 sem credencial nos 3 backends; 403 de papel e 403 de CSRF
@@ -285,7 +285,7 @@ const ALL_ROUTES = [
     route: '/api/v1/security/sentinel/incidents/inc_inexistente/playbook',
     migrated: false,
   },
-  { method: 'POST', route: '/api/v1/security/sentinel/vault', migrated: false },
+  { method: 'POST', route: '/api/v1/security/sentinel/vault', migrated: true },
 ];
 
 async function main() {
@@ -698,7 +698,7 @@ async function main() {
     }
     log('PASS sequência de escritas idêntica no Axum direto (headers do snapshot)');
 
-    // ---------------- 4 rotas adiadas: Express mantém o contrato; Axum 404 ----------------
+    // ---------------- 3 rotas adiadas: Express mantém o contrato; Axum 404 ----------------
     const DEFERRED_CASES = [
       { method: 'POST', route: '/api/v1/security/scan-cves/contrato', expected: 200 },
       { method: 'POST', route: '/api/v1/security/sentinel/scan', body: {}, expected: 400 },
@@ -707,12 +707,6 @@ async function main() {
         route: '/api/v1/security/sentinel/incidents/inc_inexistente/playbook',
         body: {},
         expected: 404,
-      },
-      {
-        method: 'POST',
-        route: '/api/v1/security/sentinel/vault',
-        body: { action: 'acao_inexistente' },
-        expected: 400,
       },
     ];
     for (const { method, route, body, expected } of DEFERRED_CASES) {
@@ -725,7 +719,33 @@ async function main() {
       expectStatus(axum, 404, `Axum não deveria expor ${method} ${route}`);
       assert.equal(axum.json.code, 'not_found', `envelope do Axum em ${method} ${route}`);
     }
-    log('PASS 4 rotas adiadas (Express autenticado mantém o contrato; Axum 404)');
+    log('PASS 3 rotas adiadas (Express autenticado mantém o contrato; Axum 404)');
+
+    // ---------------- sentinel/vault migrada sob flag: 400 determinístico ----------------
+    {
+      const body = { action: 'acao_inexistente' };
+      const off = await fetchJson(expressOffBase, '/api/v1/security/sentinel/vault', {
+        method: 'POST',
+        headers: hOff,
+        body,
+      });
+      const on = await fetchJson(expressOnBase, '/api/v1/security/sentinel/vault', {
+        method: 'POST',
+        headers: hOn,
+        body,
+      });
+      const axum = await fetchJson(axumBase, '/api/v1/security/sentinel/vault', {
+        method: 'POST',
+        headers: hOn,
+        body,
+      });
+      for (const [label, response] of [['off', off], ['on', on], ['axum', axum]]) {
+        expectStatus(response, 400, `400 ação inválida do vault (${label})`);
+      }
+      same(on.json, off.json, 'vault 400 on×off');
+      same(axum.json, off.json, 'vault 400 Axum×Express');
+      log('PASS POST /security/sentinel/vault → 400 idêntico nos 3 backends (migrada sob flag)');
+    }
 
     // Nenhum fallback silencioso: o Axum esteve de pé durante todo o contrato.
     await delay(250);

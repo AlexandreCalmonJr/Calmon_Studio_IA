@@ -5,22 +5,22 @@
  * Migradas (leitura, estado do Node via headers internos):
  *   GET /api/v1/workflows
  *   GET /api/v1/office/state
- * Adiadas (escrita no SQLite, IA, WS e/ou estado em memória do Node):
- *   POST   /api/v1/office/roundtable
+ *   POST /api/v1/office/roundtable
+ *   POST /api/v1/artifacts/generate
+ * Migradas sob `CALMON_RUST_WRITES=workflows` (o Axum as expõe no processo do
+ * contrato; o comportamento completo fica em rust-writes-workflows.mjs):
  *   POST   /api/v1/workflows/generate
  *   POST   /api/v1/workflows
  *   PUT    /api/v1/workflows/:id
  *   DELETE /api/v1/workflows/:id
  *   POST   /api/v1/workflows/:id/run
- *   POST   /api/v1/artifacts/generate
  *
  * Para cada rota: sucesso autenticado, 401 sem credencial e 403 quando
  * aplicável. Nas migradas compara Express sem proxy × Express com proxy × Axum
- * direto; nas adiadas prova que o proxy não as intercepta (Express on/off
- * idênticos), que o Axum não as expõe (404/405) e que o guard CSRF do Express
- * bloqueia cookie-only sem X-CSRF-Token (403). Só campos voláteis são
- * normalizados: timestamps gerados no boot de cada processo Express
- * (created_at/updated_at/last_run_at/started_at/finished_at).
+ * direto; nas sob flag o Axum roda com a flag e o 401 é comparado. O guard
+ * CSRF do Express continua coberto (cookie-only sem X-CSRF-Token → 403). Só
+ * campos voláteis são normalizados: timestamps gerados no boot de cada
+ * processo Express (created_at/updated_at/last_run_at/started_at/finished_at).
  *
  * Sobe 2 Express (diretórios SQLite separados, o Axum lê o do proxy) + 1 Axum
  * em portas livres e encerra todos os processos no finally.
@@ -302,6 +302,9 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag para o round
+        // trip continuar sendo servido pelo Express).
+        CALMON_RUST_WRITES: 'workflows',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -437,18 +440,18 @@ async function main() {
     expectStatus(axumOfficeInvalid, 400, 'Axum mesa ativa inválida');
     assert.equal(axumOfficeInvalid.json.code, 'invalid_active_roundtable_header');
 
-    // --- Rotas adiadas: fronteira 401/403/Axum ---
-    const deferred = [
-      { label: 'POST /office/roundtable', method: 'POST', route: '/api/v1/office/roundtable', body: { topic: 'Contrato' }, axum: 404 },
-      { label: 'POST /workflows/generate', method: 'POST', route: `${WORKFLOWS}/generate`, body: { prompt: 'Contrato' }, axum: 404 },
-      { label: 'POST /workflows', method: 'POST', route: WORKFLOWS, body: { title: 'Contrato' }, axum: 405 },
-      { label: 'PUT /workflows/:id', method: 'PUT', route: `${WORKFLOWS}/wf_inexistente`, body: { title: 'Contrato' }, axum: 404 },
-      { label: 'DELETE /workflows/:id', method: 'DELETE', route: `${WORKFLOWS}/wf_inexistente`, axum: 404 },
-      { label: 'POST /workflows/:id/run', method: 'POST', route: `${WORKFLOWS}/wf_inexistente/run`, axum: 404 },
-      { label: 'POST /artifacts/generate', method: 'POST', route: '/api/v1/artifacts/generate', body: { kind: 'pdf', topic: 'Contrato' }, axum: 404 },
+    // --- Rotas migradas sob flag/runtime: 401/403/Axum ---
+    const migratedWrites = [
+      { label: 'POST /office/roundtable', method: 'POST', route: '/api/v1/office/roundtable', body: { topic: 'Contrato' } },
+      { label: 'POST /workflows/generate', method: 'POST', route: `${WORKFLOWS}/generate`, body: { prompt: 'Contrato' } },
+      { label: 'POST /workflows', method: 'POST', route: WORKFLOWS, body: { title: 'Contrato' } },
+      { label: 'PUT /workflows/:id', method: 'PUT', route: `${WORKFLOWS}/wf_inexistente`, body: { title: 'Contrato' } },
+      { label: 'DELETE /workflows/:id', method: 'DELETE', route: `${WORKFLOWS}/wf_inexistente` },
+      { label: 'POST /workflows/:id/run', method: 'POST', route: `${WORKFLOWS}/wf_inexistente/run` },
+      { label: 'POST /artifacts/generate', method: 'POST', route: '/api/v1/artifacts/generate', body: { kind: 'pdf', topic: 'Contrato' } },
     ];
 
-    for (const entry of deferred) {
+    for (const entry of migratedWrites) {
       const off401 = await fetchJson(expressOffBase, entry.route, {
         method: entry.method,
         body: entry.body,
@@ -462,15 +465,10 @@ async function main() {
 
       const axum = await fetchJson(axumBase, entry.route, {
         method: entry.method,
-        headers: hOn,
         body: entry.body,
       });
-      assert.equal(
-        axum.status,
-        entry.axum,
-        `${entry.label}: Axum deveria responder ${entry.axum}, veio ${axum.status}: ${axum.text}`
-      );
-      if (entry.axum === 404) assert.equal(axum.json.code, 'not_found', entry.label);
+      expectStatus(axum, 401, `${entry.label} sem credencial (Axum)`);
+      assert.deepEqual(axum.json, off401.json, `${entry.label}: 401 divergente (Axum × Express)`);
 
       // Cookie-only sem X-CSRF-Token: o guard do Express bloqueia as escritas.
       const off403 = await fetchJson(expressOffBase, entry.route, {
@@ -486,9 +484,7 @@ async function main() {
       expectStatus(off403, 403, `${entry.label} cookie sem CSRF (Express)`);
       assert.deepEqual(on403.json, off403.json, `${entry.label}: 403 divergente (proxy × Express)`);
 
-      log(
-        `PASS ${entry.label} → 401 Express (proxy on/off idênticos) · Axum ${entry.axum} (adiada)`
-      );
+      log(`PASS ${entry.label} → 401/403 Express (proxy on/off idênticos) · Axum 401 (migrada)`);
     }
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
@@ -496,7 +492,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio workflows completo (9 rotas: 2 migradas, 7 adiadas documentadas)');
+    log('PASS domínio workflows completo (9 rotas migradas: 2 leituras + 4 sob flag + roundtable + artefatos + run)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

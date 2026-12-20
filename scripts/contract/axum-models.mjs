@@ -2,13 +2,17 @@
 /**
  * Contrato único do domínio `models` (26 rotas, Lote Q da Fase 4).
  *
- * Migradas (leitura pura, estado do Node via headers internos ou SELECT do cofre):
+ * Migradas (leitura pura, estado do Node via headers internos ou SELECT do
+ * cofre; várias parciais, com o probe/estado do Node declarado no header do
+ * `routes/models.rs`):
  *   POST /api/v1/models/detect-provider
  *   GET  /api/v1/models/huggingface/curated
  *   GET  /api/v1/models/agent-recommendations
  *   GET  /api/v1/models/vault
- * Adiadas (cofre/criptografia, rede, IA, SSE, worker Python ou estado do Node):
- *   as 22 restantes, listadas em DEFERRED.
+ *   as demais 16 rotas do router (ver MIGRATED_AUTH), incluindo as escritas do
+ *   cofre/hardware/hybrid-config sob CALMON_RUST_WRITES=models.
+ * Adiadas (rede externa, IA/download, estado do Node):
+ *   as 6 restantes, listadas em DEFERRED.
  *
  * Para cada rota migrada: sucesso autenticado em Express sem proxy × Express com
  * proxy × Axum direto, 401 sem credencial e os erros do domínio (403 CSRF
@@ -39,31 +43,39 @@ const RECOMMENDATIONS = '/api/v1/models/agent-recommendations';
 const VAULT = '/api/v1/models/vault';
 const HARDWARE = '/api/v1/models/hardware';
 
-/** As 22 rotas adiadas (método, caminho, status esperado no Axum). */
+/** As 6 rotas adiadas (método, caminho, status esperado no Axum). */
 const DEFERRED = [
   ['GET', '/api/v1/models', 404],
-  ['GET', HARDWARE, 404],
-  ['PUT', HARDWARE, 404],
   ['PUT', '/api/v1/models/providers', 404],
   ['POST', '/api/v1/models/recommendations/apply', 404],
-  ['POST', '/api/v1/models/arena', 404],
-  ['GET', '/api/v1/models/hybrid-config', 404],
-  ['POST', '/api/v1/models/hybrid-config', 404],
-  ['POST', '/api/v1/models/hybrid-config/test', 404],
   ['GET', '/api/v1/models/huggingface/search', 404],
   ['POST', '/api/v1/models/huggingface/install', 404],
-  ['GET', '/api/v1/settings/provider-keys', 404],
-  ['PUT', '/api/v1/settings/provider-keys/openai', 404],
-  ['POST', '/api/v1/settings/provider-keys/openai/test', 404],
-  ['POST', '/api/v1/settings/provider-keys/health', 404],
-  ['POST', '/api/v1/settings/provider-keys/openai/default', 404],
-  ['DELETE', '/api/v1/settings/provider-keys/openai', 404],
-  // O caminho existe para GET (migrado): POST responde 405.
-  ['POST', VAULT, 405],
-  ['DELETE', `${VAULT}/session_openai`, 404],
-  ['POST', `${VAULT}/session_openai/default`, 404],
-  ['POST', `${VAULT}/session_openai/test`, 404],
   ['POST', '/api/v1/models/calmon-ia/provision', 404],
+];
+
+/**
+ * As 20 rotas migradas restantes (método, caminho): o Axum roda com
+ * `CALMON_RUST_WRITES=models` e o 401 sem credencial prova a exposição sem
+ * disparar escrita. O comportamento autenticado fica em
+ * rust-writes-models-vault.mjs.
+ */
+const MIGRATED_AUTH = [
+  ['GET', HARDWARE],
+  ['PUT', HARDWARE],
+  ['POST', '/api/v1/models/arena'],
+  ['GET', '/api/v1/models/hybrid-config'],
+  ['POST', '/api/v1/models/hybrid-config'],
+  ['POST', '/api/v1/models/hybrid-config/test'],
+  ['GET', '/api/v1/settings/provider-keys'],
+  ['PUT', '/api/v1/settings/provider-keys/openai'],
+  ['POST', '/api/v1/settings/provider-keys/openai/test'],
+  ['POST', '/api/v1/settings/provider-keys/health'],
+  ['POST', '/api/v1/settings/provider-keys/openai/default'],
+  ['DELETE', '/api/v1/settings/provider-keys/openai'],
+  ['POST', VAULT],
+  ['DELETE', `${VAULT}/session_openai`],
+  ['POST', `${VAULT}/session_openai/default`],
+  ['POST', `${VAULT}/session_openai/test`],
 ];
 
 const children = [];
@@ -316,8 +328,8 @@ async function main() {
       ['--import', 'tsx', 'server.ts', '--port', String(expressOffPort)],
       { cwd: ROOT, env: expressEnv(expressOffPort, dataDirOff, { CALMON_USE_AXUM: '0' }) }
     );
-    // `CALMON_RUST_WRITES=models` prova que a flag não transfere nenhuma
-    // escrita: o domínio não tem rota de escrita migrável neste lote.
+    // `CALMON_RUST_WRITES=models` habilita as escritas do cofre/hardware no
+    // proxy; o Axum do contrato recebe a mesma flag abaixo.
     const expressOnEntry = spawnTracked(
       'express-com-proxy',
       process.execPath,
@@ -343,6 +355,7 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        CALMON_RUST_WRITES: 'models',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -476,7 +489,7 @@ async function main() {
     const activeProfileOn = putOn.json.profiles.find((profile) => profile.is_active);
     assert.ok(activeProfileOff && activeProfileOn, 'perfil ativo na resposta do advisor');
     assert.deepEqual(activeProfileOn, activeProfileOff, 'perfil ativo divergente off/on');
-    log('PASS PUT /models/hardware 200 off/on (escrita continua no Node com CALMON_RUST_WRITES=models)');
+    log('PASS PUT /models/hardware 200 off/on (escrita migrada sob CALMON_RUST_WRITES=models)');
 
     // --- GET /models/huggingface/curated (estado via header) ---
     const curatedOff = await fetchJson(expressOffBase, CURATED, { headers: hOff });
@@ -570,6 +583,29 @@ async function main() {
     }
     log('PASS 401 nas 4 rotas migradas (Express off/on e Axum idênticos)');
 
+    // --- 401 das 16 restantes migradas (sob flag): Axum expõe, Express também ---
+    for (const [method, route] of MIGRATED_AUTH) {
+      const hasBody = method !== 'GET' && method !== 'DELETE';
+      const off = await fetchJson(expressOffBase, route, {
+        method,
+        ...(hasBody ? { body: {} } : {}),
+      });
+      const on = await fetchJson(expressOnBase, route, {
+        method,
+        ...(hasBody ? { body: {} } : {}),
+      });
+      expectStatus(off, 401, `Express sem proxy ${method} ${route}`);
+      assert.deepEqual(on.json, off.json, `${method} ${route}: 401 divergente (proxy × Express)`);
+
+      const axum = await fetchJson(axumBase, route, {
+        method,
+        ...(hasBody ? { body: {} } : {}),
+      });
+      expectStatus(axum, 401, `Axum ${method} ${route}`);
+      assert.deepEqual(axum.json, off.json, `${method} ${route}: 401 divergente (Axum × Express)`);
+    }
+    log(`PASS 401 nas ${MIGRATED_AUTH.length} rotas migradas restantes (Axum × Express)`);
+
     // ===================== rotas adiadas =====================
     for (const [method, route, axumStatus] of DEFERRED) {
       const hasBody = method !== 'GET' && method !== 'DELETE';
@@ -604,7 +640,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log(`PASS domínio models completo (26 rotas: 4 migradas, 22 adiadas documentadas)`);
+    log(`PASS domínio models completo (26 rotas: 20 migradas, 6 adiadas documentadas)`);
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

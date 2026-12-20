@@ -6,13 +6,13 @@
  *  - 15 migradas nesta fase (leituras e funções puras): coding tools,
  *    mcp/reload, coding messages GET, mock-server endpoints GET,
  *    backend-studio (4), quality-studio (4) e design-studio (3);
- *  - 5 escritas cobertas pelo contrato de escrita com a flag
- *    (`contract:rust-writes:studios`): coding messages POST/DELETE,
- *    approvals decide, mock-server endpoints POST/DELETE;
- *  - 6 adiadas: `ALL /mock(/*)?` (latência até 2 s + resposta arbitrária),
- *    `GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download`,
- *    `DELETE /apps/:id` (memória do processo + ZIP) e
- *    `POST /coding/run/stream` (IA/SSE).
+ *  - 6 migradas sob flag/runtime: `POST /coding/run/stream` (IA) e as 5
+ *    escritas (`CALMON_RUST_WRITES=studios`): coding messages POST/DELETE,
+ *    approvals decide, mock-server endpoints POST/DELETE (comportamento
+ *    completo em `contract:rust-writes:studios`);
+ *  - 5 adiadas: `ALL /mock(/*)?` (latência até 2 s + resposta arbitrária),
+ *    `GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download` e
+ *    `DELETE /apps/:id` (memória do processo + ZIP).
  *
  * Para cada rota:
  *  - migrada: 401 sem credencial nos 3 backends; 403 cookie-only sem CSRF nos
@@ -283,6 +283,9 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag e a
+        // semeadura continua no Express).
+        CALMON_RUST_WRITES: 'studios',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -420,26 +423,11 @@ async function main() {
     const DEFERRED = [
       { method: 'GET', route: '/api/v1/mock/api/users', expect: 200, compare: 'full' },
       { method: 'GET', route: '/api/v1/mock/api/inexistente', expect: 404, compare: 'full' },
-      {
-        method: 'POST',
-        route: '/api/v1/coding/sessions/sess-contrato/messages',
-        body: { content: '   ' },
-        expect: 400,
-        compare: 'full',
-        axum: 405,
-      },
       { method: 'GET', route: '/api/v1/apps', expect: 200, compare: 'status' },
       { method: 'GET', route: `/api/v1/apps/${appIdOff}/download`, expect: 200, download: true },
       { method: 'GET', route: `/api/v1/apps/${appIdOn}/download`, expect: 200, download: true, onOnly: true },
       { method: 'DELETE', route: `/api/v1/apps/${appIdOff}`, expect: 200, compare: 'deleted' },
       { method: 'DELETE', route: `/api/v1/apps/${appIdOn}`, expect: 200, compare: 'deleted', onOnly: true },
-      {
-        method: 'POST',
-        route: '/api/v1/coding/run/stream',
-        body: { prompt: '   ' },
-        expect: 400,
-        compare: 'full',
-      },
     ];
     for (const entry of DEFERRED) {
       const { method, route, body, expect, compare, download, onOnly, axum: axumStatus } = entry;
@@ -465,7 +453,27 @@ async function main() {
         assert.equal(on.contentType, 'application/zip', 'download do Express com proxy deve ser ZIP');
       }
     }
-    log('PASS 9 chamadas de 6 rotas adiadas (Express atende; Axum 404/405)');
+    log(`PASS ${DEFERRED.length} chamadas de 5 rotas adiadas (Express atende; Axum 404)`);
+
+    // ---------------- migradas sob flag/runtime: validação antes do efeito ----------------
+    for (const [label, route, body] of [
+      [
+        'POST coding messages',
+        '/api/v1/coding/sessions/sess-contrato/messages',
+        { content: '   ' },
+      ],
+      ['POST coding/run/stream', '/api/v1/coding/run/stream', { prompt: '   ' }],
+    ]) {
+      const off = await fetchJson(expressOffBase, route, { method: 'POST', headers: hOff, body });
+      const on = await fetchJson(expressOnBase, route, { method: 'POST', headers: hOn, body });
+      const axum = await fetchJson(axumBase, route, { method: 'POST', headers: hOn, body });
+      expectStatus(off, 400, `Express sem proxy ${label}`);
+      expectStatus(on, 400, `Express com proxy ${label}`);
+      expectStatus(axum, 400, `Axum ${label}`);
+      same(on.json, off.json, `${label} (off × on)`);
+      same(axum.json, off.json, `${label} (off × Axum)`);
+      log(`PASS ${label} → 400 {detail} idêntico nos 3 backends`);
+    }
 
     // Nenhum fallback silencioso: o Axum esteve de pé durante todo o contrato.
     await delay(250);

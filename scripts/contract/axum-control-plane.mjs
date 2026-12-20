@@ -2,12 +2,14 @@
 /**
  * Contrato único do domínio `control-plane` (41 rotas, Lote V da Fase 4).
  *
- * Migradas (8 leituras):
- *   GET health · capabilities · commands · commands/help · undo · approvals ·
- *   mcp · POST context/redact
- * Adiadas (33): executor de capabilities/MCP, aprovações, undo com efeito,
- * live transport (7), proatividade (7), resumos de memória (3), métricas (5),
- * autonomia (2), contexto com estado por usuário (2) e resolve de comandos.
+ * Migradas (39): as 8 leituras originais (GET health · capabilities ·
+ * commands · commands/help · undo · approvals · mcp · POST context/redact) e as
+ * demais rotas do gateway Rust (executor de capabilities/MCP, aprovações,
+ * undo com efeito, live transport, proatividade, resumos de memória, métricas,
+ * autonomia, contexto por usuário e resolve de comandos).
+ * Semântica parcial declarada (registradas, mas com dono no Node):
+ * GET metrics/export (dois donos do dado) e GET metrics/cost (telemetria +
+ * config híbrida do Node).
  *
  * Para cada migrada: sucesso autenticado (Express sem proxy × Express com
  * proxy × Axum direto), 401 e erros relevantes (422 do redact, 400/503 de
@@ -457,8 +459,8 @@ async function main() {
       log('PASS 403 do guard CSRF (cookie sem token) off/on/Axum · 200 com double-submit');
     }
 
-    // --- Adiadas: Express off/on idênticos (401) · Axum 404/405 ---
-    const deferred = [
+    // --- Demais migradas: Express off/on idênticos (401) · Axum 401 ---
+    const migratedRest = [
       ['POST', '/api/v1/control-plane/commands/resolve'],
       ['POST', '/api/v1/control-plane/commands/execute'],
       ['POST', '/api/v1/control-plane/invoke'],
@@ -487,29 +489,27 @@ async function main() {
       ['GET', '/api/v1/control-plane/metrics/summary'],
       ['GET', '/api/v1/control-plane/metrics/trace'],
       ['GET', '/api/v1/control-plane/metrics/loops'],
-      ['GET', '/api/v1/control-plane/metrics/export'],
-      ['GET', '/api/v1/control-plane/metrics/cost'],
       ['GET', '/api/v1/control-plane/autonomy'],
       ['POST', '/api/v1/control-plane/autonomy'],
       ['POST', '/api/v1/control-plane/mcp'],
+      // O cabeçalho do routes/control_plane.rs declara estas 2 como adiadas,
+      // mas o roteador as registra (o 401 sem credencial prova a exposição).
+      ['GET', '/api/v1/control-plane/metrics/export'],
+      ['GET', '/api/v1/control-plane/metrics/cost'],
     ];
-    assert.equal(deferred.length, 33);
-    for (const [method, route] of deferred) {
+    assert.equal(migratedRest.length, 33);
+    for (const [method, route] of migratedRest) {
       const off = await fetchJson(expressOffBase, route, { method });
       const on = await fetchJson(expressOnBase, route, { method });
-      expectStatus(off, 401, `Express 401 (adiada) ${method} ${route}`);
-      same(`401 adiada ${method} ${route}`, off.json, on.json);
-      const axum = await fetchJson(axumBase, route, { method, headers: hOn });
-      const expected = route === '/api/v1/control-plane/mcp' ? 405 : 404;
-      assert.equal(
-        axum.status,
-        expected,
-        `${method} ${route} deveria ser ${expected} no Axum, veio ${axum.status}`
-      );
+      expectStatus(off, 401, `Express 401 (migrada) ${method} ${route}`);
+      same(`401 migrada ${method} ${route}`, off.json, on.json);
+      const axum = await fetchJson(axumBase, route, { method });
+      expectStatus(axum, 401, `Axum 401 ${method} ${route}`);
+      same(`401 Axum ${method} ${route}`, off.json, axum.json);
     }
-    log('PASS 33 adiadas → 401 off/on · Axum 404 (405 no POST /mcp)');
+    log('PASS 33 migradas restantes → 401 off/on · Axum 401');
 
-    // Com sessão, uma amostra de leituras adiadas continua idêntica off/on.
+    // Com sessão, uma amostra de leituras migradas continua idêntica off/on.
     for (const route of [
       '/api/v1/control-plane/context',
       '/api/v1/control-plane/proactivity',
@@ -518,11 +518,11 @@ async function main() {
     ]) {
       const off = await fetchJson(expressOffBase, route, { headers: hOff });
       const on = await fetchJson(expressOnBase, route, { headers: hOn });
-      expectStatus(off, 200, `Express (adiada) ${route}`);
-      expectStatus(on, 200, `Express proxy (adiada) ${route}`);
-      same(`${route} (adiada, proxy × Express)`, off.json, on.json);
+      expectStatus(off, 200, `Express (migrada) ${route}`);
+      expectStatus(on, 200, `Express proxy (migrada) ${route}`);
+      same(`${route} (migrada, proxy × Express)`, off.json, on.json);
     }
-    log('PASS amostra de leituras adiadas 200 off/on');
+    log('PASS amostra de leituras migradas 200 off/on');
 
     await delay(250);
     const fallbackWarnings = expressOnEntry.lines.filter((line) =>
@@ -553,7 +553,7 @@ async function main() {
     log('PASS flag control-plane inerte: domínio desconhecido ignorado, sem writer.lock/epoch');
 
     log(
-      'PASS domínio control-plane completo (41 rotas: 8 migradas; 33 adiadas documentadas; 0 escritas migradas)'
+      'PASS domínio control-plane completo (41 rotas expostas no Axum; 2 métricas com semântica parcial declarada; 0 escritas no SQLite)'
     );
   } finally {
     await stopAll();

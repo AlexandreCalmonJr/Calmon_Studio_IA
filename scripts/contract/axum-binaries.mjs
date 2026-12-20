@@ -10,7 +10,8 @@
  * Adiadas (documentadas no PLANO_FASE4_AXUM.md): as respostas binárias que são
  * buffers/geradores só do Node (`/media/videos/:jobId/file`,
  * `/spreadsheets/:id/download`, `/brain/bundle.zip`, `/android-app/package.zip`,
- * `/workspace/projects/:id/export-zip`, `/agents/:role/package/export`).
+ * `/workspace/projects/:id/export-zip`). `GET /agents/:role/package/export` já
+ * migrou (ZIP armazenado).
  *
  * Provas:
  *  1. sucesso idêntico nos três caminhos: Express sem proxy × Express com proxy
@@ -763,7 +764,7 @@ async function main() {
     );
     assert.deepEqual(writerFailures, [], 'o proxy caiu no 503 durante o contrato');
 
-    log('PASS grupo binários/multipart completo (3 migradas; 6 do briefing adiadas, 8 binárias no total)');
+    log('PASS grupo binários/multipart completo (3 migradas; 5 binárias do briefing seguem adiadas, 8 no total)');
   } finally {
     await stopAll();
     for (const dir of [offDir, onDir, homeDir, fixtureRoot]) {

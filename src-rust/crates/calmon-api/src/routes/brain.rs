@@ -166,10 +166,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/brain/workspaces", get(list_workspaces))
         .route("/api/v1/brain/memory/markdown", get(list_memory_markdown))
         .route("/api/v1/brain/memory/entries", get(list_memory_entries))
-        .route("/api/v1/memory/search", post(memory_search))
-        .route("/api/v1/python/status", get(python_status))
-        .route("/api/v1/python/extract-facts", post(python_extract_facts))
-        .route("/api/v1/python/reindex", post(python_reindex))
+        .route("/api/v1/brain/memory/search", post(memory_search))
+        .route("/api/v1/brain/python/status", get(python_status))
+        .route("/api/v1/brain/python/extract-facts", post(python_extract_facts))
+        .route("/api/v1/brain/python/reindex", post(python_reindex))
         .route("/api/v1/brain/openclaw/sync", post(openclaw_sync))
         .route("/api/v1/brain/lanes", get(list_lanes))
         .route("/api/v1/brain/mcp/servers", get(list_mcp_servers))
@@ -3267,7 +3267,7 @@ mod tests {
         let missing = send(
             state.clone(),
             Method::POST,
-            "/api/v1/memory/search",
+            "/api/v1/brain/memory/search",
             &auth,
             Some("{}"),
         )
@@ -3281,7 +3281,7 @@ mod tests {
         let no_writer = send(
             state,
             Method::POST,
-            "/api/v1/memory/search",
+            "/api/v1/brain/memory/search",
             &auth,
             Some(r#"{"query":"wal"}"#),
         )
@@ -3295,7 +3295,7 @@ mod tests {
         let response = send(
             state,
             Method::GET,
-            "/api/v1/python/status",
+            "/api/v1/brain/python/status",
             &[("x-calmon-session", "sess-ana")],
             None,
         )
@@ -3312,7 +3312,7 @@ mod tests {
         let short = send(
             state.clone(),
             Method::POST,
-            "/api/v1/python/extract-facts",
+            "/api/v1/brain/python/extract-facts",
             &auth,
             Some(r#"{"text":"curto"}"#),
         )
@@ -3323,7 +3323,7 @@ mod tests {
         let no_bridge = send(
             state,
             Method::POST,
-            "/api/v1/python/extract-facts",
+            "/api/v1/brain/python/extract-facts",
             &auth,
             Some(r#"{"text":"um trecho de conversa bem maior"}"#),
         )
@@ -3337,7 +3337,7 @@ mod tests {
         let response = send(
             state,
             Method::POST,
-            "/api/v1/python/reindex",
+            "/api/v1/brain/python/reindex",
             &[("x-calmon-session", "sess-ana")],
             None,
         )

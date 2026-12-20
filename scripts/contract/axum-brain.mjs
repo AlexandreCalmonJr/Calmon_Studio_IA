@@ -3,12 +3,12 @@
  * Contrato do domínio `brain` (Lote T): Express (proxy off/on) × Axum.
  *
  * Cobre as 51 rotas de `server/brain/brainRouter.ts`:
- *  - 8 migradas: `GET /brain/profiles` e `GET /brain/mcp/servers` (leitura,
- *    default) + `PATCH /brain/identity`, `POST/DELETE /brain/profiles[...]` e
- *    `POST/PATCH/DELETE /brain/mcp/servers[...]` (escrita sob
- *    CALMON_RUST_WRITES=brain);
- *  - 43 adiadas (worker Python, runtime MCP, agendador/canais em memória,
- *    ZIP/binário, sandbox, pacote/export ou estado insubstituível do Node).
+ *  - 34 migradas (várias sob CALMON_RUST_WRITES=brain): perfis, workspaces,
+ *    memória Markdown/entradas/search, python status/reindex, MCP, backups,
+ *    sandbox, agendador (exceto o executor) e canais (exceto envio externo);
+ *  - 17 adiadas (worker Python de fatos, runtime MCP em memória, executor do
+ *    agendador, ZIP/binário, infra do Node, envio externo ou estado
+ *    insubstituível do Node).
  *
  * Para cada rota:
  *  - comum: 401 sem credencial idêntico Express off × on (rotas públicas
@@ -253,47 +253,47 @@ const ALL_ROUTES = [
   { method: 'POST', route: '/api/v1/brain/profiles/brain_x/activate' },
   { method: 'POST', route: '/api/v1/brain/profiles/brain_x/ping' },
   { method: 'DELETE', route: '/api/v1/brain/profiles/brain_x', migrated: true },
-  { method: 'GET', route: '/api/v1/brain/workspaces' },
-  { method: 'POST', route: '/api/v1/brain/workspaces' },
-  { method: 'POST', route: '/api/v1/brain/workspaces/default/activate' },
-  { method: 'GET', route: '/api/v1/brain/memory/markdown' },
-  { method: 'PUT', route: '/api/v1/brain/memory/markdown/SOUL.md' },
-  { method: 'GET', route: '/api/v1/brain/memory/entries' },
-  { method: 'POST', route: '/api/v1/brain/memory/entries' },
-  { method: 'DELETE', route: '/api/v1/brain/memory/entries/mem_x' },
-  { method: 'POST', route: '/api/v1/brain/memory/search' },
-  { method: 'GET', route: '/api/v1/brain/python/status' },
-  { method: 'POST', route: '/api/v1/brain/python/reindex' },
+  { method: 'GET', route: '/api/v1/brain/workspaces', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/workspaces', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/workspaces/default/activate', migrated: true },
+  { method: 'GET', route: '/api/v1/brain/memory/markdown', migrated: true },
+  { method: 'PUT', route: '/api/v1/brain/memory/markdown/SOUL.md', migrated: true },
+  { method: 'GET', route: '/api/v1/brain/memory/entries', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/memory/entries', migrated: true },
+  { method: 'DELETE', route: '/api/v1/brain/memory/entries/mem_x', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/memory/search', migrated: true },
+  { method: 'GET', route: '/api/v1/brain/python/status', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/python/reindex', migrated: true },
   { method: 'POST', route: '/api/v1/brain/python/extract-facts' },
-  { method: 'GET', route: '/api/v1/brain/lanes' },
+  { method: 'GET', route: '/api/v1/brain/lanes', migrated: true },
   { method: 'GET', route: '/api/v1/brain/mcp/servers', migrated: true },
   { method: 'POST', route: '/api/v1/brain/mcp/servers', migrated: true },
   { method: 'PATCH', route: '/api/v1/brain/mcp/servers/mcp_x/approval', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/mcp/servers/mcp_x/discover' },
-  { method: 'POST', route: '/api/v1/brain/mcp/servers/mcp_x/invoke' },
+  { method: 'POST', route: '/api/v1/brain/mcp/servers/mcp_x/discover', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/mcp/servers/mcp_x/invoke', migrated: true },
   { method: 'DELETE', route: '/api/v1/brain/mcp/servers/mcp_x', migrated: true },
   { method: 'POST', route: '/api/v1/brain/export' },
   { method: 'POST', route: '/api/v1/brain/import' },
-  { method: 'GET', route: '/api/v1/brain/backups' },
-  { method: 'POST', route: '/api/v1/brain/backup' },
+  { method: 'GET', route: '/api/v1/brain/backups', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/backup', migrated: true },
   { method: 'POST', route: '/api/v1/brain/bundle/preview' },
   { method: 'POST', route: '/api/v1/brain/bundle.zip' },
   { method: 'GET', route: '/api/v1/brain/infra/diagnostics' },
   { method: 'POST', route: '/api/v1/brain/infra/postgres/migrate' },
-  { method: 'GET', route: '/api/v1/brain/sandbox/sessions' },
-  { method: 'POST', route: '/api/v1/brain/sandbox/exec' },
+  { method: 'GET', route: '/api/v1/brain/sandbox/sessions', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/sandbox/exec', migrated: true },
   { method: 'GET', route: '/api/v1/brain/mcp/runtime' },
-  { method: 'GET', route: '/api/v1/brain/scheduler/status' },
+  { method: 'GET', route: '/api/v1/brain/scheduler/status', migrated: true },
   { method: 'POST', route: '/api/v1/brain/scheduler/tick' },
-  { method: 'POST', route: '/api/v1/brain/scheduler/toggle' },
-  { method: 'GET', route: '/api/v1/brain/scheduler/jobs' },
-  { method: 'POST', route: '/api/v1/brain/scheduler/jobs' },
+  { method: 'POST', route: '/api/v1/brain/scheduler/toggle', migrated: true },
+  { method: 'GET', route: '/api/v1/brain/scheduler/jobs', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/scheduler/jobs', migrated: true },
   { method: 'POST', route: '/api/v1/brain/scheduler/jobs/job_x/run' },
-  { method: 'DELETE', route: '/api/v1/brain/scheduler/jobs/job_x' },
-  { method: 'GET', route: '/api/v1/brain/channels/bindings' },
-  { method: 'POST', route: '/api/v1/brain/channels/bindings' },
+  { method: 'DELETE', route: '/api/v1/brain/scheduler/jobs/job_x', migrated: true },
+  { method: 'GET', route: '/api/v1/brain/channels/bindings', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/channels/bindings', migrated: true },
   { method: 'POST', route: '/api/v1/brain/channels/bindings/ch_x/test-reply' },
-  { method: 'DELETE', route: '/api/v1/brain/channels/bindings/ch_x' },
+  { method: 'DELETE', route: '/api/v1/brain/channels/bindings/ch_x', migrated: true },
   { method: 'POST', route: '/api/v1/brain/channels/webhook/telegram', public: true },
 ];
 
@@ -382,7 +382,7 @@ async function main() {
         assert.equal(axum.json.code, 'not_found', `envelope do Axum em ${method} ${route}`);
       }
     }
-    log('PASS 401/404 das 51 rotas (Express off/on idênticos; Axum só expõe as 8 migradas)');
+    log('PASS 401/404 das 51 rotas (Express off/on idênticos; Axum só expõe as 34 migradas)');
 
     // ---------------- leituras migradas: 200 nos 3 backends ----------------
     for (const route of ['/api/v1/brain/profiles', '/api/v1/brain/mcp/servers']) {

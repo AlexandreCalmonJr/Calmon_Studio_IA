@@ -541,7 +541,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio knowledge completo (17 rotas: 4 leituras migradas, 4 adiadas, 9 escritas sob flag)');
+    log('PASS domínio knowledge completo (17 rotas: 4 leituras migradas, 9 escritas sob flag — 2 provadas sem flag, 2 adiadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

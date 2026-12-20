@@ -2,15 +2,19 @@
 /**
  * Contrato único do domínio `agents` (32 rotas, Lote N da Fase 4).
  *
- * Migradas (8 leituras):
+ * Migradas (9 leituras):
  *   GET /agents/:role · /agents/:role/versions · /agent-routes ·
  *   /agents/:role/memories · /agents/:role/references ·
- *   /agents/:role/references/:referencePath · /agents/:role/history · /tools
- * Escritas migradas sob flag (5, provadas desligadas aqui e ligadas em
+ *   /agents/:role/references/:referencePath · /agents/:role/history · /tools ·
+ *   /agents/:role/package/export (ZIP armazenado)
+ * Escritas migradas sob flag (6, provadas ligadas aqui e em
  * `rust-writes-agents.mjs`):
  *   POST/DELETE /agents/:role/memories(/:memoryId) · PUT/DELETE /agent-routes/:role ·
- *   POST /agents/apply-model-recommendations
- * Adiadas (19): IA/streaming, ZIP, pacote/núcleo, CRUD do catálogo e provisão.
+ *   POST /agents/apply-model-recommendations · POST /agents/:role/package/import
+ * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor; neste contrato
+ * o runtime não é configurado, então o Axum responde 404):
+ *   POST /agents/:role/playground · POST /agents/:role/task · POST /agents/:role/stream
+ * Adiadas (14): pacote/núcleo, CRUD do catálogo e provisão.
  *
  * Para cada rota: sucesso autenticado, 401 e erros relevantes. Nas migradas
  * compara Express sem proxy × Express com proxy × Axum direto (normalizando só
@@ -399,6 +403,8 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag).
+        CALMON_RUST_WRITES: 'agents',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -527,8 +533,9 @@ async function main() {
       assert.equal(off.status, 200);
       assert.equal(on.status, 200);
       const axum = await fetchJson(axumBase, route, { headers: axumHeaders() });
-      assert.equal(axum.status, 404);
-      log('PASS GET package/export (ZIP) → Express 200 off/on · Axum 404 (adiada)');
+      assert.equal(axum.status, 200, `Axum package/export: ${axum.status} ${axum.text.slice(0, 200)}`);
+      assert.match(axum.buffer.subarray(0, 2).toString('latin1'), /^PK/, 'ZIP do Axum');
+      log('PASS GET package/export (ZIP) → 200 off/on/Axum');
     }
 
     const deferred401 = [
@@ -542,10 +549,6 @@ async function main() {
       ['POST', '/api/v1/agents/tutor/package/restore'],
       ['PUT', '/api/v1/agents/tutor/references/references%2Fguia.md'],
       ['DELETE', '/api/v1/agents/tutor/references/references%2Fguia.md'],
-      ['POST', '/api/v1/agents/tutor/package/import'],
-      ['POST', '/api/v1/agents/tutor/playground'],
-      ['POST', '/api/v1/agents/tutor/task'],
-      ['POST', '/api/v1/agents/tutor/stream'],
     ];
     for (const [method, route] of deferred401) {
       const off = await fetchJson(expressOffBase, route, { method });
@@ -558,9 +561,24 @@ async function main() {
         `${method} ${route} deveria ser 404/405 no Axum, veio ${axum.status}`
       );
     }
-    log(`PASS ${deferred401.length} rotas de escrita/IA adiadas → 401 off/on · Axum 404/405`);
+    log(`PASS ${deferred401.length} rotas de pacote/catálogo adiadas → 401 off/on · Axum 404/405`);
 
-    // --- Escritas migradas com a flag DESLIGADA: Node atende; Axum 404 ---
+    // Migradas sob runtime de IA: sem provedor o Axum não registra as rotas.
+    for (const route of [
+      '/api/v1/agents/tutor/playground',
+      '/api/v1/agents/tutor/task',
+      '/api/v1/agents/tutor/stream',
+    ]) {
+      const off = await fetchJson(expressOffBase, route, { method: 'POST' });
+      const on = await fetchJson(expressOnBase, route, { method: 'POST' });
+      expectStatus(off, 401, `Express 401 (runtime) POST ${route}`);
+      same(`401 runtime POST ${route}`, off.json, on.json);
+      const axum = await fetchJson(axumBase, route, { method: 'POST', headers: axumHeaders() });
+      expectStatus(axum, 404, `Axum POST ${route} sem runtime`);
+    }
+    log('PASS 3 rotas de IA sob runtime → 401 off/on · Axum 404 sem runtime');
+
+    // --- Escritas sob flag: o Express atende e o Axum responde 401 sem credencial ---
     const memory = await fetchJson(expressOnBase, '/api/v1/agents/tutor/memories', {
       method: 'POST',
       headers: hOn,
@@ -613,24 +631,20 @@ async function main() {
     expectStatus(applied, 200, 'POST apply-model-recommendations (flag off, Express)');
     assert.equal(applied.json.updated_count, 1);
 
+    // Sem credencial o Axum autentica antes do handler: prova que as 6 rotas
+    // existem sob a flag sem disparar a escrita.
     for (const [method, route, body] of [
       ['POST', '/api/v1/agents/tutor/memories', { title: 'x' }],
       ['DELETE', `/api/v1/agents/tutor/memories/${memoryId}`, undefined],
       ['PUT', '/api/v1/agent-routes/tutor', { model: 'x' }],
       ['DELETE', '/api/v1/agent-routes/tutor', undefined],
       ['POST', '/api/v1/agents/apply-model-recommendations', { assignments: [] }],
+      ['POST', '/api/v1/agents/tutor/package/import', { base64: '' }],
     ]) {
-      const axum = await fetchJson(axumBase, route, {
-        method,
-        headers: axumHeaders(),
-        body,
-      });
-      assert.ok(
-        [404, 405].includes(axum.status),
-        `${method} ${route} sem flag deveria ser 404/405 no Axum, veio ${axum.status}`
-      );
+      const axum = await fetchJson(axumBase, route, { method, body });
+      expectStatus(axum, 401, `${method} ${route} sob flag (Axum)`);
     }
-    log('PASS 5 escritas com a flag desligada → Express atende · Axum 404/405');
+    log('PASS 6 escritas sob flag expostas no Axum (401 sem credencial)');
 
     // 403 do guard CSRF (cookie-only sem X-CSRF-Token) off/on.
     {
@@ -652,7 +666,7 @@ async function main() {
       line.includes('[axum-proxy]')
     );
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
-    log('PASS domínio agents completo (32 rotas: 8 leituras + 5 escritas migradas; 19 adiadas documentadas)');
+    log('PASS domínio agents completo (32 rotas: 9 leituras + 6 sob flag + 3 sob runtime; 14 adiadas documentadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

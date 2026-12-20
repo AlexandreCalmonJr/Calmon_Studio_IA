@@ -6,12 +6,12 @@
  *  - 9 migradas nesta fase (leituras): chat folders, studio projects (lista e
  *    detalhe), prompts (lista e versões), versões de artefato, cotas,
  *    pgvector-schema e preferências de estúdio;
- *  - 15 escritas cobertas pelo contrato de escrita com a flag
- *    (`contract:rust-writes:studio-extensions`): pastas e projetos
- *    (create/patch/delete), documento (delete), prompts (create/patch/delete/
- *    use), versões de artefato, cotas (put) e preferências (visit/favorite);
- *  - 4 adiadas: `POST /studio-projects/:id/documents` (IA/embeddings),
- *    `.../documents/upload` (base64 + IA), `POST /artifacts/inline-edit` (IA) e
+ *  - 17 escritas sob `CALMON_RUST_WRITES=studio-extensions` (comportamento
+ *    completo em `contract:rust-writes:studio-extensions`): pastas e projetos
+ *    (create/patch/delete), documentos (POST/delete), prompts
+ *    (create/patch/delete/use), versões de artefato, inline-edit (IA), cotas
+ *    (put) e preferências (visit/favorite);
+ *  - 2 adiadas: `.../documents/upload` (base64 + IA) e
  *    `POST /system/provider-diagnostics` (probes de rede + cofre).
  *
  * Para cada rota:
@@ -283,7 +283,9 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
-        CALMON_RUST_WRITES: '',
+        // Expõe as escritas do domínio (o proxy segue sem a flag e a
+        // semeadura continua no Express).
+        CALMON_RUST_WRITES: 'studio-extensions',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -406,24 +408,27 @@ async function main() {
     }
     log(`PASS sucesso das ${MIGRATED.length} leituras migradas idêntico nos 3 backends`);
 
-    // ---------------- 15 escritas com a flag desligada ----------------
-    // Express atende (off × on normalizado) e o Axum não expõe.
+    // ---------------- 17 escritas sob flag ----------------
+    // Express atende (off × on normalizado); sem credencial o Axum autentica
+    // antes do handler, provando a exposição sem disparar a escrita.
     const WRITES = [
-      { method: 'POST', route: () => '/api/v1/chat/folders', body: { name: 'Nova' }, expect: 201, axum: 405 },
-      { method: 'PATCH', route: () => '/api/v1/chat/folders/inexistente', body: { name: 'x' }, expect: 404, axum: 404 },
-      { method: 'DELETE', route: () => '/api/v1/chat/folders/inexistente', expect: 404, axum: 404 },
-      { method: 'POST', route: () => '/api/v1/studio-projects', body: { name: 'P2' }, expect: 201, axum: 405 },
-      { method: 'PATCH', route: () => '/api/v1/studio-projects/inexistente', body: {}, expect: 404, axum: 405 },
-      { method: 'DELETE', route: () => '/api/v1/studio-projects/inexistente', expect: 404, axum: 405 },
-      { method: 'DELETE', route: () => '/api/v1/studio-projects/inexistente/documents/d', expect: 404, axum: 404 },
-      { method: 'POST', route: () => '/api/v1/prompts', body: { title: 'P2', content: 'c {{v}}' }, expect: 201, axum: 405 },
-      { method: 'PATCH', route: () => '/api/v1/prompts/inexistente', body: {}, expect: 404, axum: 404 },
-      { method: 'DELETE', route: () => '/api/v1/prompts/inexistente', expect: 404, axum: 404 },
-      { method: 'POST', route: () => '/api/v1/prompts/inexistente/use', expect: 200, axum: 404 },
-      { method: 'POST', route: () => '/api/v1/artifacts/art2/versions', body: { content: 'x' }, expect: 201, axum: 405 },
-      { method: 'PUT', route: () => '/api/v1/usage/quotas', body: { daily_request_limit: 30 }, expect: 200, axum: 405 },
-      { method: 'POST', route: () => '/api/v1/studios/preferences/visit', body: { module_id: 'm2' }, expect: 200, axum: 404 },
-      { method: 'POST', route: () => '/api/v1/studios/preferences/favorite', body: { module_id: 'm2' }, expect: 200, axum: 404 },
+      { method: 'POST', route: () => '/api/v1/chat/folders', body: { name: 'Nova' }, expect: 201 },
+      { method: 'PATCH', route: () => '/api/v1/chat/folders/inexistente', body: { name: 'x' }, expect: 404 },
+      { method: 'DELETE', route: () => '/api/v1/chat/folders/inexistente', expect: 404 },
+      { method: 'POST', route: () => '/api/v1/studio-projects', body: { name: 'P2' }, expect: 201 },
+      { method: 'PATCH', route: () => '/api/v1/studio-projects/inexistente', body: {}, expect: 404 },
+      { method: 'DELETE', route: () => '/api/v1/studio-projects/inexistente', expect: 404 },
+      { method: 'POST', route: () => '/api/v1/studio-projects/inexistente/documents', body: { title: 't', content: 'c' }, expect: 404 },
+      { method: 'DELETE', route: () => '/api/v1/studio-projects/inexistente/documents/d', expect: 404 },
+      { method: 'POST', route: () => '/api/v1/prompts', body: { title: 'P2', content: 'c {{v}}' }, expect: 201 },
+      { method: 'PATCH', route: () => '/api/v1/prompts/inexistente', body: {}, expect: 404 },
+      { method: 'DELETE', route: () => '/api/v1/prompts/inexistente', expect: 404 },
+      { method: 'POST', route: () => '/api/v1/prompts/inexistente/use', expect: 200 },
+      { method: 'POST', route: () => '/api/v1/artifacts/art2/versions', body: { content: 'x' }, expect: 201 },
+      { method: 'POST', route: () => '/api/v1/artifacts/inline-edit', body: { full_content: '   ' }, expect: 400 },
+      { method: 'PUT', route: () => '/api/v1/usage/quotas', body: { daily_request_limit: 30 }, expect: 200 },
+      { method: 'POST', route: () => '/api/v1/studios/preferences/visit', body: { module_id: 'm2' }, expect: 200 },
+      { method: 'POST', route: () => '/api/v1/studios/preferences/favorite', body: { module_id: 'm2' }, expect: 200 },
     ];
     for (const entry of WRITES) {
       const target = entry.route();
@@ -433,10 +438,10 @@ async function main() {
       expectStatus(off, entry.expect, `Express sem proxy ${entry.method} ${target}`);
       expectStatus(on, entry.expect, `Express com proxy ${entry.method} ${target}`);
       same(on.json, off.json, `escrita ${entry.method} ${target} off × on`);
-      const axum = await fetchJson(axumBase, target, { ...options, headers: hOn });
-      expectStatus(axum, entry.axum, `Axum não deveria expor ${entry.method} ${target}`);
+      const axum = await fetchJson(axumBase, target, options);
+      expectStatus(axum, 401, `Axum ${entry.method} ${target} sem credencial`);
     }
-    log(`PASS ${WRITES.length} escritas (Express atende; Axum 404/405)`);
+    log(`PASS ${WRITES.length} escritas sob flag expostas no Axum (401 sem credencial)`);
 
     // 403 cookie-only sem CSRF e 400 de validação: Express off/on idênticos.
     for (const [method, route, body] of [
@@ -471,28 +476,16 @@ async function main() {
     }
     log('PASS 403 cookie-only sem CSRF e 400 de validação idênticos off × on');
 
-    // ---------------- 4 rotas adiadas ----------------
+    // ---------------- 2 rotas adiadas ----------------
     const DEFERRED = [
-      {
-        method: 'POST',
-        route: () => '/api/v1/studio-projects/inexistente/documents',
-        body: { title: 't', content: 'c' },
-        expect: 404,
-        axum: 404,
-      },
       {
         method: 'POST',
         route: () => '/api/v1/studio-projects/inexistente/documents/upload',
         body: {},
         expect: 404,
-        axum: 404,
-      },
-      {
-        method: 'POST',
-        route: () => '/api/v1/artifacts/inline-edit',
-        body: { full_content: '   ' },
-        expect: 400,
-        axum: 404,
+        // `/documents/{doc_id}` existe para DELETE sob a flag: o POST colide
+        // com o path e responde 405 no Axum.
+        axum: 405,
       },
     ];
     for (const entry of DEFERRED) {
@@ -528,7 +521,7 @@ async function main() {
       });
       expectStatus(axum, 404, 'Axum não deveria expor provider-diagnostics');
     }
-    log('PASS 4 rotas adiadas (Express atende; Axum 404)');
+    log('PASS 2 rotas adiadas (Express atende; Axum 404/405)');
 
     // Nenhum fallback silencioso: o Axum esteve de pé durante todo o contrato.
     // Única exceção declarada: o primeiro `GET /prompts` do owner sem prompts

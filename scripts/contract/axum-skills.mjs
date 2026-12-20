@@ -5,7 +5,8 @@
  * Migradas (leitura, estado do Node via header interno):
  *   GET /api/v1/skills
  *   GET /api/v1/skills/ponytail
- * Adiadas (o Node continua o único escritor do SQLite):
+ * Migradas sob `CALMON_RUST_WRITES=skills` (o Axum as expõe no processo do
+ * contrato; o comportamento completo fica em rust-writes-skills.mjs):
  *   POST /api/v1/skills/:id/toggle
  *   POST /api/v1/skills/:id/assign-agents
  *   POST /api/v1/skills/ponytail
@@ -15,10 +16,10 @@
  *
  * Para cada rota: sucesso autenticado, 401 sem credencial e 403 quando
  * aplicável. Nas migradas compara Express sem proxy × Express com proxy × Axum
- * direto; nas adiadas prova que o proxy não as intercepta (Express on/off
- * idênticos), que o Axum não as expõe (404/405) e que o guard CSRF do Express
- * bloqueia cookie-only sem X-CSRF-Token (403). Só campos voláteis são
- * normalizados: created_at/updated_at, content_hash e id de ECC.
+ * direto; nas sob flag o Axum roda com a flag e o 401 é comparado (o fluxo
+ * autenticado continua provado no Express). O guard CSRF do Express bloqueia
+ * cookie-only sem X-CSRF-Token (403). Só campos voláteis são normalizados:
+ * created_at/updated_at, content_hash e id de ECC.
  *
  * O 403 de troca de senha pendente não é reproduzível por API pública em uma
  * instalação nova (o flag só é marcado na rotação de senha legada); ele é
@@ -335,6 +336,9 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag e o fluxo
+        // autenticado continua no Express).
+        CALMON_RUST_WRITES: 'skills',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -402,23 +406,22 @@ async function main() {
     expectStatus(axumInvalid, 400, 'Axum header inválido');
     assert.equal(axumInvalid.json.code, 'invalid_skills_header');
 
-    // --- Rotas adiadas: fronteira 401/403/Axum ---
-    const deferred = [
-      { label: 'POST /skills/ponytail', method: 'POST', route: PONYTAIL, body: { level: 'pleno' }, axumStatus: 405 },
-      { label: 'POST /skills/:id/toggle', method: 'POST', route: TOGGLE, axumStatus: 404 },
+    // --- Rotas migradas sob flag: fronteira 401/403/Axum ---
+    const flagWrites = [
+      { label: 'POST /skills/ponytail', method: 'POST', route: PONYTAIL, body: { level: 'pleno' } },
+      { label: 'POST /skills/:id/toggle', method: 'POST', route: TOGGLE },
       {
         label: 'POST /skills/:id/assign-agents',
         method: 'POST',
         route: ASSIGN,
         body: { agent_roles: ['english_tutor', 'calmon_master'] },
-        axumStatus: 404,
       },
-      { label: 'POST /skills/create', method: 'POST', route: CREATE, body: CREATE_BODY, axumStatus: 404 },
-      { label: 'POST /skills/import-ecc', method: 'POST', route: IMPORT, body: { content: ECC_CONTENT }, axumStatus: 404 },
-      { label: 'DELETE /skills/:id', method: 'DELETE', route: DELETE, axumStatus: 404 },
+      { label: 'POST /skills/create', method: 'POST', route: CREATE, body: CREATE_BODY },
+      { label: 'POST /skills/import-ecc', method: 'POST', route: IMPORT, body: { content: ECC_CONTENT } },
+      { label: 'DELETE /skills/:id', method: 'DELETE', route: DELETE },
     ];
 
-    for (const entry of deferred) {
+    for (const entry of flagWrites) {
       const off401 = await fetchJson(expressOffBase, entry.route, {
         method: entry.method,
         body: entry.body,
@@ -430,22 +433,16 @@ async function main() {
       expectStatus(off401, 401, `${entry.label} sem credencial (Express)`);
       assert.deepEqual(on401.json, off401.json, `${entry.label}: 401 divergente (proxy × Express)`);
 
+      // Sem credencial o Axum autentica antes do handler: prova que a rota
+      // existe sob a flag sem disparar a escrita.
       const axum = await fetchJson(axumBase, entry.route, {
         method: entry.method,
-        headers: hOn,
         body: entry.body,
       });
-      assert.equal(
-        axum.status,
-        entry.axumStatus,
-        `${entry.label}: Axum deveria responder ${entry.axumStatus}, veio ${axum.status}: ${axum.text}`
-      );
-      if (entry.axumStatus === 404) {
-        assert.equal(axum.json.code, 'not_found', entry.label);
-        assert.equal(axum.json.detail, axum.json.error, entry.label);
-      }
+      expectStatus(axum, 401, `${entry.label} sem credencial (Axum)`);
+      assert.deepEqual(axum.json, off401.json, `${entry.label}: 401 divergente (Axum × Express)`);
 
-      // Cookie-only sem X-CSRF-Token: o guard do Express bloqueia as adiadas.
+      // Cookie-only sem X-CSRF-Token: o guard do Express bloqueia as escritas.
       const off403 = await fetchJson(expressOffBase, entry.route, {
         method: entry.method,
         headers: { cookie: sessionOff.cookie },
@@ -460,11 +457,11 @@ async function main() {
       assert.deepEqual(on403.json, off403.json, `${entry.label}: 403 divergente (proxy × Express)`);
 
       log(
-        `PASS ${entry.label} → 401/403 Express (proxy on/off idênticos) · Axum ${axum.status} (adiada)`
+        `PASS ${entry.label} → 401/403 Express (proxy on/off idênticos) · Axum 401 (migrada sob flag)`
       );
     }
 
-    // --- Sucesso autenticado das rotas adiadas (Express on/off) ---
+    // --- Sucesso autenticado das rotas sob flag no Express (on/off) ---
     async function runBoth(entry) {
       const off = await fetchJson(expressOffBase, entry.route, {
         method: entry.method,
@@ -562,7 +559,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio skills completo (8 rotas: 2 migradas, 6 adiadas documentadas)');
+    log('PASS domínio skills completo (8 rotas: 2 leituras + 6 sob flag migradas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

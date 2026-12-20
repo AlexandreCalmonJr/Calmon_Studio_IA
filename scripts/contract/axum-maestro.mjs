@@ -3,14 +3,15 @@
  * Contrato do domínio `maestro` (Lote I): Express (proxy off/on) × Axum.
  *
  * Cobre as 11 rotas de `server/routes/maestroRouter.ts`:
- *  - 4 migradas nesta fase (leituras): `GET /maestro/playbooks`,
- *    `POST /maestro/excel-dashboard`, `POST /offline-brain/query` e
- *    `GET /offline-brain/queue`;
- *  - 7 adiadas: `POST /maestro/route` (motor de roteamento do Maestro + cache
- *    de escrita), `POST /offline-brain/cache|queue|sync` (escritas, cobertas
- *    pelo contrato de escrita com a flag) e os 3 conectores externos
- *    `GET /domains/economy/selic`, `GET /domains/science/search` e
- *    `GET /domains/health/product/:barcode` (rede de terceiros).
+ *  - 5 migradas nesta fase (leituras): `GET /maestro/playbooks`,
+ *    `POST /maestro/route` (núcleo offline), `POST /maestro/excel-dashboard`,
+ *    `POST /offline-brain/query` e `GET /offline-brain/queue`;
+ *  - 3 migradas sob `CALMON_RUST_WRITES=maestro`: `POST /offline-brain/cache`,
+ *    `POST /offline-brain/queue` e `POST /offline-brain/sync` (comportamento
+ *    completo em `contract:rust-writes:maestro`);
+ *  - 3 adiadas: os conectores externos `GET /domains/economy/selic`,
+ *    `GET /domains/science/search` e `GET /domains/health/product/:barcode`
+ *    (rede de terceiros).
  *
  * Para cada rota:
  *  - migrada: 401 sem credencial nos 3 backends; 403 cookie-only sem CSRF no
@@ -324,6 +325,9 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag e a
+        // semeadura da cache/fila continua no Express).
+        CALMON_RUST_WRITES: 'maestro',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -337,29 +341,35 @@ async function main() {
 
     const MIGRATED = [
       { method: 'GET', route: '/api/v1/maestro/playbooks' },
+      { method: 'POST', route: '/api/v1/maestro/route', body: { prompt: 'olá' } },
       { method: 'POST', route: '/api/v1/maestro/excel-dashboard', body: { title: 'Contrato', rows: [{ l: 'A', v: 3 }] } },
       { method: 'POST', route: '/api/v1/offline-brain/query', body: { question: 'qual a selic' } },
       { method: 'GET', route: '/api/v1/offline-brain/queue' },
     ];
+    // Escritas migradas sob flag: sem credencial o Axum autentica antes do
+    // handler (o fluxo autenticado fica em rust-writes-maestro.mjs).
+    const FLAG_WRITES = [
+      { method: 'POST', route: '/api/v1/offline-brain/cache', body: { question: 'q', answer: 'a' } },
+      { method: 'POST', route: '/api/v1/offline-brain/queue', body: { entityType: 'nota' } },
+      { method: 'POST', route: '/api/v1/offline-brain/sync', body: { ids: [] } },
+    ];
     const DEFERRED = [
-      { method: 'POST', route: '/api/v1/maestro/route', body: { prompt: 'olá' }, axum: 404 },
-      { method: 'POST', route: '/api/v1/offline-brain/cache', body: { question: 'q', answer: 'a' }, axum: 404 },
-      { method: 'POST', route: '/api/v1/offline-brain/queue', body: { entityType: 'nota' }, axum: 405 },
-      { method: 'POST', route: '/api/v1/offline-brain/sync', body: { ids: [] }, axum: 404 },
       { method: 'GET', route: '/api/v1/domains/economy/selic', external: true },
       { method: 'GET', route: '/api/v1/domains/science/search?q=selic', external: true },
       { method: 'GET', route: '/api/v1/domains/health/product/3017620422003', external: true },
     ];
 
     // ---------------- 401 das 11 rotas nos 3 backends ----------------
-    for (const { method, route, body } of [...MIGRATED, ...DEFERRED]) {
+    for (const { method, route, body } of [...MIGRATED, ...FLAG_WRITES, ...DEFERRED]) {
       const off = await fetchJson(expressOffBase, route, { method, body });
       const on = await fetchJson(expressOnBase, route, { method, body });
       expectStatus(off, 401, `401 sem proxy ${method} ${route}`);
       expectStatus(on, 401, `401 com proxy ${method} ${route}`);
       same(on.json, off.json, `401 ${method} ${route}`);
       const axum = await fetchJson(axumBase, route, { method, body });
-      const migrated = MIGRATED.some((entry) => entry.method === method && entry.route === route);
+      const migrated = [...MIGRATED, ...FLAG_WRITES].some(
+        (entry) => entry.method === method && entry.route === route
+      );
       if (migrated) {
         expectStatus(axum, 401, `401 Axum ${method} ${route}`);
         same(axum.json, off.json, `401 Axum ${method} ${route}`);
@@ -374,7 +384,7 @@ async function main() {
         );
       }
     }
-    log('PASS 401 das 11 rotas (Express off/on idênticos; Axum expõe só as 4 migradas)');
+    log('PASS 401 das 11 rotas (Express off/on idênticos; Axum expõe só as 8 migradas)');
 
     // ---------------- 403 cookie-only sem CSRF nas leituras POST migradas ----------------
     for (const route of ['/api/v1/maestro/excel-dashboard', '/api/v1/offline-brain/query']) {
@@ -413,7 +423,7 @@ async function main() {
     }
     log('PASS 400 de cache vazia, prompt vazio, ciência sem q e código de barras inválido');
 
-    // ---------------- sucesso autenticado das 4 migradas ----------------
+    // ---------------- sucesso autenticado das 5 migradas ----------------
     // Semeia cache e fila pelos próprios handlers Express (flag desligada):
     // cada banco recebe as mesmas linhas determinísticas da cache.
     for (const base of [expressOffBase, expressOnBase]) {
@@ -442,9 +452,9 @@ async function main() {
       same(on.json, off.json, `sucesso ${route} (off × on)`);
       same(axum.json, off.json, `sucesso ${route} (off × Axum)`);
     }
-    log('PASS sucesso das 4 leituras idêntico nos 3 backends (cache/fila semeadas)');
+    log('PASS sucesso das 5 leituras idêntico nos 3 backends (cache/fila semeadas)');
 
-    // ---------------- 7 adiadas: Express autenticado × Axum 404/405 ----------------
+    // ---------------- 3 adiadas: Express autenticado × Axum 404 ----------------
     for (const { method, route, body, external } of DEFERRED) {
       const off = await fetchJson(expressOffBase, route, { method, headers: hOff, body });
       const on = await fetchJson(expressOnBase, route, { method, headers: hOn, body });
@@ -457,7 +467,7 @@ async function main() {
       const axum = await fetchJson(axumBase, route, { method, headers: hOn, body });
       assert.ok([404, 405].includes(axum.status), `Axum não deveria expor ${route}`);
     }
-    log('PASS 7 rotas adiadas (Express atende; Axum 404/405)');
+    log('PASS 3 rotas adiadas (Express atende; Axum 404)');
 
     // Nenhum fallback silencioso: o Axum esteve de pé durante todo o contrato.
     await delay(250);

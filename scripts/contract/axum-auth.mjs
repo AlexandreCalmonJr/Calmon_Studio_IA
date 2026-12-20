@@ -9,20 +9,25 @@
  *   GET /api/v1/auth/users            (requireAuth + admin; users via header)
  *   GET /api/v1/user/profile          (requireAuth; perfil via header)
  *   GET /api/v1/learning/progress     (requireAuth; progresso via header)
- * Adiadas (o Node continua dono de credenciais/sessão/cofre):
+ * Migradas sob `CALMON_RUST_WRITES=auth` (o contrato mantém a flag desligada no
+ * Axum para não mutar o SQLite compartilhado; o comportamento autenticado é
+ * coberto pelos testes Rust):
  *   POST /auth/password-login · POST /auth/login · POST /auth/bootstrap/exchange
- *   POST /auth/local · POST /auth/register-personal · POST /auth/firebase-session
- *   POST /auth/logout · POST /auth/change-password · POST /auth/users
- *   PUT /auth/users/:username/password · PATCH /auth/users/:username/status
+ *   POST /auth/local · POST /auth/firebase-session · POST /auth/logout ·
+ *   POST /auth/change-password · POST /auth/users ·
+ *   PUT /auth/users/:username/password · PATCH /auth/users/:username/status ·
  *   POST /mobile/pair · GET /auth/local-security ·
  *   GET /auth/local-security/challenge · POST /auth/local-security/setup ·
  *   POST /auth/local-security/unlock · POST /user/profile ·
  *   POST /learning/progress
+ * Adiada (perfil em memória do Node):
+ *   POST /auth/register-personal
  *
  * Para cada migrada compara Express sem proxy × Express com proxy × Axum
- * direto (200, 401, 403 de papel e 400/503 de header). Nas adiadas prova que o
- * proxy não as intercepta (Express on/off idênticos), que o Axum não as expõe
- * (404/405) e mantém o Axum fora de qualquer caminho de credencial.
+ * direto (200, 401, 403 de papel e 400/503 de header). Nas sob flag (sem a flag
+ * no Axum) prova que o proxy não as intercepta (Express on/off idênticos), que
+ * o Axum não as expõe (404/405) e mantém o Axum fora de qualquer caminho de
+ * credencial.
  *
  * Sobe 2 Express (diretórios SQLite separados, o Axum lê o do proxy) + 1 Axum
  * em portas livres e encerra todos os processos no finally.
@@ -239,7 +244,7 @@ async function localSession(baseUrl) {
   return { token: json.session_token, cookie };
 }
 
-/** Login por senha (rota adiada no Axum, usada só para obter sessões de teste). */
+/** Login por senha (rota sob flag no Axum, usada só para obter sessões de teste). */
 async function passwordLogin(baseUrl, username, password) {
   const response = await fetchJson(baseUrl, '/api/v1/auth/password-login', {
     method: 'POST',
@@ -579,7 +584,8 @@ async function main() {
     assert.equal(missingState.json.code, 'service_unavailable');
     log('PASS headers internos: inválido → 400 · ausente → 503 (Axum)');
 
-    // --- Rotas adiadas: fronteira 401/erro no Express e 404/405 no Axum ---
+    // --- Rotas sob flag: fronteira 401/erro no Express e 404/405 no Axum ---
+    // (register-personal é a única adiada; as demais migraram sob auth.)
     const deferred = [
       { label: 'POST /auth/password-login', method: 'POST', route: '/api/v1/auth/password-login', body: {} },
       { label: 'POST /auth/login', method: 'POST', route: '/api/v1/auth/login', body: {} },
@@ -627,7 +633,7 @@ async function main() {
         `${entry.label}: Axum deveria responder ${entry.axumStatus ?? 404}, veio ${axum.status}: ${axum.text}`
       );
 
-      log(`PASS ${entry.label} → Express ${off.status} (proxy on/off idênticos) · Axum ${axum.status} (adiada)`);
+      log(`PASS ${entry.label} → Express ${off.status} (proxy on/off idênticos) · Axum ${axum.status} (sob flag/adiada)`);
     }
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
@@ -635,7 +641,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio auth completo (24 rotas: 6 leituras migradas, 18 adiadas documentadas)');
+    log('PASS domínio auth completo (24 rotas: 6 leituras migradas, 17 sob flag, 1 adiada documentada)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

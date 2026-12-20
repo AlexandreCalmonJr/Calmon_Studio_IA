@@ -864,8 +864,97 @@ export async function startServer() {
         }
       };
 
+    // Encaminha um método com corpo opcional ao Axum (POST de leitura pura,
+    // TTS/STT, pareamento etc.): repassa credencial, guard CSRF/Origin, host
+    // original e o corpo bruto. Em 5xx/erro/timeout devolve o corpo ao pipeline
+    // do Express (`req._body`) e cai no handler original, preservando o
+    // contrato do cliente.
+    const proxyBodyRoute =
+      (method: 'GET' | 'POST') => async (req: Request, res: Response, next: NextFunction) => {
+        const body = await readRawBody(req);
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${req.path}`, {
+            method,
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              // O guard do Axum infere a porta local do Host; repassa o host
+              // original para a allowlist same-host/loopback ficar idêntica.
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...(body
+                ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+                : {}),
+            },
+            body,
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const text = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(text);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          // O corpo já foi consumido da stream: devolve-o ao pipeline do
+          // Express, cujo parser verifica req._body antes de reler.
+          if (body) {
+            try {
+              req.body = JSON.parse(body.toString('utf8'));
+            } catch {
+              // O parser do Express responderia 400 `invalid_json`; entregar
+              // `{}` ao handler mudaria o contrato no fallback.
+              res.status(400).json({
+                error: 'Bad Request',
+                detail: 'JSON inválido no corpo da requisição.',
+                code: 'invalid_json',
+                status: 400,
+              });
+              return;
+            }
+            (req as Request & { _body?: boolean })._body = true;
+          }
+          next();
+        }
+      };
+
     app.get('/api/v1/system/sidecar', proxyStateRoute('/api/v1/system/sidecar'));
     app.get('/api/v1/system/onboarding', proxyStateRoute('/api/v1/system/onboarding'));
+
+    // --- Domínio system: leituras e POSTs puros já migrados ---
+    // `resources` recebe o isolamento de rede do Node (fonte da verdade); o
+    // restante lê o SQLite/OS ou constantes e não exige header interno.
+    app.get(
+      '/api/v1/system/resources',
+      proxyStateRoute('/api/v1/system/resources', () => ({
+        'X-Calmon-Network-Isolated': serverState.networkIsolated ? '1' : '0',
+      }))
+    );
+    app.get('/api/v1/system/discovery', proxyStateRoute('/api/v1/system/discovery', () => ({})));
+    app.get(
+      '/api/v1/system/inference-telemetry',
+      proxyStateRoute('/api/v1/system/inference-telemetry', () => ({}))
+    );
+    app.get('/api/v1/system/webhooks', proxyStateRoute('/api/v1/system/webhooks', () => ({})));
+    app.get(
+      '/api/v1/system/hardware-profile',
+      proxyStateRoute('/api/v1/system/hardware-profile', () => ({}))
+    );
+    app.get(
+      '/api/v1/hardware/performance-mode',
+      proxyStateRoute('/api/v1/hardware/performance-mode', () => ({}))
+    );
+    app.get('/api/v1/audit/logs', proxyStateRoute('/api/v1/audit/logs', () => ({}), true));
+    app.post('/api/v1/system/webhooks/test', proxyBodyRoute('POST'));
+    app.post('/api/v1/system/apply-hardware-optimizations', proxyBodyRoute('POST'));
+    app.post('/api/v1/system/client-errors', proxyBodyRoute('POST'));
     app.get('/api/v1/skills/ponytail', proxyStateRoute('/api/v1/skills/ponytail', skillsStateHeaders));
     app.get('/api/v1/skills', proxyStateRoute('/api/v1/skills', skillsStateHeaders));
 
@@ -958,12 +1047,34 @@ export async function startServer() {
       '/api/v1/learning/progress',
       proxyStateRoute('/api/v1/learning/progress', authLearningProgressHeaders)
     );
+    // `GET /auth/local-security` lê o snapshot durável no SQLite (sem header
+    // interno); o 501 do Firebase é estático e o pareamento móvel só emite um
+    // token efêmero a partir da sessão (nada persistido).
+    app.get(
+      '/api/v1/auth/local-security',
+      proxyStateRoute('/api/v1/auth/local-security', () => ({}))
+    );
+    app.post('/api/v1/auth/firebase-session', proxyBodyRoute('POST'));
+    app.post('/api/v1/mobile/pair', proxyBodyRoute('POST'));
 
     // --- Domínio brain (Lote T): 2 leituras migradas ---
     // `GET /brain/profiles` e `GET /brain/mcp/servers` leem só o SQLite;
     // nenhum estado do Node é injetado.
     app.get('/api/v1/brain/profiles', proxyStateRoute('/api/v1/brain/profiles', () => ({})));
     app.get('/api/v1/brain/mcp/servers', proxyStateRoute('/api/v1/brain/mcp/servers', () => ({})));
+    // Backups (disco), scheduler e canais leem SQLite/ambiente no Axum; nenhum
+    // header interno é lido. `workspaces` e a memória do workspace ativo ficam
+    // de fora: o workspace ativo é estado do processo Node, sem header de
+    // transporte no handler Axum.
+    app.get('/api/v1/brain/backups', proxyStateRoute('/api/v1/brain/backups', () => ({})));
+    app.get(
+      '/api/v1/brain/scheduler/jobs',
+      proxyStateRoute('/api/v1/brain/scheduler/jobs', () => ({}))
+    );
+    app.get(
+      '/api/v1/brain/channels/bindings',
+      proxyStateRoute('/api/v1/brain/channels/bindings', () => ({}))
+    );
 
     // --- Domínio packs (Lote H): 1 leitura migrada ---
     // `GET /admin/packs` só lê `custom_packs` no Axum; o catálogo oficial é
@@ -996,66 +1107,10 @@ export async function startServer() {
     // --- Domínio notebooks (Lote B): 4 leituras migradas ---
     // Os GETs não têm corpo; a consulta (POST) é somente leitura no Axum, mas
     // exige repassar o corpo e os headers do guard CSRF para cookie-only.
-    const proxyNotebooksRoute =
-      (method: 'GET' | 'POST') => async (req: Request, res: Response, next: NextFunction) => {
-        const body = await readRawBody(req);
-        try {
-          const upstream = await fetch(`${axumBaseUrl}${req.path}`, {
-            method,
-            headers: {
-              ...sessionForwardHeaders(req),
-              ...(req.headers['x-csrf-token']
-                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
-                : {}),
-              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
-              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
-              // O guard do Axum infere a porta local do Host; repassa o host
-              // original para a allowlist same-host/loopback ficar idêntica.
-              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
-              ...(body
-                ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
-                : {}),
-            },
-            body,
-            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
-          });
-          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
-          const text = await upstream.text();
-          res.status(upstream.status);
-          const contentType = upstream.headers.get('content-type');
-          if (contentType) res.setHeader('Content-Type', contentType);
-          res.send(text);
-        } catch (err) {
-          console.warn(
-            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
-            err instanceof Error ? err.message : err
-          );
-          // O corpo já foi consumido da stream: devolve-o ao pipeline do
-          // Express, cujo parser verifica req._body antes de reler.
-          if (body) {
-            try {
-              req.body = JSON.parse(body.toString('utf8'));
-            } catch {
-              // O parser do Express responderia 400 `invalid_json`; entregar
-              // `{}` ao handler mudaria o contrato no fallback.
-              res.status(400).json({
-                error: 'Bad Request',
-                detail: 'JSON inválido no corpo da requisição.',
-                code: 'invalid_json',
-                status: 400,
-              });
-              return;
-            }
-            (req as Request & { _body?: boolean })._body = true;
-          }
-          next();
-        }
-      };
-
-    app.get('/api/v1/notebooks/folders', proxyNotebooksRoute('GET'));
-    app.get('/api/v1/notebooks/folders/:id/sources', proxyNotebooksRoute('GET'));
-    app.get('/api/v1/notebooks/folders/:id/deliverables', proxyNotebooksRoute('GET'));
-    app.post('/api/v1/notebooks/folders/:id/query', proxyNotebooksRoute('POST'));
+    app.get('/api/v1/notebooks/folders', proxyBodyRoute('GET'));
+    app.get('/api/v1/notebooks/folders/:id/sources', proxyBodyRoute('GET'));
+    app.get('/api/v1/notebooks/folders/:id/deliverables', proxyBodyRoute('GET'));
+    app.post('/api/v1/notebooks/folders/:id/query', proxyBodyRoute('POST'));
 
     // --- Domínio presentations: 3 leituras/export migrados ---
     // O Axum lê o mesmo namespace `presentation_decks` do SQLite. O export é um
@@ -1069,7 +1124,7 @@ export async function startServer() {
         () => ({})
       )
     );
-    app.post('/api/v1/presentations/:id/export', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/presentations/:id/export', proxyBodyRoute('POST'));
 
     // --- Domínio maestro (Lote I): 4 leituras migradas ---
     // Playbooks são estáticos no Axum (maestro_playbooks.json) e a fila offline
@@ -1077,8 +1132,8 @@ export async function startServer() {
     // leitura no Axum (dashboard puro e cache semântica), mas exigem corpo e
     // os headers do guard CSRF para cookie-only.
     app.get('/api/v1/maestro/playbooks', proxyStateRoute('/api/v1/maestro/playbooks', () => ({})));
-    app.post('/api/v1/maestro/excel-dashboard', proxyNotebooksRoute('POST'));
-    app.post('/api/v1/offline-brain/query', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/maestro/excel-dashboard', proxyBodyRoute('POST'));
+    app.post('/api/v1/offline-brain/query', proxyBodyRoute('POST'));
     app.get('/api/v1/offline-brain/queue', proxyStateRoute('/api/v1/offline-brain/queue', () => ({})));
 
     // --- Domínio control-plane (Lote V): 8 leituras migradas ---
@@ -1131,7 +1186,10 @@ export async function startServer() {
       '/api/v1/control-plane/approvals',
       proxyStateRoute('/api/v1/control-plane/approvals', controlPlaneApprovalsHeaders, true)
     );
-    app.post('/api/v1/control-plane/context/redact', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/control-plane/context/redact', proxyBodyRoute('POST'));
+    // `commands/resolve` é o motor puro de casamento sobre o registro
+    // estático de comandos: não lê estado do gateway nem escreve.
+    app.post('/api/v1/control-plane/commands/resolve', proxyBodyRoute('POST'));
     app.get(
       '/api/v1/control-plane/mcp',
       proxyStateRoute('/api/v1/control-plane/mcp', () => ({}))
@@ -1157,19 +1215,19 @@ export async function startServer() {
       proxyStateRoute('/api/v1/mock-server/endpoints', studiosStateHeaders)
     );
     app.get('/api/v1/coding/tools', proxyStateRoute('/api/v1/coding/tools', () => ({})));
-    app.post('/api/v1/mcp/reload', proxyNotebooksRoute('POST'));
-    app.get('/api/v1/coding/sessions/:id/messages', proxyNotebooksRoute('GET'));
-    app.get('/api/v1/backend-studio/databases/:projectId', proxyNotebooksRoute('GET'));
-    app.post('/api/v1/backend-studio/sql/inspect', proxyNotebooksRoute('POST'));
-    app.post('/api/v1/backend-studio/sql/query', proxyNotebooksRoute('POST'));
-    app.post('/api/v1/backend-studio/sql/audit', proxyNotebooksRoute('POST'));
-    app.get('/api/v1/quality-studio/tests/:projectId', proxyNotebooksRoute('GET'));
-    app.post('/api/v1/quality-studio/run', proxyNotebooksRoute('POST'));
-    app.post('/api/v1/quality-studio/generate-playwright', proxyNotebooksRoute('POST'));
-    app.get('/api/v1/quality-studio/chaos-edge-cases', proxyNotebooksRoute('GET'));
-    app.post('/api/v1/design-studio/palette', proxyNotebooksRoute('POST'));
-    app.post('/api/v1/design-studio/audit-wcag', proxyNotebooksRoute('POST'));
-    app.get('/api/v1/design-studio/components/:type', proxyNotebooksRoute('GET'));
+    app.post('/api/v1/mcp/reload', proxyBodyRoute('POST'));
+    app.get('/api/v1/coding/sessions/:id/messages', proxyBodyRoute('GET'));
+    app.get('/api/v1/backend-studio/databases/:projectId', proxyBodyRoute('GET'));
+    app.post('/api/v1/backend-studio/sql/inspect', proxyBodyRoute('POST'));
+    app.post('/api/v1/backend-studio/sql/query', proxyBodyRoute('POST'));
+    app.post('/api/v1/backend-studio/sql/audit', proxyBodyRoute('POST'));
+    app.get('/api/v1/quality-studio/tests/:projectId', proxyBodyRoute('GET'));
+    app.post('/api/v1/quality-studio/run', proxyBodyRoute('POST'));
+    app.post('/api/v1/quality-studio/generate-playwright', proxyBodyRoute('POST'));
+    app.get('/api/v1/quality-studio/chaos-edge-cases', proxyBodyRoute('GET'));
+    app.post('/api/v1/design-studio/palette', proxyBodyRoute('POST'));
+    app.post('/api/v1/design-studio/audit-wcag', proxyBodyRoute('POST'));
+    app.get('/api/v1/design-studio/components/:type', proxyBodyRoute('GET'));
 
     // --- Domínio studio-extensions (Lote M): 9 leituras migradas ---
     // Todas são GET e leem o SQLite (ou constantes puras). O proxy repassa
@@ -1460,7 +1518,7 @@ export async function startServer() {
       return raw ? { 'X-Calmon-Agent-Recommendations': raw } : {};
     };
 
-    app.post('/api/v1/models/detect-provider', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/models/detect-provider', proxyBodyRoute('POST'));
     app.get(
       '/api/v1/models/huggingface/curated',
       proxyStateRoute('/api/v1/models/huggingface/curated', modelsHardwareStateHeaders)
@@ -1470,6 +1528,28 @@ export async function startServer() {
       proxyStateRoute('/api/v1/models/agent-recommendations', modelsRecommendationsStateHeaders)
     );
     app.get('/api/v1/models/vault', proxyStateRoute('/api/v1/models/vault', () => ({})));
+    // `GET /models/hardware` lê o perfil ativo (header) + worker Python e o
+    // `agents_list` do SQLite; `hybrid-config` exige o `hybridConfig` do Node;
+    // `provider-keys` lê o cofre/cookie e não usa header interno.
+    const hybridConfigStateHeaders = (): Record<string, string> => {
+      const config = boundedHeaderSafeJsonOrNull(
+        serverState.hybridConfig,
+        MAX_HYBRID_CONFIG_HEADER_BYTES
+      );
+      return config ? { 'X-Calmon-Hybrid-Config': config } : {};
+    };
+    app.get(
+      '/api/v1/models/hardware',
+      proxyStateRoute('/api/v1/models/hardware', modelsHardwareStateHeaders)
+    );
+    app.get(
+      '/api/v1/models/hybrid-config',
+      proxyStateRoute('/api/v1/models/hybrid-config', hybridConfigStateHeaders)
+    );
+    app.get(
+      '/api/v1/settings/provider-keys',
+      proxyStateRoute('/api/v1/settings/provider-keys', () => ({}))
+    );
 
     // --- Domínio voice (Lote R): 7 leituras migradas ---
     // O Node segue fonte da verdade: o estado é serializado em headers internos
@@ -1531,8 +1611,13 @@ export async function startServer() {
 
     app.get('/api/v1/voice/briefing', proxyStateRoute('/api/v1/voice/briefing', briefingStateHeaders));
     app.get('/api/v1/voice/local-models', proxyStateRoute('/api/v1/voice/local-models', () => ({})));
-    // POST puro (sem estado): reaproveita o proxy de corpo do notebooks.
-    app.post('/api/v1/voice/tts/sentences', proxyNotebooksRoute('POST'));
+    // POST puro (sem estado): usa o proxy de corpo compartilhado.
+    app.post('/api/v1/voice/tts/sentences', proxyBodyRoute('POST'));
+    // Engines e TTS/STT falam com os mesmos serviços locais do Node (Kokoro e
+    // worker Python), sem estado do processo a transportar.
+    app.get('/api/v1/voice/engines', proxyStateRoute('/api/v1/voice/engines', () => ({})));
+    app.post('/api/v1/voice/tts', proxyBodyRoute('POST'));
+    app.post('/api/v1/voice/transcribe', proxyBodyRoute('POST'));
     app.get('/api/v1/push/config', proxyStateRoute('/api/v1/push/config', pushConfigStateHeaders));
     app.get('/api/v1/companion/state', proxyStateRoute('/api/v1/companion/state', companionStateHeaders));
     app.get('/api/v1/companion/script', proxyStateRoute('/api/v1/companion/script', companionScriptStateHeaders));
@@ -1663,6 +1748,11 @@ export async function startServer() {
     app.get('/api/v1/chat/sessions/:id', proxyChatRead(sessionTasksHeaders));
     app.get('/api/v1/chat/search', proxyChatRead());
     app.get('/api/v1/tasks', proxyChatRead(tasksStateHeaders));
+    // Motor de runs duráveis: lê as mesmas tabelas do SQLite pelo
+    // `RunsRepository`; a query (`session_id`, `limit`) é preservada.
+    app.get('/api/v1/chat/runs', proxyChatRead());
+    app.get('/api/v1/chat/runs/stats', proxyChatRead());
+    app.get('/api/v1/chat/runs/:runId', proxyChatRead());
 
     // --- Domínio agents (Lote N): 8 leituras migradas ---
     // Estado em memória do Node via headers internos (tetos idênticos aos do
@@ -1906,6 +1996,30 @@ export async function startServer() {
     );
     app.post('/api/v1/workspace/projects/:id/open-code', proxyWorkspaceRoute('POST', () => ({})));
     app.get('/api/v1/ide/workspace', proxyWorkspaceRoute('GET', ideWorkspaceHeaders));
+    // `GET /workspace/projects/:id/file` lê primeiro o store da IDE, depois os
+    // projetos e por fim o disco (path guard + Vault): os três estados vão por
+    // header. O `?path=` é preservado.
+    const workspaceFileHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0',
+      };
+      const projects = boundedHeaderSafeJsonOrNull(
+        serverState.workspaceProjects,
+        MAX_WORKSPACE_PROJECTS_HEADER_BYTES
+      );
+      if (projects) headers['X-Calmon-Workspace-Projects'] = projects;
+      const files = boundedHeaderSafeJsonOrNull(serverState.ideFiles, MAX_IDE_FILES_HEADER_BYTES);
+      if (files) headers['X-Calmon-Ide-Files'] = files;
+      return headers;
+    };
+    app.get(
+      '/api/v1/workspace/projects/:id/file',
+      proxyStateRoute(
+        (req) => `/api/v1/workspace/projects/${encodeURIComponent(String(req.params.id))}/file`,
+        workspaceFileHeaders,
+        true
+      )
+    );
 
     // --- Domínio knowledge (Lote G): 4 leituras migradas ---
     // knowledge/brain leem o snapshot direto do SQLite no Axum; federation
@@ -2440,6 +2554,9 @@ export async function startServer() {
     app.put('/api/v1/workflows/:id', proxyWorkflowWrite);
     app.delete('/api/v1/workflows/:id', proxyWorkflowWrite);
     app.post('/api/v1/workflows/generate', proxyWorkflowWrite);
+    // Execução dos nós: a IA roda no runtime do Axum e o fluxo/execuções são
+    // gravados no snapshot sob o lease `workflows`; o proxy recarrega a memória.
+    app.post('/api/v1/workflows/:id/run', proxyWorkflowWrite);
   }
 
   // Fase 5 (Lote E): CALMON_RUST_WRITES contendo `workspace` delega as 5
@@ -2482,6 +2599,39 @@ export async function startServer() {
 
     const proxyWorkspaceWrite = async (req: Request, res: Response): Promise<void> => {
       const body = await readRawBody(req);
+      // Estado do Node que os handlers de IDE exigem (mesmos tetos do Axum).
+      // Fora dessas rotas só `files/write` precisa do Vault Lock.
+      const MAX_IDE_FILES_HEADER_BYTES = 12_288;
+      const MAX_WORKSPACE_PROJECTS_HEADER_BYTES = 8_192;
+      const asciiJson = (value: unknown): string =>
+        JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
+          `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+        );
+      const boundedJsonOrNull = (value: unknown, limit: number): string | null => {
+        const full = asciiJson(value);
+        return Buffer.byteLength(full, 'utf8') <= limit ? full : null;
+      };
+      const workspaceWriteStateHeaders = (): Record<string, string> => {
+        const isIdeRoute =
+          /\/ide\/(propose|apply)$/.test(req.path) ||
+          /\/ide\/checkpoints\/[^/]+\/restore$/.test(req.path);
+        if (!isIdeRoute) {
+          return /\/files\/write$/.test(req.path)
+            ? { 'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0' }
+            : {};
+        }
+        const headers: Record<string, string> = {
+          'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0',
+        };
+        const files = boundedJsonOrNull(serverState.ideFiles, MAX_IDE_FILES_HEADER_BYTES);
+        if (files) headers['X-Calmon-Ide-Files'] = files;
+        const projects = boundedJsonOrNull(
+          serverState.workspaceProjects,
+          MAX_WORKSPACE_PROJECTS_HEADER_BYTES
+        );
+        if (projects) headers['X-Calmon-Workspace-Projects'] = projects;
+        return headers;
+      };
       try {
         const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
           method: req.method,
@@ -2494,9 +2644,7 @@ export async function startServer() {
             ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
             ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
             // Vault Lock segue no Node como fonte da verdade nesta fase.
-            ...(/\/files\/write$/.test(req.path)
-              ? { 'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0' }
-              : {}),
+            ...workspaceWriteStateHeaders(),
             ...(body
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
@@ -2529,6 +2677,12 @@ export async function startServer() {
     app.post('/api/v1/workspace/projects/:id/memory', proxyWorkspaceWrite);
     app.post('/api/v1/workspace/projects/:id/rollback', proxyWorkspaceWrite);
     app.post('/api/v1/workspace/projects/:id/dockerize', proxyWorkspaceWrite);
+    // Import de pasta e mutações da IDE: o Axum lê `ideFiles`/
+    // `workspaceProjects`/Vault por header (montados acima) e grava sob o lease.
+    app.post('/api/v1/workspace/import', proxyWorkspaceWrite);
+    app.post('/api/v1/ide/propose', proxyWorkspaceWrite);
+    app.post('/api/v1/ide/apply', proxyWorkspaceWrite);
+    app.post('/api/v1/ide/checkpoints/:id/restore', proxyWorkspaceWrite);
   }
 
   // Fase 5 (Lote G): CALMON_RUST_WRITES contendo `knowledge` delega as 7
@@ -2741,6 +2895,9 @@ export async function startServer() {
     app.post('/api/v1/admin/packs', proxyPacksWrite);
     app.put('/api/v1/admin/packs/:packId', proxyPacksWrite);
     app.delete('/api/v1/admin/packs/:packId', proxyPacksWrite);
+    // Instalação de pacote do usuário (`/packs/:packId/install`): o Axum grava
+    // `installed_packs` e provisiona sob o mesmo lease `packs`.
+    app.post('/api/v1/packs/:packId/install', proxyPacksWrite);
   }
 
   // Fase 5 (Lote U): CALMON_RUST_WRITES contendo `integrations` delega as 4
@@ -2897,6 +3054,9 @@ export async function startServer() {
     app.post('/api/v1/offline-brain/cache', proxyMaestroWrite);
     app.post('/api/v1/offline-brain/queue', proxyMaestroWrite);
     app.post('/api/v1/offline-brain/sync', proxyMaestroWrite);
+    // Núcleo offline do roteamento (cache semântica no SQLite); os conectores
+    // externos continuam adiados no cabeçalho do domínio.
+    app.post('/api/v1/maestro/route', proxyMaestroWrite);
   }
 
   // Fase 4 (Lote K) + reabertura "execução no SO" (ADR-017):
@@ -2976,6 +3136,9 @@ export async function startServer() {
     app.post('/api/v1/remote/input', proxyRemoteControlWrite);
     app.post('/api/v1/remote/slides', proxyRemoteControlWrite);
     app.get('/api/v1/remote/screen-peek', proxyRemoteControlRead);
+    // Ação do host com allowlist, aprovação persistida no SQLite e auditoria
+    // sob o mesmo lease; o evento WS sai pela ponte Axum → Express.
+    app.post('/api/v1/remote/system-action', proxyRemoteControlWrite);
     // `notification`/`upload`/`clipboard`/`status` só são proxiados quando a
     // ponte de eventos está configurada (o Axum só registra essas rotas nesse
     // caso); sem token o Express atende e o cache de clipboard fica só nele.
@@ -3116,6 +3279,9 @@ export async function startServer() {
     app.post('/api/v1/studio-projects', proxyStudioExtensionsWrite);
     app.patch('/api/v1/studio-projects/:id', proxyStudioExtensionsWrite);
     app.delete('/api/v1/studio-projects/:id', proxyStudioExtensionsWrite);
+    // Documento do projeto: grava o documento, os chunks locais e dispara o
+    // reindex semântico no worker, tudo sob o lease `studio-extensions`.
+    app.post('/api/v1/studio-projects/:id/documents', proxyStudioExtensionsWrite);
     app.delete('/api/v1/studio-projects/:id/documents/:docId', proxyStudioExtensionsWrite);
     app.post('/api/v1/prompts', proxyStudioExtensionsWrite);
     app.patch('/api/v1/prompts/:id', proxyStudioExtensionsWrite);
@@ -3214,6 +3380,9 @@ export async function startServer() {
     app.put('/api/v1/agent-routes/:role', proxyAgentsWrite);
     app.delete('/api/v1/agent-routes/:role', proxyAgentsWrite);
     app.post('/api/v1/agents/apply-model-recommendations', proxyAgentsWrite);
+    // Import do pacote (ZIP armazenado): sem lease `agents` o Axum responde
+    // 503; com a flag o corpo binário é repassado intacto.
+    app.post('/api/v1/agents/:role/package/import', proxyAgentsWrite);
   }
 
   // Fase 5 (Lote O): CALMON_RUST_WRITES contendo `chat` delega ao Axum as 4
@@ -3286,6 +3455,8 @@ export async function startServer() {
     app.delete('/api/v1/chat/sessions/:id', proxyChatWrite);
     app.post('/api/v1/chat/sessions/:id/fork', proxyChatWrite);
     app.post('/api/v1/chat/sessions/:id/branch', proxyChatWrite);
+    // Feedback de inferência grava `telemetry_records` sob o lease `chat`.
+    app.post('/api/v1/system/inference-feedback', proxyChatWrite);
   }
 
   // Fase 5 (Lote P): CALMON_RUST_WRITES contendo `security` delega as 3
@@ -3383,7 +3554,10 @@ export async function startServer() {
             ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
             ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
             ...(req.path === '/api/v1/security/network-isolation' ||
-            req.path === '/api/v1/security/apply-policy'
+            req.path === '/api/v1/security/apply-policy' ||
+            req.path === '/api/v1/security/sentinel/vault' ||
+            req.path === '/api/v1/system/kill-switch' ||
+            req.path === '/api/v1/system/onboarding/complete'
               ? securityFlagsHeaders()
               : {}),
             ...(/^\/api\/v1\/security\/permissions-matrix\//.test(req.path)
@@ -3418,6 +3592,11 @@ export async function startServer() {
     app.post('/api/v1/security/network-isolation', proxySecurityWrite);
     app.post('/api/v1/security/apply-policy', proxySecurityWrite);
     app.put('/api/v1/security/permissions-matrix/:agentRole', proxySecurityWrite);
+    // Cofre da Sentinela (PIN/lockout) e as flags de segurança das rotas do
+    // system: todas gravam `security_flags`/matriz sob o lease `security`.
+    app.post('/api/v1/security/sentinel/vault', proxySecurityWrite);
+    app.post('/api/v1/system/kill-switch', proxySecurityWrite);
+    app.post('/api/v1/system/onboarding/complete', proxySecurityWrite);
   }
 
   // Fase 5 (Lote R): CALMON_RUST_WRITES contendo `voice` delega as 2 escritas do
@@ -3595,6 +3774,9 @@ export async function startServer() {
     app.post('/api/v1/assistant/notifications/ack-all', proxyAssistantWrite);
     app.post('/api/v1/assistant/automations/outbox/:id/ack', proxyAssistantWrite);
     app.post('/api/v1/assistant/automations/decide', proxyAssistantWrite);
+    // Execução manual de automação: só existe no Axum com o escritor
+    // `assistant`; o estado dessas rotas vive no SQLite.
+    app.post('/api/v1/assistant/automations/:id/run', proxyAssistantWrite);
   }
 
   // Fase 5 (Lote T): CALMON_RUST_WRITES contendo `brain` delega as 6 escritas
@@ -3651,6 +3833,19 @@ export async function startServer() {
     app.post('/api/v1/brain/mcp/servers', proxyBrainWrite);
     app.patch('/api/v1/brain/mcp/servers/:id/approval', proxyBrainWrite);
     app.delete('/api/v1/brain/mcp/servers/:id', proxyBrainWrite);
+    // Demais escritas do lease `brain`: scheduler, canais, backup e o runtime
+    // MCP (discover/invoke exigem admin no Axum).
+    app.post('/api/v1/brain/scheduler/jobs', proxyBrainWrite);
+    app.delete('/api/v1/brain/scheduler/jobs/:id', proxyBrainWrite);
+    app.post('/api/v1/brain/channels/bindings', proxyBrainWrite);
+    app.delete('/api/v1/brain/channels/bindings/:id', proxyBrainWrite);
+    app.post('/api/v1/brain/backup', proxyBrainWrite);
+    app.post('/api/v1/brain/mcp/servers/:id/discover', proxyBrainWrite);
+    app.post('/api/v1/brain/mcp/servers/:id/invoke', proxyBrainWrite);
+    // Rotas do system cujo escritor é o lease `brain`.
+    app.post('/api/v1/system/backup', proxyBrainWrite);
+    app.post('/api/v1/system/webhooks', proxyBrainWrite);
+    app.post('/api/v1/hardware/performance-mode', proxyBrainWrite);
   }
 
   // Domínios brand-kits e presentations: quando CALMON_RUST_WRITES os liga, as

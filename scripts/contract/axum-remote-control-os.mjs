@@ -11,8 +11,9 @@
  *    no Axum; exigem a ponte de eventos, como no registro do Axum);
  *  - `POST /remote/wol` já era migrada (contrato próprio).
  *
- * Seguem no Express: `POST /remote/system-action` (aprovações em
- * `serverState` + auditoria + WS) e `POST /remote/ring|battery` (dono do WS).
+ * Também migrada sob a flag: `POST /remote/system-action` (allowlist,
+ * aprovação persistida sob lease e evento pela ponte; aqui só o 401 é
+ * comparado). Seguem no Express: `POST /remote/ring|battery` (dono do WS).
  *
  * O que é provado, com Express real (proxy off/on) e Axum real:
  *  1. 401 idêntico nas 8 rotas (Express off/on e Axum direto sem sessão);
@@ -272,6 +273,7 @@ const OS_ROUTES = [
   { method: 'POST', route: CLIPBOARD },
   { method: 'GET', route: STATUS },
   { method: 'GET', route: SCREEN },
+  { method: 'POST', route: '/api/v1/remote/system-action' },
 ];
 
 async function main() {

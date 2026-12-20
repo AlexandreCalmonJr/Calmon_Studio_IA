@@ -2,24 +2,27 @@
 /**
  * Contrato único do domínio `voice` (22 rotas, Lote R da Fase 4).
  *
- * Migradas (7 leituras + 2 escritas sob flag):
+ * Migradas (10 leituras + 2 escritas sob flag):
  *   GET  /api/v1/voice/briefing
+ *   GET  /api/v1/voice/engines
  *   GET  /api/v1/voice/local-models
  *   POST /api/v1/voice/tts/sentences
+ *   POST /api/v1/voice/tts
+ *   POST /api/v1/voice/transcribe
  *   GET  /api/v1/push/config
  *   GET  /api/v1/companion/state
  *   GET  /api/v1/companion/script
  *   GET  /api/v1/devices
  *   PUT  /api/v1/push/config              (escrita sob flag; provada em rust-writes-voice)
  *   DELETE /api/v1/devices/:id            (escrita sob flag; provada em rust-writes-voice)
- * Adiadas (13): IA/TTS/STT, áudio, probes do worker Python, WebSocket, estado
- * efêmero do Node e ZIP binário (listadas em DEFERRED).
+ * Adiadas (10): IA de conversa, WebSocket/estado efêmero do Node, pareamento e
+ * ZIP binário (listadas em DEFERRED).
  *
  * Para cada leitura migrada: sucesso autenticado em Express sem proxy × Express
  * com proxy × Axum direto (com o estado do proxy em header), 401 sem credencial,
  * 403 CSRF cookie-only e 400 de JSON/header inválido quando aplicável. Para as
- * adiadas e as 2 escritas sem flag: 401 idêntico off/on, Axum 404/405 e nenhum
- * aviso [axum-proxy].
+ * adiadas e as 2 escritas sob flag: 401 idêntico off/on, Axum 401/404/405 e
+ * nenhum aviso [axum-proxy].
  *
  * Sobe 2 Express (diretórios SQLite separados; o Axum lê o do proxy) + 1 Axum
  * em portas livres e encerra todos no finally.
@@ -44,12 +47,9 @@ const COMPANION_STATE = '/api/v1/companion/state';
 const COMPANION_SCRIPT = '/api/v1/companion/script';
 const DEVICES = '/api/v1/devices';
 
-/** As 13 rotas adiadas (método, caminho, status esperado no Axum). */
+/** As 10 rotas adiadas (método, caminho, status esperado no Axum). */
 const DEFERRED = [
-  ['GET', '/api/v1/voice/engines', 404],
   ['POST', '/api/v1/voice/converse', 404],
-  ['POST', '/api/v1/voice/tts', 404],
-  ['POST', '/api/v1/voice/transcribe', 404],
   ['POST', '/api/v1/push/test', 404],
   ['POST', '/api/v1/companion/pair', 404],
   ['POST', '/api/v1/companion/heartbeat', 404],
@@ -61,10 +61,10 @@ const DEFERRED = [
   ['POST', '/api/v1/android-app/package.zip', 404],
 ];
 
-/** As 2 escritas sob flag: sem flag o Axum responde 405/404. */
-const WRITES_WITHOUT_FLAG = [
-  ['PUT', PUSH_CONFIG, 405],
-  ['DELETE', '/api/v1/devices/dev_inexistente', 404],
+/** As 2 escritas sob flag: sem credencial o Axum responde 401. */
+const FLAG_WRITES = [
+  ['PUT', PUSH_CONFIG],
+  ['DELETE', '/api/v1/devices/dev_inexistente'],
 ];
 
 const children = [];
@@ -343,6 +343,8 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        // Expõe as escritas do domínio (o proxy segue sem a flag).
+        CALMON_RUST_WRITES: 'voice',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -534,11 +536,14 @@ async function main() {
     assert.deepEqual(pairedAxum.json, pairedOn.json, 'devices pareados divergentes (Axum × Express)');
     log(`PASS GET ${DEVICES} → lista + pareamento × 3 backends`);
 
-    // --- 401 das 7 leituras migradas (off/on/Axum) ---
+    // --- 401 das 10 leituras migradas (off/on/Axum) ---
     for (const [method, route] of [
       ['GET', BRIEFING],
+      ['GET', '/api/v1/voice/engines'],
       ['GET', LOCAL_MODELS],
       ['POST', SENTENCES],
+      ['POST', '/api/v1/voice/tts'],
+      ['POST', '/api/v1/voice/transcribe'],
       ['GET', PUSH_CONFIG],
       ['GET', COMPANION_STATE],
       ['GET', COMPANION_SCRIPT],
@@ -552,7 +557,7 @@ async function main() {
       assert.deepEqual(on.json, off.json, `401 divergente (proxy × Express) em ${route}`);
       assert.deepEqual(axum.json, off.json, `401 divergente (Axum × Express) em ${route}`);
     }
-    log('PASS 401 nas 7 leituras migradas (Express off/on e Axum idênticos)');
+    log('PASS 401 nas 10 leituras migradas (Express off/on e Axum idênticos)');
 
     // --- 403 CSRF cookie-only no POST migrado ---
     const csrfOff = await fetchJson(expressOffBase, SENTENCES, {
@@ -575,8 +580,29 @@ async function main() {
     assert.deepEqual(csrfAxum.json, csrfOff.json, '403 CSRF divergente (Axum × Express)');
     log(`PASS POST ${SENTENCES} → 403 CSRF × 3 backends`);
 
-    // ===================== escritas sem flag + adiadas =====================
-    for (const [method, route, axumStatus] of [...WRITES_WITHOUT_FLAG, ...DEFERRED]) {
+    // ===================== escritas sob flag + adiadas =====================
+    for (const [method, route] of FLAG_WRITES) {
+      const hasBody = method !== 'GET' && method !== 'DELETE';
+      const off = await fetchJson(expressOffBase, route, {
+        method,
+        ...(hasBody ? { body: {} } : {}),
+      });
+      const on = await fetchJson(expressOnBase, route, {
+        method,
+        ...(hasBody ? { body: {} } : {}),
+      });
+      expectStatus(off, 401, `Express sem proxy ${method} ${route}`);
+      assert.deepEqual(on.json, off.json, `${method} ${route}: 401 divergente (proxy × Express)`);
+
+      // Sem credencial o Axum autentica antes do handler: prova que a rota
+      // existe sob a flag sem disparar a escrita.
+      const axum = await fetchJson(axumBase, route, {
+        method,
+        ...(hasBody ? { body: {} } : {}),
+      });
+      expectStatus(axum, 401, `Axum ${method} ${route} sem credencial`);
+    }
+    for (const [method, route, axumStatus] of DEFERRED) {
       const hasBody = method !== 'GET' && method !== 'DELETE';
       const off = await fetchJson(expressOffBase, route, {
         method,
@@ -600,14 +626,14 @@ async function main() {
         `Axum ${method} ${route}: esperado ${axumStatus}, veio ${axum.status}: ${axum.text}`
       );
     }
-    log(`PASS ${WRITES_WITHOUT_FLAG.length} escritas sem flag + ${DEFERRED.length} adiadas → 401 off/on · Axum 404/405`);
+    log(`PASS ${FLAG_WRITES.length} escritas sob flag (Axum 401) + ${DEFERRED.length} adiadas → 401 off/on · Axum 404`);
 
     // Nenhum fallback silencioso durante o contrato inteiro.
     await delay(250);
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio voice completo (22 rotas: 7 leituras + 2 escritas sob flag, 13 adiadas documentadas)');
+    log('PASS domínio voice completo (22 rotas: 10 leituras + 2 escritas sob flag, 10 adiadas documentadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });
