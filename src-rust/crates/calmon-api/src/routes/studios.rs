@@ -28,30 +28,48 @@
 //! | 20 | `POST /design-studio/palette` | sessão | nenhum (função pura) | JSON | — | **migrada** |
 //! | 21 | `POST /design-studio/audit-wcag` | sessão | nenhum (função pura) | JSON | — | **migrada** |
 //! | 22 | `GET /design-studio/components/:type` | sessão | nenhum | JSON estático | — | **migrada** |
-//! | 23 | `GET /apps` | sessão | `serverState.appProjectStore` (memória + ZIP) | `{presets,items}` | — | adiada (estado insubstituível) |
-//! | 24 | `POST /apps/scaffold` | sessão | IA + JSZip + muta o store | JSON; 400 | — | adiada (IA + binário) |
-//! | 25 | `GET /apps/:id/download` | sessão | ZIP binário do store | `application/zip`; 404 | — | adiada (binário) |
-//! | 26 | `DELETE /apps/:id` | sessão | muta o store em memória | `{deleted,id}` | — | adiada (estado insubstituível) |
+//! | 23 | `GET /apps` | sessão | snapshot `app_projects_rust` | `{presets,items}` | — | **migrada** |
+//! | 24 | `POST /apps/scaffold` | sessão | IA opcional + `ZipWriter` + grava o snapshot sob lease | JSON; 400/503 | — | **migrada sob flag** (503 sem escritor) |
+//! | 25 | `GET /apps/:id/download` | sessão | snapshot (`zip_base64`) | `application/zip`; 404 | — | **migrada** |
+//! | 26 | `DELETE /apps/:id` | sessão | grava o snapshot sob lease | `{deleted,id}`; 503 | — | **migrada sob flag** (503 sem escritor) |
 //!
 //! ## Fronteira
 //!
 //! `ALL /mock` responde com a latência simulada do endpoint (até 2 s) e um
 //! status/corpo arbitrários; o proxy de leitura tem timeout de 2 s, então
 //! proxiá-lo tornaria o contrato não determinístico (e o caminho é curinga de
-//! método). `GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download` e
-//! `DELETE /apps/:id` dependem do `appProjectStore`, que é memória do processo
-//! com buffers ZIP e não tem snapshot no SQLite para o Axum assumir. `POST
-//! /coding/run/stream` é SSE alimentado por inferência de IA e grava mensagens
-//! no meio do stream.
+//! método). `POST /coding/run/stream` é SSE alimentado por inferência de IA e
+//! grava mensagens no meio do stream.
+//!
+//! ## Apps (construtor)
+//!
+//! O `appProjectStore` do Node é memória do processo (metadados no snapshot
+//! `app_projects` + ZIP em `dataDir/apps/<id>.zip`, restaurado na subida). No
+//! Axum os projetos vivem no snapshot `app_projects_rust` de
+//! `app_state_snapshots`, sob o lease de `studios`, com o ZIP embutido em
+//! base64:
+//!
+//! ```text
+//! [{ "blueprint": {...}, "files": [...], "zip_base64": "...", "zip_size_bytes": N }]
+//! ```
+//!
+//! Diferenças declaradas:
+//! - durante a convivência o Node não vê os projetos criados aqui e vice-versa
+//!   (namespaces distintos; nada é gravado em `dataDir/apps`);
+//! - o ZIP usa o [`ZipWriter`] portado (método *stored*): mesmos nomes de
+//!   entrada e conteúdos do jszip, sem a compressão DEFLATE;
+//! - `useAi` usa o runtime OpenAI-compatible injetado (`AppState.assistant_loop`)
+//!   no lugar do Gemini; sem runtime a rota responde 400, como o Node sem
+//!   chave.
 //!
 //! ## Escrita
 //!
 //! Só com `CALMON_RUST_WRITES` contendo `studios`: lease → epoch → conexão
-//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as 5
-//! rotas de escrita não existem aqui e o Express atende como hoje.
+//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera.
 //!
-//! `POST /backend-studio/sql/apply-draft` é a exceção de registro: existe sempre
-//! (com sessão) para responder 503 sem o escritor, mas só cria a cópia
+//! `POST /backend-studio/sql/apply-draft`, `POST /apps/scaffold` e `DELETE
+//! /apps/:id` são exceções de registro: existem sempre (com sessão) para
+//! responder 503 sem o escritor. A do rascunho só cria a cópia
 //! `draft_<slug>-<hex>.db` e aplica DDL nela DENTRO do lease de `studios`. A
 //! origem é aberta somente leitura (backup do SQLite) e nunca recebe DDL.
 
@@ -59,18 +77,21 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{header::HeaderName, HeaderMap, StatusCode};
+use axum::http::{header, header::HeaderName, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use calmon_storage::{
-    js_string, js_truthy, validate_studio_ddl, CodingMessageInput, StorageError, StudiosRepository,
+    js_slice, js_string, js_truthy, validate_studio_ddl, CodingMessageInput, StorageError,
+    StudiosRepository,
 };
 use serde_json::{json, Map, Value};
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::control_plane::zip::{ZipError, ZipWriter};
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::writer::DomainWriteError;
@@ -124,7 +145,13 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/design-studio/components/{component_type}",
             get(design_components),
-        );
+        )
+        // Apps: leitura sempre; scaffold/delete existem sempre para responder
+        // 503 sem o escritor (o snapshot exige o lease de `studios`).
+        .route("/api/v1/apps", get(list_apps))
+        .route("/api/v1/apps/scaffold", post(scaffold_app))
+        .route("/api/v1/apps/{id}/download", get(download_app))
+        .route("/api/v1/apps/{id}", axum::routing::delete(delete_app));
     if writes_enabled {
         session_routes = session_routes
             .route(
@@ -1740,6 +1767,1945 @@ async fn mock_endpoint(
     (status, Json(body)).into_response()
 }
 
+// ------------------------------------------------------------ apps (construtor)
+
+/// Namespace do snapshot dos projetos de apps criados pelo Axum. O Node usa
+/// `app_projects` (metadados) + ZIPs em `dataDir/apps`: os dois lados não se
+/// veem durante a convivência.
+const APP_PROJECTS_NAMESPACE: &str = "app_projects_rust";
+/// Teto de projetos mantidos: acima disso o mais antigo sai (igual ao Node).
+const APP_PROJECTS_LIMIT: usize = 15;
+/// Alfabeto base64 padrão (RFC 4648) do `zip_base64` persistido.
+const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BASE36_DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+
+/// Presets estáticos do construtor (`APP_BUILDER_PRESETS`).
+fn app_presets() -> Value {
+    json!([
+        {
+            "id": "vendas_loja",
+            "name": "Controle de Vendas da Loja",
+            "description": "Registre vendas rápidas no balcão ou celular, acompanhe faturamento diário e filtre por forma de pagamento.",
+            "defaultPlatform": "both",
+            "accentColor": "#f97316",
+            "highlights": ["Faturamento automático", "Filtro Pix / Cartão", "Funciona offline"]
+        },
+        {
+            "id": "habitos_diarios",
+            "name": "Meus Hábitos & Rotina",
+            "description": "Checklist diário visual com progresso em tempo real, prioridades e histórico salvo no dispositivo.",
+            "defaultPlatform": "android",
+            "accentColor": "#10b981",
+            "highlights": ["Progresso do dia", "1 toque para concluir", "Leve no Android"]
+        },
+        {
+            "id": "agenda_servicos",
+            "name": "Agenda de Clientes & Serviços",
+            "description": "Organize horários, serviços prestados, valores cobrados e status de atendimento em qualquer tela.",
+            "defaultPlatform": "both",
+            "accentColor": "#38bdf8",
+            "highlights": ["Controle de horários", "Receita prevista", "Desktop + Mobile"]
+        },
+        {
+            "id": "lista_compras",
+            "name": "Lista de Compras & Orçamento",
+            "description": "Monte sua lista de supermercado ou reposição com preços estimados e soma automática do carrinho.",
+            "defaultPlatform": "android",
+            "accentColor": "#a855f7",
+            "highlights": ["Soma do carrinho", "Marcação rápida", "Exportação CSV"]
+        }
+    ])
+}
+
+/// Campo de formulário do app (`AppFieldSpec`).
+#[derive(Debug, Clone)]
+struct AppFieldSpec {
+    key: String,
+    label: String,
+    field_type: String,
+    placeholder: Option<String>,
+    options: Option<Vec<String>>,
+    required: Option<bool>,
+}
+
+impl AppFieldSpec {
+    /// Objeto na ordem do Node: key, label, type, placeholder?, options?,
+    /// required? (o `required` só aparece quando o Node o define).
+    fn to_json(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("key".to_owned(), Value::from(self.key.clone()));
+        map.insert("label".to_owned(), Value::from(self.label.clone()));
+        map.insert("type".to_owned(), Value::from(self.field_type.clone()));
+        if let Some(placeholder) = &self.placeholder {
+            map.insert("placeholder".to_owned(), Value::from(placeholder.clone()));
+        }
+        if let Some(options) = &self.options {
+            map.insert(
+                "options".to_owned(),
+                Value::Array(options.iter().cloned().map(Value::from).collect()),
+            );
+        }
+        if let Some(required) = self.required {
+            map.insert("required".to_owned(), Value::Bool(required));
+        }
+        Value::Object(map)
+    }
+}
+
+/// Blueprint do app (`AppBlueprintSpec`).
+#[derive(Debug, Clone)]
+struct AppBlueprintSpec {
+    id: String,
+    name: String,
+    slug: String,
+    package_id: String,
+    tagline: String,
+    description: String,
+    platform: String,
+    accent_color: String,
+    entity_name: String,
+    entity_plural: String,
+    primary_metric_label: String,
+    metric_mode: String,
+    value_field_key: Option<String>,
+    status_options: Vec<String>,
+    fields: Vec<AppFieldSpec>,
+    sample_items: Vec<Value>,
+    source: String,
+    model_used: String,
+    created_at: String,
+}
+
+impl AppBlueprintSpec {
+    /// Objeto na ordem da interface do Node; `valueFieldKey` só quando existe.
+    fn to_json(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("id".to_owned(), Value::from(self.id.clone()));
+        map.insert("name".to_owned(), Value::from(self.name.clone()));
+        map.insert("slug".to_owned(), Value::from(self.slug.clone()));
+        map.insert("packageId".to_owned(), Value::from(self.package_id.clone()));
+        map.insert("tagline".to_owned(), Value::from(self.tagline.clone()));
+        map.insert(
+            "description".to_owned(),
+            Value::from(self.description.clone()),
+        );
+        map.insert("platform".to_owned(), Value::from(self.platform.clone()));
+        map.insert(
+            "accentColor".to_owned(),
+            Value::from(self.accent_color.clone()),
+        );
+        map.insert(
+            "entityName".to_owned(),
+            Value::from(self.entity_name.clone()),
+        );
+        map.insert(
+            "entityPlural".to_owned(),
+            Value::from(self.entity_plural.clone()),
+        );
+        map.insert(
+            "primaryMetricLabel".to_owned(),
+            Value::from(self.primary_metric_label.clone()),
+        );
+        map.insert("metricMode".to_owned(), Value::from(self.metric_mode.clone()));
+        if let Some(value_field_key) = &self.value_field_key {
+            map.insert(
+                "valueFieldKey".to_owned(),
+                Value::from(value_field_key.clone()),
+            );
+        }
+        map.insert(
+            "statusOptions".to_owned(),
+            Value::Array(self.status_options.iter().cloned().map(Value::from).collect()),
+        );
+        map.insert(
+            "fields".to_owned(),
+            Value::Array(self.fields.iter().map(AppFieldSpec::to_json).collect()),
+        );
+        map.insert(
+            "sampleItems".to_owned(),
+            Value::Array(self.sample_items.clone()),
+        );
+        map.insert("source".to_owned(), Value::from(self.source.clone()));
+        map.insert("modelUsed".to_owned(), Value::from(self.model_used.clone()));
+        map.insert("createdAt".to_owned(), Value::from(self.created_at.clone()));
+        Value::Object(map)
+    }
+}
+
+/// Arquivo gerado do projeto (`GeneratedProjectFile`).
+#[derive(Debug, Clone)]
+struct GeneratedProjectFile {
+    path: String,
+    language: &'static str,
+    content: String,
+}
+
+impl GeneratedProjectFile {
+    fn to_json(&self) -> Value {
+        json!({
+            "path": self.path,
+            "language": self.language,
+            "content": self.content,
+        })
+    }
+}
+
+/// `new Date().toISOString()` do processo (UTC com milissegundos).
+fn app_now_iso() -> String {
+    crate::routes::auth::now_iso()
+}
+
+/// Id do Node (`app_<base36(ms)>_<4 chars base36>`), com entropia local.
+fn app_id() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0);
+    let mut bytes = [0_u8; 4];
+    let _ = getrandom::getrandom(&mut bytes);
+    let suffix: String = bytes
+        .iter()
+        .map(|byte| char::from(BASE36_DIGITS[usize::from(*byte) % 36]))
+        .collect();
+    format!("app_{}_{}", base36(millis), suffix)
+}
+
+/// Número natural em base 36 minúscula (`Number#toString(36)`).
+fn base36(mut value: u64) -> String {
+    if value == 0 {
+        return "0".to_owned();
+    }
+    let mut digits = Vec::new();
+    while value > 0 {
+        digits.push(BASE36_DIGITS[(value % 36) as usize]);
+        value /= 36;
+    }
+    digits.reverse();
+    String::from_utf8(digits).unwrap_or_else(|_| "0".to_owned())
+}
+
+/// Remove os diacríticos latinos que o `normalize('NFD')` do Node separaria
+/// (subconjunto suficiente para nomes em português: á-ü, ñ, ç).
+fn strip_latin_diacritics(text: &str) -> String {
+    text.chars()
+        .map(|character| match character {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'Á' | 'À' | 'Â' | 'Ã' | 'Ä' | 'Å' => 'A',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'É' | 'È' | 'Ê' | 'Ë' => 'E',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'Í' | 'Ì' | 'Î' | 'Ï' => 'I',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => 'O',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'Ú' | 'Ù' | 'Û' | 'Ü' => 'U',
+            'ñ' => 'n',
+            'Ñ' => 'N',
+            'ç' => 'c',
+            'Ç' => 'C',
+            other => other,
+        })
+        .collect()
+}
+
+/// `slugifyAppName`: minúsculas, sem acento, não-alfanumérico vira `-`,
+/// pontas aparadas e corte de 42 unidades UTF-16; vazio → `meu-app-calmon`.
+fn slugify_app_name(name: &str) -> String {
+    let lowered = strip_latin_diacritics(&name.to_lowercase());
+    let mut slug = String::new();
+    let mut pending_dash = false;
+    for character in lowered.chars() {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() {
+            if pending_dash && !slug.is_empty() {
+                slug.push('-');
+            }
+            pending_dash = false;
+            slug.push(character);
+        } else {
+            pending_dash = true;
+        }
+    }
+    let sliced = js_slice(&slug, 42);
+    if sliced.is_empty() {
+        "meu-app-calmon".to_owned()
+    } else {
+        sliced
+    }
+}
+
+/// `buildPackageId`: `br.calmon.<slug sem hífens, máx. 28>`.
+fn build_package_id(name: &str) -> String {
+    let clean: String = slugify_app_name(name)
+        .chars()
+        .filter(|character| character.is_ascii_lowercase() || character.is_ascii_digit())
+        .collect();
+    let safe_suffix = if clean.starts_with(|character: char| character.is_ascii_lowercase()) {
+        clean.clone()
+    } else if clean.is_empty() {
+        "appcalmon".to_owned()
+    } else {
+        format!("app{clean}")
+    };
+    format!("br.calmon.{}", js_slice(&safe_suffix, 28))
+}
+
+/// `android | windows | both`; qualquer outro valor vira `both`.
+fn normalize_app_platform(raw: &str) -> &'static str {
+    match raw {
+        "android" => "android",
+        "windows" => "windows",
+        _ => "both",
+    }
+}
+
+fn habit_preset_regex() -> &'static regex::Regex {
+    static REGEX: OnceLock<regex::Regex> = OnceLock::new();
+    REGEX.get_or_init(|| {
+        regex::Regex::new(r"\b(h[aá]bito|rotina|exerc[ií]cio|estudo|tarefa|meta|checklist)\b")
+            .expect("regex de hábitos")
+    })
+}
+
+fn agenda_preset_regex() -> &'static regex::Regex {
+    static REGEX: OnceLock<regex::Regex> = OnceLock::new();
+    REGEX.get_or_init(|| {
+        regex::Regex::new(r"\b(agenda|cliente|sal[aã]o|cl[ií]nica|consulta|servi[cç]o|hor[aá]rio)\b")
+            .expect("regex de agenda")
+    })
+}
+
+fn shopping_preset_regex() -> &'static regex::Regex {
+    static REGEX: OnceLock<regex::Regex> = OnceLock::new();
+    REGEX.get_or_init(|| {
+        regex::Regex::new(r"\b(compra|mercado|supermercado|lista|carrinho|mantimento)\b")
+            .expect("regex de compras")
+    })
+}
+
+/// `detectAppPresetFromPrompt`: heurística por palavra-chave no texto em
+/// minúsculas (default `vendas_loja`).
+fn detect_app_preset_from_prompt(prompt: &str) -> String {
+    let query = prompt.to_lowercase();
+    if habit_preset_regex().is_match(&query) {
+        return "habitos_diarios".to_owned();
+    }
+    if agenda_preset_regex().is_match(&query) {
+        return "agenda_servicos".to_owned();
+    }
+    if shopping_preset_regex().is_match(&query) {
+        return "lista_compras".to_owned();
+    }
+    "vendas_loja".to_owned()
+}
+
+/// Campo com `required` explícito (AI path) ou ausente (presets).
+fn app_field(
+    key: &str,
+    label: &str,
+    field_type: &str,
+    placeholder: Option<&str>,
+    options: Option<&[&str]>,
+) -> AppFieldSpec {
+    AppFieldSpec {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        field_type: field_type.to_owned(),
+        placeholder: placeholder.map(str::to_owned),
+        options: options.map(|options| options.iter().map(|value| (*value).to_owned()).collect()),
+        required: None,
+    }
+}
+
+/// Marca o campo como obrigatório (o Node só faz isso no primeiro campo).
+fn required_field(mut field: AppFieldSpec) -> AppFieldSpec {
+    field.required = Some(true);
+    field
+}
+
+/// Monta o blueprint com os campos derivados do nome.
+#[allow(clippy::too_many_arguments)]
+fn make_blueprint(
+    name: &str,
+    platform: &str,
+    accent_color: &str,
+    tagline: &str,
+    description: &str,
+    entity_name: &str,
+    entity_plural: &str,
+    primary_metric_label: &str,
+    metric_mode: &str,
+    value_field_key: Option<&str>,
+    status_options: &[&str],
+    fields: Vec<AppFieldSpec>,
+    sample_items: Value,
+    source: &str,
+    model_used: &str,
+) -> AppBlueprintSpec {
+    AppBlueprintSpec {
+        id: app_id(),
+        name: name.to_owned(),
+        slug: slugify_app_name(name),
+        package_id: build_package_id(name),
+        tagline: tagline.to_owned(),
+        description: description.to_owned(),
+        platform: platform.to_owned(),
+        accent_color: accent_color.to_owned(),
+        entity_name: entity_name.to_owned(),
+        entity_plural: entity_plural.to_owned(),
+        primary_metric_label: primary_metric_label.to_owned(),
+        metric_mode: metric_mode.to_owned(),
+        value_field_key: value_field_key.map(str::to_owned),
+        status_options: status_options
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect(),
+        fields,
+        sample_items: match sample_items {
+            Value::Array(items) => items,
+            _ => Vec::new(),
+        },
+        source: source.to_owned(),
+        model_used: model_used.to_owned(),
+        created_at: app_now_iso(),
+    }
+}
+
+/// `buildPresetAppBlueprint`: os quatro modelos prontos, campo a campo como no
+/// `appBuilderEngine.ts` (preset desconhecido → `vendas_loja`).
+fn build_preset_app_blueprint(
+    preset_id: &str,
+    platform: &str,
+    custom_name: Option<&str>,
+    custom_accent: Option<&str>,
+) -> AppBlueprintSpec {
+    let custom_name = custom_name.map(str::trim).filter(|name| !name.is_empty());
+    let custom_accent = custom_accent.filter(|accent| !accent.is_empty());
+    if preset_id == "habitos_diarios" {
+        let name = custom_name.unwrap_or("Meus Hábitos & Rotina");
+        let accent = custom_accent.unwrap_or("#10b981");
+        return make_blueprint(
+            name,
+            platform,
+            accent,
+            "Acompanhe sua rotina diária com clareza e foco",
+            "Aplicativo leve de hábitos diários com marcação rápida, categorias e taxa de conclusão automática.",
+            "Hábito",
+            "Hábitos",
+            "Concluídos hoje",
+            "count_done",
+            None,
+            &["Pendente", "Concluído"],
+            vec![
+                required_field(app_field(
+                    "titulo",
+                    "Hábito ou meta",
+                    "text",
+                    Some("Ex.: Caminhar 30 minutos"),
+                    None,
+                )),
+                app_field(
+                    "categoria",
+                    "Área",
+                    "select",
+                    None,
+                    Some(&["Saúde", "Estudos", "Trabalho", "Casa"]),
+                ),
+                app_field("horario", "Horário ideal", "text", Some("Ex.: 07:30"), None),
+            ],
+            json!([
+                { "id": "1", "titulo": "Beber 2L de água", "categoria": "Saúde", "horario": "Dia todo", "status": "Concluído", "done": true },
+                { "id": "2", "titulo": "Praticar 15 min de inglês", "categoria": "Estudos", "horario": "08:00", "status": "Concluído", "done": true },
+                { "id": "3", "titulo": "Revisar prioridades do dia", "categoria": "Trabalho", "horario": "09:00", "status": "Pendente", "done": false },
+                { "id": "4", "titulo": "Caminhada leve ao ar livre", "categoria": "Saúde", "horario": "18:00", "status": "Pendente", "done": false }
+            ]),
+            "modelo_pronto",
+            "rafael-template-builder",
+        );
+    }
+    if preset_id == "agenda_servicos" {
+        let name = custom_name.unwrap_or("Agenda de Clientes & Serviços");
+        let accent = custom_accent.unwrap_or("#38bdf8");
+        return make_blueprint(
+            name,
+            platform,
+            accent,
+            "Gestão prática de atendimentos, clientes e valores",
+            "Controle seus atendimentos agendados, serviços realizados e faturamento previsto diretamente no celular ou Windows.",
+            "Atendimento",
+            "Atendimentos",
+            "Total em atendimentos",
+            "sum_currency",
+            Some("valor"),
+            &["Agendado", "Concluído", "Cancelado"],
+            vec![
+                required_field(app_field(
+                    "titulo",
+                    "Cliente",
+                    "text",
+                    Some("Ex.: Mariana Silva"),
+                    None,
+                )),
+                required_field(app_field(
+                    "servico",
+                    "Serviço",
+                    "text",
+                    Some("Ex.: Consultoria / Manutenção"),
+                    None,
+                )),
+                app_field("horario", "Data / Hora", "text", Some("Ex.: Hoje · 14:30"), None),
+                app_field("valor", "Valor (R$)", "currency", Some("150"), None),
+            ],
+            json!([
+                { "id": "1", "titulo": "Mariana Costa", "servico": "Atendimento Completo", "horario": "Hoje · 10:00", "valor": 180, "status": "Concluído", "done": true },
+                { "id": "2", "titulo": "Carlos Eduardo", "servico": "Manutenção Preventiva", "horario": "Hoje · 14:30", "valor": 240, "status": "Agendado", "done": false },
+                { "id": "3", "titulo": "Fernanda Lima", "servico": "Consultoria Express", "horario": "Amanhã · 09:00", "valor": 150, "status": "Agendado", "done": false }
+            ]),
+            "modelo_pronto",
+            "rafael-template-builder",
+        );
+    }
+    if preset_id == "lista_compras" {
+        let name = custom_name.unwrap_or("Lista de Compras & Orçamento");
+        let accent = custom_accent.unwrap_or("#a855f7");
+        return make_blueprint(
+            name,
+            platform,
+            accent,
+            "Calcule seu carrinho antes de chegar ao caixa",
+            "Adicione produtos, marque o que já está no carrinho e acompanhe o gasto estimado em tempo real.",
+            "Item",
+            "Itens",
+            "Total estimado",
+            "sum_currency",
+            Some("valor"),
+            &["Falta pegar", "No carrinho"],
+            vec![
+                required_field(app_field(
+                    "titulo",
+                    "Produto",
+                    "text",
+                    Some("Ex.: Café torrado 500g"),
+                    None,
+                )),
+                app_field(
+                    "categoria",
+                    "Setor",
+                    "select",
+                    None,
+                    Some(&["Mercearia", "Hortifruti", "Carnes", "Limpeza", "Bebidas"]),
+                ),
+                app_field(
+                    "valor",
+                    "Preço estimado (R$)",
+                    "currency",
+                    Some("24.90"),
+                    None,
+                ),
+            ],
+            json!([
+                { "id": "1", "titulo": "Café Artesanal 500g", "categoria": "Mercearia", "valor": 28.9, "status": "No carrinho", "done": true },
+                { "id": "2", "titulo": "Frutas da Semana", "categoria": "Hortifruti", "valor": 45, "status": "Falta pegar", "done": false },
+                { "id": "3", "titulo": "Azeite Extra Virgem", "categoria": "Mercearia", "valor": 39.5, "status": "Falta pegar", "done": false }
+            ]),
+            "modelo_pronto",
+            "rafael-template-builder",
+        );
+    }
+    // Default: vendas_loja
+    let name = custom_name.unwrap_or("Controle de Vendas da Loja");
+    let accent = custom_accent.unwrap_or("#f97316");
+    make_blueprint(
+        name,
+        platform,
+        accent,
+        "Registre vendas em segundos no Android ou Windows",
+        "Aplicativo offline-first para registrar pedidos, formas de pagamento, clientes e acompanhar o caixa do dia.",
+        "Venda",
+        "Vendas",
+        "Faturamento registrado",
+        "sum_currency",
+        Some("valor"),
+        &["Pago", "A receber"],
+        vec![
+            required_field(app_field(
+                "titulo",
+                "Produto ou Pedido",
+                "text",
+                Some("Ex.: Kit Presente Premium"),
+                None,
+            )),
+            app_field("cliente", "Cliente", "text", Some("Ex.: João Pedro"), None),
+            app_field(
+                "pagamento",
+                "Pagamento",
+                "select",
+                None,
+                Some(&["Pix", "Cartão Crédito", "Cartão Débito", "Dinheiro"]),
+            ),
+            required_field(app_field("valor", "Valor (R$)", "currency", Some("129.90"), None)),
+        ],
+        json!([
+            { "id": "1", "titulo": "Fone Bluetooth Pro", "cliente": "Ana Beatriz", "pagamento": "Pix", "valor": 189.9, "status": "Pago", "done": true },
+            { "id": "2", "titulo": "Carregador Turbo 65W", "cliente": "Lucas Rocha", "pagamento": "Cartão Crédito", "valor": 119.9, "status": "Pago", "done": true },
+            { "id": "3", "titulo": "Suporte Notebook Alumínio", "cliente": "Carla Mendes", "pagamento": "Pix", "valor": 129, "status": "A receber", "done": false }
+        ]),
+        "modelo_pronto",
+        "rafael-template-builder",
+    )
+}
+
+/// `escapeHtml`: &, <, > e aspas, nesta ordem.
+fn escape_html(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// `text.replace(/<\/script/gi, '<\\/script')`: fecha a tag sem encerrar o
+/// `<script>` que embute o CONFIG.
+fn escape_script_close(text: &str) -> String {
+    let needle = "</script";
+    let lower = text.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(position) = lower[cursor..].find(needle) {
+        let start = cursor + position;
+        out.push_str(&text[cursor..start]);
+        out.push_str("<\\/script");
+        cursor = start + needle.len();
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+/// `JSON.stringify(CONFIG)` do app interativo (ordem das chaves do Node).
+fn serialize_app_config(spec: &AppBlueprintSpec) -> String {
+    let mut config = Map::new();
+    config.insert(
+        "storageKey".to_owned(),
+        Value::from(format!("calmon_app_{}", spec.slug)),
+    );
+    config.insert(
+        "entityName".to_owned(),
+        Value::from(spec.entity_name.clone()),
+    );
+    config.insert(
+        "entityPlural".to_owned(),
+        Value::from(spec.entity_plural.clone()),
+    );
+    config.insert(
+        "primaryMetricLabel".to_owned(),
+        Value::from(spec.primary_metric_label.clone()),
+    );
+    config.insert("metricMode".to_owned(), Value::from(spec.metric_mode.clone()));
+    config.insert(
+        "valueFieldKey".to_owned(),
+        Value::from(
+            spec.value_field_key
+                .clone()
+                .unwrap_or_else(|| "valor".to_owned()),
+        ),
+    );
+    config.insert(
+        "statusOptions".to_owned(),
+        Value::Array(spec.status_options.iter().cloned().map(Value::from).collect()),
+    );
+    config.insert(
+        "fields".to_owned(),
+        Value::Array(spec.fields.iter().map(AppFieldSpec::to_json).collect()),
+    );
+    config.insert(
+        "sampleItems".to_owned(),
+        Value::Array(spec.sample_items.clone()),
+    );
+    let raw = serde_json::to_string(&Value::Object(config)).unwrap_or_else(|_| "{}".to_owned());
+    escape_script_close(&raw)
+}
+
+/// `buildInteractiveAppHtml`: template exato do app web gerado (o mesmo CSS/JS
+/// do `appBuilderEngine.ts`, com nome, tagline, accent e CONFIG interpolados).
+fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
+    let safe_name = escape_html(&spec.name);
+    let safe_tagline = escape_html(&spec.tagline);
+    let accent = {
+        let raw = &spec.accent_color;
+        let valid = raw.len() == 7
+            && raw.starts_with('#')
+            && raw[1..].chars().all(|character| character.is_ascii_hexdigit());
+        if valid {
+            raw.clone()
+        } else {
+            "#f97316".to_owned()
+        }
+    };
+    let serialized_config = serialize_app_config(spec);
+
+    let mut html = String::new();
+    html.push_str(
+        r##"<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d12" />
+  <title>"##,
+    );
+    html.push_str(&safe_name);
+    html.push_str(
+        r##"</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #12161f;
+      --surface-2: #191f2c;
+      --border: rgba(255,255,255,0.09);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: "##,
+    );
+    html.push_str(&accent);
+    html.push_str(
+        r##";
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .shell {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 18px 16px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    header {
+      background: linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.15rem; letter-spacing: -0.02em; }
+    .tagline { margin: 4px 0 0; font-size: 0.82rem; color: var(--muted); }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+    }
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .metric-label { font-size: 0.72rem; color: var(--muted); }
+    .metric-value { font-size: 1.25rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.74rem; color: var(--muted); }
+    input, select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    .btn {
+      border: none;
+      border-radius: 9px;
+      padding: 10px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #ffffff; }
+    .btn-ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .toolbar input { flex: 1; min-width: 160px; }
+    .list { display: flex; flex-direction: column; gap: 8px; }
+    .item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+    }
+    .item.is-done { opacity: 0.72; }
+    .item-title { font-weight: 600; font-size: 0.9rem; }
+    .item-meta { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+    .item-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .val { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div>
+        <h1>"##,
+    );
+    html.push_str(&safe_name);
+    html.push_str(
+        r##"</h1>
+        <p class="tagline">"##,
+    );
+    html.push_str(&safe_tagline);
+    html.push_str(
+        r##"</p>
+      </div>
+      <button type="button" class="btn btn-ghost" id="btn-csv">Exportar CSV</button>
+    </header>
+
+    <section class="metrics" id="metrics"></section>
+
+    <form class="card" id="entry-form">
+      <strong style="font-size: 0.88rem;">Novo registro</strong>
+      <div class="form-grid" id="form-fields"></div>
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="submit" class="btn btn-primary" id="btn-add">Adicionar</button>
+      </div>
+    </form>
+
+    <section class="card">
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="Buscar registros..." aria-label="Buscar registros" />
+      </div>
+      <div class="list" id="list"></div>
+    </section>
+  </div>
+
+  <script>
+    const CONFIG = "##,
+    );
+    html.push_str(&serialized_config);
+    html.push_str(
+        r##";
+    function loadItems() {
+      try {
+        const saved = localStorage.getItem(CONFIG.storageKey);
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+      return CONFIG.sampleItems.slice();
+    }
+    let items = loadItems();
+    function saveItems() {
+      try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(items)); } catch (e) {}
+    }
+    function fmtBRL(n) {
+      return Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+    function renderFields() {
+      const wrap = document.getElementById('form-fields');
+      wrap.innerHTML = '';
+      CONFIG.fields.forEach((f) => {
+        const label = document.createElement('label');
+        label.textContent = f.label;
+        let el;
+        if (f.type === 'select') {
+          el = document.createElement('select');
+          (f.options || []).forEach((opt) => {
+            const o = document.createElement('option');
+            o.value = opt;
+            o.textContent = opt;
+            el.appendChild(o);
+          });
+        } else {
+          el = document.createElement('input');
+          el.type = f.type === 'number' || f.type === 'currency' ? 'number' : 'text';
+          if (f.type === 'currency') el.step = '0.01';
+          el.placeholder = f.placeholder || '';
+          if (f.required) el.required = true;
+        }
+        el.name = f.key;
+        label.appendChild(el);
+        wrap.appendChild(label);
+      });
+      document.getElementById('btn-add').textContent = 'Adicionar ' + CONFIG.entityName;
+    }
+    function renderMetrics() {
+      const total = items.length;
+      const done = items.filter((i) => i.done).length;
+      const sum = items.reduce((acc, i) => acc + (Number(i[CONFIG.valueFieldKey]) || 0), 0);
+      const primary = CONFIG.metricMode === 'sum_currency'
+        ? fmtBRL(sum)
+        : CONFIG.metricMode === 'count_done'
+          ? done + ' / ' + total
+          : String(total);
+      document.getElementById('metrics').innerHTML =
+        '<div class="metric-card"><div class="metric-label">' + CONFIG.primaryMetricLabel + '</div><div class="metric-value">' + primary + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">Total de ' + CONFIG.entityPlural + '</div><div class="metric-value">' + total + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">Concluídos</div><div class="metric-value">' + done + '</div></div>';
+    }
+    function renderList() {
+      const q = (document.getElementById('search').value || '').toLowerCase().trim();
+      const wrap = document.getElementById('list');
+      const filtered = items.filter((it) => !q || JSON.stringify(it).toLowerCase().includes(q));
+      if (filtered.length === 0) {
+        wrap.innerHTML = '<div style="text-align:center;color:var(--muted);font-size:0.84rem;padding:18px;">Nenhum registro encontrado.</div>';
+        return;
+      }
+      wrap.innerHTML = '';
+      filtered.forEach((it) => {
+        const row = document.createElement('div');
+        row.className = 'item' + (it.done ? ' is-done' : '');
+        const info = document.createElement('div');
+        const title = document.createElement('div');
+        title.className = 'item-title';
+        title.textContent = String(it.titulo || it[CONFIG.fields[0].key] || 'Item');
+        const metaParts = CONFIG.fields.slice(1)
+          .filter((f) => f.key !== CONFIG.valueFieldKey && it[f.key])
+          .map((f) => it[f.key]);
+        if (it.status) metaParts.push(it.status);
+        const meta = document.createElement('div');
+        meta.className = 'item-meta';
+        meta.textContent = metaParts.join(' · ');
+        info.appendChild(title);
+        info.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'item-actions';
+        if (it[CONFIG.valueFieldKey] !== undefined && it[CONFIG.valueFieldKey] !== '') {
+          const val = document.createElement('span');
+          val.className = 'val';
+          val.textContent = fmtBRL(it[CONFIG.valueFieldKey]);
+          actions.appendChild(val);
+        }
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'btn btn-ghost';
+        toggleBtn.textContent = it.done ? 'Reabrir' : 'Concluir';
+        toggleBtn.onclick = () => {
+          it.done = !it.done;
+          it.status = it.done ? (CONFIG.statusOptions[CONFIG.statusOptions.length - 1] || 'Concluído') : (CONFIG.statusOptions[0] || 'Pendente');
+          saveItems();
+          renderMetrics();
+          renderList();
+        };
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-ghost';
+        delBtn.textContent = '✕';
+        delBtn.ariaLabel = 'Remover';
+        delBtn.onclick = () => {
+          items = items.filter((x) => x.id !== it.id);
+          saveItems();
+          renderMetrics();
+          renderList();
+        };
+        actions.appendChild(toggleBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(info);
+        row.appendChild(actions);
+        wrap.appendChild(row);
+      });
+    }
+    document.getElementById('entry-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const item = { id: String(Date.now()), done: false, status: CONFIG.statusOptions[0] || 'Ativo' };
+      CONFIG.fields.forEach((f) => {
+        const raw = fd.get(f.key);
+        item[f.key] = (f.type === 'number' || f.type === 'currency') ? Number(raw || 0) : String(raw || '').trim();
+      });
+      items.unshift(item);
+      saveItems();
+      e.target.reset();
+      renderMetrics();
+      renderList();
+    });
+    document.getElementById('search').addEventListener('input', renderList);
+    document.getElementById('btn-csv').addEventListener('click', () => {
+      const keys = CONFIG.fields.map((f) => f.key).concat(['status']);
+      const rows = [keys.join(',')].concat(items.map((it) => keys.map((k) => '"' + String(it[k] ?? '').replace(/"/g, '""') + '"').join(',')));
+      const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = CONFIG.storageKey + '.csv';
+      a.click();
+    });
+    renderFields();
+    renderMetrics();
+    renderList();
+  </script>
+</body>
+</html>
+"##,
+    );
+    html
+}
+
+/// `JSON.stringify(value, null, 2)`.
+fn json_pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".to_owned())
+}
+
+/// `JSON.stringify(value)`.
+fn json_compact(value: &Value) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
+}
+
+/// Template do `electron/main.cjs` (`__APP_TITLE__` recebe o literal JS do nome).
+const ELECTRON_MAIN_TEMPLATE: &str = r#"const path = require('node:path');
+const { app, BrowserWindow } = require('electron');
+
+function createMainWindow() {
+  const win = new BrowserWindow({
+    width: 1080,
+    height: 760,
+    minWidth: 420,
+    minHeight: 560,
+    title: __APP_TITLE__,
+    backgroundColor: '#0b0d12',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  win.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
+}
+
+app.whenReady().then(() => {
+  createMainWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+"#;
+
+/// Template do `electron/preload.cjs`.
+const ELECTRON_PRELOAD_TEMPLATE: &str = r#"const { contextBridge } = require('electron');
+
+contextBridge.exposeInMainWorld('calmonDesktopApp', {
+  appName: __APP_NAME__,
+  platform: process.platform,
+});
+"#;
+
+/// `buildAppProjectFiles`: arquivos do projeto gerado, na mesma ordem do Node.
+fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedProjectFile> {
+    let include_android = matches!(spec.platform.as_str(), "android" | "both");
+    let include_windows = matches!(spec.platform.as_str(), "windows" | "both");
+
+    let mut scripts = Map::new();
+    scripts.insert("preview".to_owned(), Value::from("npx serve www"));
+    let mut dependencies = Map::new();
+    let mut dev_dependencies = Map::new();
+
+    if include_android {
+        dependencies.insert("@capacitor/core".to_owned(), Value::from("^6.1.2"));
+        dependencies.insert("@capacitor/android".to_owned(), Value::from("^6.1.2"));
+        dev_dependencies.insert("@capacitor/cli".to_owned(), Value::from("^6.1.2"));
+        scripts.insert("android:init".to_owned(), Value::from("npx cap add android"));
+        scripts.insert("android:sync".to_owned(), Value::from("npx cap sync android"));
+        scripts.insert("android:open".to_owned(), Value::from("npx cap open android"));
+    }
+
+    if include_windows {
+        dev_dependencies.insert("electron".to_owned(), Value::from("^33.2.0"));
+        dev_dependencies.insert("electron-builder".to_owned(), Value::from("^25.1.8"));
+        scripts.insert("win:dev".to_owned(), Value::from("electron ."));
+        scripts.insert("win:exe".to_owned(), Value::from("electron-builder --win nsis"));
+    }
+
+    let mut pkg = Map::new();
+    pkg.insert("name".to_owned(), Value::from(spec.slug.clone()));
+    pkg.insert("version".to_owned(), Value::from("1.0.0"));
+    pkg.insert(
+        "description".to_owned(),
+        Value::from(spec.description.clone()),
+    );
+    pkg.insert("private".to_owned(), Value::Bool(true));
+    if include_windows {
+        pkg.insert("main".to_owned(), Value::from("electron/main.cjs"));
+    }
+    pkg.insert("scripts".to_owned(), Value::Object(scripts));
+    pkg.insert("dependencies".to_owned(), Value::Object(dependencies));
+    pkg.insert("devDependencies".to_owned(), Value::Object(dev_dependencies));
+    if include_windows {
+        pkg.insert(
+            "build".to_owned(),
+            json!({
+                "appId": spec.package_id,
+                "productName": spec.name,
+                "files": ["www/**/*", "electron/**/*", "package.json"],
+                "win": { "target": ["nsis"] },
+                "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+            }),
+        );
+    }
+
+    let manifest = json!({
+        "name": spec.name,
+        "short_name": js_slice(&spec.name, 14),
+        "description": spec.description,
+        "start_url": "./index.html",
+        "display": "standalone",
+        "background_color": "#0b0d12",
+        "theme_color": spec.accent_color,
+    });
+
+    let mut files = vec![
+        GeneratedProjectFile {
+            path: "www/index.html".to_owned(),
+            language: "html",
+            content: build_interactive_app_html(spec),
+        },
+        GeneratedProjectFile {
+            path: "www/manifest.webmanifest".to_owned(),
+            language: "json",
+            content: json_pretty(&manifest),
+        },
+        GeneratedProjectFile {
+            path: "package.json".to_owned(),
+            language: "json",
+            content: json_pretty(&Value::Object(pkg)),
+        },
+    ];
+
+    if include_android {
+        files.push(GeneratedProjectFile {
+            path: "capacitor.config.json".to_owned(),
+            language: "json",
+            content: json_pretty(&json!({
+                "appId": spec.package_id,
+                "appName": spec.name,
+                "webDir": "www",
+                "bundledWebRuntime": false,
+                "android": {
+                    "allowMixedContent": false,
+                    "backgroundColor": "#0b0d12"
+                }
+            })),
+        });
+    }
+
+    if include_windows {
+        let app_title = json_compact(&Value::from(spec.name.clone()));
+        files.push(GeneratedProjectFile {
+            path: "electron/main.cjs".to_owned(),
+            language: "javascript",
+            content: ELECTRON_MAIN_TEMPLATE.replace("__APP_TITLE__", &app_title),
+        });
+        files.push(GeneratedProjectFile {
+            path: "electron/preload.cjs".to_owned(),
+            language: "javascript",
+            content: ELECTRON_PRELOAD_TEMPLATE.replace("__APP_NAME__", &app_title),
+        });
+    }
+
+    let platform_text = match spec.platform.as_str() {
+        "both" => "Android (.apk / .aab) + Windows (.exe)",
+        "android" => "Android (.apk / .aab)",
+        _ => "Windows (.exe)",
+    };
+    let mut guide = vec![
+        format!("# {} — Guia Passo a Passo", spec.name),
+        String::new(),
+        format!("> {}", spec.description),
+        String::new(),
+        format!("- **Pacote / ID**: `{}`", spec.package_id),
+        format!("- **Plataforma alvo**: {platform_text}"),
+        String::new(),
+        "## 1. Testar imediatamente no computador".to_owned(),
+        "1. Extraia este arquivo `.zip` em uma pasta limpa.".to_owned(),
+        "2. Abra a pasta `www/` e dê duplo clique em `index.html` (ou rode `npm run preview` no terminal).".to_owned(),
+        "3. Todos os dados são salvos localmente no aparelho (`localStorage`) e podem ser exportados em CSV.".to_owned(),
+        String::new(),
+    ];
+    if include_android {
+        guide.extend(
+            [
+                "## 2. Gerar o aplicativo Android (.apk / .aab)",
+                "**Pré-requisitos**: Node.js 20+ e Android Studio instalado.",
+                "```bash",
+                "npm install",
+                "npm run android:init",
+                "npm run android:sync",
+                "npm run android:open",
+                "```",
+                "No **Android Studio**:",
+                "1. Aguarde a sincronização do Gradle terminar.",
+                "2. Para instalar direto no seu celular: clique em **Build → Build Bundle(s) / APK(s) → Build APK(s)**.",
+                "3. Para publicar na Google Play Store: clique em **Build → Generate Signed Bundle / APK → Android App Bundle (.aab)**.",
+                "",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        );
+    }
+    if include_windows {
+        guide.extend(
+            [
+                if include_android {
+                    "## 3. Gerar o instalador Windows (.exe)"
+                } else {
+                    "## 2. Gerar o instalador Windows (.exe)"
+                },
+                "**Pré-requisitos**: Node.js 20+ no Windows.",
+                "```bash",
+                "npm install",
+                "npm run win:dev   # Testa a janela nativa do Windows",
+                "npm run win:exe   # Gera o instalador .exe na pasta dist/",
+                "```",
+                "O instalador pronto estará dentro da pasta `dist/` com extensão `.exe`, pronto para distribuir ou instalar no seu PC.",
+                "",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        );
+    }
+    files.push(GeneratedProjectFile {
+        path: "README_GUIA_PASSO_A_PASSO.md".to_owned(),
+        language: "markdown",
+        content: guide.join("\n"),
+    });
+
+    files
+}
+
+/// Empacota os arquivos no ZIP `slug/<path>` com o [`ZipWriter`] portado.
+///
+/// O jszip do Node inclui entradas de diretório para cada pasta criada (na
+/// ordem em que aparecem); aqui a mesma sequência é reproduzida. Diferença
+/// declarada: entradas armazenadas (método 0) em vez de DEFLATE.
+fn package_app_zip(slug: &str, files: &[GeneratedProjectFile]) -> Result<Vec<u8>, ZipError> {
+    let modified_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0);
+    let root = if slug.is_empty() { "meu-app-calmon" } else { slug };
+    let mut writer = ZipWriter::new();
+    let mut created: std::collections::HashSet<String> = std::collections::HashSet::new();
+    writer.add_directory(root, modified_ms)?;
+    created.insert(root.to_owned());
+    for file in files {
+        let segments: Vec<&str> = file.path.split('/').collect();
+        let mut prefix = root.to_owned();
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            prefix.push('/');
+            prefix.push_str(segment);
+            if created.insert(prefix.clone()) {
+                writer.add_directory(&prefix, modified_ms)?;
+            }
+        }
+        writer.add_entry(
+            &format!("{root}/{}", file.path),
+            file.content.as_bytes(),
+            modified_ms,
+        )?;
+    }
+    writer.finish()
+}
+
+// ------------------------------------------------------ apps: geração e estado
+
+/// Instrução de sistema do runtime injetado quando o construtor usa IA.
+const APP_AI_SYSTEM: &str =
+    "Você é o Rafael, arquiteto de aplicativos Android & Windows em português do Brasil.";
+
+/// Prompt do construtor com IA (mesmo texto do Node; o JSON é pedido no corpo).
+fn app_ai_prompt(prompt: &str, name: Option<&str>) -> String {
+    let subject = if !prompt.is_empty() {
+        prompt.to_owned()
+    } else if let Some(name) = name.filter(|name| !name.is_empty()) {
+        name.to_owned()
+    } else {
+        "Gestor Pessoal".to_owned()
+    };
+    format!(
+        r#"Você é o Rafael, arquiteto de aplicativos Android & Windows em português do Brasil.
+Projete um aplicativo prático e enxuto para: "{subject}".
+Retorne um JSON estruturado com:
+- name: nome curto e amigável do app
+- tagline: frase curta de 1 linha explicando o benefício
+- description: resumo de 1-2 frases
+- entityName: nome singular do registro (ex.: "Pedido", "Tarefa", "Cliente", "Despesa")
+- entityPlural: plural (ex.: "Pedidos", "Tarefas")
+- primaryMetricLabel: rótulo do KPI principal
+- metricMode: "sum_currency" (se tiver valor em R$), "count_done" (se for checklist/hábitos) ou "count_all"
+- fields: 3 a 4 campos (o primeiro SEMPRE com key="titulo" e type="text"; se metricMode="sum_currency", inclua um campo com key="valor" e type="currency"). Tipos válidos: "text" | "number" | "currency" | "select".
+- sampleTitles: 3 exemplos realistas de títulos em português
+- sampleValues: 3 valores numéricos correspondentes (ou 0 se não for monetário)"#
+    )
+}
+
+/// `JSON.parse` da resposta da IA; vazio vira `{}` como no Node. Cerca markdown
+/// é tolerada (o Node usa `responseMimeType: application/json` e não precisa).
+fn parse_app_ai_json(text: &str) -> Result<Value, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(json!({}));
+    }
+    let first_error = match serde_json::from_str::<Value>(trimmed) {
+        Ok(parsed) => return Ok(parsed),
+        Err(error) => error,
+    };
+    let unfenced = trimmed
+        .strip_prefix("```")
+        .map(|inner| {
+            inner
+                .trim_start_matches(|character: char| character.is_ascii_alphabetic())
+                .trim()
+        })
+        .and_then(|inner| inner.strip_suffix("```"))
+        .map(str::trim);
+    if let Some(inner) = unfenced {
+        if let Ok(parsed) = serde_json::from_str::<Value>(inner) {
+            return Ok(parsed);
+        }
+    }
+    Err(first_error.to_string())
+}
+
+/// `String(value || fallback)` sobre um campo do JSON.
+fn js_field_string(value: Option<&Value>, fallback: &str) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// `Number(value)` do JS (subset: null/bool/número/string).
+fn js_number_value(value: &Value) -> f64 {
+    match value {
+        Value::Null => 0.0,
+        Value::Bool(boolean) => {
+            if *boolean {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                0.0
+            } else {
+                trimmed.parse::<f64>().unwrap_or(f64::NAN)
+            }
+        }
+        _ => f64::NAN,
+    }
+}
+
+/// Número JSON como o JS: inteiro quando integral (NaN vira null).
+fn number_to_json(number: f64) -> Value {
+    if number.is_finite() && number.fract() == 0.0 && number.abs() < 9.007_199_254_740_992e15 {
+        Value::from(number as i64)
+    } else {
+        Value::from(number)
+    }
+}
+
+/// Campo vindo da IA (`rawFields.map` do `appBuilderServer.ts`).
+fn ai_field(index: usize, field: &Value) -> AppFieldSpec {
+    let key = if index == 0 {
+        "titulo".to_owned()
+    } else {
+        let raw = match field.get("key") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => format!("campo_{index}"),
+        };
+        let replaced: String = raw
+            .to_lowercase()
+            .chars()
+            .map(|character| {
+                if character.is_ascii_lowercase()
+                    || character.is_ascii_digit()
+                    || character == '_'
+                {
+                    character
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        if replaced.is_empty() {
+            format!("campo_{index}")
+        } else {
+            replaced
+        }
+    };
+    let label = match field.get("label") {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => format!("Campo {}", index + 1),
+    };
+    let field_type = match field.get("type").and_then(Value::as_str) {
+        Some("number") => "number",
+        Some("currency") => "currency",
+        Some("select") => "select",
+        _ => "text",
+    }
+    .to_owned();
+    let placeholder = field
+        .get("placeholder")
+        .filter(|value| js_truthy(value))
+        .map(js_string);
+    let options = if field_type == "select" {
+        match field.get("options").and_then(Value::as_array) {
+            Some(options) if !options.is_empty() => {
+                Some(options.iter().map(js_string).collect())
+            }
+            _ => Some(vec!["Padrão".to_owned(), "Prioritário".to_owned()]),
+        }
+    } else {
+        None
+    };
+    AppFieldSpec {
+        key,
+        label,
+        field_type,
+        placeholder,
+        options,
+        required: Some(index == 0),
+    }
+}
+
+/// `generateAppBlueprint` no ramo `useAi`: o JSON do modelo vira o blueprint.
+fn blueprint_from_ai(
+    parsed: &Value,
+    prompt: &str,
+    name: Option<&str>,
+    platform: &str,
+    accent_color: Option<&str>,
+    model_used: &str,
+) -> AppBlueprintSpec {
+    let app_name = {
+        let from_input = name
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let from_model = parsed
+            .get("name")
+            .filter(|value| js_truthy(value))
+            .map(js_string);
+        js_slice(
+            &from_input
+                .or(from_model)
+                .unwrap_or_else(|| "Meu App calmon".to_owned()),
+            52,
+        )
+    };
+    let metric_mode = match parsed.get("metricMode").and_then(Value::as_str) {
+        Some("sum_currency") => "sum_currency",
+        Some("count_done") => "count_done",
+        _ => "count_all",
+    }
+    .to_owned();
+    let raw_fields: Vec<AppFieldSpec> = match parsed.get("fields").and_then(Value::as_array) {
+        Some(fields) if fields.len() >= 2 => fields
+            .iter()
+            .take(4)
+            .enumerate()
+            .map(|(index, field)| ai_field(index, field))
+            .collect(),
+        _ => vec![
+            AppFieldSpec {
+                key: "titulo".to_owned(),
+                label: "Descrição".to_owned(),
+                field_type: "text".to_owned(),
+                placeholder: Some("Digite aqui...".to_owned()),
+                options: None,
+                required: Some(true),
+            },
+            AppFieldSpec {
+                key: "categoria".to_owned(),
+                label: "Categoria".to_owned(),
+                field_type: "select".to_owned(),
+                placeholder: None,
+                options: Some(vec!["Geral".to_owned(), "Importante".to_owned()]),
+                required: None,
+            },
+        ],
+    };
+    let value_field_key = raw_fields
+        .iter()
+        .find(|field| field.field_type == "currency")
+        .map(|field| field.key.clone());
+    let titles: Vec<String> = match parsed.get("sampleTitles").and_then(Value::as_array) {
+        Some(titles) if !titles.is_empty() => titles.iter().take(3).map(js_string).collect(),
+        _ => vec![
+            "Primeiro exemplo pronto".to_owned(),
+            "Segundo item cadastrado".to_owned(),
+            "Terceiro registro".to_owned(),
+        ],
+    };
+    let values: Vec<Value> = parsed
+        .get("sampleValues")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let sample_items: Vec<Value> = titles
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let mut record = Map::new();
+            record.insert("id".to_owned(), Value::from((index + 1).to_string()));
+            record.insert("titulo".to_owned(), Value::from(title.clone()));
+            record.insert(
+                "status".to_owned(),
+                Value::from(if index == 0 { "Concluído" } else { "Ativo" }),
+            );
+            record.insert("done".to_owned(), Value::Bool(index == 0));
+            for field in raw_fields.iter().skip(1) {
+                let value = match field.field_type.as_str() {
+                    "currency" | "number" => match values.get(index) {
+                        Some(value) if !value.is_null() => number_to_json(js_number_value(value)),
+                        _ => Value::from(((index + 1) * 75) as i64),
+                    },
+                    "select" => match &field.options {
+                        Some(options) if !options.is_empty() => {
+                            Value::from(options[index % options.len()].clone())
+                        }
+                        _ => Value::from(
+                            field.placeholder.clone().unwrap_or_else(|| "Exemplo".to_owned()),
+                        ),
+                    },
+                    _ => Value::from(
+                        field.placeholder.clone().unwrap_or_else(|| "Exemplo".to_owned()),
+                    ),
+                };
+                record.insert(field.key.clone(), value);
+            }
+            Value::Object(record)
+        })
+        .collect();
+    let description = match parsed.get("description") {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ if !prompt.is_empty() => prompt.to_owned(),
+        _ => app_name.clone(),
+    };
+    make_blueprint(
+        &app_name,
+        platform,
+        accent_color.unwrap_or("#f97316"),
+        &js_field_string(
+            parsed.get("tagline"),
+            "Criado sob medida no Construtor de Apps calmon",
+        ),
+        &description,
+        &js_field_string(parsed.get("entityName"), "Registro"),
+        &js_field_string(parsed.get("entityPlural"), "Registros"),
+        &js_field_string(parsed.get("primaryMetricLabel"), "Resumo"),
+        &metric_mode,
+        value_field_key.as_deref(),
+        &["Ativo", "Concluído"],
+        raw_fields,
+        Value::Array(sample_items),
+        // Mesmo enum de origem do Node (o front lê o rótulo da IA).
+        "gemini_ai",
+        model_used,
+    )
+}
+
+/// `useAi` com o runtime OpenAI-compatible injetado. Sem runtime → 400 com a
+/// mensagem no envelope `{error}` do Node.
+async fn generate_app_blueprint_with_ai(
+    state: &AppState,
+    prompt: &str,
+    name: Option<&str>,
+    platform: &str,
+    accent_color: Option<&str>,
+) -> Result<AppBlueprintSpec, StudiosError> {
+    let runtime = state.assistant_loop.clone().ok_or_else(|| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": "Runtime de IA não configurado no servidor (CALMON_RUST_ASSISTANT_LOOP). Configure o provedor ou use um Modelo Pronto."
+        }),
+    })?;
+    let request = app_ai_prompt(prompt, name);
+    let text = crate::routes::chat::plain_inference(
+        &runtime.client,
+        &runtime.model,
+        APP_AI_SYSTEM,
+        &request,
+    )
+    .await
+    .map_err(|message| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": message }),
+    })?;
+    let parsed = parse_app_ai_json(&text).map_err(|message| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": message }),
+    })?;
+    Ok(blueprint_from_ai(
+        &parsed,
+        prompt,
+        name,
+        platform,
+        accent_color,
+        &runtime.model,
+    ))
+}
+
+/// Projetos gravados no namespace `app_projects_rust` (vazio quando ausente).
+fn load_app_projects(repo: &StudiosRepository) -> Result<Vec<Value>, StorageError> {
+    match repo.load_snapshot(APP_PROJECTS_NAMESPACE)? {
+        Some(Value::Array(items)) => Ok(items),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// Item de `GET /apps`/resposta do scaffold a partir do registro persistido.
+fn app_project_view(item: &Value) -> Value {
+    let blueprint = item.get("blueprint").cloned().unwrap_or(Value::Null);
+    let files = item
+        .get("files")
+        .cloned()
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    let preview_html = files
+        .as_array()
+        .and_then(|files| {
+            files
+                .iter()
+                .find(|file| file.get("path").and_then(Value::as_str) == Some("www/index.html"))
+        })
+        .and_then(|file| file.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let id = blueprint.get("id").and_then(Value::as_str).unwrap_or("");
+    let zip_size_bytes = item
+        .get("zip_size_bytes")
+        .and_then(Value::as_i64)
+        .or_else(|| {
+            item.get("zip_base64")
+                .and_then(Value::as_str)
+                .and_then(base64_decode)
+                .map(|bytes| bytes.len() as i64)
+        })
+        .unwrap_or(0);
+    json!({
+        "blueprint": blueprint,
+        "files": files,
+        "preview_html": preview_html,
+        "download_zip_url": format!("/api/v1/apps/{id}/download"),
+        "zip_size_bytes": zip_size_bytes,
+    })
+}
+
+/// 23. `GET /apps`: presets estáticos + projetos persistidos, ordenados por
+///     `createdAt` decrescente com o comparador do Node.
+async fn list_apps(State(state): State<AppState>) -> Result<Json<Value>, StudiosError> {
+    let mut items = run_read(&state, |repo| {
+        let stored = load_app_projects(repo)?;
+        Ok(stored.iter().map(app_project_view).collect::<Vec<Value>>())
+    })
+    .await?;
+    items.sort_by(|a, b| {
+        let created_a = a
+            .pointer("/blueprint/createdAt")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let created_b = b
+            .pointer("/blueprint/createdAt")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        // `(a, b) => (a.blueprint.createdAt < b.blueprint.createdAt ? 1 : -1)`.
+        if created_a < created_b {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Less
+        }
+    });
+    Ok(Json(json!({ "presets": app_presets(), "items": items })))
+}
+
+/// 24. `POST /apps/scaffold`: gera blueprint + arquivos (IA opcional), empacota
+///     o ZIP e persiste o projeto sob o lease, com o teto de 15.
+async fn scaffold_app(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, StudiosError> {
+    let body = body_value(body);
+    let prompt = string_or(body.get("prompt"), "").trim().to_owned();
+    let preset_id = match body.get("presetId") {
+        Some(value) if js_truthy(value) => Some(js_string(value)),
+        _ => None,
+    };
+    let name = match body.get("name") {
+        Some(value) if js_truthy(value) => {
+            let trimmed = js_string(value).trim().to_owned();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        }
+        _ => None,
+    };
+    let platform = normalize_app_platform(&string_or(body.get("platform"), "both"));
+    let accent_color = match body.get("accentColor") {
+        Some(value) if js_truthy(value) => Some(js_string(value)),
+        _ => None,
+    };
+    let use_ai = body.get("useAi").map(js_truthy).unwrap_or(false);
+
+    let blueprint = if use_ai {
+        generate_app_blueprint_with_ai(
+            &state,
+            &prompt,
+            name.as_deref(),
+            platform,
+            accent_color.as_deref(),
+        )
+        .await?
+    } else {
+        let preset = preset_id.unwrap_or_else(|| detect_app_preset_from_prompt(&prompt));
+        let custom_name = name.clone().or_else(|| {
+            if prompt.is_empty() {
+                None
+            } else {
+                Some(js_slice(&prompt, 48))
+            }
+        });
+        build_preset_app_blueprint(
+            &preset,
+            platform,
+            custom_name.as_deref(),
+            accent_color.as_deref(),
+        )
+    };
+
+    let files = build_app_project_files(&blueprint);
+    let zip = package_app_zip(&blueprint.slug, &files).map_err(|error| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": format!("Não foi possível gerar o projeto do aplicativo: {error}")
+        }),
+    })?;
+    let zip_size_bytes = zip.len();
+    let preview_html = files
+        .iter()
+        .find(|file| file.path == "www/index.html")
+        .map(|file| file.content.clone())
+        .unwrap_or_default();
+    let blueprint_json = blueprint.to_json();
+    let files_json: Vec<Value> = files.iter().map(GeneratedProjectFile::to_json).collect();
+    let stored = json!({
+        "blueprint": blueprint_json,
+        "files": files_json,
+        "zip_base64": base64_encode(&zip),
+        "zip_size_bytes": zip_size_bytes,
+    });
+    let id = blueprint.id.clone();
+    let id_for_write = id.clone();
+    let stored_for_write = stored.clone();
+    run_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        let mut items = load_app_projects(repo)?;
+        let position = items.iter().position(|item| {
+            item.pointer("/blueprint/id").and_then(Value::as_str) == Some(id_for_write.as_str())
+        });
+        match position {
+            // `Map.set` de um id existente mantém a posição.
+            Some(index) => items[index] = stored_for_write.clone(),
+            None => items.push(stored_for_write.clone()),
+        }
+        if items.len() > APP_PROJECTS_LIMIT {
+            items.remove(0);
+        }
+        repo.save_snapshot(APP_PROJECTS_NAMESPACE, &Value::Array(items), &now)
+    })
+    .await?;
+
+    Ok(Json(json!({
+        "blueprint": stored["blueprint"].clone(),
+        "files": stored["files"].clone(),
+        "preview_html": preview_html,
+        "download_zip_url": format!("/api/v1/apps/{id}/download"),
+        "zip_size_bytes": zip_size_bytes,
+    })))
+}
+
+/// 25. `GET /apps/:id/download`: ZIP binário do projeto com os cabeçalhos do
+///     Node; projeto ausente → 404 `{error}`.
+async fn download_app(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, StudiosError> {
+    let path = storage_path(&state)?;
+    let key = id.clone();
+    let found = tokio::task::spawn_blocking(
+        move || -> Result<Option<(Vec<u8>, String)>, StorageError> {
+            let repo = StudiosRepository::read_only(&path)?;
+            let items = load_app_projects(&repo)?;
+            let Some(item) = items.iter().find(|item| {
+                item.pointer("/blueprint/id").and_then(Value::as_str) == Some(key.as_str())
+            }) else {
+                return Ok(None);
+            };
+            let bytes = item
+                .get("zip_base64")
+                .and_then(Value::as_str)
+                .and_then(base64_decode)
+                .ok_or_else(|| {
+                    StorageError::InvalidPath(
+                        "ZIP do projeto de aplicativo ausente ou inválido no snapshot app_projects_rust."
+                            .to_owned(),
+                    )
+                })?;
+            let blueprint = item.get("blueprint").cloned().unwrap_or(Value::Null);
+            let slug = blueprint.get("slug").and_then(Value::as_str).unwrap_or("");
+            let platform = blueprint
+                .get("platform")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Ok(Some((bytes, format!("{slug}-{platform}.zip"))))
+        },
+    )
+    .await
+    .map_err(|error| {
+        ApiError::internal(format!("Tarefa de leitura de apps falhou: {error}"))
+    })?
+    .map_err(storage_error)?;
+
+    let Some((bytes, filename)) = found else {
+        return Err(StudiosError::Body {
+            status: StatusCode::NOT_FOUND,
+            body: json!({ "error": "Projeto de aplicativo não encontrado." }),
+        });
+    };
+    let mut response = Response::new(Body::from(bytes));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_DISPOSITION, disposition);
+    Ok(response)
+}
+
+/// 26. `DELETE /apps/:id`: remove do snapshot (persiste sempre, como o Node) e
+///     devolve `{deleted, id}`.
+async fn delete_app(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, StudiosError> {
+    let id_for_write = id.clone();
+    let deleted = run_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        let mut items = load_app_projects(repo)?;
+        let before = items.len();
+        items.retain(|item| {
+            item.pointer("/blueprint/id").and_then(Value::as_str)
+                != Some(id_for_write.as_str())
+        });
+        let deleted = items.len() != before;
+        repo.save_snapshot(APP_PROJECTS_NAMESPACE, &Value::Array(items), &now)?;
+        Ok(deleted)
+    })
+    .await?;
+    Ok(Json(json!({ "deleted": deleted, "id": id })))
+}
+
+// --------------------------------------------------------------- base64
+
+/// Codifica em base64 padrão com padding (`Buffer#toString('base64')`).
+fn base64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let first = chunk[0];
+        let second = chunk.get(1).copied().unwrap_or(0);
+        let third = chunk.get(2).copied().unwrap_or(0);
+        out.push(char::from(BASE64_ALPHABET[usize::from(first >> 2)]));
+        out.push(char::from(
+            BASE64_ALPHABET[usize::from(((first & 0x03) << 4) | (second >> 4))],
+        ));
+        if chunk.len() > 1 {
+            out.push(char::from(
+                BASE64_ALPHABET[usize::from(((second & 0x0f) << 2) | (third >> 6))],
+            ));
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(BASE64_ALPHABET[usize::from(third & 0x3f)]));
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Decodifica base64 padrão (tolera brancos e `base64url`); `None` no inválido.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    fn sextet(byte: u8) -> Option<u8> {
+        match byte {
+            b'A'..=b'Z' => Some(byte - b'A'),
+            b'a'..=b'z' => Some(byte - b'a' + 26),
+            b'0'..=b'9' => Some(byte - b'0' + 52),
+            b'+' | b'-' => Some(62),
+            b'/' | b'_' => Some(63),
+            _ => None,
+        }
+    }
+    let filtered: Vec<u8> = text
+        .bytes()
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .collect();
+    let data = match filtered.iter().position(|byte| *byte == b'=') {
+        Some(position) => &filtered[..position],
+        None => &filtered[..],
+    };
+    let mut out = Vec::with_capacity(data.len() / 4 * 3);
+    let mut buffer: u32 = 0;
+    let mut bits = 0;
+    for byte in data {
+        buffer = (buffer << 6) | u32::from(sextet(*byte)?);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    if bits >= 6 {
+        return None;
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -2821,5 +4787,354 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    // ---------------------------------------------------------------- apps
+
+    /// Requisição sem conversão de corpo (respostas binárias como o ZIP).
+    async fn send_raw(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let response = build_app(state)
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, body.to_vec())
+    }
+
+    /// Semeia projetos no snapshot `app_projects_rust` pela conexão gravável.
+    fn seed_app_projects(db: &std::path::Path, items: Value) {
+        let repo = calmon_storage::StudiosRepository::writable(db).unwrap();
+        repo.save_snapshot(super::APP_PROJECTS_NAMESPACE, &items, "2026-01-01T00:00:00.000Z")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn apps_lista_vazia_e_com_projeto_semeado() {
+        let (state, fixture) = studios_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let empty = send(state.clone(), Method::GET, "/api/v1/apps", &auth, None).await;
+        assert_eq!(empty.status, StatusCode::OK);
+        assert_eq!(empty.json["items"], json!([]));
+        let presets = empty.json["presets"].as_array().unwrap();
+        assert_eq!(presets.len(), 4);
+        assert_eq!(presets[0]["id"], "vendas_loja");
+        assert_eq!(presets[3]["id"], "lista_compras");
+
+        seed_app_projects(
+            fixture.db.path(),
+            json!([
+                {
+                    "blueprint": { "id": "app_antigo", "createdAt": "2026-01-01T00:00:00.000Z", "slug": "antigo", "platform": "android" },
+                    "files": [],
+                    "zip_base64": "",
+                    "zip_size_bytes": 11
+                },
+                {
+                    "blueprint": { "id": "app_novo", "createdAt": "2026-03-01T00:00:00.000Z", "slug": "novo", "platform": "both" },
+                    "files": [
+                        { "path": "www/index.html", "language": "html", "content": "<html>novo</html>" },
+                        { "path": "package.json", "language": "json", "content": "{}" }
+                    ],
+                    "zip_base64": "UEsDBA==",
+                    "zip_size_bytes": 4
+                }
+            ]),
+        );
+
+        let listing = send(state, Method::GET, "/api/v1/apps", &auth, None).await;
+        assert_eq!(listing.status, StatusCode::OK);
+        let items = listing.json["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        // `sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))`: mais novo antes.
+        assert_eq!(items[0]["blueprint"]["id"], "app_novo");
+        assert_eq!(items[1]["blueprint"]["id"], "app_antigo");
+        assert_eq!(items[0]["preview_html"], "<html>novo</html>");
+        assert_eq!(items[0]["download_zip_url"], "/api/v1/apps/app_novo/download");
+        assert_eq!(items[0]["zip_size_bytes"], 4);
+        assert_eq!(items[1]["preview_html"], "");
+    }
+
+    #[tokio::test]
+    async fn apps_scaffold_com_modelo_pronto_persiste_e_baixa_zip() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/apps/scaffold",
+            &auth,
+            Some(r#"{"presetId":"habitos_diarios","name":"Meu Check","platform":"android"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::OK, "{}", created.body);
+        let blueprint = &created.json["blueprint"];
+        assert_eq!(blueprint["name"], "Meu Check");
+        assert_eq!(blueprint["slug"], "meu-check");
+        assert_eq!(blueprint["packageId"], "br.calmon.meucheck");
+        assert_eq!(blueprint["platform"], "android");
+        assert_eq!(blueprint["source"], "modelo_pronto");
+        assert_eq!(blueprint["modelUsed"], "rafael-template-builder");
+        assert_eq!(blueprint["metricMode"], "count_done");
+        assert_eq!(blueprint["fields"][0]["key"], "titulo");
+        assert_eq!(blueprint["fields"][0]["required"], true);
+        assert!(blueprint["createdAt"].as_str().unwrap().ends_with('Z'));
+        let id = blueprint["id"].as_str().unwrap().to_owned();
+        assert!(id.starts_with("app_"), "{id}");
+        assert_eq!(
+            created.json["download_zip_url"],
+            format!("/api/v1/apps/{id}/download")
+        );
+        assert!(created.json["zip_size_bytes"].as_u64().unwrap() > 0);
+        assert!(created.json["preview_html"]
+            .as_str()
+            .unwrap()
+            .contains("<title>Meu Check</title>"));
+
+        let listing = send(state.clone(), Method::GET, "/api/v1/apps", &auth, None).await;
+        let items = listing.json["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["blueprint"]["id"], id);
+        assert_eq!(items[0]["files"].as_array().unwrap().len(), created.json["files"]
+            .as_array()
+            .unwrap()
+            .len());
+
+        let (status, headers, bytes) = send_raw(
+            state.clone(),
+            Method::GET,
+            &format!("/api/v1/apps/{id}/download"),
+            &auth,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers["content-type"], "application/zip");
+        assert_eq!(
+            headers["content-disposition"],
+            "attachment; filename=\"meu-check-android.zip\""
+        );
+        let entries = crate::control_plane::zip::read_zip(&bytes).expect("ZIP legível");
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        // Mesma ordem do jszip: pasta raiz, pasta intermediária e arquivos.
+        assert_eq!(names[0], "meu-check/");
+        assert_eq!(names[1], "meu-check/www/");
+        assert!(names.contains(&"meu-check/www/index.html"), "{names:?}");
+        assert!(names.contains(&"meu-check/package.json"), "{names:?}");
+        assert!(
+            names.contains(&"meu-check/capacitor.config.json"),
+            "{names:?}"
+        );
+        assert!(
+            names.contains(&"meu-check/README_GUIA_PASSO_A_PASSO.md"),
+            "{names:?}"
+        );
+        assert!(
+            !names.iter().any(|name| name.starts_with("meu-check/electron/")),
+            "plataforma android não gera electron: {names:?}"
+        );
+        let html = entries
+            .iter()
+            .find(|entry| entry.name == "meu-check/www/index.html")
+            .unwrap();
+        assert_eq!(
+            html.data,
+            created.json["preview_html"].as_str().unwrap().as_bytes()
+        );
+    }
+
+    #[tokio::test]
+    async fn apps_scaffold_com_ia_usa_o_runtime_injetado() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+
+        let generated = json!({
+            "name": "Despesas",
+            "tagline": "Controle gastos",
+            "description": "Registre despesas do dia",
+            "entityName": "Despesa",
+            "entityPlural": "Despesas",
+            "primaryMetricLabel": "Total gasto",
+            "metricMode": "sum_currency",
+            "fields": [
+                { "key": "ignorado", "label": "Descrição", "type": "text" },
+                { "key": "Valor Pago", "label": "Valor", "type": "currency" },
+                { "key": "Categoria!", "label": "Categoria", "type": "select", "options": ["Casa", "Trabalho"] },
+                { "key": "data", "label": "Data", "type": "text", "placeholder": "Hoje" }
+            ],
+            "sampleTitles": ["Aluguel", "Mercado"],
+            "sampleValues": [1000, 250]
+        })
+        .to_string();
+        let (base_url, server) = spawn_fake(vec![text_round(&generated)]).await;
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .unwrap();
+        let state = state.with_assistant_loop(std::sync::Arc::new(
+            crate::control_plane::assistant_loop::AssistantRuntime {
+                client,
+                model: "test-model".to_owned(),
+                max_steps: 2,
+            },
+        ));
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/apps/scaffold",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"App de despesas","useAi":true}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let blueprint = &response.json["blueprint"];
+        assert_eq!(blueprint["name"], "Despesas");
+        assert_eq!(blueprint["slug"], "despesas");
+        assert_eq!(blueprint["source"], "gemini_ai");
+        assert_eq!(blueprint["modelUsed"], "test-model");
+        assert_eq!(blueprint["metricMode"], "sum_currency");
+        assert_eq!(blueprint["valueFieldKey"], "valor_pago");
+        assert_eq!(blueprint["fields"][0]["key"], "titulo");
+        assert_eq!(blueprint["fields"][0]["required"], true);
+        assert_eq!(blueprint["fields"][1]["key"], "valor_pago");
+        assert_eq!(blueprint["fields"][2]["key"], "categoria_");
+        assert_eq!(blueprint["fields"][2]["options"], json!(["Casa", "Trabalho"]));
+        assert_eq!(blueprint["fields"][3]["placeholder"], "Hoje");
+        assert_eq!(blueprint["sampleItems"][0]["valor_pago"], 1000);
+        assert_eq!(blueprint["sampleItems"][1]["valor_pago"], 250);
+        assert_eq!(blueprint["sampleItems"][0]["status"], "Concluído");
+    }
+
+    #[tokio::test]
+    async fn apps_scaffold_sem_runtime_ia_responde_400() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/apps/scaffold",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"qualquer","useAi":true}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert!(response.json["error"]
+            .as_str()
+            .unwrap()
+            .contains("Runtime de IA"));
+    }
+
+    #[tokio::test]
+    async fn apps_delete_remove_e_download_depois_404() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/apps/scaffold",
+            &auth,
+            Some(r#"{"presetId":"lista_compras"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::OK, "{}", created.body);
+        let id = created.json["blueprint"]["id"].as_str().unwrap().to_owned();
+
+        let deleted = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/apps/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::OK);
+        assert_eq!(deleted.json, json!({ "deleted": true, "id": id }));
+
+        let download = send(
+            state.clone(),
+            Method::GET,
+            &format!("/api/v1/apps/{id}/download"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(download.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            download.json["error"],
+            "Projeto de aplicativo não encontrado."
+        );
+
+        // Como o Node: apagar de novo não é 404, só `deleted: false`.
+        let again = send(
+            state,
+            Method::DELETE,
+            &format!("/api/v1/apps/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(again.json, json!({ "deleted": false, "id": id }));
+    }
+
+    #[tokio::test]
+    async fn apps_rotas_exigem_sessao() {
+        let (state, _fixture) = studios_app().await;
+        for (method, uri) in [
+            (Method::GET, "/api/v1/apps"),
+            (Method::POST, "/api/v1/apps/scaffold"),
+            (Method::GET, "/api/v1/apps/app_1/download"),
+            (Method::DELETE, "/api/v1/apps/app_1"),
+        ] {
+            let response = send(state.clone(), method.clone(), uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+            assert_eq!(response.json["code"], "unauthorized");
+        }
+    }
+
+    #[tokio::test]
+    async fn apps_scaffold_e_delete_respondem_503_sem_escritor() {
+        let (state, _fixture) = studios_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let scaffold = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/apps/scaffold",
+            &auth,
+            Some(r#"{"presetId":"vendas_loja"}"#),
+        )
+        .await;
+        assert_eq!(scaffold.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(scaffold.json["code"], "service_unavailable");
+
+        let deleted = send(
+            state,
+            Method::DELETE,
+            "/api/v1/apps/app_x",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(deleted.json["code"], "service_unavailable");
     }
 }

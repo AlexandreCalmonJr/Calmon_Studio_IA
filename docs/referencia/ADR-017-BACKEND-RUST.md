@@ -458,7 +458,13 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1159 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1166 testes verdes, 0 falhas.
+
+`GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download` e `DELETE /apps/:id`
+migraram em `routes/studios.rs`: projetos persistidos em
+`app_state_snapshots['app_projects_rust']` sob o lease `studios`, ZIP armazenado
+no download e scaffold por preset/IA no runtime. O Node não vê os projetos do
+Axum (store em memória) e vice-versa.
 
 `ALL /mock(/*)?` migrou em `routes/studios.rs`: o catch-all lê `mock_endpoints`
 do snapshot, casa método + caminho, aplica a latência (até 2 s) e devolve o
