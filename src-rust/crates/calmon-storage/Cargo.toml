@@ -14,7 +14,9 @@ test-writable = []
 writer = []
 
 [dependencies]
-rusqlite = { version = "0.32", default-features = false }
+# `backup`: cópia consistente do banco (inclui WAL) para o rascunho do Backend
+# Studio; a origem é aberta SEMPRE em modo somente leitura.
+rusqlite = { version = "0.32", default-features = false, features = ["backup"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"

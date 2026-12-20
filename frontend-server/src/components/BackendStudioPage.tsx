@@ -27,6 +27,7 @@ import {
   Th,
 } from './ui';
 import {
+  applySqlDraft,
   auditBackendSql,
   createMockEndpoint,
   deleteMockEndpoint,
@@ -116,6 +117,7 @@ export function BackendStudioPage() {
   const [draftColumns, setDraftColumns] = useState(
     'id TEXT PRIMARY KEY,\ncreated_at TEXT NOT NULL,\nupdated_at TEXT'
   );
+  const [applyingDraft, setApplyingDraft] = useState(false);
 
   const [mockName, setMockName] = useState('Endpoint de teste');
   const [mockMethod, setMockMethod] = useState('GET');
@@ -239,6 +241,35 @@ export function BackendStudioPage() {
       setNotice(`${label} copiado para a área de transferência.`);
     } catch {
       setError('Não foi possível copiar para a área de transferência.');
+    }
+  };
+
+  const applyDraft = async () => {
+    if (!dbPath) {
+      setError('Selecione um banco de origem antes de aplicar o rascunho.');
+      return;
+    }
+    setApplyingDraft(true);
+    setError(null);
+    try {
+      const { draft } = await applySqlDraft(dbPath, draftSql, draftName.trim() || 'Rascunho');
+      setDatabases(await fetchBackendDatabases());
+      setDbPath(draft.relative_path);
+      setDraftOpen(false);
+      setNotice(
+        `DDL aplicado na cópia "${draft.name}" (${draft.tables.length} tabelas). O banco original não foi alterado.`
+      );
+    } catch (reason) {
+      const status = (reason as { status?: number } | null)?.status;
+      if (status === 404 || status === 405 || status === 503) {
+        setNotice(
+          'Aplicação de DDL indisponível neste runtime; copie o SQL e aplique via migração.'
+        );
+      } else {
+        setError(errorMessage(reason, 'Não foi possível aplicar o DDL na cópia.'));
+      }
+    } finally {
+      setApplyingDraft(false);
     }
   };
 
@@ -949,6 +980,13 @@ export function BackendStudioPage() {
             <div className="flex justify-end gap-2">
               <Button size="sm" onClick={() => setDraftOpen(false)}>
                 Fechar
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => void applyDraft()}
+                disabled={applyingDraft}
+              >
+                {applyingDraft ? 'Aplicando…' : 'Aplicar em cópia de teste'}
               </Button>
               <Button
                 size="sm"

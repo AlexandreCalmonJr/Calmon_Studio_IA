@@ -760,3 +760,28 @@ desligada o Node segue atendendo. O export de Apresentações reutiliza o motor 
 artefatos (fallback determinístico sem IA) e o `ai-edit` exige runtime de IA
 (502 sem ele). Examples de equivalência Node × Rust foram adicionados em
 `calmon-storage/examples/`.
+
+### Voz: perfis e transcrições
+
+O domínio `voice` ganhou as tabelas `voice_profiles` e `voice_transcripts`
+(schema Rust-owned, criado de forma idempotente na primeira escrita), com 7
+rotas novas: CRUD de perfis e lista/criação/exclusão de transcrições. Tudo é
+escopado por `owner_user_id` (isolamento entre usuários é testado), há no máximo
+um perfil default por usuário, tetos de 20 perfis e 30 transcrições, e as
+escritas exigem `CALMON_RUST_WRITES=voice` sob lease. A página usa essas rotas
+quando disponíveis e mantém `localStorage` como fallback fora do runtime Axum.
+
+### Export binário de apresentações
+
+`POST /presentations/:id/export/file` materializa o deck persistido em PPTX
+(OOXML mínimo montado com o `ZipWriter` do workspace) e PDF 1.4 (escrito à mão,
+sem crate). PNG responde 501 e o export estruturado de `/export` continua
+intacto. A rota é somente leitura e existe no Axum.
+
+### DDL em cópia de teste
+
+`POST /backend-studio/sql/apply-draft` valida DDL de criação
+(`CREATE TABLE/INDEX/VIEW`, `ALTER TABLE ... ADD COLUMN`), copia o banco para um
+`draft_*.db` descartável sob o lease `studios` e aplica o DDL somente na cópia;
+a origem é aberta read-only. A cópia aparece na listagem de bancos e pode ser
+consultada no console SQL.

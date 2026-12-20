@@ -13,7 +13,9 @@
 //! ADR-008 usado pelos outros domínios).
 
 use std::path::Path;
+use std::time::Duration;
 
+use rusqlite::types::ValueRef;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{Map, Value};
 
@@ -63,6 +65,30 @@ pub struct CodingMessageInput {
     pub tool_calls: Option<Value>,
     pub tool_call_id: Option<String>,
     pub tool_name: Option<String>,
+}
+
+/// Resultado de uma consulta SQL somente leitura do Backend Studio
+/// (`POST /backend-studio/sql/query`): colunas na ordem do driver e linhas JSON.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StudioQueryResult {
+    pub columns: Vec<String>,
+    pub rows: Vec<Value>,
+}
+
+/// DDL de rascunho recusado: o rascunho do Backend Studio só aceita UMA
+/// instrução aditiva (`CREATE TABLE/INDEX/VIEW` ou `ALTER TABLE ... ADD COLUMN`).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StudioDdlError {
+    #[error("Informe o DDL a aplicar.")]
+    Empty,
+    #[error("Comentários não são permitidos no DDL do rascunho.")]
+    Comments,
+    #[error("Envie apenas uma instrução DDL por vez.")]
+    MultipleStatements,
+    #[error(
+        "DDL não permitido: use CREATE TABLE, CREATE INDEX, CREATE VIEW ou ALTER TABLE ... ADD COLUMN."
+    )]
+    NotAllowed,
 }
 
 /// Repositório do domínio `studios` sobre uma conexão SQLite local.
@@ -224,6 +250,126 @@ impl StudiosRepository {
             .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
                 row.get(0)
             })?)
+    }
+
+    // ------------------------------------------------------ backend studio
+
+    /// `PRAGMA journal_mode` (leitura pura, segura em conexão read-only).
+    pub fn journal_mode(&self) -> Result<String, StorageError> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))?)
+    }
+
+    /// `listSqliteTables(db)`: tabelas de usuário do banco, em ordem de nome.
+    pub fn list_tables(&self) -> Result<Vec<String>, StorageError> {
+        let mut statement = self.conn.prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' \
+             AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut tables = Vec::new();
+        for row in rows {
+            tables.push(row?);
+        }
+        Ok(tables)
+    }
+
+    /// `table_schemas` do inspect do Node: `sql` do `sqlite_master` e colunas de
+    /// cada tabela (via `pragma_table_info`).
+    pub fn table_schemas(&self) -> Result<Vec<Value>, StorageError> {
+        let mut statement = self.conn.prepare(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' \
+             AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?;
+        let mut entries = Vec::new();
+        for row in rows {
+            entries.push(row?);
+        }
+        drop(statement);
+
+        let mut schemas = Vec::new();
+        for (name, sql) in entries {
+            let columns = self.table_columns(&name)?;
+            let mut schema = Map::new();
+            schema.insert("name".to_owned(), Value::from(name.clone()));
+            schema.insert(
+                "sql".to_owned(),
+                Value::from(
+                    sql.unwrap_or_else(|| format!("-- schema de {name} não exposto pelo SQLite")),
+                ),
+            );
+            schema.insert(
+                "columns".to_owned(),
+                Value::Array(columns.into_iter().map(Value::from).collect()),
+            );
+            schemas.push(Value::Object(schema));
+        }
+        Ok(schemas)
+    }
+
+    fn table_columns(&self, table: &str) -> Result<Vec<String>, StorageError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT name FROM pragma_table_info(?1)")?;
+        let rows = statement.query_map([table], |row| row.get::<_, String>(0))?;
+        let mut columns = Vec::new();
+        for row in rows {
+            columns.push(row?);
+        }
+        Ok(columns)
+    }
+
+    /// Executa a consulta já validada como somente leitura e converte as linhas
+    /// para JSON (mesma projeção do `DatabaseSync` do Node), limitando a
+    /// `limit` linhas como o `.slice(0, 500)` da rota.
+    pub fn run_query(&self, sql: &str, limit: usize) -> Result<StudioQueryResult, StorageError> {
+        let mut statement = self.conn.prepare(sql)?;
+        let column_names: Vec<String> = statement
+            .column_names()
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        let mut rows = statement.query([])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            if out.len() >= limit {
+                break;
+            }
+            let mut object = Map::new();
+            for (index, column) in column_names.iter().enumerate() {
+                object.insert(column.clone(), sql_value(row.get_ref(index)?));
+            }
+            out.push(Value::Object(object));
+        }
+        let columns = match out.first().and_then(Value::as_object) {
+            Some(first) => first.keys().cloned().collect(),
+            None => column_names,
+        };
+        Ok(StudioQueryResult { columns, rows: out })
+    }
+
+    /// Roda `EXPLAIN`/`EXPLAIN QUERY PLAN` (já validado como leitura) e devolve a
+    /// coluna `detail` de cada linha (`String(row.detail ?? '')` no Node).
+    pub fn explain_plan(&self, sql: &str) -> Result<Vec<String>, StorageError> {
+        let mut statement = self.conn.prepare(sql)?;
+        let detail_index = statement
+            .column_names()
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case("detail"));
+        let mut rows = statement.query([])?;
+        let mut plan = Vec::new();
+        while let Some(row) = rows.next()? {
+            let detail = match detail_index {
+                Some(index) => row.get::<_, Option<String>>(index)?.unwrap_or_default(),
+                None => String::new(),
+            };
+            plan.push(detail);
+        }
+        Ok(plan)
     }
 
     // ---------------------------------------------------------------- escrita
@@ -405,6 +551,207 @@ impl StudiosRepository {
             .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
                 row.get(0)
             })?)
+    }
+}
+
+// ---------------------------------------------------------- rascunho de DDL
+
+/// Valida o DDL de rascunho do Backend Studio: UMA instrução aditiva.
+///
+/// Formas aceitas (case-insensitive, sem comentários):
+/// `CREATE TABLE ...`, `CREATE INDEX ...` (inclusive `CREATE UNIQUE INDEX`),
+/// `CREATE VIEW ...` e `ALTER TABLE <nome> ADD COLUMN ...`.
+///
+/// Qualquer outra coisa é recusada, incluindo `ATTACH`, `DETACH`, `PRAGMA`,
+/// `VACUUM`, `DROP`, `DELETE`, `UPDATE`, `INSERT`, `REPLACE`, `TRUNCATE`,
+/// múltiplos statements e `ALTER TABLE` que não seja `ADD COLUMN`.
+///
+/// Devolve a instrução normalizada (trim, sem os `;` finais), que é o que a
+/// rota executa na cópia.
+pub fn validate_studio_ddl(ddl: &str) -> Result<String, StudioDdlError> {
+    let trimmed = ddl.trim();
+    if trimmed.is_empty() {
+        return Err(StudioDdlError::Empty);
+    }
+    let statement = trimmed
+        .trim_end_matches(|character: char| character == ';' || character.is_whitespace())
+        .trim_end();
+    if statement.is_empty() {
+        return Err(StudioDdlError::Empty);
+    }
+
+    let tokens = tokenize_ddl(statement)?;
+    let allowed = match tokens.first() {
+        Some(DdlToken::Word(word)) if word == "CREATE" => match tokens.get(1) {
+            Some(DdlToken::Word(next)) if matches!(next.as_str(), "TABLE" | "INDEX" | "VIEW") => {
+                true
+            }
+            Some(DdlToken::Word(next)) if next == "UNIQUE" => {
+                matches!(tokens.get(2), Some(DdlToken::Word(third)) if third == "INDEX")
+            }
+            _ => false,
+        },
+        Some(DdlToken::Word(word)) if word == "ALTER" => {
+            matches!(tokens.get(1), Some(DdlToken::Word(next)) if next == "TABLE")
+                && alter_adds_column(&tokens[2..])
+        }
+        _ => false,
+    };
+    if !allowed {
+        return Err(StudioDdlError::NotAllowed);
+    }
+    Ok(statement.to_owned())
+}
+
+/// `ALTER TABLE <nome> ADD COLUMN ...` (nome simples, citado ou `schema.nome`).
+fn alter_adds_column(tokens: &[DdlToken]) -> bool {
+    let mut index = 1; // tokens[0] é o nome da tabela
+    if matches!(tokens.get(index), Some(DdlToken::Symbol('.'))) {
+        index += 2;
+    }
+    matches!(tokens.get(index), Some(DdlToken::Word(word)) if word == "ADD")
+        && matches!(tokens.get(index + 1), Some(DdlToken::Word(word)) if word == "COLUMN")
+}
+
+/// Token mínimo do DDL: palavra fora de aspas (maiúscula), literal/identificador
+/// citado (opaco) ou símbolo. Strings e identificadores citados nunca viram
+/// palavra-chave, então `DEFAULT 'DROP'` não engana a validação.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DdlToken {
+    Word(String),
+    Quoted,
+    Symbol(char),
+}
+
+fn tokenize_ddl(statement: &str) -> Result<Vec<DdlToken>, StudioDdlError> {
+    let mut tokens = Vec::new();
+    let mut chars = statement.char_indices().peekable();
+    while let Some((_, character)) = chars.next() {
+        match character {
+            c if c.is_whitespace() => {}
+            ';' => {
+                // O chamador removeu os `;` finais: qualquer `;` restante fora
+                // de literal significa mais de uma instrução.
+                return Err(StudioDdlError::MultipleStatements);
+            }
+            '-' if chars.peek().map(|(_, next)| *next) == Some('-') => {
+                return Err(StudioDdlError::Comments)
+            }
+            '/' if chars.peek().map(|(_, next)| *next) == Some('*') => {
+                return Err(StudioDdlError::Comments)
+            }
+            quote @ ('\'' | '"' | '`') => {
+                let mut closed = false;
+                while let Some((_, next)) = chars.next() {
+                    if next == quote {
+                        if chars.peek().map(|(_, after)| *after) == Some(quote) {
+                            chars.next();
+                            continue;
+                        }
+                        closed = true;
+                        break;
+                    }
+                }
+                if !closed {
+                    return Err(StudioDdlError::NotAllowed);
+                }
+                tokens.push(DdlToken::Quoted);
+            }
+            '[' => {
+                let mut closed = false;
+                for (_, next) in chars.by_ref() {
+                    if next == ']' {
+                        closed = true;
+                        break;
+                    }
+                }
+                if !closed {
+                    return Err(StudioDdlError::NotAllowed);
+                }
+                tokens.push(DdlToken::Quoted);
+            }
+            c if c.is_alphanumeric() || c == '_' || c == '$' => {
+                let mut word = String::new();
+                word.push(c);
+                while chars
+                    .peek()
+                    .map(|(_, next)| next.is_alphanumeric() || *next == '_' || *next == '$')
+                    .unwrap_or(false)
+                {
+                    if let Some((_, next)) = chars.next() {
+                        word.push(next);
+                    }
+                }
+                tokens.push(DdlToken::Word(word.to_uppercase()));
+            }
+            other => tokens.push(DdlToken::Symbol(other)),
+        }
+    }
+    Ok(tokens)
+}
+
+/// Copia `source` para `destination` com a API de backup do SQLite.
+///
+/// A origem é aberta com `SQLITE_OPEN_READ_ONLY` (nunca recebe escrita); o
+/// destino precisa ser um arquivo novo. A cópia é consistente mesmo com o
+/// banco em WAL.
+pub fn copy_database_readonly(source: &Path, destination: &Path) -> Result<(), StorageError> {
+    let source_conn = Connection::open_with_flags(
+        source,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    source_conn.busy_timeout(Duration::from_millis(5_000))?;
+    source_conn.pragma_update(None, "query_only", true)?;
+
+    let mut destination_conn = Connection::open_with_flags(
+        destination,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    {
+        let backup = rusqlite::backup::Backup::new(&source_conn, &mut destination_conn)?;
+        backup.run_to_completion(64, Duration::from_millis(10), None)?;
+    }
+    Ok(())
+}
+
+/// Executa o DDL já validado na CÓPIA e devolve as tabelas resultantes.
+///
+/// A conexão gravável é de vida curta (abre, aplica em transação, fecha); o
+/// chamador é quem a mantém sob o lease do domínio `studios`.
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+pub fn apply_ddl_and_list_tables(
+    destination: &Path,
+    ddl: &str,
+) -> Result<Vec<String>, StorageError> {
+    let conn = crate::write_support::open_writable(destination)?;
+    {
+        let tx = ImmediateTx::begin(&conn)?;
+        conn.execute(ddl, [])?;
+        tx.commit()?;
+    }
+    let repo = StudiosRepository { conn };
+    repo.list_tables()
+}
+
+/// Conversão de valor do rusqlite para JSON (mesma convenção do restante do
+/// crate: BLOB vira o objeto `Buffer` do `JSON.stringify` do Node).
+fn sql_value(value: ValueRef<'_>) -> Value {
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(number) => Value::from(number),
+        ValueRef::Real(number) => Value::from(number),
+        ValueRef::Text(bytes) => Value::String(String::from_utf8_lossy(bytes).into_owned()),
+        ValueRef::Blob(bytes) => {
+            let mut object = Map::new();
+            object.insert("type".to_owned(), Value::String("Buffer".to_owned()));
+            object.insert(
+                "data".to_owned(),
+                Value::Array(bytes.iter().map(|byte| Value::from(*byte)).collect()),
+            );
+            Value::Object(object)
+        }
     }
 }
 
@@ -705,5 +1052,146 @@ CREATE TABLE app_state_snapshots (
                 "updated_at"
             ]
         );
+    }
+
+    // -------------------------------------------------- backend studio
+
+    fn seeded_source(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("origem.db");
+        std::fs::write(&path, []).unwrap();
+        let conn = crate::write_support::open_writable(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE notas (id INTEGER PRIMARY KEY, texto TEXT NOT NULL);
+             INSERT INTO notas (texto) VALUES ('a'), ('b');",
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn valida_ddl_de_rascunho_aceita_apenas_formas_aditivas() {
+        for ddl in [
+            "CREATE TABLE notas (id INTEGER PRIMARY KEY, texto TEXT)",
+            "create table if not exists notas (id integer)",
+            "CREATE INDEX idx_notas ON notas (texto)",
+            "CREATE UNIQUE INDEX idx_notas_texto ON notas (texto)",
+            "CREATE VIEW v_notas AS SELECT * FROM notas",
+            "ALTER TABLE notas ADD COLUMN apelido TEXT",
+            "ALTER TABLE \"notas\" ADD COLUMN apelido TEXT DEFAULT 'x'",
+            "ALTER TABLE main.notas ADD COLUMN apelido TEXT",
+            "CREATE TABLE t (x TEXT DEFAULT ';')",
+            "CREATE TABLE t (x TEXT DEFAULT '-- nao e comentario')",
+            "  CREATE TABLE t (id INTEGER);  ",
+        ] {
+            assert!(validate_studio_ddl(ddl).is_ok(), "{ddl}");
+        }
+        assert_eq!(
+            validate_studio_ddl("  CREATE TABLE t (id INTEGER);  ").unwrap(),
+            "CREATE TABLE t (id INTEGER)"
+        );
+
+        for ddl in [
+            "ATTACH DATABASE 'x.db' AS x",
+            "DETACH DATABASE x",
+            "PRAGMA journal_mode = DELETE",
+            "VACUUM",
+            "DROP TABLE notas",
+            "DELETE FROM notas",
+            "UPDATE notas SET texto = 'x'",
+            "INSERT INTO notas (texto) VALUES ('x')",
+            "REPLACE INTO notas (id, texto) VALUES (1, 'x')",
+            "TRUNCATE TABLE notas",
+            "CREATE TABLE a (id INTEGER); DROP TABLE a",
+            "CREATE TABLE a (id INTEGER) -- comentario",
+            "CREATE TABLE a (id INTEGER) /* comentario */",
+            "CREATE TRIGGER t AFTER INSERT ON notas BEGIN SELECT 1; END",
+            "ALTER TABLE notas RENAME TO outras",
+            "ALTER TABLE notas DROP COLUMN texto",
+            "ALTER TABLE notas ADD CONSTRAINT x",
+            "CREATE TEMP TABLE t (id INTEGER)",
+            "CREATE VIRTUAL TABLE t USING fts5(x)",
+            "SELECT * FROM notas",
+            "",
+            "   ",
+        ] {
+            assert!(validate_studio_ddl(ddl).is_err(), "{ddl}");
+        }
+
+        assert_eq!(validate_studio_ddl(""), Err(StudioDdlError::Empty));
+        assert_eq!(
+            validate_studio_ddl("CREATE TABLE a (id INT); DROP TABLE a"),
+            Err(StudioDdlError::MultipleStatements)
+        );
+        assert_eq!(
+            validate_studio_ddl("CREATE TABLE a (id INT) /* x */"),
+            Err(StudioDdlError::Comments)
+        );
+        assert_eq!(
+            validate_studio_ddl("DROP TABLE a"),
+            Err(StudioDdlError::NotAllowed)
+        );
+        assert_eq!(
+            validate_studio_ddl("CREATE TABLE t (x TEXT 'sem fim)"),
+            Err(StudioDdlError::NotAllowed)
+        );
+    }
+
+    #[test]
+    fn copia_readonly_aplica_ddl_e_preserva_a_origem() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = seeded_source(dir.path());
+        let destination = dir.path().join("draft_origem.db");
+        std::fs::write(&destination, []).unwrap();
+
+        copy_database_readonly(&source, &destination).unwrap();
+        let tables =
+            apply_ddl_and_list_tables(&destination, "CREATE TABLE extra (id INTEGER)").unwrap();
+        assert!(tables.contains(&"extra".to_owned()));
+        assert!(tables.contains(&"notas".to_owned()));
+
+        // A origem permanece intacta: o DDL nunca chega nela.
+        let source_repo = StudiosRepository::read_only(&source).unwrap();
+        assert_eq!(source_repo.list_tables().unwrap(), vec!["notas".to_owned()]);
+
+        let repo = StudiosRepository::read_only(&destination).unwrap();
+        let result = repo
+            .run_query("SELECT id, texto FROM notas ORDER BY id", 500)
+            .unwrap();
+        assert_eq!(result.columns, vec!["id".to_owned(), "texto".to_owned()]);
+        assert_eq!(result.rows.len(), 2);
+        assert_eq!(result.rows[0]["texto"], "a");
+
+        // O limite corta sem alterar as colunas.
+        let limited = repo.run_query("SELECT texto FROM notas", 1).unwrap();
+        assert_eq!(limited.columns, vec!["texto".to_owned()]);
+        assert_eq!(limited.rows.len(), 1);
+
+        // Sem linhas, as colunas vêm do statement.
+        let empty = repo
+            .run_query("SELECT id AS chave, texto FROM notas WHERE 0", 500)
+            .unwrap();
+        assert_eq!(empty.columns, vec!["chave".to_owned(), "texto".to_owned()]);
+        assert!(empty.rows.is_empty());
+
+        assert_eq!(repo.journal_mode().unwrap().to_lowercase(), "wal");
+        let schemas = repo.table_schemas().unwrap();
+        let notas = schemas
+            .iter()
+            .find(|schema| schema["name"] == "notas")
+            .expect("schema de notas");
+        assert_eq!(notas["columns"], serde_json::json!(["id", "texto"]));
+        assert!(notas["sql"]
+            .as_str()
+            .unwrap()
+            .contains("CREATE TABLE notas"));
+
+        let plan = repo
+            .explain_plan("EXPLAIN QUERY PLAN SELECT * FROM notas")
+            .unwrap();
+        assert!(!plan.is_empty());
+        // `EXPLAIN` comum não tem a coluna detail: cada linha vira "".
+        let raw_explain = repo.explain_plan("EXPLAIN SELECT * FROM notas").unwrap();
+        assert!(!raw_explain.is_empty());
+        assert!(raw_explain.iter().all(String::is_empty));
     }
 }

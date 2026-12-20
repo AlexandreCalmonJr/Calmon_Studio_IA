@@ -1,5 +1,5 @@
 /** Contrato do Estúdio de Apresentações (`/presentations`). */
-import { apiJson } from './api';
+import { apiFetch, apiJson } from './api';
 
 export interface PresentationSlide {
   id: string;
@@ -104,6 +104,24 @@ export const exportPresentation = (
     `/presentations/${encodeURIComponent(deckId)}/export`,
     { method: 'POST', body: JSON.stringify({ kind }) }
   );
+
+/** Baixa o arquivo binário materializado pelo backend Rust (PPTX/PDF). */
+export async function exportPresentationFile(
+  deckId: string,
+  kind: 'pptx' | 'pdf'
+): Promise<Blob> {
+  const res = await apiFetch(`/presentations/${encodeURIComponent(deckId)}/export/file`, {
+    method: 'POST',
+    body: JSON.stringify({ kind }),
+  });
+  return res.blob();
+}
+
+/** A rota binária ainda não existe neste runtime (Express padrão / sem Rust). */
+export function isBinaryExportUnavailable(reason: unknown): boolean {
+  const status = (reason as { status?: number } | null)?.status;
+  return status === 404 || status === 405 || status === 501 || status === 503;
+}
 
 export const SLIDE_LAYOUTS: Array<{ id: string; title: string }> = [
   { id: 'titulo', title: 'Título + Destaque' },

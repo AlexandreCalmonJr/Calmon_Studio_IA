@@ -58,7 +58,7 @@ test.describe('Frontend novo → backend: Estúdio de Mídias', () => {
     const advancedDialog = page.getByRole('dialog');
     await expect(advancedDialog.getByText('Provedor Gemini:')).toBeVisible();
     await expect(advancedDialog.getByLabel('Modelo de imagem')).toBeVisible();
-    await advancedDialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+    await advancedDialog.getByRole('button', { name: 'Fechar', exact: true }).last().click();
     await expect(advancedDialog).toHaveCount(0);
 
     expect(pageErrors, 'erros JS na página de mídias').toEqual([]);

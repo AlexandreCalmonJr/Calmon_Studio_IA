@@ -30,7 +30,9 @@ import {
   deletePresentation,
   deletePresentationSlide,
   exportPresentation,
+  exportPresentationFile,
   fetchPresentations,
+  isBinaryExportUnavailable,
   SLIDE_LAYOUTS,
   updatePresentation,
   updatePresentationSlide,
@@ -326,6 +328,40 @@ export function PresentationStudioPage() {
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  const handleBinaryExport = async (kind: 'pptx' | 'pdf') => {
+    if (!deck) return;
+    setBusy(`export-file:${kind}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const blob = await exportPresentationFile(deck.id, kind);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${deck.title
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'apresentacao'}.${kind}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setNotice(`Arquivo ${kind.toUpperCase()} gerado e baixado.`);
+    } catch (reason) {
+      if (isBinaryExportUnavailable(reason)) {
+        setNotice(
+          'Export binário indisponível neste runtime; gere a estrutura JSON abaixo.'
+        );
+      } else {
+        setError(errorMessage(reason, 'Não foi possível gerar o arquivo binário.'));
+      }
+    } finally {
+      setBusy(null);
+    }
   };
 
   const handleDeckTitleKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -982,6 +1018,27 @@ export function PresentationStudioPage() {
                 <option value="png">PNG</option>
               </SelectInput>
             </Field>
+            <div className="flex flex-wrap items-center gap-2">
+              {(['pptx', 'pdf'] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => void handleBinaryExport(kind)}
+                  disabled={!deck || busy !== null}
+                  className="flex items-center gap-1.5 rounded-xl border border-[#E5E0D6] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busy === `export-file:${kind}` ? (
+                    <Spinner label={`Gerando ${kind}`} className="h-3 w-3" />
+                  ) : (
+                    <Download className="h-3 w-3" />
+                  )}
+                  Baixar {kind.toUpperCase()}
+                </button>
+              ))}
+              <span className="text-[10px] text-[#8C877E]">
+                Arquivo binário real quando o backend Rust está ativo.
+              </span>
+            </div>
             {artifact ? (
               <div className="rounded-xl border border-[#EAE6DF] bg-white p-3 text-[11.5px]">
                 <div className="flex flex-wrap items-center gap-2">

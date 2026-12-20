@@ -121,6 +121,26 @@ export const auditBackendSql = (dbPath: string, query: string): Promise<SqlAudit
 export const fetchBackendRoutes = (): Promise<{ routes: BackendRouteContract[] }> =>
   apiJson<{ routes: BackendRouteContract[] }>('/backend-studio/routes');
 
+export interface DraftDatabase {
+  id: string;
+  name: string;
+  relative_path: string;
+  absolute_path: string;
+  applied_sql: string;
+  tables: string[];
+}
+
+/** Aplica DDL numa cópia descartável do banco (nunca no cérebro real). */
+export const applySqlDraft = (
+  dbPath: string,
+  ddl: string,
+  name?: string
+): Promise<{ draft: DraftDatabase }> =>
+  apiJson<{ draft: DraftDatabase }>('/backend-studio/sql/apply-draft', {
+    method: 'POST',
+    body: JSON.stringify({ db_path: dbPath, ddl, name }),
+  });
+
 /** Célula do resultado SQL em texto curto e seguro para a tabela. */
 export function formatSqlCell(value: unknown): string {
   if (value === null || value === undefined) return 'NULL';

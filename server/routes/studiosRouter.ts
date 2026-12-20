@@ -119,6 +119,77 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
   const router = express.Router();
   const store = deps?.store;
 
+  // --- Persistência dos projetos de aplicativos (metadados no SQLite, ZIP em disco) ---
+  const appsDir = store ? path.join(store.dataDir, 'apps') : null;
+  try {
+    if (appsDir) fs.mkdirSync(appsDir, { recursive: true });
+  } catch {
+    // Best-effort: sem diretório, os projetos seguem só em memória.
+  }
+
+  interface PersistedAppProject {
+    blueprint: AppBlueprintSpec;
+    files: GeneratedProjectFile[];
+    zip_size_bytes: number;
+    zip_file: string;
+  }
+
+  const persistAppProjects = (): void => {
+    if (!store || !appsDir) return;
+    try {
+      const items: PersistedAppProject[] = Array.from(serverState.appProjectStore.entries()).map(
+        ([id, entry]) => {
+          const zipFile = `${id}.zip`;
+          const target = path.join(appsDir, zipFile);
+          if (!fs.existsSync(target)) fs.writeFileSync(target, entry.zipBuffer);
+          return {
+            blueprint: entry.blueprint,
+            files: entry.files,
+            zip_size_bytes: entry.zipBuffer.length,
+            zip_file: zipFile,
+          };
+        }
+      );
+      persistStateNamespace(store, 'app_projects', items);
+    } catch {
+      // Falha de disco não desfaz o projeto já entregue ao cliente.
+    }
+  };
+
+  const removeAppZip = (id: string): void => {
+    if (!appsDir) return;
+    try {
+      fs.rmSync(path.join(appsDir, `${id}.zip`), { force: true });
+    } catch {
+      // ZIP já ausente: o metadado é o que importa.
+    }
+  };
+
+  const restoreAppProjects = (): void => {
+    if (!store || !appsDir) return;
+    try {
+      const items = store.loadStateNamespace<PersistedAppProject[]>('app_projects');
+      if (!Array.isArray(items)) return;
+      for (const item of items) {
+        if (!item?.blueprint?.id) continue;
+        try {
+          const zipBuffer = fs.readFileSync(path.join(appsDir, item.zip_file));
+          serverState.appProjectStore.set(item.blueprint.id, {
+            blueprint: item.blueprint,
+            files: Array.isArray(item.files) ? item.files : [],
+            zipBuffer,
+          });
+        } catch {
+          // ZIP ausente: ignora o item.
+        }
+      }
+    } catch {
+      // Banco indisponível: mantém a sessão vazia em memória.
+    }
+  };
+
+  restoreAppProjects();
+
   // --- CODING & STUDIOS ---
   router.get('/coding/tools', requireAuth, (_req: Request, res: Response) => {
     const mcpServers = store ? store.listMcpServers() : [];
@@ -783,9 +854,13 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
 
       if (serverState.appProjectStore.size > 15) {
         const oldestKey = serverState.appProjectStore.keys().next().value;
-        if (oldestKey) serverState.appProjectStore.delete(oldestKey);
+        if (oldestKey) {
+          serverState.appProjectStore.delete(oldestKey);
+          removeAppZip(oldestKey);
+        }
       }
 
+      persistAppProjects();
       res.json({
         blueprint,
         files,
@@ -816,6 +891,8 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
   router.delete('/apps/:id', requireAuth, (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const deleted = serverState.appProjectStore.delete(id);
+    removeAppZip(id);
+    persistAppProjects();
     res.json({ deleted, id });
   });
 

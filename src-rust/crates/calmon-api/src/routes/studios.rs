@@ -16,10 +16,11 @@
 //! | 9 | `POST /mock-server/endpoints` | sessão | muta lista + persiste | registro; 201 | — | **migrada sob flag** |
 //! | 10 | `DELETE /mock-server/endpoints/:id` | sessão | muta lista + persiste | `{deleted:true}` | — | **migrada sob flag** |
 //! | 11 | `ALL /mock(/*)?` | sessão | lê mock endpoints; `setTimeout` até 2 s | status/corpo arbitrários | — | adiada (latência > timeout do proxy) |
-//! | 12 | `GET /backend-studio/databases/:projectId` | sessão | nenhum | lista estática | — | **migrada** |
-//! | 13 | `POST /backend-studio/sql/inspect` | sessão | nenhum | JSON estático | — | **migrada** |
-//! | 14 | `POST /backend-studio/sql/query` | sessão | tabelas de amostra | JSON | — | **migrada** |
-//! | 15 | `POST /backend-studio/sql/audit` | sessão | nenhum | JSON | — | **migrada** |
+//! | 12 | `GET /backend-studio/databases/:projectId` | sessão | dataDir (`.db/.sqlite/.sqlite3`) | array | — | **migrada** |
+//! | 13 | `POST /backend-studio/sql/inspect` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
+//! | 14 | `POST /backend-studio/sql/query` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
+//! | 15 | `POST /backend-studio/sql/audit` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
+//! | 27 | `POST /backend-studio/sql/apply-draft` | sessão | cópia `draft_*` no dataDir sob lease | `{draft}`; 400/404/503 | — | **nova (Rust)** |
 //! | 16 | `GET /quality-studio/tests/:projectId` | sessão | nenhum | JSON estático | — | **migrada** |
 //! | 17 | `POST /quality-studio/run` | sessão | nenhum | JSON estático | — | **migrada** |
 //! | 18 | `POST /quality-studio/generate-playwright` | sessão | nenhum | JSON | — | **migrada** |
@@ -48,6 +49,15 @@
 //! Só com `CALMON_RUST_WRITES` contendo `studios`: lease → epoch → conexão
 //! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as 5
 //! rotas de escrita não existem aqui e o Express atende como hoje.
+//!
+//! `POST /backend-studio/sql/apply-draft` é a exceção de registro: existe sempre
+//! (com sessão) para responder 503 sem o escritor, mas só cria a cópia
+//! `draft_<slug>-<hex>.db` e aplica DDL nela DENTRO do lease de `studios`. A
+//! origem é aberta somente leitura (backup do SQLite) e nunca recebe DDL.
+
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use axum::extract::{Path, State};
 use axum::http::{header::HeaderName, HeaderMap, StatusCode};
@@ -55,12 +65,15 @@ use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use calmon_storage::{js_string, js_truthy, CodingMessageInput, StorageError, StudiosRepository};
+use calmon_storage::{
+    js_string, js_truthy, validate_studio_ddl, CodingMessageInput, StorageError, StudiosRepository,
+};
 use serde_json::{json, Map, Value};
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
 use crate::error::ApiError;
 use crate::state::AppState;
+use crate::writer::DomainWriteError;
 
 /// Teto do estado `mockEndpoints` em header (o Axum valida o mesmo limite).
 const MAX_MOCK_ENDPOINTS_HEADER_BYTES: usize = 12_288;
@@ -85,6 +98,12 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/backend-studio/sql/inspect", post(sql_inspect))
         .route("/api/v1/backend-studio/sql/query", post(sql_query))
         .route("/api/v1/backend-studio/sql/audit", post(sql_audit))
+        // O rascunho só grava um arquivo descartável no dataDir e exige o lease
+        // de `studios`; sem o escritor responde 503 (nunca toca o banco real).
+        .route(
+            "/api/v1/backend-studio/sql/apply-draft",
+            post(apply_sql_draft),
+        )
         .route(
             "/api/v1/quality-studio/tests/{project_id}",
             get(quality_tests),
@@ -138,6 +157,11 @@ enum StudiosError {
         code: &'static str,
         detail: String,
     },
+    /// Corpo literal do Express (`{error: ...}`) para rotas do Backend Studio.
+    Body {
+        status: StatusCode,
+        body: Value,
+    },
 }
 
 impl From<ApiError> for StudiosError {
@@ -155,6 +179,7 @@ impl IntoResponse for StudiosError {
                 code,
                 detail,
             } => (status, Json(json!({ "detail": detail, "code": code }))).into_response(),
+            Self::Body { status, body } => (status, Json(body)).into_response(),
         }
     }
 }
@@ -338,180 +363,364 @@ async fn list_mock_endpoints(headers: HeaderMap) -> Result<Json<Value>, StudiosE
     Ok(Json(parsed))
 }
 
-/// 12. `GET /backend-studio/databases/:projectId`.
-async fn backend_databases(Path(project_id): Path<String>) -> Json<Value> {
-    Json(json!([
-        {
-            "name": "calmon_hub.db",
-            "relative_path": format!("data/{project_id}_hub.db"),
-            "absolute_path": format!("/workspace/{project_id}/data/calmon_hub.db"),
-            "size_kb": 412
-        },
-        {
-            "name": "telemetry_wal.sqlite",
-            "relative_path": "data/telemetry_wal.sqlite",
-            "absolute_path": format!("/workspace/{project_id}/data/telemetry_wal.sqlite"),
-            "size_kb": 184
-        }
-    ]))
-}
-
-/// 13. `POST /backend-studio/sql/inspect`.
-async fn sql_inspect(body: Option<Json<Value>>) -> Json<Value> {
-    let body = body_value(body);
-    Json(json!({
-        "db_path": string_or(body.get("db_path"), "data/calmon_hub.db"),
-        "journal_mode": "WAL",
-        "tables_count": 3,
-        "tables": ["users", "tasks", "audit_logs"]
-    }))
-}
-
-/// Tabelas de amostra do SQL playground (constante do router Node).
-fn sql_sample_table(key: &str) -> Value {
-    match key {
-        "users" => json!({
-            "columns": ["id", "username", "role", "active"],
-            "rows": [
-                { "id": 1, "username": "admin", "role": "admin", "active": 1 },
-                { "id": 2, "username": "dev_ops", "role": "developer", "active": 1 }
-            ]
-        }),
-        "tasks" => json!({
-            "columns": ["id", "title", "agent", "status"],
-            "rows": [
-                { "id": "task-101", "title": "Revisar arquitetura Obsidian Studio", "agent": "Architecture Review", "status": "completed" },
-                { "id": "task-102", "title": "Auditar política CSP e cabeçalhos HTTP", "agent": "Auditoria de Segurança", "status": "in_progress" }
-            ]
-        }),
-        "audit_logs" => json!({
-            "columns": ["id", "action", "actor", "severity"],
-            "rows": [
-                { "id": 101, "action": "auth.login", "actor": "admin", "severity": "info" },
-                { "id": 102, "action": "policy.verify", "actor": "calmon_maestro", "severity": "low" }
-            ]
-        }),
-        _ => json!({
-            "columns": ["type", "name", "tbl_name", "rootpage"],
-            "rows": [
-                { "type": "table", "name": "users", "tbl_name": "users", "rootpage": 2 },
-                { "type": "table", "name": "tasks", "tbl_name": "tasks", "rootpage": 5 },
-                { "type": "table", "name": "audit_logs", "tbl_name": "audit_logs", "rootpage": 9 },
-                { "type": "index", "name": "idx_tasks_status", "tbl_name": "tasks", "rootpage": 12 }
-            ]
-        }),
-    }
-}
-
-/// `^\s*(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|ATTACH|PRAGMA\s+WRITABLE)`.
-fn is_blocked_sql_statement(upper: &str) -> bool {
-    let trimmed = upper.trim_start();
-    for keyword in [
-        "DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "TRUNCATE", "ATTACH",
-    ] {
-        if trimmed.starts_with(keyword) {
-            return true;
-        }
-    }
-    if let Some(rest) = trimmed.strip_prefix("PRAGMA") {
-        if rest.starts_with(char::is_whitespace) && rest.trim_start().starts_with("WRITABLE") {
-            return true;
-        }
-    }
-    false
-}
-
-/// 14. `POST /backend-studio/sql/query` (somente amostras; não toca o banco).
-async fn sql_query(body: Option<Json<Value>>) -> Json<Value> {
-    let body = body_value(body);
-    let query = string_or(body.get("query"), "").trim().to_owned();
-    let upper = query.to_uppercase();
-    if is_blocked_sql_statement(&upper) {
-        return Json(json!({
-            "success": false,
-            "is_select": false,
-            "duration_ms": 1,
-            "error": "Modo somente leitura ativo: apenas consultas SELECT e EXPLAIN são permitidas."
-        }));
-    }
-    let table_key = if upper.contains("FROM USERS") {
-        "users"
-    } else if upper.contains("FROM TASKS") {
-        "tasks"
-    } else if upper.contains("FROM AUDIT_LOGS") {
-        "audit_logs"
-    } else {
-        "sqlite_master"
+/// 12. `GET /backend-studio/databases/:projectId`: arquivos
+///     `.db/.sqlite/.sqlite3` do diretório de dados do cérebro (o `projectId` não
+///     participa da listagem, como no Node). Sem storage, lista vazia.
+async fn backend_databases(
+    State(state): State<AppState>,
+    Path(_project_id): Path<String>,
+) -> Json<Value> {
+    let Some(data_dir) = optional_data_dir(&state) else {
+        return Json(json!([]));
     };
-    let dataset = sql_sample_table(table_key);
-    let rows = dataset
-        .get("rows")
-        .cloned()
-        .unwrap_or(Value::Array(Vec::new()));
-    let columns = dataset
-        .get("columns")
-        .cloned()
-        .unwrap_or(Value::Array(Vec::new()));
-    Json(json!({
-        "success": true,
-        "is_select": true,
-        "duration_ms": 4,
-        "row_count": rows.as_array().map(Vec::len).unwrap_or(0),
-        "columns": columns,
-        "rows": rows
-    }))
+    let files = tokio::task::spawn_blocking(move || list_database_files(&data_dir))
+        .await
+        .unwrap_or_default();
+    Json(Value::Array(files))
 }
 
-/// `SELECT\s+\*` (case-insensitive, em qualquer posição).
-fn contains_select_star(text: &str) -> bool {
-    contains_keyword_followed_by(text, "SELECT", |rest| rest.starts_with('*'))
-}
-
-/// `LIKE\s+['"]%`.
-fn contains_like_wildcard(text: &str) -> bool {
-    contains_keyword_followed_by(text, "LIKE", |rest| {
-        let mut chars = rest.chars();
-        matches!(chars.next(), Some('\'') | Some('"')) && chars.next() == Some('%')
+/// Diretório de dados do cérebro (pai do `brain.db`), quando o storage existe.
+fn optional_data_dir(state: &AppState) -> Option<PathBuf> {
+    state.storage.as_deref().map(|storage| {
+        storage
+            .path()
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(FsPath::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
     })
 }
 
-/// Palavra-chave seguida de `\s+` e do padrão `then` (subset fiel dos regexes).
-fn contains_keyword_followed_by(text: &str, keyword: &str, then: impl Fn(&str) -> bool) -> bool {
-    let upper = text.to_uppercase();
-    let mut search = 0;
-    while let Some(position) = upper[search..].find(keyword) {
-        let after = search + position + keyword.len();
-        let rest = &upper[after..];
-        if rest.starts_with(char::is_whitespace) && then(rest.trim_start()) {
-            return true;
-        }
-        search = after;
-    }
-    false
+/// Nome do banco do cérebro (default do `db_path` vazio, como no Node).
+fn default_db_name(state: &AppState) -> String {
+    state
+        .storage
+        .as_deref()
+        .and_then(|storage| storage.path().file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "brain.db".to_owned())
 }
 
-/// 15. `POST /backend-studio/sql/audit`.
-async fn sql_audit(body: Option<Json<Value>>) -> Json<Value> {
+/// `path.resolve` lexical do Node: absoluto e sem `.`/`..`, sem tocar o disco.
+fn absolute_lexical(path: &FsPath) -> PathBuf {
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(path)
+    };
+    let mut normalized = PathBuf::new();
+    for component in joined.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
+}
+
+/// Porte de `resolveReadonlyDbPath`: confina o caminho ao diretório de dados e
+/// exige um arquivo existente. Além da checagem lexical do Node, canonicaliza o
+/// arquivo para impedir que um symlink aponte para fora do dataDir.
+fn resolve_readonly_db_path(
+    data_dir: &FsPath,
+    requested: &str,
+    default_name: &str,
+) -> Option<PathBuf> {
+    let base = absolute_lexical(data_dir);
+    let wanted = requested.trim();
+    let candidate = absolute_lexical(&base.join(if wanted.is_empty() {
+        default_name
+    } else {
+        wanted
+    }));
+    if candidate != base && !candidate.starts_with(&base) {
+        return None;
+    }
+    if !std::fs::metadata(&candidate)
+        .map(|metadata| metadata.is_file())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let canonical_base = std::fs::canonicalize(&base).ok()?;
+    let canonical_candidate = std::fs::canonicalize(&candidate).ok()?;
+    if !canonical_candidate.starts_with(&canonical_base) {
+        return None;
+    }
+    Some(candidate)
+}
+
+/// Resolve o `db_path` do corpo contra o dataDir do processo.
+fn resolve_requested_db(state: &AppState, requested: &str) -> Option<PathBuf> {
+    optional_data_dir(state).and_then(|data_dir| {
+        resolve_readonly_db_path(&data_dir, requested, &default_db_name(state))
+    })
+}
+
+fn list_database_files(data_dir: &FsPath) -> Vec<Value> {
+    let Ok(entries) = std::fs::read_dir(data_dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(i64, Value)> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let extension = FsPath::new(&name)
+            .extension()
+            .map(|value| value.to_string_lossy().to_ascii_lowercase());
+        if !matches!(extension.as_deref(), Some("db" | "sqlite" | "sqlite3")) {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let size_kb = js_size_kb(metadata.len());
+        let absolute = data_dir.join(&name);
+        files.push((
+            size_kb,
+            json!({
+                "name": name,
+                "relative_path": name,
+                "absolute_path": absolute.to_string_lossy(),
+                "size_kb": size_kb,
+            }),
+        ));
+    }
+    // `sort((a, b) => b.size_kb - a.size_kb)`: estável, como o Array.sort do JS.
+    files.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    files.into_iter().map(|(_, value)| value).collect()
+}
+
+/// `Math.max(1, Math.round(bytes / 1024))`.
+fn js_size_kb(bytes: u64) -> i64 {
+    let rounded = (bytes as f64 / 1024.0 + 0.5).floor() as i64;
+    rounded.max(1)
+}
+
+/// 13. `POST /backend-studio/sql/inspect`: schema real do banco escolhido, numa
+///     conexão somente leitura.
+async fn sql_inspect(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, StudiosError> {
     let body = body_value(body);
-    let query = string_or(body.get("query"), "").trim().to_owned();
-    let has_select_star = contains_select_star(&query);
-    let has_leading_wildcard = contains_like_wildcard(&query);
-    let is_table_scan =
-        has_select_star || has_leading_wildcard || !query.to_uppercase().contains("WHERE");
+    let requested = string_or(body.get("db_path"), "");
+    let path = resolve_requested_db(&state, &requested).ok_or_else(db_not_found)?;
+    let payload = tokio::task::spawn_blocking(move || -> Result<Value, StorageError> {
+        let repo = StudiosRepository::read_only(&path)?;
+        let journal_mode = repo.journal_mode()?;
+        let tables = repo.list_tables()?;
+        let table_schemas = repo.table_schemas()?;
+        Ok(json!({
+            "db_path": path.to_string_lossy(),
+            "journal_mode": journal_mode,
+            "tables_count": tables.len(),
+            "tables": tables,
+            "table_schemas": table_schemas,
+        }))
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de inspeção do banco falhou: {err}")))?
+    .map_err(|err| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": public_storage_message(&err, "Falha ao inspecionar o banco.") }),
+    })?;
+    Ok(Json(payload))
+}
+
+/// 404 literal do Backend Studio (`{error}`), sem caminhos.
+fn db_not_found() -> StudiosError {
+    StudiosError::Body {
+        status: StatusCode::NOT_FOUND,
+        body: json!({ "error": "Arquivo de banco não encontrado no diretório de dados." }),
+    }
+}
+
+/// Mensagem pública de erro do SQLite: a do driver não carrega caminho; as
+/// demais variantes (I/O, banco ausente) caem no texto genérico.
+fn public_storage_message(err: &StorageError, fallback: &str) -> String {
+    match err {
+        StorageError::Rusqlite(inner) => inner.to_string(),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// 14. `POST /backend-studio/sql/query`: uma instrução SELECT/WITH/EXPLAIN na
+///     conexão SOMENTE leitura do banco escolhido (nunca no banco real para escrita).
+async fn sql_query(State(state): State<AppState>, body: Option<Json<Value>>) -> Json<Value> {
+    let body = body_value(body);
+    let requested = string_or(body.get("db_path"), "");
+    let query = string_or(body.get("query"), "");
+    let Some(path) = resolve_requested_db(&state, &requested) else {
+        return Json(json!({
+            "success": false,
+            "is_select": false,
+            "error": "Arquivo de banco não encontrado no diretório de dados."
+        }));
+    };
+    let sql = match validate_studio_read_sql(&query) {
+        Ok(sql) => sql,
+        Err(message) => {
+            return Json(json!({
+                "success": false,
+                "is_select": false,
+                "duration_ms": 0,
+                "error": message
+            }))
+        }
+    };
+    let started = Instant::now();
+    let outcome = tokio::task::spawn_blocking(
+        move || -> Result<calmon_storage::StudioQueryResult, StorageError> {
+            let repo = StudiosRepository::read_only(&path)?;
+            repo.run_query(&sql, 500)
+        },
+    )
+    .await;
+    let duration_ms = started.elapsed().as_millis() as u64;
+    match outcome {
+        Ok(Ok(result)) => Json(json!({
+            "success": true,
+            "is_select": true,
+            "duration_ms": duration_ms,
+            "row_count": result.rows.len(),
+            "columns": result.columns,
+            "rows": result.rows
+        })),
+        Ok(Err(err)) => Json(json!({
+            "success": false,
+            "is_select": false,
+            "duration_ms": duration_ms,
+            "error": public_storage_message(&err, "Falha ao executar a consulta.")
+        })),
+        Err(err) => Json(json!({
+            "success": false,
+            "is_select": false,
+            "duration_ms": duration_ms,
+            "error": format!("Tarefa de consulta falhou: {err}")
+        })),
+    }
+}
+
+/// `assertReadonlySql`: uma instrução SELECT/WITH/EXPLAIN, sem `;` interno.
+fn validate_studio_read_sql(query: &str) -> Result<String, String> {
+    let sql = query
+        .trim()
+        .trim_end_matches(|character: char| character == ';' || character.is_whitespace())
+        .trim_end()
+        .to_owned();
+    if sql.is_empty() {
+        return Err("Informe uma consulta SQL.".to_owned());
+    }
+    let first = sql.split_whitespace().next().unwrap_or("");
+    let upper = first.to_ascii_uppercase();
+    let allowed = ["SELECT", "WITH", "EXPLAIN"].iter().any(|keyword| {
+        upper.starts_with(keyword)
+            && upper[keyword.len()..]
+                .chars()
+                .next()
+                .map(|character| !(character.is_ascii_alphanumeric() || character == '_'))
+                .unwrap_or(true)
+    });
+    if !allowed {
+        return Err(
+            "Modo somente leitura ativo: apenas SELECT, WITH e EXPLAIN são permitidos.".to_owned(),
+        );
+    }
+    if sql.contains(';') {
+        return Err("Envie apenas uma instrução SQL por vez.".to_owned());
+    }
+    Ok(sql)
+}
+
+fn scan_regex() -> &'static regex::Regex {
+    static REGEX: OnceLock<regex::Regex> = OnceLock::new();
+    REGEX.get_or_init(|| regex::Regex::new(r"(?i)\bSCAN\b").expect("regex de SCAN"))
+}
+
+fn using_index_regex() -> &'static regex::Regex {
+    static REGEX: OnceLock<regex::Regex> = OnceLock::new();
+    REGEX.get_or_init(|| regex::Regex::new(r"(?i)USING (COVERING )?INDEX").expect("regex de INDEX"))
+}
+
+fn select_star_regex() -> &'static regex::Regex {
+    static REGEX: OnceLock<regex::Regex> = OnceLock::new();
+    REGEX.get_or_init(|| regex::Regex::new(r"(?i)SELECT\s+\*").expect("regex de SELECT *"))
+}
+
+/// `\bSCAN\b` sem `USING [COVERING ]INDEX` (mesma regra do Node).
+fn is_table_scan_detail(detail: &str) -> bool {
+    scan_regex().is_match(detail) && !using_index_regex().is_match(detail)
+}
+
+fn starts_with_explain(sql: &str) -> bool {
+    let upper = sql.trim_start().to_ascii_uppercase();
+    upper.starts_with("EXPLAIN")
+        && upper["EXPLAIN".len()..]
+            .chars()
+            .next()
+            .map(|character| !(character.is_ascii_alphanumeric() || character == '_'))
+            .unwrap_or(true)
+}
+
+/// 15. `POST /backend-studio/sql/audit`: plano real (`EXPLAIN QUERY PLAN`) do
+///     banco escolhido, na mesma conexão somente leitura da consulta.
+async fn sql_audit(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, StudiosError> {
+    let body = body_value(body);
+    let requested = string_or(body.get("db_path"), "");
+    let query = string_or(body.get("query"), "");
+    let path = resolve_requested_db(&state, &requested).ok_or_else(db_not_found)?;
+    let sql = validate_studio_read_sql(&query).map_err(|message| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": message }),
+    })?;
+    let explained = if starts_with_explain(&sql) {
+        sql.clone()
+    } else {
+        format!("EXPLAIN QUERY PLAN {sql}")
+    };
+    let plan = tokio::task::spawn_blocking(move || -> Result<Vec<String>, StorageError> {
+        let repo = StudiosRepository::read_only(&path)?;
+        repo.explain_plan(&explained)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de auditoria do banco falhou: {err}")))?
+    .map_err(|err| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": public_storage_message(&err, "Falha ao analisar o plano da consulta.")
+        }),
+    })?;
+
+    let is_table_scan = plan.iter().any(|detail| is_table_scan_detail(detail));
+    let selects_star = select_star_regex().is_match(&sql);
     let mut suggestions: Vec<Value> = Vec::new();
-    if has_select_star {
+    if is_table_scan {
         suggestions.push(json!({
-            "recommendation": "Evite SELECT * em produção para reduzir I/O e habilitar covering indexes.",
+            "recommendation": "O plano mostra varredura completa: crie um índice nas colunas filtradas/ordenadas.",
+            "example_sql": "CREATE INDEX IF NOT EXISTS idx_tabela_coluna ON tabela (coluna); -- execute fora do modo somente leitura"
+        }));
+    }
+    if selects_star {
+        suggestions.push(json!({
+            "recommendation": "Evite SELECT * para reduzir I/O e habilitar covering indexes.",
             "example_sql": "SELECT id, name, status FROM tasks WHERE status = \"in_progress\" LIMIT 50;"
         }));
     }
-    if is_table_scan {
-        suggestions.push(json!({
-            "recommendation": "Crie um índice composto nas colunas filtradas para eliminar FULL TABLE SCAN.",
-            "example_sql": "CREATE INDEX IF NOT EXISTS idx_tasks_status_created ON tasks (status, created_at DESC);"
-        }));
-    }
-    Json(json!({
+    Ok(Json(json!({
         "status": "ok",
         "is_table_scan": is_table_scan,
         "score": if is_table_scan { 64 } else { 96 },
@@ -520,8 +729,189 @@ async fn sql_audit(body: Option<Json<Value>>) -> Json<Value> {
         } else {
             "Consulta otimizada com uso de índice primário/secundário."
         },
+        "plan": plan,
         "suggestions": suggestions
-    }))
+    })))
+}
+
+// ------------------------------------------------------ apply-draft (DDL)
+
+/// `POST /backend-studio/sql/apply-draft`: valida o DDL, copia o banco de
+/// origem para um arquivo NOVO (`draft_*`) no dataDir sob o lease do domínio
+/// `studios` e aplica o DDL só na cópia. A origem nunca é aberta para escrita.
+async fn apply_sql_draft(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, StudiosError> {
+    let body = body_value(body);
+    let requested = string_or(body.get("db_path"), "");
+    let ddl = string_or(body.get("ddl"), "");
+    let requested_name = {
+        let raw = string_or(body.get("name"), "");
+        let trimmed = raw.trim().to_owned();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
+    };
+
+    // 1. A origem precisa existir DENTRO do diretório de dados.
+    let data_dir = optional_data_dir(&state).ok_or_else(db_not_found)?;
+    let source = resolve_readonly_db_path(&data_dir, &requested, &default_db_name(&state))
+        .ok_or_else(db_not_found)?;
+
+    // 2. DDL: uma única instrução aditiva permitida.
+    let sql = validate_studio_ddl(&ddl).map_err(|err| StudiosError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": err.to_string() }),
+    })?;
+
+    // 3. Sem o escritor do domínio não há lease para criar a cópia.
+    let writer = state.studios_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de studios não configurado (CALMON_RUST_WRITES=studios).",
+        )
+    })?;
+
+    let source_stem = source
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "rascunho".to_owned());
+    let display_name = requested_name
+        .clone()
+        .unwrap_or_else(|| source_stem.clone());
+    let slug = draft_slug(requested_name.as_deref().unwrap_or(&source_stem));
+
+    // 4/5. Copiar e aplicar dentro do lease; a conexão gravável é de vida curta.
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|_brain_db| {
+            create_draft_database(&data_dir, &source, &slug, &display_name, &sql)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa do rascunho falhou: {err}")))?;
+
+    match outcome {
+        Ok(draft) => Ok(Json(json!({ "draft": draft }))),
+        Err(DomainWriteError::Write(err)) => Err(err.into_api_error("studios").into()),
+        Err(DomainWriteError::Domain(err)) => Err(err.into()),
+    }
+}
+
+/// Cria o arquivo do rascunho, copia a origem (read-only) e aplica o DDL.
+fn create_draft_database(
+    data_dir: &FsPath,
+    source: &FsPath,
+    slug: &str,
+    display_name: &str,
+    sql: &str,
+) -> Result<Value, ApiError> {
+    let (file_name, draft_path) = create_unique_draft_file(data_dir, slug).map_err(|err| {
+        tracing::warn!(error = %err, "falha ao criar o arquivo de rascunho do Backend Studio");
+        ApiError::internal("Falha ao criar o arquivo de rascunho.")
+    })?;
+
+    let applied = (|| -> Result<Vec<String>, ApiError> {
+        calmon_storage::copy_database_readonly(source, &draft_path).map_err(|err| {
+            tracing::warn!(error = %err, "falha ao copiar o banco de origem para o rascunho");
+            ApiError::internal("Falha ao copiar o banco de origem para o rascunho.")
+        })?;
+        calmon_storage::apply_ddl_and_list_tables(&draft_path, sql).map_err(draft_ddl_error)
+    })();
+
+    match applied {
+        Ok(tables) => {
+            let id = FsPath::new(&file_name)
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| file_name.clone());
+            Ok(json!({
+                "id": id,
+                "name": display_name,
+                "relative_path": file_name,
+                "absolute_path": draft_path.to_string_lossy(),
+                "applied_sql": sql,
+                "tables": tables,
+            }))
+        }
+        Err(err) => {
+            remove_draft_files(&draft_path);
+            Err(err)
+        }
+    }
+}
+
+/// DDL com forma válida mas recusado pelo SQLite (sintaxe, objeto existente):
+/// é erro do usuário (400), com a mensagem do driver (sem caminhos).
+fn draft_ddl_error(err: StorageError) -> ApiError {
+    match &err {
+        StorageError::Rusqlite(inner) => {
+            ApiError::bad_request("invalid_ddl", format!("DDL inválido: {inner}"))
+        }
+        _ => {
+            tracing::warn!(error = %err, "falha ao aplicar o DDL na cópia do banco");
+            ApiError::internal("Falha ao aplicar o DDL na cópia do banco.")
+        }
+    }
+}
+
+/// Cria um arquivo NOVO (nunca reaproveita existente) `draft_<slug>-<hex>.db`.
+fn create_unique_draft_file(data_dir: &FsPath, slug: &str) -> std::io::Result<(String, PathBuf)> {
+    for _ in 0..8 {
+        let mut bytes = [0_u8; 8];
+        getrandom::getrandom(&mut bytes).map_err(|err| std::io::Error::other(err.to_string()))?;
+        let suffix: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let file_name = format!("draft_{slug}-{suffix}.db");
+        let path = data_dir.join(&file_name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(_) => return Ok((file_name, path)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "colisão de nome do rascunho",
+    ))
+}
+
+/// Slug ASCII do nome exibido (ou do arquivo de origem) para o nome do rascunho.
+fn draft_slug(raw: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for character in raw.trim().to_lowercase().chars() {
+        if character.is_ascii_alphanumeric() || character == '_' {
+            slug.push(character);
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+        if slug.len() >= 48 {
+            break;
+        }
+    }
+    let slug = slug.trim_matches('-').to_owned();
+    if slug.is_empty() {
+        "rascunho".to_owned()
+    } else {
+        slug
+    }
+}
+
+/// Remove a cópia descartável (e os arquivos WAL/SHM) quando algo falha.
+fn remove_draft_files(path: &FsPath) {
+    let _ = std::fs::remove_file(path);
+    for suffix in ["-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        let _ = std::fs::remove_file(PathBuf::from(name));
+    }
 }
 
 /// 16. `GET /quality-studio/tests/:projectId`.
@@ -1508,6 +1898,17 @@ mod tests {
         (std::sync::Arc::new(writer), lease_dir)
     }
 
+    fn draft_files(data_dir: &std::path::Path) -> usize {
+        std::fs::read_dir(data_dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| entry.file_name().to_string_lossy().starts_with("draft_"))
+                    .count()
+            })
+            .unwrap_or(0)
+    }
+
     #[tokio::test]
     async fn rotas_sem_sessao_respondem_401() {
         let (state, _fixture) = studios_app().await;
@@ -1518,6 +1919,7 @@ mod tests {
             (Method::GET, "/api/v1/mock-server/endpoints"),
             (Method::GET, "/api/v1/backend-studio/databases/p1"),
             (Method::POST, "/api/v1/backend-studio/sql/query"),
+            (Method::POST, "/api/v1/backend-studio/sql/apply-draft"),
             (Method::GET, "/api/v1/quality-studio/tests/p1"),
             (Method::POST, "/api/v1/design-studio/palette"),
             (Method::GET, "/api/v1/design-studio/components/navbar"),
@@ -1547,26 +1949,6 @@ mod tests {
         assert_eq!(palette.json["shades"]["500"], "#3b82f6");
         assert_eq!(palette.json["shades"]["50"], "#ebf3fe");
 
-        let blocked = send(
-            state.clone(),
-            Method::POST,
-            "/api/v1/backend-studio/sql/query",
-            &auth,
-            Some(r#"{"query":"  delete from tasks"}"#),
-        )
-        .await;
-        assert_eq!(blocked.json["success"], false);
-        let selected = send(
-            state.clone(),
-            Method::POST,
-            "/api/v1/backend-studio/sql/query",
-            &auth,
-            Some(r#"{"query":"select * from tasks where id = 1"}"#),
-        )
-        .await;
-        assert_eq!(selected.json["row_count"], 2);
-        assert_eq!(selected.json["columns"][0], "id");
-
         let wcag = send(
             state.clone(),
             Method::POST,
@@ -1593,6 +1975,473 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("export function TopNavbar"));
+    }
+
+    #[tokio::test]
+    async fn backend_studio_lista_bancos_reais_do_diretorio_de_dados() {
+        let (state, fixture) = studios_app().await;
+        let data_dir = fixture.db.path().parent().unwrap().to_path_buf();
+        std::fs::write(data_dir.join("telemetria.sqlite"), vec![0_u8; 2048]).unwrap();
+        std::fs::write(data_dir.join("notas.txt"), b"x").unwrap();
+        std::fs::create_dir(data_dir.join("subdir")).unwrap();
+
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/backend-studio/databases/p1",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let files = response.json.as_array().unwrap();
+        let names: Vec<&str> = files
+            .iter()
+            .filter_map(|entry| entry["name"].as_str())
+            .collect();
+        assert!(names.contains(&"brain.db"), "{names:?}");
+        assert!(names.contains(&"telemetria.sqlite"), "{names:?}");
+        assert!(!names.contains(&"notas.txt"));
+        let brain = files
+            .iter()
+            .find(|entry| entry["name"] == "brain.db")
+            .unwrap();
+        assert_eq!(brain["relative_path"], "brain.db");
+        assert!(brain["size_kb"].as_i64().unwrap() >= 1);
+        assert!(brain["absolute_path"]
+            .as_str()
+            .unwrap()
+            .ends_with("brain.db"));
+        // `sort((a, b) => b.size_kb - a.size_kb)`.
+        let sizes: Vec<i64> = files
+            .iter()
+            .filter_map(|entry| entry["size_kb"].as_i64())
+            .collect();
+        assert!(sizes.windows(2).all(|pair| pair[0] >= pair[1]), "{sizes:?}");
+    }
+
+    #[tokio::test]
+    async fn backend_studio_inspeciona_consulta_e_audita_o_banco_real() {
+        let (state, _fixture) = studios_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let inspect = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/backend-studio/sql/inspect",
+            &auth,
+            Some(r#"{"db_path":"brain.db"}"#),
+        )
+        .await;
+        assert_eq!(inspect.status, StatusCode::OK, "{}", inspect.body);
+        assert!(inspect.json["db_path"]
+            .as_str()
+            .unwrap()
+            .ends_with("brain.db"));
+        assert!(inspect.json["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|table| table == "auth_users"));
+        assert!(inspect.json["tables_count"].as_i64().unwrap() >= 1);
+        let schema = inspect.json["table_schemas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|schema| schema["name"] == "auth_users")
+            .unwrap();
+        assert!(schema["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|column| column == "username"));
+
+        let query = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/backend-studio/sql/query",
+            &auth,
+            Some(
+                r#"{"db_path":"brain.db","query":"SELECT username FROM auth_users ORDER BY username"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(query.status, StatusCode::OK);
+        assert_eq!(query.json["success"], true, "{}", query.body);
+        assert_eq!(query.json["row_count"], 4);
+        assert_eq!(query.json["columns"], json!(["username"]));
+        assert_eq!(query.json["rows"][0], json!({ "username": "ana" }));
+
+        let audit = send(
+            state,
+            Method::POST,
+            "/api/v1/backend-studio/sql/audit",
+            &auth,
+            Some(r#"{"db_path":"brain.db","query":"SELECT * FROM auth_users"}"#),
+        )
+        .await;
+        assert_eq!(audit.status, StatusCode::OK, "{}", audit.body);
+        assert_eq!(audit.json["status"], "ok");
+        assert!(audit.json["plan"]
+            .as_array()
+            .map(|plan| !plan.is_empty())
+            .unwrap_or(false));
+        assert_eq!(audit.json["is_table_scan"], true);
+        let recommendations: Vec<&str> = audit.json["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|suggestion| suggestion["recommendation"].as_str())
+            .collect();
+        assert!(recommendations
+            .iter()
+            .any(|text| text.contains("varredura completa")));
+        assert!(recommendations.iter().any(|text| text.contains("SELECT *")));
+    }
+
+    #[tokio::test]
+    async fn backend_studio_recusa_sql_de_escrita_e_multiplas_instrucoes() {
+        let (state, _fixture) = studios_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        for body in [
+            r#"{"db_path":"brain.db","query":"DELETE FROM auth_users"}"#,
+            r#"{"db_path":"brain.db","query":"UPDATE auth_users SET username = 'x'"}"#,
+            r#"{"db_path":"brain.db","query":"SELECT 1; DROP TABLE auth_users"}"#,
+            r#"{"db_path":"brain.db","query":"PRAGMA journal_mode"}"#,
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/backend-studio/sql/query",
+                &auth,
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::OK, "{body}");
+            assert_eq!(response.json["success"], false, "{body}");
+            assert!(
+                !response.json["error"].as_str().unwrap().is_empty(),
+                "{body}"
+            );
+        }
+
+        let audit = send(
+            state,
+            Method::POST,
+            "/api/v1/backend-studio/sql/audit",
+            &auth,
+            Some(r#"{"db_path":"brain.db","query":"DELETE FROM auth_users"}"#),
+        )
+        .await;
+        assert_eq!(audit.status, StatusCode::BAD_REQUEST);
+        assert!(audit.json["error"]
+            .as_str()
+            .unwrap()
+            .contains("somente leitura"));
+    }
+
+    #[tokio::test]
+    async fn backend_studio_recusa_caminho_fora_do_data_dir() {
+        let (state, _fixture) = studios_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        let outside_dir = tempfile::tempdir().unwrap();
+        let outside = outside_dir.path().join("fora.db");
+        std::fs::write(&outside, []).unwrap();
+        let outside_text = outside.to_string_lossy().into_owned();
+
+        for db_path in ["nao-existe.db", "../qualquer.db", outside_text.as_str()] {
+            let body = json!({ "db_path": db_path, "query": "SELECT 1" }).to_string();
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/backend-studio/sql/query",
+                &auth,
+                Some(&body),
+            )
+            .await;
+            assert_eq!(response.json["success"], false, "{db_path}");
+            assert_eq!(
+                response.json["error"], "Arquivo de banco não encontrado no diretório de dados.",
+                "{db_path}"
+            );
+
+            let inspect_body = json!({ "db_path": db_path }).to_string();
+            let inspect = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/backend-studio/sql/inspect",
+                &auth,
+                Some(&inspect_body),
+            )
+            .await;
+            assert_eq!(inspect.status, StatusCode::NOT_FOUND, "{db_path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn apply_draft_cria_copia_e_a_tabela_fica_consultavel() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+        let data_dir = fixture.db.path().parent().unwrap().to_path_buf();
+
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/backend-studio/sql/apply-draft",
+            &auth,
+            Some(
+                r#"{"db_path":"brain.db","ddl":"CREATE TABLE notas_draft (id INTEGER PRIMARY KEY, texto TEXT NOT NULL)","name":"Notas Draft"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let draft = &response.json["draft"];
+        let relative = draft["relative_path"].as_str().unwrap().to_owned();
+        assert!(relative.starts_with("draft_notas-draft-"), "{relative}");
+        assert!(relative.ends_with(".db"));
+        assert_eq!(draft["name"], "Notas Draft");
+        assert_eq!(
+            draft["applied_sql"],
+            "CREATE TABLE notas_draft (id INTEGER PRIMARY KEY, texto TEXT NOT NULL)"
+        );
+        assert!(draft["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|table| table == "notas_draft"));
+        let expected_id = std::path::Path::new(&relative)
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(draft["id"], expected_id);
+        assert!(draft["absolute_path"]
+            .as_str()
+            .unwrap()
+            .ends_with(&relative));
+        assert!(data_dir.join(&relative).is_file());
+
+        // A origem permanece intacta.
+        let source = calmon_storage::StudiosRepository::read_only(fixture.db.path()).unwrap();
+        assert!(!source
+            .list_tables()
+            .unwrap()
+            .contains(&"notas_draft".to_owned()));
+
+        // A listagem existente mostra o rascunho.
+        let listing = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/backend-studio/databases/p1",
+            &auth,
+            None,
+        )
+        .await;
+        assert!(listing
+            .json
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["relative_path"] == relative));
+
+        // E as rotas de SQL consultam a cópia.
+        let body = json!({ "db_path": relative, "query": "SELECT id, texto FROM notas_draft" })
+            .to_string();
+        let query = send(
+            state,
+            Method::POST,
+            "/api/v1/backend-studio/sql/query",
+            &auth,
+            Some(&body),
+        )
+        .await;
+        assert_eq!(query.json["success"], true, "{}", query.body);
+        assert_eq!(query.json["columns"], json!(["id", "texto"]));
+        assert_eq!(query.json["row_count"], 0);
+    }
+
+    #[tokio::test]
+    async fn apply_draft_aceita_alter_table_add_column() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/backend-studio/sql/apply-draft",
+            &auth,
+            Some(
+                r#"{"db_path":"brain.db","ddl":"ALTER TABLE auth_users ADD COLUMN apelido TEXT"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let relative = response.json["draft"]["relative_path"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let body =
+            json!({ "db_path": relative, "query": "SELECT apelido FROM auth_users" }).to_string();
+        let query = send(
+            state,
+            Method::POST,
+            "/api/v1/backend-studio/sql/query",
+            &auth,
+            Some(&body),
+        )
+        .await;
+        assert_eq!(query.json["success"], true, "{}", query.body);
+        assert_eq!(query.json["columns"], json!(["apelido"]));
+    }
+
+    #[tokio::test]
+    async fn apply_draft_recusa_ddl_negado_sem_criar_arquivo() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+        let data_dir = fixture.db.path().parent().unwrap().to_path_buf();
+        let before = draft_files(&data_dir);
+
+        for ddl in [
+            "ATTACH DATABASE 'x.db' AS x",
+            "DETACH DATABASE x",
+            "PRAGMA journal_mode = DELETE",
+            "VACUUM",
+            "DROP TABLE auth_users",
+            "DELETE FROM auth_users",
+            "UPDATE auth_users SET username = 'x'",
+            "INSERT INTO auth_users (username) VALUES ('x')",
+            "REPLACE INTO auth_users (username) VALUES ('x')",
+            "TRUNCATE TABLE auth_users",
+            "CREATE TABLE a (id INTEGER); DROP TABLE a",
+            "CREATE TABLE a (id INTEGER) -- comentário",
+            "ALTER TABLE auth_users RENAME TO outra",
+            "ALTER TABLE auth_users DROP COLUMN salt",
+            "CREATE TRIGGER gatilho AFTER INSERT ON auth_users BEGIN SELECT 1; END",
+            // Forma permitida, recusada pelo SQLite (sintaxe/objeto existente).
+            "CREATE TABLE",
+            "CREATE TABLE auth_users (id INTEGER)",
+        ] {
+            let body = json!({ "db_path": "brain.db", "ddl": ddl }).to_string();
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/backend-studio/sql/apply-draft",
+                &auth,
+                Some(&body),
+            )
+            .await;
+            assert_eq!(
+                response.status,
+                StatusCode::BAD_REQUEST,
+                "{ddl}: {}",
+                response.body
+            );
+            assert!(
+                response.json["error"].as_str().is_some(),
+                "{ddl}: {}",
+                response.body
+            );
+        }
+        assert_eq!(
+            draft_files(&data_dir),
+            before,
+            "nenhum rascunho deve sobrar"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_draft_responde_404_para_banco_inexistente_ou_fora_do_data_dir() {
+        let (state, _fixture) = studios_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        for db_path in ["nao-existe.db", "../fora.db"] {
+            let body =
+                json!({ "db_path": db_path, "ddl": "CREATE TABLE x (id INTEGER)" }).to_string();
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/backend-studio/sql/apply-draft",
+                &auth,
+                Some(&body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{db_path}");
+            assert_eq!(
+                response.json["error"], "Arquivo de banco não encontrado no diretório de dados.",
+                "{db_path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn apply_draft_exige_sessao_e_senha_inicial_trocada() {
+        let (state, _fixture) = studios_app().await;
+        let body = r#"{"db_path":"brain.db","ddl":"CREATE TABLE x (id INTEGER)"}"#;
+
+        let no_session = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/backend-studio/sql/apply-draft",
+            &[],
+            Some(body),
+        )
+        .await;
+        assert_eq!(no_session.status, StatusCode::UNAUTHORIZED);
+
+        let pending = send(
+            state,
+            Method::POST,
+            "/api/v1/backend-studio/sql/apply-draft",
+            &[("x-calmon-session", "sess-dora-troca")],
+            Some(body),
+        )
+        .await;
+        assert_eq!(pending.status, StatusCode::FORBIDDEN);
+        assert_eq!(pending.json["code"], "password_change_required");
+    }
+
+    #[tokio::test]
+    async fn apply_draft_responde_503_sem_escritor() {
+        let (state, _fixture) = studios_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/backend-studio/sql/apply-draft",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"db_path":"brain.db","ddl":"CREATE TABLE x (id INTEGER)"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "service_unavailable");
+    }
+
+    #[tokio::test]
+    async fn apply_draft_responde_503_com_lease_ocupado() {
+        let (state, fixture) = studios_app().await;
+        let (writer, lease_dir) = studios_writer(fixture.db.path(), 100);
+        let state = state.with_studios_writer(writer);
+        let held = calmon_storage::WriterCoordinator::new(lease_dir.path())
+            .acquire(calmon_storage::WriterMode::Rust)
+            .unwrap();
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/backend-studio/sql/apply-draft",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"db_path":"brain.db","ddl":"CREATE TABLE x (id INTEGER)"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
     }
 
     #[tokio::test]

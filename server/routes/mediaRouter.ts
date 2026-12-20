@@ -1,9 +1,12 @@
 import express, { Request, Response, Router } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   serverState,
   requireAuth,
   getOwnerUserId,
   resolveExternalCredentialForRequest,
+  persistStateNamespace,
 } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
@@ -130,6 +133,134 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
   const router = express.Router();
   const store = deps?.store;
   const assetOwners = new Map<string, string>();
+
+  // --- Persistência da galeria (metadados no SQLite, bytes em disco) ---
+  // O Node ainda é o dono da geração nesta fase; o schema fica em
+  // `.calmon-brain/media/` + namespaces `media_library_*`, pronto para o Rust ler.
+  const mediaDir = store ? path.join(store.dataDir, 'media') : null;
+  try {
+    if (mediaDir) fs.mkdirSync(mediaDir, { recursive: true });
+  } catch {
+    // Best-effort: sem diretório, a galeria segue só em memória.
+  }
+
+  interface PersistedImage {
+    asset: GeneratedImageAsset;
+    file: string | null;
+    owner: string;
+  }
+  interface PersistedVideo {
+    job: VideoJobStoreEntry['job'];
+    file: string | null;
+    owner: string;
+  }
+
+  const extensionForMime = (mime: string): string =>
+    (String(mime || '').split('/')[1] || 'png')
+      .replace('jpeg', 'jpg')
+      .replace(/[^a-z0-9]/gi, '') || 'png';
+
+  /** Remove os bytes persistidos de um ativo (exclusão ou saída do teto). */
+  const removePersistedFiles = (id: string): void => {
+    if (!mediaDir) return;
+    try {
+      for (const name of fs.readdirSync(mediaDir)) {
+        if (name === id || name.startsWith(`${id}.`)) {
+          fs.unlinkSync(path.join(mediaDir, name));
+        }
+      }
+    } catch {
+      // Arquivo já ausente ou sem permissão: o metadado é o que importa.
+    }
+  };
+
+  const persistMediaLibrary = (): void => {
+    if (!store || !mediaDir) return;
+    try {
+      const images: PersistedImage[] = serverState.imageGallery.map((asset) => {
+        const match = asset.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+        let file: string | null = null;
+        let persisted = asset;
+        if (match) {
+          file = `${asset.id}.${extensionForMime(match[1])}`;
+          const target = path.join(mediaDir, file);
+          if (!fs.existsSync(target)) fs.writeFileSync(target, Buffer.from(match[2], 'base64'));
+          persisted = { ...asset, dataUrl: '' };
+        }
+        return { asset: persisted, file, owner: assetOwners.get(asset.id) ?? '' };
+      });
+      const videos: PersistedVideo[] = Array.from(serverState.videoJobStore.entries()).map(
+        ([id, entry]) => {
+          let file: string | null = null;
+          if (entry.buffer) {
+            file = `${id}.mp4`;
+            const target = path.join(mediaDir, file);
+            if (!fs.existsSync(target)) fs.writeFileSync(target, entry.buffer);
+          }
+          return { job: entry.job, file, owner: assetOwners.get(id) ?? '' };
+        }
+      );
+      persistStateNamespace(store, 'media_library_images', images);
+      persistStateNamespace(store, 'media_library_videos', videos);
+    } catch {
+      // Falha de disco não desfaz a geração já entregue ao cliente.
+    }
+  };
+
+  const restoreMediaLibrary = (): void => {
+    if (!store || !mediaDir) return;
+    try {
+      const images = store.loadStateNamespace<PersistedImage[]>('media_library_images');
+      if (Array.isArray(images)) {
+        for (const item of images) {
+          if (!item?.asset?.id) continue;
+          let dataUrl = item.asset.dataUrl;
+          if (item.file) {
+            try {
+              const bytes = fs.readFileSync(path.join(mediaDir, item.file));
+              dataUrl = `data:${item.asset.mimeType || 'image/png'};base64,${bytes.toString('base64')}`;
+            } catch {
+              continue;
+            }
+          }
+          if (!dataUrl) continue;
+          serverState.imageGallery.push({ ...item.asset, dataUrl });
+          if (item.owner) assetOwners.set(item.asset.id, item.owner);
+        }
+      }
+      const videos = store.loadStateNamespace<PersistedVideo[]>('media_library_videos');
+      if (Array.isArray(videos)) {
+        for (const item of videos) {
+          if (!item?.job?.id) continue;
+          let buffer: Buffer | undefined;
+          if (item.file) {
+            try {
+              buffer = fs.readFileSync(path.join(mediaDir, item.file));
+            } catch {
+              continue;
+            }
+          }
+          serverState.videoJobStore.set(item.job.id, {
+            job:
+              item.job.status === 'running'
+                ? {
+                    ...item.job,
+                    status: 'failed',
+                    error: 'Geração interrompida pelo reinício do servidor.',
+                    progressMessage: 'Interrompido',
+                  }
+                : item.job,
+            buffer,
+          });
+          if (item.owner) assetOwners.set(item.job.id, item.owner);
+        }
+      }
+    } catch {
+      // Banco indisponível: mantém a galeria vazia em memória.
+    }
+  };
+
+  restoreMediaLibrary();
 
   // ==================== ESTÚDIO CRIATIVO: PLANILHAS EXCEL (.XLSX/.CSV) & MÍDIA GEMINI ====================
   router.get('/spreadsheets', requireAuth, (_req: Request, res: Response) => {
@@ -324,8 +455,12 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
       assetOwners.set(asset.id, ownerUserId);
       if (serverState.imageGallery.length > 24) {
         const removed = serverState.imageGallery.pop();
-        if (removed) assetOwners.delete(removed.id);
+        if (removed) {
+          assetOwners.delete(removed.id);
+          removePersistedFiles(removed.id);
+        }
       }
+      persistMediaLibrary();
       res.json({ asset });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -396,9 +531,11 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
         if (oldestKey) {
           serverState.videoJobStore.delete(oldestKey);
           assetOwners.delete(oldestKey);
+          removePersistedFiles(oldestKey);
         }
       }
 
+      persistMediaLibrary();
       res.status(202).json({ job });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -415,6 +552,7 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
       res.status(404).json({ error: 'Tarefa de vídeo não encontrada.' });
       return;
     }
+    persistMediaLibrary();
     res.json({ job: entry.job });
   });
 
@@ -442,11 +580,17 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
     if (imgIdx >= 0) {
       serverState.imageGallery.splice(imgIdx, 1);
       assetOwners.delete(id);
+      removePersistedFiles(id);
+      persistMediaLibrary();
       res.json({ deleted: true, id, kind: 'image' });
       return;
     }
     const deletedVideo = serverState.videoJobStore.delete(id);
-    if (deletedVideo) assetOwners.delete(id);
+    if (deletedVideo) {
+      assetOwners.delete(id);
+      removePersistedFiles(id);
+    }
+    persistMediaLibrary();
     res.json({ deleted: deletedVideo, id, kind: 'video' });
   });
 

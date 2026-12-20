@@ -148,8 +148,11 @@ pub use studio_extensions::{
     evaluate_user_quota_status, extract_prompt_variables, postgres_readiness, sanitize_quota_patch,
     StudioExtensionsRepository, PGVECTOR_MIGRATION_SQL, PGVECTOR_SCHEMA_VERSION,
 };
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+pub use studios::apply_ddl_and_list_tables;
 pub use studios::{
-    CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
+    copy_database_readonly, validate_studio_ddl, CodingMessageInput, StudioDdlError,
+    StudioQueryResult, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
 };
 pub use sync::{SyncChatSession, SyncRepository};
 pub use vault::{
