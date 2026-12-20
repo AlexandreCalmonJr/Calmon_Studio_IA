@@ -474,11 +474,9 @@ O proxy de `server.ts` passou a encaminhar ~51 rotas já migradas ao Axum (com o
 headers internos de cada handler, corpo preservado no fallback e o helper
 `proxyBodyRoute` compartilhado), os caminhos do cérebro foram alinhados ao mount
 `/api/v1/brain` do Express (4 rotas renomeadas) e 22 scripts `axum-*.mjs` foram
-atualizados para o estado migrado. Ainda em aberto no P0: passthrough de SSE
-(`chat/stream`, `assistant/command/stream`, `agents/stream`, `coding/run/stream`,
-logs), gate do `CALMON_RUST_ASSISTANT_LOOP` no proxy, rotas binárias, blocos de
-escrita de `auth`/`models` e as rotas que dependem de estado em memória sem
-header de ponte.
+atualizados para o estado migrado. O proxy cobre leituras, escritas, SSE e
+respostas binárias (ZIP/download via `proxyBinaryRoute`). Ainda em aberto no P0:
+as rotas que dependem de estado em memória sem header de ponte.
 
 `POST /maestro/route`, `POST /artifacts/inline-edit`, `POST /models/arena` e
 `POST /studio-projects/:id/documents` migraram: decisão do Maestro com cache

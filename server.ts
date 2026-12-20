@@ -1079,6 +1079,63 @@ export async function startServer() {
         }
       };
 
+    // Encaminha rotas cujo corpo é BINÁRIO (ZIP/arquivo). Os proxies acima usam
+    // `text()` e reinterpretariam os bytes: aqui o upstream é lido como
+    // `arrayBuffer` e reenviado como Buffer, preservando `Content-Type`,
+    // `Content-Disposition` e `Content-Length`. Mesma credencial/guard dos
+    // demais proxies; erro/timeout/5xx ANTES de enviar cai no handler Express.
+    // `stateHeaders` é opcional: os handlers binários migrados leem o SQLite ou
+    // o storage diretamente, sem estado em memória do Node.
+    const proxyBinaryRoute =
+      (
+        route: string | ((req: Request) => string),
+        stateHeaders: (req: Request) => Record<string, string> = () => ({}),
+        forwardQuery = false,
+        timeoutMs = AXUM_PROXY_TIMEOUT_MS
+      ) =>
+      async (req: Request, res: Response, next: NextFunction) => {
+        const routePath = typeof route === 'string' ? route : route(req);
+        const queryIndex = req.originalUrl.indexOf('?');
+        const target =
+          forwardQuery && queryIndex >= 0
+            ? `${routePath}${req.originalUrl.slice(queryIndex)}`
+            : routePath;
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${target}`, {
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...stateHeaders(req),
+            },
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          // Sem conversão de texto: o Buffer mantém os bytes do ZIP/arquivo.
+          const buffer = Buffer.from(await upstream.arrayBuffer());
+          res.status(upstream.status);
+          for (const name of ['content-type', 'content-disposition', 'content-length']) {
+            const value = upstream.headers.get(name);
+            if (value) res.setHeader(name, value);
+          }
+          res.send(buffer);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] GET ${routePath} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          if (res.headersSent) {
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          next();
+        }
+      };
+
     app.get('/api/v1/system/sidecar', proxyStateRoute('/api/v1/system/sidecar'));
     app.get('/api/v1/system/onboarding', proxyStateRoute('/api/v1/system/onboarding'));
 
@@ -1907,6 +1964,15 @@ export async function startServer() {
     app.get('/api/v1/chat/runs', proxyChatRead());
     app.get('/api/v1/chat/runs/stats', proxyChatRead());
     app.get('/api/v1/chat/runs/:runId', proxyChatRead());
+    // Download de artefato: corpo binário lido do storage pelo Axum (o Node
+    // não tem o arquivo em memória), então não pode passar pelo `text()`.
+    app.get(
+      '/api/v1/chat/runs/:runId/artifacts/:artifactId/download',
+      proxyBinaryRoute(
+        (req) =>
+          `/api/v1/chat/runs/${encodeURIComponent(String(req.params.runId))}/artifacts/${encodeURIComponent(String(req.params.artifactId))}/download`
+      )
+    );
 
     // --- Domínio agents (Lote N): 8 leituras migradas ---
     // Estado em memória do Node via headers internos (tetos idênticos aos do
@@ -1988,6 +2054,14 @@ export async function startServer() {
     // Express atendê-la.
     app.get('/api/v1/agents/:role', (req, res, next) =>
       req.params.role === 'cores' ? next() : proxyAgentsRead(req, res, next)
+    );
+    // Export do pacote: ZIP montado no Axum a partir de `agent_cores` e
+    // `agents_list` do SQLite (sem header de estado).
+    app.get(
+      '/api/v1/agents/:role/package/export',
+      proxyBinaryRoute(
+        (req) => `/api/v1/agents/${encodeURIComponent(String(req.params.role))}/package/export`
+      )
     );
 
     // --- Domínio workflows (Lote D): 2 leituras migradas ---
@@ -2172,6 +2246,15 @@ export async function startServer() {
         (req) => `/api/v1/workspace/projects/${encodeURIComponent(String(req.params.id))}/file`,
         workspaceFileHeaders,
         true
+      )
+    );
+    // Export ZIP do projeto: o Axum lê `ide_files`/`workspace_projects` do
+    // SQLite e devolve `application/zip` (sem header de estado).
+    app.get(
+      '/api/v1/workspace/projects/:id/export-zip',
+      proxyBinaryRoute(
+        (req) =>
+          `/api/v1/workspace/projects/${encodeURIComponent(String(req.params.id))}/export-zip`
       )
     );
 

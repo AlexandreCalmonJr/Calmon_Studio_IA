@@ -24,7 +24,7 @@
 //! | `POST /ide/propose` | **migrada sob flag** | permissão da matriz + IA opcional no runtime (timeout 5 s) + incidente sob lease `workspace` |
 //! | `POST /ide/apply` | **migrada sob flag** | `ideFiles`+checkpoint + `audit_logs`; evento WS pela ponte (se configurada) |
 //! | `POST /ide/checkpoints/:id/restore` | **migrada sob flag** | rollback de checkpoint + `audit_logs`; evento WS pela ponte |
-//! | `GET /workspace/projects/:id/export-zip` | adiada | binário (ZIP) gerado por JSZip |
+//! | `GET /workspace/projects/:id/export-zip` | **migrada** | ZIP armazenado gerado por `control_plane/zip.rs` |
 //!
 //! ## Leitura (sem flag)
 //!
@@ -55,7 +55,7 @@
 //! Regras de segurança preservadas nas rotas migradas: path guard
 //! (`resolveSafeProjectFilePath`), hard-block de segredos/bancos, Vault Lock e
 //! allowlist de extensões (`normalizeSafeIdePath`, usada por `ide/apply`).
-//! `GET /workspace/projects/:id/export-zip` continua intacta no Express.
+//! `GET /workspace/projects/:id/export-zip` � servido pelo Axum (ZIP armazenado).
 
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
