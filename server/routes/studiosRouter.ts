@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import express, { Request, Response, Router } from 'express';
 import {
   serverState,
@@ -21,39 +24,73 @@ import {
   generateAppBlueprint,
   packageProjectToZipBuffer,
 } from '../studios/appBuilderServer.ts';
+import { NODE_OPENAPI_ROUTES } from '../security/nodeOpenApi.ts';
 
-const sqlSampleTables: Record<string, { columns: string[]; rows: Record<string, unknown>[] }> = {
-  sqlite_master: {
-    columns: ['type', 'name', 'tbl_name', 'rootpage'],
-    rows: [
-      { type: 'table', name: 'users', tbl_name: 'users', rootpage: 2 },
-      { type: 'table', name: 'tasks', tbl_name: 'tasks', rootpage: 5 },
-      { type: 'table', name: 'audit_logs', tbl_name: 'audit_logs', rootpage: 9 },
-      { type: 'index', name: 'idx_tasks_status', tbl_name: 'tasks', rootpage: 12 },
-    ],
-  },
-  users: {
-    columns: ['id', 'username', 'role', 'active'],
-    rows: [
-      { id: 1, username: 'admin', role: 'admin', active: 1 },
-      { id: 2, username: 'dev_ops', role: 'developer', active: 1 },
-    ],
-  },
-  tasks: {
-    columns: ['id', 'title', 'agent', 'status'],
-    rows: [
-      { id: 'task-101', title: 'Revisar arquitetura Obsidian Studio', agent: 'Architecture Review', status: 'completed' },
-      { id: 'task-102', title: 'Auditar política CSP e cabeçalhos HTTP', agent: 'Auditoria de Segurança', status: 'in_progress' },
-    ],
-  },
-  audit_logs: {
-    columns: ['id', 'action', 'actor', 'severity'],
-    rows: [
-      { id: 101, action: 'auth.login', actor: 'admin', severity: 'info' },
-      { id: 102, action: 'policy.verify', actor: 'calmon_maestro', severity: 'low' },
-    ],
-  },
-};
+/**
+ * Conexão somente leitura do SQL Playground: o arquivo precisa estar dentro do
+ * diretório de dados do cérebro, e o próprio SQLite bloqueia escritas.
+ */
+function resolveReadonlyDbPath(
+  store: LocalSqliteBrainStore | undefined,
+  requested: string
+): string | null {
+  if (!store) return null;
+  const base = path.resolve(store.dataDir);
+  const wanted = String(requested || '').trim();
+  const candidate = path.resolve(base, wanted || path.basename(store.dbPath));
+  if (candidate !== base && !candidate.startsWith(`${base}${path.sep}`)) return null;
+  try {
+    if (!fs.statSync(candidate).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return candidate;
+}
+
+function withReadonlyDatabase<T>(dbPath: string, run: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return run(db);
+  } finally {
+    db.close();
+  }
+}
+
+function listSqliteTables(db: DatabaseSync): string[] {
+  const rows = db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    )
+    .all() as Array<{ name: string }>;
+  return rows.map((row) => String(row.name));
+}
+
+/** Aceita só uma instrução de leitura (SELECT/WITH/EXPLAIN), sem múltiplos comandos. */
+function assertReadonlySql(query: string): string {
+  const sql = String(query || '').trim().replace(/;+\s*$/, '');
+  if (!sql) throw new Error('Informe uma consulta SQL.');
+  if (!/^(SELECT|WITH|EXPLAIN)\b/i.test(sql)) {
+    throw new Error('Modo somente leitura ativo: apenas SELECT, WITH e EXPLAIN são permitidos.');
+  }
+  if (sql.includes(';')) {
+    throw new Error('Envie apenas uma instrução SQL por vez.');
+  }
+  return sql;
+}
+
+function statementColumns(statement: unknown): string[] {
+  const reader = statement as { columns?: () => Array<{ name: string }> };
+  if (typeof reader.columns !== 'function') return [];
+  try {
+    return reader.columns().map((column) => String(column.name));
+  } catch {
+    return [];
+  }
+}
+
+function errorText(reason: unknown, fallback: string): string {
+  return reason instanceof Error && reason.message ? reason.message : fallback;
+}
 
 const mixHexColor = (hexA: string, hexB: string, weight: number): string => {
   const parse = (h: string) => {
@@ -278,91 +315,192 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
     }, delay);
   });
 
-  // --- BACKEND STUDIO: SQL PLAYGROUND ---
-  router.get('/backend-studio/databases/:projectId', requireAuth, (req: Request, res: Response) => {
-    const pid = String(req.params.projectId || 'workspace');
-    res.json([
-      {
-        name: 'calmon_hub.db',
-        relative_path: `data/${pid}_hub.db`,
-        absolute_path: `/workspace/${pid}/data/calmon_hub.db`,
-        size_kb: 412,
-      },
-      {
-        name: 'telemetry_wal.sqlite',
-        relative_path: `data/telemetry_wal.sqlite`,
-        absolute_path: `/workspace/${pid}/data/telemetry_wal.sqlite`,
-        size_kb: 184,
-      },
-    ]);
+  // --- BACKEND STUDIO: BANCOS REAIS & SQL PLAYGROUND (SOMENTE LEITURA) ---
+  router.get('/backend-studio/databases/:projectId', requireAuth, (_req: Request, res: Response) => {
+    if (!store) {
+      res.json([]);
+      return;
+    }
+    const base = path.resolve(store.dataDir);
+    try {
+      const files = fs
+        .readdirSync(base, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && /\.(db|sqlite|sqlite3)$/i.test(entry.name))
+        .map((entry) => {
+          const absolute = path.join(base, entry.name);
+          const stat = fs.statSync(absolute);
+          return {
+            name: entry.name,
+            relative_path: entry.name,
+            absolute_path: absolute,
+            size_kb: Math.max(1, Math.round(stat.size / 1024)),
+          };
+        })
+        .sort((a, b) => b.size_kb - a.size_kb);
+      res.json(files);
+    } catch {
+      res.json([]);
+    }
   });
 
   router.post('/backend-studio/sql/inspect', requireAuth, (req: Request, res: Response) => {
-    res.json({
-      db_path: String(req.body?.db_path || 'data/calmon_hub.db'),
-      journal_mode: 'WAL',
-      tables_count: 3,
-      tables: ['users', 'tasks', 'audit_logs'],
-    });
+    const dbPath = resolveReadonlyDbPath(store, String(req.body?.db_path || ''));
+    if (!dbPath) {
+      res.status(404).json({ error: 'Arquivo de banco não encontrado no diretório de dados.' });
+      return;
+    }
+    try {
+      const payload = withReadonlyDatabase(dbPath, (db) => {
+        const journal = db.prepare('PRAGMA journal_mode').get() as
+          | { journal_mode?: string }
+          | undefined;
+        const tables = listSqliteTables(db);
+        const schemas = db
+          .prepare(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+          )
+          .all() as Array<{ name: string; sql: string | null }>;
+        const tableSchemas = schemas.map((row) => {
+          const tableName = String(row.name);
+          const columns = db
+            .prepare('SELECT name FROM pragma_table_info(?)')
+            .all(tableName) as Array<{ name: string }>;
+          return {
+            name: tableName,
+            sql: String(row.sql || `-- schema de ${tableName} não exposto pelo SQLite`),
+            columns: columns.map((column) => String(column.name)),
+          };
+        });
+        return {
+          db_path: dbPath,
+          journal_mode: journal?.journal_mode ?? 'desconhecido',
+          tables_count: tables.length,
+          tables,
+          table_schemas: tableSchemas,
+        };
+      });
+      res.json(payload);
+    } catch (err: unknown) {
+      res.status(400).json({ error: errorText(err, 'Falha ao inspecionar o banco.') });
+    }
   });
 
   router.post('/backend-studio/sql/query', requireAuth, (req: Request, res: Response) => {
-    const query = String(req.body?.query || '').trim();
-    const upper = query.toUpperCase();
-    if (/^\s*(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|ATTACH|PRAGMA\s+WRITABLE)/i.test(upper)) {
-      res.json({
+    const dbPath = resolveReadonlyDbPath(store, String(req.body?.db_path || ''));
+    if (!dbPath) {
+      res.status(404).json({
         success: false,
         is_select: false,
-        duration_ms: 1,
-        error: 'Modo somente leitura ativo: apenas consultas SELECT e EXPLAIN são permitidas.',
+        error: 'Arquivo de banco não encontrado no diretório de dados.',
       });
       return;
     }
-    const tableKey =
-      upper.includes('FROM USERS')
-        ? 'users'
-        : upper.includes('FROM TASKS')
-          ? 'tasks'
-          : upper.includes('FROM AUDIT_LOGS')
-            ? 'audit_logs'
-            : 'sqlite_master';
-    const dataset = sqlSampleTables[tableKey] || sqlSampleTables.sqlite_master;
-    res.json({
-      success: true,
-      is_select: true,
-      duration_ms: 4,
-      row_count: dataset.rows.length,
-      columns: dataset.columns,
-      rows: dataset.rows,
-    });
+    let sql: string;
+    try {
+      sql = assertReadonlySql(String(req.body?.query || ''));
+    } catch (err: unknown) {
+      res.json({
+        success: false,
+        is_select: false,
+        duration_ms: 0,
+        error: errorText(err, 'Consulta inválida.'),
+      });
+      return;
+    }
+    const started = Date.now();
+    try {
+      const result = withReadonlyDatabase(dbPath, (db) => {
+        const statement = db.prepare(sql);
+        const all = statement.all() as Array<Record<string, unknown>>;
+        const rows = all.slice(0, 500);
+        const columns =
+          rows.length > 0
+            ? Object.keys(rows[0])
+            : statementColumns(statement).length > 0
+              ? statementColumns(statement)
+              : Object.keys(all[0] ?? {});
+        return { rows, columns };
+      });
+      res.json({
+        success: true,
+        is_select: true,
+        duration_ms: Date.now() - started,
+        row_count: result.rows.length,
+        columns: result.columns,
+        rows: result.rows,
+      });
+    } catch (err: unknown) {
+      res.json({
+        success: false,
+        is_select: false,
+        duration_ms: Date.now() - started,
+        error: errorText(err, 'Falha ao executar a consulta.'),
+      });
+    }
   });
 
   router.post('/backend-studio/sql/audit', requireAuth, (req: Request, res: Response) => {
-    const query = String(req.body?.query || '').trim();
-    const hasSelectStar = /SELECT\s+\*/i.test(query);
-    const hasLeadingWildcard = /LIKE\s+['"]%/i.test(query);
-    const isTableScan = hasSelectStar || hasLeadingWildcard || !/WHERE/i.test(query);
-    const suggestions: Array<{ recommendation: string; example_sql: string }> = [];
-    if (hasSelectStar) {
-      suggestions.push({
-        recommendation: 'Evite SELECT * em produção para reduzir I/O e habilitar covering indexes.',
-        example_sql: 'SELECT id, name, status FROM tasks WHERE status = "in_progress" LIMIT 50;',
-      });
+    const dbPath = resolveReadonlyDbPath(store, String(req.body?.db_path || ''));
+    if (!dbPath) {
+      res.status(404).json({ error: 'Arquivo de banco não encontrado no diretório de dados.' });
+      return;
     }
-    if (isTableScan) {
-      suggestions.push({
-        recommendation: 'Crie um índice composto nas colunas filtradas para eliminar FULL TABLE SCAN.',
-        example_sql: 'CREATE INDEX IF NOT EXISTS idx_tasks_status_created ON tasks (status, created_at DESC);',
-      });
+    let sql: string;
+    try {
+      sql = assertReadonlySql(String(req.body?.query || ''));
+    } catch (err: unknown) {
+      res.status(400).json({ error: errorText(err, 'Consulta inválida.') });
+      return;
     }
+    try {
+      const plan = withReadonlyDatabase(dbPath, (db) => {
+        const explained = /^EXPLAIN\b/i.test(sql) ? sql : `EXPLAIN QUERY PLAN ${sql}`;
+        return db.prepare(explained).all() as Array<Record<string, unknown>>;
+      });
+      const details = plan.map((row) => String(row.detail ?? ''));
+      const isTableScan = details.some(
+        (detail) => /\bSCAN\b/i.test(detail) && !/USING (COVERING )?INDEX/i.test(detail)
+      );
+      const selectsStar = /SELECT\s+\*/i.test(sql);
+      const suggestions: Array<{ recommendation: string; example_sql: string }> = [];
+      if (isTableScan) {
+        suggestions.push({
+          recommendation:
+            'O plano mostra varredura completa: crie um índice nas colunas filtradas/ordenadas.',
+          example_sql:
+            'CREATE INDEX IF NOT EXISTS idx_tabela_coluna ON tabela (coluna); -- execute fora do modo somente leitura',
+        });
+      }
+      if (selectsStar) {
+        suggestions.push({
+          recommendation: 'Evite SELECT * para reduzir I/O e habilitar covering indexes.',
+          example_sql: 'SELECT id, name, status FROM tasks WHERE status = "in_progress" LIMIT 50;',
+        });
+      }
+      res.json({
+        status: 'ok',
+        is_table_scan: isTableScan,
+        score: isTableScan ? 64 : 96,
+        verdict: isTableScan
+          ? 'SCAN sequencial detectado no plano de execução (EXPLAIN QUERY PLAN).'
+          : 'Consulta otimizada com uso de índice primário/secundário.',
+        plan: details,
+        suggestions,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ error: errorText(err, 'Falha ao analisar o plano da consulta.') });
+    }
+  });
+
+  // Contrato real de rotas documentado em OpenAPI (server/security/nodeOpenApi.ts).
+  router.get('/backend-studio/routes', requireAuth, (_req: Request, res: Response) => {
     res.json({
-      status: 'ok',
-      is_table_scan: isTableScan,
-      score: isTableScan ? 64 : 96,
-      verdict: isTableScan
-        ? 'SCAN sequencial detectado no plano de execução (EXPLAIN QUERY PLAN).'
-        : 'Consulta otimizada com uso de índice primário/secundário.',
-      suggestions,
+      routes: NODE_OPENAPI_ROUTES.map((route) => ({
+        method: route.method.toUpperCase(),
+        path: route.path,
+        tag: route.tag,
+        summary: route.summary,
+      })),
     });
   });
 

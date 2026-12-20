@@ -167,8 +167,12 @@ pub use vault_crypto::{
 };
 pub use voice::{
     build_push_config_payload, mask_secret, merge_push_config, validate_safe_external_url,
-    VoiceConfigError, VoiceRepository, MAX_RECENT_PUSH_NOTIFICATIONS, PUSH_BRIDGE_CONFIG_NAMESPACE,
-    PUSH_CHANNEL_KEYS,
+    VoiceConfigError, VoiceDataError, VoiceProfile, VoiceRepository, VoiceTranscript,
+    MAX_RECENT_PUSH_NOTIFICATIONS, MAX_VOICE_PROFILES_PER_USER, MAX_VOICE_PROFILE_ENGINE,
+    MAX_VOICE_PROFILE_NAME, MAX_VOICE_PROFILE_SPEED, MAX_VOICE_PROFILE_VOICE_ID,
+    MAX_VOICE_TRANSCRIPTS_PER_USER, MAX_VOICE_TRANSCRIPT_LANGUAGE, MAX_VOICE_TRANSCRIPT_SOURCE,
+    MAX_VOICE_TRANSCRIPT_TEXT, MIN_VOICE_PROFILE_SPEED, PUSH_BRIDGE_CONFIG_NAMESPACE,
+    PUSH_CHANNEL_KEYS, VOICE_DATA_SCHEMA_SQL, VOICE_PROFILES_TABLE, VOICE_TRANSCRIPTS_TABLE,
 };
 pub use workflows::{
     detect_deliverable_kind, js_len, js_slice, js_string, js_truthy, normalize_js_numbers,

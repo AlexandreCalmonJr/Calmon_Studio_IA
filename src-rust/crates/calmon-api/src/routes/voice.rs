@@ -65,18 +65,39 @@
 //! `PUT /push/config` e `DELETE /devices/:id` existem aqui só com
 //! `CALMON_RUST_WRITES` contendo `voice`: lease → epoch → conexão gravável →
 //! `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag o Express atende.
+//!
+//! ## Perfis de voz e transcrições (domínio Rust, dono das próprias tabelas)
+//!
+//! Rotas novas, sem equivalente no Express, sempre por sessão:
+//!
+//! | Rota | Resposta |
+//! |---|---|
+//! | `GET /voice/profiles` | `{profiles}` (só do usuário) |
+//! | `POST /voice/profiles` | 201 `{profile}`; 400 |
+//! | `PUT /voice/profiles/:id` | 200 `{profile}`; 400/404 |
+//! | `DELETE /voice/profiles/:id` | `{deleted,id,profiles}`; 404 |
+//! | `GET /voice/transcripts` | `{transcripts}` (últimas 30, mais recentes primeiro) |
+//! | `POST /voice/transcripts` | 201 `{transcript}`; 400 |
+//! | `DELETE /voice/transcripts/:id` | `{deleted,id}`; 404 |
+//!
+//! As leituras abrem o SQLite em modo READ-ONLY e sempre existem; as escritas
+//! seguem a mesma regra do lease `voice`. Isolamento por `owner_user_id` (o
+//! username da sessão): id de outro usuário responde 404, nunca 403. Teto de 20
+//! perfis e 30 transcrições por usuário: ao passar, **400** de limite (nada é
+//! descartado em silêncio). `speed` é clampado em 0.75–1.8 e o máximo de um
+//! perfil default por usuário é mantido no mesmo lease (e por índice parcial).
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Extension, Json, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::Router;
 use calmon_services::python_worker::{call_worker_route, PythonWorker, PythonWorkerConfig};
 use calmon_storage::{
     build_push_config_payload, js_len, js_number, js_slice, js_string, js_trim, js_truthy,
-    merge_push_config, StorageError, VoiceRepository,
+    merge_push_config, StorageError, VoiceDataError, VoiceRepository,
 };
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -86,6 +107,7 @@ use crate::auth::{
 };
 use crate::error::ApiError;
 use crate::state::AppState;
+use crate::writer::DomainWriteError;
 
 const ASSISTANT_NAME_HEADER: &str = "x-calmon-assistant-name";
 const USER_NAME_HEADER: &str = "x-calmon-user-name";
@@ -141,6 +163,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/voice/briefing", get(briefing))
         .route("/api/v1/voice/engines", get(voice_engines))
         .route("/api/v1/voice/local-models", get(local_models))
+        .route("/api/v1/voice/profiles", get(voice_profiles_list))
+        .route("/api/v1/voice/transcripts", get(voice_transcripts_list))
         .route("/api/v1/voice/tts", post(voice_tts))
         .route("/api/v1/voice/tts/sentences", post(tts_sentences))
         .route(
@@ -152,10 +176,21 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/companion/script", get(companion_script))
         .route("/api/v1/devices", get(devices_get));
     if writes_enabled {
-        routes = routes.route(
-            "/api/v1/devices/{id}",
-            axum::routing::delete(devices_delete),
-        );
+        routes = routes
+            .route(
+                "/api/v1/devices/{id}",
+                axum::routing::delete(devices_delete),
+            )
+            .route("/api/v1/voice/profiles", post(voice_profile_create))
+            .route(
+                "/api/v1/voice/profiles/{id}",
+                put(voice_profile_update).delete(voice_profile_delete),
+            )
+            .route("/api/v1/voice/transcripts", post(voice_transcript_create))
+            .route(
+                "/api/v1/voice/transcripts/{id}",
+                axum::routing::delete(voice_transcript_delete),
+            );
     }
 
     routes
@@ -191,6 +226,24 @@ impl VoiceError {
 impl From<ApiError> for VoiceError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
+    }
+}
+
+impl From<VoiceDataError> for VoiceError {
+    fn from(value: VoiceDataError) -> Self {
+        match value {
+            VoiceDataError::Validation(detail) => {
+                VoiceError::detail(StatusCode::BAD_REQUEST, detail, "api_error")
+            }
+            VoiceDataError::Limit { kind, max } => VoiceError::detail(
+                StatusCode::BAD_REQUEST,
+                format!("Limite de {max} {kind} por usuário atingido."),
+                "limit_reached",
+            ),
+            VoiceDataError::Storage(err) => {
+                ApiError::internal(format!("Falha ao acessar os dados de voz: {err}")).into()
+            }
+        }
     }
 }
 
@@ -868,6 +921,177 @@ where
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de voice falhou: {err}")))?
     .map_err(|err| VoiceError::Api(err.into_api_error(domain)))
+}
+
+// ----------------------------------------- perfis e transcrições persistidos
+
+fn not_found(detail: &'static str) -> VoiceError {
+    VoiceError::detail(StatusCode::NOT_FOUND, detail, "not_found")
+}
+
+/// Caminho do SQLite compartilhado (leitura sempre disponível).
+fn voice_storage_path(state: &AppState) -> Result<std::path::PathBuf, ApiError> {
+    state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+        .ok_or_else(|| ApiError::service_unavailable("Storage SQLite não configurado para voice."))
+}
+
+/// Lê numa conexão READ-ONLY (`rusqlite` é síncrono).
+async fn run_voice_read<T, F>(state: &AppState, op: F) -> Result<T, VoiceError>
+where
+    T: Send + 'static,
+    F: FnOnce(&VoiceRepository) -> Result<T, StorageError> + Send + 'static,
+{
+    let path = voice_storage_path(state)?;
+    tokio::task::spawn_blocking(move || {
+        let repo = VoiceRepository::read_only(path)?;
+        op(&repo)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de voice falhou: {err}")))?
+    .map_err(|err| {
+        VoiceError::from(ApiError::internal(format!(
+            "Falha ao ler os dados de voz: {err}"
+        )))
+    })
+}
+
+/// Escrita sob lease do domínio `voice`, preservando o erro de domínio
+/// (validação/limite) em vez de esmagá-lo em erro de storage.
+async fn run_voice_data_write<T, F>(state: &AppState, op: F) -> Result<T, VoiceError>
+where
+    T: Send + 'static,
+    F: FnOnce(&VoiceRepository) -> Result<T, VoiceDataError> + Send + 'static,
+{
+    let writer = state.voice_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de voice não configurado (CALMON_RUST_WRITES=voice).",
+        )
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            let repo = VoiceRepository::writable(db_path).map_err(VoiceDataError::Storage)?;
+            op(&repo)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de voice falhou: {err}")))?
+    .map_err(|err| match err {
+        DomainWriteError::Write(err) => VoiceError::Api(err.into_api_error(domain)),
+        DomainWriteError::Domain(err) => err.into(),
+    })
+}
+
+/// `GET /voice/profiles`: só os perfis do usuário da sessão.
+async fn voice_profiles_list(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, VoiceError> {
+    let owner = session.username;
+    let profiles = run_voice_read(&state, move |repo| repo.list_profiles(&owner)).await?;
+    Ok(Json(json!({ "profiles": profiles })))
+}
+
+/// `POST /voice/profiles`: 201 com o perfil criado; 400 de validação/limite.
+async fn voice_profile_create(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), VoiceError> {
+    let input = parse_json_body(&headers, &body)?;
+    let owner = session.username;
+    let profile =
+        run_voice_data_write(&state, move |repo| repo.create_profile(&owner, &input)).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "profile": profile }))))
+}
+
+/// `PUT /voice/profiles/:id`: patch; 404 para id ausente ou de outro dono.
+async fn voice_profile_update(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, VoiceError> {
+    let patch = parse_json_body(&headers, &body)?;
+    let owner = session.username;
+    let updated =
+        run_voice_data_write(&state, move |repo| repo.update_profile(&owner, &id, &patch)).await?;
+    match updated {
+        Some(profile) => Ok(Json(json!({ "profile": profile }))),
+        None => Err(not_found("Perfil de voz não encontrado.")),
+    }
+}
+
+/// `DELETE /voice/profiles/:id` → `{deleted,id,profiles}`; 404.
+async fn voice_profile_delete(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, VoiceError> {
+    let owner = session.username;
+    let deleted_id = id.clone();
+    let remaining = run_voice_data_write(&state, move |repo| {
+        repo.delete_profile(&owner, &id)
+            .map_err(VoiceDataError::from)
+    })
+    .await?;
+    match remaining {
+        Some(profiles) => Ok(Json(
+            json!({ "deleted": true, "id": deleted_id, "profiles": profiles }),
+        )),
+        None => Err(not_found("Perfil de voz não encontrado.")),
+    }
+}
+
+/// `GET /voice/transcripts`: últimas 30 do usuário, mais recentes primeiro.
+async fn voice_transcripts_list(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, VoiceError> {
+    let owner = session.username;
+    let transcripts = run_voice_read(&state, move |repo| repo.list_transcripts(&owner)).await?;
+    Ok(Json(json!({ "transcripts": transcripts })))
+}
+
+/// `POST /voice/transcripts`: 201 com a transcrição; 400 de validação/limite.
+async fn voice_transcript_create(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), VoiceError> {
+    let input = parse_json_body(&headers, &body)?;
+    let owner = session.username;
+    let transcript =
+        run_voice_data_write(&state, move |repo| repo.create_transcript(&owner, &input)).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "transcript": transcript })),
+    ))
+}
+
+/// `DELETE /voice/transcripts/:id` → `{deleted,id}`; 404.
+async fn voice_transcript_delete(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, VoiceError> {
+    let owner = session.username;
+    let deleted_id = id.clone();
+    let deleted = run_voice_data_write(&state, move |repo| {
+        repo.delete_transcript(&owner, &id)
+            .map_err(VoiceDataError::from)
+    })
+    .await?;
+    if !deleted {
+        return Err(not_found("Transcrição não encontrada."));
+    }
+    Ok(Json(json!({ "deleted": true, "id": deleted_id })))
 }
 
 // -------------------------------------------------------------- corpo JSON
@@ -2311,6 +2535,576 @@ mod tests {
                 ("x-calmon-paired-devices", "[]"),
             ],
             None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
+    }
+
+    // ------------------------------------- perfis e transcrições persistidos
+
+    #[tokio::test]
+    async fn rotas_de_perfis_e_transcricoes_sem_sessao_respondem_401() {
+        let (state, _fixture, _lease) = writable_app().await;
+        // Com o escritor injetado as 7 rotas existem e passam pelo middleware.
+        for (method, uri) in [
+            (Method::GET, "/api/v1/voice/profiles"),
+            (Method::POST, "/api/v1/voice/profiles"),
+            (Method::PUT, "/api/v1/voice/profiles/vp_x"),
+            (Method::DELETE, "/api/v1/voice/profiles/vp_x"),
+            (Method::GET, "/api/v1/voice/transcripts"),
+            (Method::POST, "/api/v1/voice/transcripts"),
+            (Method::DELETE, "/api/v1/voice/transcripts/vt_x"),
+        ] {
+            let response = request(state.clone(), method.clone(), uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+            assert_eq!(response.json["code"], "unauthorized", "{method} {uri}");
+            assert!(response.json.get("error").is_none(), "{method} {uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn troca_de_senha_pendente_responde_403_nas_rotas_novas() {
+        let (state, _fixture, _lease) = writable_app().await;
+        for (method, uri) in [
+            (Method::GET, "/api/v1/voice/profiles"),
+            (Method::GET, "/api/v1/voice/transcripts"),
+            (Method::POST, "/api/v1/voice/profiles"),
+        ] {
+            let response = request(
+                state.clone(),
+                method.clone(),
+                uri,
+                &[("x-calmon-session", "sess-dora-troca")],
+                Some("{}"),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::FORBIDDEN, "{method} {uri}");
+            assert_eq!(response.json["code"], "password_change_required");
+            assert_eq!(response.json["must_change_password"], true);
+        }
+    }
+
+    #[tokio::test]
+    async fn crud_de_perfis_e_transcricoes_sob_lease() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &auth,
+            Some(
+                r#"{"name":"  Narradora ","engine":"kokoro_local","voice_id":"pf_dora","speed":9,"is_default":true}"#,
+            ),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json);
+        let profile = &created.json["profile"];
+        assert_eq!(profile["name"], "Narradora");
+        assert_eq!(profile["speed"], 1.8);
+        assert_eq!(profile["is_default"], true);
+        assert_eq!(profile["created_at"], profile["updated_at"]);
+        let id = profile["id"].as_str().unwrap().to_owned();
+        let keys: Vec<&str> = profile
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                "id",
+                "name",
+                "engine",
+                "voice_id",
+                "speed",
+                "is_default",
+                "created_at",
+                "updated_at"
+            ]
+        );
+
+        let listed = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/profiles",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(listed.json["profiles"].as_array().unwrap().len(), 1);
+
+        let updated = request(
+            state.clone(),
+            Method::PUT,
+            &format!("/api/v1/voice/profiles/{id}"),
+            &auth,
+            Some(r#"{"name":"Locutora","speed":0.1}"#),
+        )
+        .await;
+        assert_eq!(updated.status, StatusCode::OK);
+        assert_eq!(updated.json["profile"]["name"], "Locutora");
+        assert_eq!(updated.json["profile"]["speed"], 0.75);
+        assert_eq!(updated.json["profile"]["engine"], "kokoro_local");
+
+        // Transcrições: duas, a mais recente primeiro na listagem.
+        let first = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/transcripts",
+            &auth,
+            Some(
+                r#"{"text":"  primeira  ","engine":"whisper","language":"pt-BR","source":"microfone"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.json);
+        assert_eq!(first.json["transcript"]["text"], "primeira");
+        assert_eq!(first.json["transcript"]["language"], "pt-BR");
+        let second = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/transcripts",
+            &auth,
+            Some(r#"{"text":"segunda"}"#),
+        )
+        .await;
+        let second_id = second.json["transcript"]["id"].as_str().unwrap().to_owned();
+        let first_id = first.json["transcript"]["id"].as_str().unwrap().to_owned();
+
+        let transcripts = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/transcripts",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(transcripts.json["transcripts"][0]["id"], second_id);
+        assert_eq!(transcripts.json["transcripts"][1]["id"], first_id);
+        let transcript_keys: Vec<&str> = transcripts.json["transcripts"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            transcript_keys,
+            vec!["id", "text", "engine", "language", "source", "created_at"]
+        );
+
+        let deleted_transcript = request(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/voice/transcripts/{second_id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted_transcript.status, StatusCode::OK);
+        assert_eq!(
+            deleted_transcript.json,
+            json!({ "deleted": true, "id": second_id })
+        );
+
+        let deleted = request(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/voice/profiles/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::OK);
+        assert_eq!(deleted.json["deleted"], true);
+        assert_eq!(deleted.json["id"], id.as_str());
+        assert_eq!(deleted.json["profiles"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn validacao_400_das_rotas_novas() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        let long_voice = format!(
+            r#"{{"name":"n","engine":"e","voice_id":"{}"}}"#,
+            "v".repeat(81)
+        );
+        for body in [
+            r#"{}"#.to_owned(),
+            r#"{"name":" ","engine":"e","voice_id":"v"}"#.to_owned(),
+            r#"{"name":"n","engine":"","voice_id":"v"}"#.to_owned(),
+            r#"{"name":"n","engine":"e","voice_id":""}"#.to_owned(),
+            long_voice,
+        ] {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/voice/profiles",
+                &auth,
+                Some(&body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(response.json["code"], "api_error", "{body}");
+        }
+
+        let response = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/transcripts",
+            &auth,
+            Some(r#"{"text":"   "}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.json["detail"], "Informe o texto da transcrição.");
+    }
+
+    #[tokio::test]
+    async fn ids_ausentes_respondem_404() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        for (method, uri, body) in [
+            (Method::PUT, "/api/v1/voice/profiles/vp_nada", Some("{}")),
+            (Method::DELETE, "/api/v1/voice/profiles/vp_nada", None),
+            (Method::DELETE, "/api/v1/voice/transcripts/vt_nada", None),
+        ] {
+            let response = request(state.clone(), method.clone(), uri, &auth, body).await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(response.json["code"], "not_found", "{method} {uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn isolamento_entre_dois_usuarios() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let ana = [("x-calmon-session", "sess-ana")];
+        let carla = [("x-calmon-session", "sess-carla")];
+
+        let created = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &ana,
+            Some(r#"{"name":"Ana","engine":"e","voice_id":"v"}"#),
+        )
+        .await;
+        let id = created.json["profile"]["id"].as_str().unwrap().to_owned();
+        let transcript = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/transcripts",
+            &ana,
+            Some(r#"{"text":"segredo da ana"}"#),
+        )
+        .await;
+        let transcript_id = transcript.json["transcript"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let carla_profiles = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/profiles",
+            &carla,
+            None,
+        )
+        .await;
+        assert_eq!(carla_profiles.json, json!({ "profiles": [] }));
+        let carla_transcripts = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/transcripts",
+            &carla,
+            None,
+        )
+        .await;
+        assert_eq!(carla_transcripts.json, json!({ "transcripts": [] }));
+
+        // Id de outro usuário é 404, nunca 403, e nada muda.
+        for (method, uri, body) in [
+            (
+                Method::PUT,
+                format!("/api/v1/voice/profiles/{id}"),
+                Some(r#"{"name":"invasão"}"#),
+            ),
+            (Method::DELETE, format!("/api/v1/voice/profiles/{id}"), None),
+            (
+                Method::DELETE,
+                format!("/api/v1/voice/transcripts/{transcript_id}"),
+                None,
+            ),
+        ] {
+            let response = request(state.clone(), method.clone(), &uri, &carla, body).await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(response.json["code"], "not_found", "{method} {uri}");
+        }
+
+        let ana_profiles = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/profiles",
+            &ana,
+            None,
+        )
+        .await;
+        assert_eq!(ana_profiles.json["profiles"][0]["name"], "Ana");
+        let ana_transcripts = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/transcripts",
+            &ana,
+            None,
+        )
+        .await;
+        assert_eq!(
+            ana_transcripts.json["transcripts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn um_default_por_usuario_no_mesmo_lease() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let first = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &auth,
+            Some(r#"{"name":"a","engine":"e","voice_id":"v","is_default":true}"#),
+        )
+        .await;
+        let first_id = first.json["profile"]["id"].as_str().unwrap().to_owned();
+        let second = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &auth,
+            Some(r#"{"name":"b","engine":"e","voice_id":"v","is_default":true}"#),
+        )
+        .await;
+        let second_id = second.json["profile"]["id"].as_str().unwrap().to_owned();
+
+        let defaults = |payload: &Value| -> Vec<String> {
+            payload["profiles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|profile| profile["is_default"] == true)
+                .map(|profile| profile["id"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let listed = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/profiles",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(defaults(&listed.json), vec![second_id.clone()]);
+
+        let promoted = request(
+            state.clone(),
+            Method::PUT,
+            &format!("/api/v1/voice/profiles/{first_id}"),
+            &auth,
+            Some(r#"{"is_default":true}"#),
+        )
+        .await;
+        assert_eq!(promoted.json["profile"]["is_default"], true);
+        let listed = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/profiles",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(defaults(&listed.json), vec![first_id]);
+    }
+
+    #[tokio::test]
+    async fn tetos_de_perfis_e_transcricoes_respondem_400() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        for index in 0..20 {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/voice/profiles",
+                &auth,
+                Some(&format!(
+                    r#"{{"name":"p{index}","engine":"e","voice_id":"v"}}"#
+                )),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::CREATED, "perfil {index}");
+        }
+        let over_profiles = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &auth,
+            Some(r#"{"name":"extra","engine":"e","voice_id":"v"}"#),
+        )
+        .await;
+        assert_eq!(over_profiles.status, StatusCode::BAD_REQUEST);
+        assert_eq!(over_profiles.json["code"], "limit_reached");
+        assert_eq!(
+            over_profiles.json["detail"],
+            "Limite de 20 perfis de voz por usuário atingido."
+        );
+
+        for index in 0..30 {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/voice/transcripts",
+                &auth,
+                Some(&format!(r#"{{"text":"t{index}"}}"#)),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::CREATED, "transcrição {index}");
+        }
+        let over_transcripts = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/transcripts",
+            &auth,
+            Some(r#"{"text":"extra"}"#),
+        )
+        .await;
+        assert_eq!(over_transcripts.status, StatusCode::BAD_REQUEST);
+        assert_eq!(over_transcripts.json["code"], "limit_reached");
+    }
+
+    #[tokio::test]
+    async fn csrf_bloqueia_escrita_autenticada_por_cookie_nas_rotas_novas() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let body = r#"{"name":"n","engine":"e","voice_id":"v"}"#;
+
+        let blocked = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &[("cookie", "calmon_session=sess-ana")],
+            Some(body),
+        )
+        .await;
+        assert_eq!(blocked.status, StatusCode::FORBIDDEN);
+        assert_eq!(blocked.json["code"], "forbidden");
+        assert!(blocked.json.get("error").is_none());
+
+        // Leitura (método seguro) com o mesmo cookie continua liberada.
+        let listed = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/profiles",
+            &[("cookie", "calmon_session=sess-ana")],
+            None,
+        )
+        .await;
+        assert_eq!(listed.status, StatusCode::OK);
+
+        // Com o token double-submit a escrita passa.
+        let allowed = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &[
+                ("cookie", "calmon_session=sess-ana; calmon_csrf=tok"),
+                ("x-csrf-token", "tok"),
+            ],
+            Some(body),
+        )
+        .await;
+        assert_eq!(allowed.status, StatusCode::CREATED, "{:?}", allowed.json);
+    }
+
+    #[tokio::test]
+    async fn perfis_e_transcricoes_sem_flag_so_leem() {
+        let (state, _fixture) = voice_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let post = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(post.status, StatusCode::METHOD_NOT_ALLOWED);
+        let put = request(
+            state.clone(),
+            Method::PUT,
+            "/api/v1/voice/profiles/vp_x",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(put.status, StatusCode::NOT_FOUND);
+        let delete = request(
+            state.clone(),
+            Method::DELETE,
+            "/api/v1/voice/transcripts/vt_x",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(delete.status, StatusCode::NOT_FOUND);
+
+        // Leitura continua disponível (tabelas ausentes → listas vazias).
+        for uri in ["/api/v1/voice/profiles", "/api/v1/voice/transcripts"] {
+            let listed = request(state.clone(), Method::GET, uri, &auth, None).await;
+            assert_eq!(listed.status, StatusCode::OK, "{uri}");
+        }
+        let profiles = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/voice/profiles",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(profiles.json, json!({ "profiles": [] }));
+        let transcripts =
+            request(state, Method::GET, "/api/v1/voice/transcripts", &auth, None).await;
+        assert_eq!(transcripts.json, json!({ "transcripts": [] }));
+    }
+
+    #[tokio::test]
+    async fn lease_ocupado_responde_503_nas_rotas_novas() {
+        let (state, fixture, _lease) = writable_app().await;
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "voice",
+            fixture.db.path(),
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(150),
+        );
+        let state = state.with_voice_writer(std::sync::Arc::new(writer));
+        let held = calmon_storage::WriterCoordinator::new(lease_dir.path())
+            .acquire(calmon_storage::WriterMode::Rust)
+            .unwrap();
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/profiles",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"name":"n","engine":"e","voice_id":"v"}"#),
         )
         .await;
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);

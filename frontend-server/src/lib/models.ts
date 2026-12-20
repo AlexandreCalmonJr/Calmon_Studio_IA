@@ -13,6 +13,8 @@ export interface OnlineModel {
   name: string;
   provider: string;
   role?: string;
+  /** Modalidades suportadas (`text`, `image`, `video`, `embedding`). */
+  capabilities?: string[];
 }
 
 export interface HybridGateway {

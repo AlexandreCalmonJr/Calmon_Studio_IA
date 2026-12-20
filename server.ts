@@ -85,6 +85,8 @@ import {
   createVoiceCompanionRouter,
   createStudiosRouter,
   createMediaRouter,
+  createPresentationsRouter,
+  createBrandKitsRouter,
   createIntelligenceRouter,
 } from './server/routes/index.ts';
 import { createNotebooksRouter } from './server/routes/notebooksRouter.ts';
@@ -109,7 +111,7 @@ import { generateCompanionBridgeScript } from './src/services/voice/voiceCompani
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'auth', 'voice', 'assistant', 'brain', 'integrations']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'auth', 'voice', 'assistant', 'brain', 'integrations', 'brand-kits', 'presentations']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -396,6 +398,8 @@ export function buildApiRouter(options?: {
   api.use(createVoiceCompanionRouter({ store: localBrainStore }));
   api.use(createStudiosRouter({ store: localBrainStore }));
   api.use(createMediaRouter({ store: localBrainStore }));
+  api.use(createPresentationsRouter({ store: localBrainStore }));
+  api.use(createBrandKitsRouter({ store: localBrainStore }));
   api.use(createRemoteControlRouter({ store: localBrainStore }));
   api.use(createSyncRouter({ store: localBrainStore }));
   api.use(createNotebooksRouter({ store: localBrainStore }));
@@ -966,6 +970,18 @@ export async function startServer() {
     // estático no próprio Axum (packs_catalog.json), sem header de estado.
     app.get('/api/v1/admin/packs', proxyStateRoute('/api/v1/admin/packs', () => ({})));
 
+    // --- Domínio brand-kits: 2 leituras migradas ---
+    // O Axum lê o mesmo namespace `brand_kits` do SQLite; nada de estado do Node
+    // é injetado. Escritas seguem no Express até a flag do domínio ser ligada.
+    app.get('/api/v1/brand-kits', proxyStateRoute('/api/v1/brand-kits', () => ({})));
+    app.get(
+      '/api/v1/brand-kits/:id/export',
+      proxyStateRoute(
+        (req) => `/api/v1/brand-kits/${encodeURIComponent(String(req.params.id))}/export`,
+        () => ({})
+      )
+    );
+
     // --- Domínio integrations (Lote U): 2 leituras migradas ---
     app.get(
       '/api/v1/integrations',
@@ -1040,6 +1056,20 @@ export async function startServer() {
     app.get('/api/v1/notebooks/folders/:id/sources', proxyNotebooksRoute('GET'));
     app.get('/api/v1/notebooks/folders/:id/deliverables', proxyNotebooksRoute('GET'));
     app.post('/api/v1/notebooks/folders/:id/query', proxyNotebooksRoute('POST'));
+
+    // --- Domínio presentations: 3 leituras/export migrados ---
+    // O Axum lê o mesmo namespace `presentation_decks` do SQLite. O export é um
+    // POST somente leitura (sem escrita), então usa o mesmo encaminhador de corpo
+    // dos notebooks, preservando CSRF/Origin e o corpo original.
+    app.get('/api/v1/presentations', proxyStateRoute('/api/v1/presentations', () => ({})));
+    app.get(
+      '/api/v1/presentations/:id',
+      proxyStateRoute(
+        (req) => `/api/v1/presentations/${encodeURIComponent(String(req.params.id))}`,
+        () => ({})
+      )
+    );
+    app.post('/api/v1/presentations/:id/export', proxyNotebooksRoute('POST'));
 
     // --- Domínio maestro (Lote I): 4 leituras migradas ---
     // Playbooks são estáticos no Axum (maestro_playbooks.json) e a fila offline
@@ -3622,6 +3652,79 @@ export async function startServer() {
     app.patch('/api/v1/brain/mcp/servers/:id/approval', proxyBrainWrite);
     app.delete('/api/v1/brain/mcp/servers/:id', proxyBrainWrite);
   }
+
+  // Domínios brand-kits e presentations: quando CALMON_RUST_WRITES os liga, as
+  // escritas são do Axum. O proxy fica ANTES do router Express e NÃO tem
+  // fallback: duas vias escrevendo o mesmo namespace violariam o ADR-008.
+  const registerAxumWriteProxy = (
+    domain: string,
+    routes: Array<{ method: 'post' | 'put' | 'patch' | 'delete'; path: string }>
+  ) => {
+    if (!rustWriteDomains.has(domain)) return;
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS =
+      Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const proxyWrite = async (req: Request, res: Response) => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: `Escritor Rust de ${domain} indisponível.`,
+          error: `Escritor Rust de ${domain} indisponível.`,
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    for (const route of routes) {
+      if (route.method === 'post') app.post(route.path, proxyWrite);
+      else if (route.method === 'put') app.put(route.path, proxyWrite);
+      else if (route.method === 'patch') app.patch(route.path, proxyWrite);
+      else app.delete(route.path, proxyWrite);
+    }
+  };
+
+  registerAxumWriteProxy('brand-kits', [
+    { method: 'post', path: '/api/v1/brand-kits' },
+    { method: 'put', path: '/api/v1/brand-kits/:id' },
+    { method: 'delete', path: '/api/v1/brand-kits/:id' },
+  ]);
+  registerAxumWriteProxy('presentations', [
+    { method: 'post', path: '/api/v1/presentations' },
+    { method: 'put', path: '/api/v1/presentations/:id' },
+    { method: 'delete', path: '/api/v1/presentations/:id' },
+    { method: 'post', path: '/api/v1/presentations/:id/slides' },
+    { method: 'patch', path: '/api/v1/presentations/:id/slides/:slideId' },
+    { method: 'delete', path: '/api/v1/presentations/:id/slides/:slideId' },
+    { method: 'post', path: '/api/v1/presentations/:id/ai-edit' },
+  ]);
 
   app.use(
     '/api/v1',

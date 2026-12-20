@@ -26,16 +26,34 @@
 //! `recent_notifications` vive só na memória do Node: o proxy a repassa em
 //! header interno e o Axum a re-serializa (máximo 20). O restante do payload
 //! vem da configuração mesclada.
+//!
+//! ## Perfis de voz e transcrições persistidos
+//!
+//! `GET/POST /voice/profiles`, `PUT/DELETE /voice/profiles/:id`,
+//! `GET/POST /voice/transcripts` e `DELETE /voice/transcripts/:id` são um
+//! domínio NOVO, dono das próprias tabelas (`voice_profiles`,
+//! `voice_transcripts`), sempre escopado por `owner_user_id` (o username da
+//! sessão). Diferente das escritas acima, não espelham namespace do Node: o
+//! schema é criado de forma idempotente pela primeira escrita Rust
+//! ([`VOICE_DATA_SCHEMA_SQL`]) e as leituras tratam tabela ausente como lista
+//! vazia, então o banco do Node funciona antes e depois da primeira escrita.
+//!
+//! Decisão de limite: estourar os tetos (20 perfis / 30 transcrições por
+//! usuário) responde **400** de limite ([`VoiceDataError::Limit`]) em vez de
+//! descartar dados antigos silenciosamente. Textos obrigatórios vazios ou
+//! acima do limite também são 400; `speed` é o único clamp (0.75–1.8) e os
+//! campos descritivos opcionais da transcrição são cortados no limite.
 
-#[cfg(any(test, feature = "test-writable", feature = "writer"))]
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use url::Url;
 
 use crate::chat::{js_slice_range, js_trim};
-use crate::workflows::{js_len, js_slice};
+use crate::knowledge::js_number;
+use crate::workflows::{js_len, js_slice, js_string, js_truthy};
 use crate::write_support::ImmediateTx;
 use crate::StorageError;
 
@@ -59,6 +77,110 @@ pub const REVOKE_PAIRED_DEVICE_SQL: &str =
 /// Máximo de notificações recentes no payload (`slice(0, 20)`).
 pub const MAX_RECENT_PUSH_NOTIFICATIONS: usize = 20;
 
+/// Tabela dos perfis de voz (uma linha por perfil, com dono).
+pub const VOICE_PROFILES_TABLE: &str = "voice_profiles";
+/// Tabela das transcrições persistidas (uma linha por transcrição, com dono).
+pub const VOICE_TRANSCRIPTS_TABLE: &str = "voice_transcripts";
+/// Teto de perfis de voz por usuário.
+pub const MAX_VOICE_PROFILES_PER_USER: usize = 20;
+/// Teto de transcrições por usuário (a listagem devolve as 30 mais recentes).
+pub const MAX_VOICE_TRANSCRIPTS_PER_USER: usize = 30;
+/// Limite do campo `name` do perfil.
+pub const MAX_VOICE_PROFILE_NAME: usize = 80;
+/// Limite do campo `engine` (perfil e transcrição).
+pub const MAX_VOICE_PROFILE_ENGINE: usize = 60;
+/// Limite do campo `voice_id` do perfil.
+pub const MAX_VOICE_PROFILE_VOICE_ID: usize = 80;
+/// Menor velocidade aceita (clamp).
+pub const MIN_VOICE_PROFILE_SPEED: f64 = 0.75;
+/// Maior velocidade aceita (clamp).
+pub const MAX_VOICE_PROFILE_SPEED: f64 = 1.8;
+/// Limite do texto da transcrição.
+pub const MAX_VOICE_TRANSCRIPT_TEXT: usize = 4_000;
+/// Limite do campo `language` da transcrição.
+pub const MAX_VOICE_TRANSCRIPT_LANGUAGE: usize = 5;
+/// Limite do campo `source` da transcrição.
+pub const MAX_VOICE_TRANSCRIPT_SOURCE: usize = 40;
+
+/// DDL idempotente das tabelas Rust do domínio de voz.
+///
+/// O índice único parcial garante no banco o invariante de no máximo um perfil
+/// default por usuário (além do clear dentro da mesma transação).
+pub const VOICE_DATA_SCHEMA_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS voice_profiles (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  engine TEXT NOT NULL,
+  voice_id TEXT NOT NULL,
+  speed REAL NOT NULL DEFAULT 1.0,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_voice_profiles_owner
+  ON voice_profiles(owner_user_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_profiles_one_default
+  ON voice_profiles(owner_user_id) WHERE is_default = 1;
+CREATE TABLE IF NOT EXISTS voice_transcripts (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  engine TEXT NOT NULL DEFAULT '',
+  language TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_voice_transcripts_owner
+  ON voice_transcripts(owner_user_id, created_at DESC);
+";
+
+/// Perfis do usuário, mais recentes primeiro (desempate pelo rowid).
+pub const LIST_VOICE_PROFILES_SQL: &str =
+    "SELECT id, name, engine, voice_id, speed, is_default, created_at, updated_at \
+     FROM voice_profiles WHERE owner_user_id = ?1 ORDER BY created_at DESC, rowid DESC";
+/// Últimas 30 transcrições do usuário, mais recentes primeiro.
+pub const LIST_VOICE_TRANSCRIPTS_SQL: &str =
+    "SELECT id, text, engine, language, source, created_at \
+     FROM voice_transcripts WHERE owner_user_id = ?1 \
+     ORDER BY created_at DESC, rowid DESC LIMIT 30";
+/// Perfil de um usuário pelo id (o dono faz parte da chave de busca).
+pub const GET_VOICE_PROFILE_SQL: &str =
+    "SELECT id, name, engine, voice_id, speed, is_default, created_at, updated_at \
+     FROM voice_profiles WHERE id = ?1 AND owner_user_id = ?2";
+/// Inserção de perfil (todos os campos são preenchidos pelo repositório).
+pub const INSERT_VOICE_PROFILE_SQL: &str = "INSERT INTO voice_profiles \
+     (id, owner_user_id, name, engine, voice_id, speed, is_default, created_at, updated_at) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+/// Atualização de perfil por id + dono.
+pub const UPDATE_VOICE_PROFILE_SQL: &str =
+    "UPDATE voice_profiles SET name = ?3, engine = ?4, voice_id = ?5, speed = ?6, \
+     is_default = ?7, updated_at = ?8 WHERE id = ?1 AND owner_user_id = ?2";
+/// Exclusão de perfil por id + dono.
+pub const DELETE_VOICE_PROFILE_SQL: &str =
+    "DELETE FROM voice_profiles WHERE id = ?1 AND owner_user_id = ?2";
+/// Desmarca o default do usuário (mantido no máximo um pelo índice parcial).
+pub const CLEAR_VOICE_DEFAULT_SQL: &str =
+    "UPDATE voice_profiles SET is_default = 0, updated_at = ?2 \
+     WHERE owner_user_id = ?1 AND is_default = 1";
+/// Desmarca os OUTROS defaults ao promover um perfil.
+pub const CLEAR_OTHER_VOICE_DEFAULT_SQL: &str =
+    "UPDATE voice_profiles SET is_default = 0, updated_at = ?3 \
+     WHERE owner_user_id = ?1 AND id <> ?2 AND is_default = 1";
+/// Contagem de perfis do usuário (teto de 20).
+pub const COUNT_VOICE_PROFILES_SQL: &str =
+    "SELECT COUNT(*) FROM voice_profiles WHERE owner_user_id = ?1";
+/// Inserção de transcrição.
+pub const INSERT_VOICE_TRANSCRIPT_SQL: &str = "INSERT INTO voice_transcripts \
+     (id, owner_user_id, text, engine, language, source, created_at) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+/// Exclusão de transcrição por id + dono.
+pub const DELETE_VOICE_TRANSCRIPT_SQL: &str =
+    "DELETE FROM voice_transcripts WHERE id = ?1 AND owner_user_id = ?2";
+/// Contagem de transcrições do usuário (teto de 30).
+pub const COUNT_VOICE_TRANSCRIPTS_SQL: &str =
+    "SELECT COUNT(*) FROM voice_transcripts WHERE owner_user_id = ?1";
+
 /// Falha de validação do corpo de `PUT /push/config`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceConfigError {
@@ -75,6 +197,115 @@ impl std::fmt::Display for VoiceConfigError {
 }
 
 impl std::error::Error for VoiceConfigError {}
+
+/// Falhas do CRUD de perfis de voz e transcrições.
+#[derive(Debug, thiserror::Error)]
+pub enum VoiceDataError {
+    /// Campo obrigatório vazio ou acima do limite (400 no handler).
+    #[error("{0}")]
+    Validation(String),
+    /// Teto por usuário atingido (400 de limite no handler).
+    #[error("Limite de {max} {kind} por usuário atingido.")]
+    Limit { kind: &'static str, max: usize },
+    /// Falha de SQLite/JSON.
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+}
+
+impl From<rusqlite::Error> for VoiceDataError {
+    fn from(value: rusqlite::Error) -> Self {
+        Self::Storage(value.into())
+    }
+}
+
+/// Perfil de voz persistido (`voice_profiles`), serializado em snake_case.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VoiceProfile {
+    pub id: String,
+    pub name: String,
+    pub engine: String,
+    pub voice_id: String,
+    pub speed: f64,
+    pub is_default: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Transcrição persistida (`voice_transcripts`), serializada em snake_case.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VoiceTranscript {
+    pub id: String,
+    pub text: String,
+    pub engine: String,
+    pub language: String,
+    pub source: String,
+    pub created_at: String,
+}
+
+/// `String(value ?? '')` do Node.
+fn json_text(value: Option<&Value>) -> String {
+    match value {
+        Some(value) if !value.is_null() => js_string(value),
+        _ => String::new(),
+    }
+}
+
+/// Campo obrigatório: trim, recusa vazio e acima do limite (unidades UTF-16).
+fn required_text(value: Option<&Value>, max: usize, label: &str) -> Result<String, VoiceDataError> {
+    let raw = json_text(value);
+    let cleaned = js_trim(&raw).to_owned();
+    if cleaned.is_empty() {
+        return Err(VoiceDataError::Validation(format!("Informe {label}.")));
+    }
+    if js_len(&cleaned) > max {
+        return Err(VoiceDataError::Validation(format!(
+            "{label} excede o limite de {max} caracteres."
+        )));
+    }
+    Ok(cleaned)
+}
+
+/// Campo opcional: trim e corte no limite (unidades UTF-16).
+fn optional_text(value: Option<&Value>, max: usize) -> String {
+    let raw = json_text(value);
+    js_slice(js_trim(&raw), max)
+}
+
+/// `Math.min(1.8, Math.max(0.75, Number(speed ?? 1)))`; NaN cai no default.
+fn clamp_profile_speed(value: Option<&Value>) -> f64 {
+    let parsed = match value {
+        Some(value) if !value.is_null() => js_number(value),
+        _ => 1.0,
+    };
+    if parsed.is_nan() {
+        return 1.0;
+    }
+    parsed.clamp(MIN_VOICE_PROFILE_SPEED, MAX_VOICE_PROFILE_SPEED)
+}
+
+fn row_to_profile(row: &rusqlite::Row<'_>) -> rusqlite::Result<VoiceProfile> {
+    Ok(VoiceProfile {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        engine: row.get(2)?,
+        voice_id: row.get(3)?,
+        speed: row.get(4)?,
+        is_default: row.get::<_, i64>(5)? != 0,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
+    })
+}
+
+fn row_to_transcript(row: &rusqlite::Row<'_>) -> rusqlite::Result<VoiceTranscript> {
+    Ok(VoiceTranscript {
+        id: row.get(0)?,
+        text: row.get(1)?,
+        engine: row.get(2)?,
+        language: row.get(3)?,
+        source: row.get(4)?,
+        created_at: row.get(5)?,
+    })
+}
 
 /// `validateSafeExternalUrl` de `serverHardening.ts:231-270`.
 ///
@@ -280,6 +511,17 @@ pub struct VoiceRepository {
 }
 
 impl VoiceRepository {
+    /// Abre em modo READ-ONLY (runtime de produção), como o [`crate::ReadOnlyDb`].
+    pub fn read_only(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_millis(5_000))?;
+        conn.pragma_update(None, "query_only", true)?;
+        Ok(Self { conn })
+    }
+
     /// Abre para escrita em teste/equivalência ou no runtime sob lease.
     #[cfg(any(test, feature = "test-writable", feature = "writer"))]
     pub fn writable(path: impl AsRef<Path>) -> Result<Self, StorageError> {
@@ -327,13 +569,293 @@ impl VoiceRepository {
         tx.commit()?;
         Ok(changes > 0)
     }
+
+    // -------------------------------------------- perfis e transcrições (Rust)
+
+    /// Cria as tabelas do domínio de voz (idempotente) na conexão gravável.
+    fn ensure_schema(&self) -> Result<(), StorageError> {
+        self.conn.execute_batch(VOICE_DATA_SCHEMA_SQL)?;
+        Ok(())
+    }
+
+    /// Tabela existe? (leitura antes da primeira escrita Rust devolve vazio).
+    fn table_exists(&self, name: &str) -> Result<bool, StorageError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [name],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    /// Hex aleatório do próprio SQLite (`crypto.randomBytes(n).toString('hex')`).
+    fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(?1)))", [bytes], |row| {
+                row.get(0)
+            })?)
+    }
+
+    /// `GET /voice/profiles`: perfis do usuário, mais recentes primeiro.
+    ///
+    /// Tabela ausente (banco do Node antes da primeira escrita Rust) vira lista
+    /// vazia, como um namespace inexistente.
+    pub fn list_profiles(&self, owner_user_id: &str) -> Result<Vec<VoiceProfile>, StorageError> {
+        if !self.table_exists(VOICE_PROFILES_TABLE)? {
+            return Ok(Vec::new());
+        }
+        let mut statement = self.conn.prepare_cached(LIST_VOICE_PROFILES_SQL)?;
+        let rows = statement.query_map([owner_user_id], row_to_profile)?;
+        let mut profiles = Vec::new();
+        for row in rows {
+            profiles.push(row?);
+        }
+        Ok(profiles)
+    }
+
+    /// `POST /voice/profiles`: valida, aplica o teto e garante um só default.
+    pub fn create_profile(
+        &self,
+        owner_user_id: &str,
+        input: &Value,
+    ) -> Result<VoiceProfile, VoiceDataError> {
+        let name = required_text(
+            input.get("name"),
+            MAX_VOICE_PROFILE_NAME,
+            "o nome do perfil",
+        )?;
+        let engine = required_text(
+            input.get("engine"),
+            MAX_VOICE_PROFILE_ENGINE,
+            "a engine do perfil",
+        )?;
+        let voice_id = required_text(
+            input.get("voice_id"),
+            MAX_VOICE_PROFILE_VOICE_ID,
+            "o voice_id do perfil",
+        )?;
+        let speed = clamp_profile_speed(input.get("speed"));
+        let is_default = input.get("is_default").map(js_truthy).unwrap_or(false);
+
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.ensure_schema()?;
+        let count: i64 = self
+            .conn
+            .query_row(COUNT_VOICE_PROFILES_SQL, [owner_user_id], |row| row.get(0))?;
+        if count as usize >= MAX_VOICE_PROFILES_PER_USER {
+            return Err(VoiceDataError::Limit {
+                kind: "perfis de voz",
+                max: MAX_VOICE_PROFILES_PER_USER,
+            });
+        }
+        let now = self.now_iso()?;
+        if is_default {
+            self.conn
+                .execute(CLEAR_VOICE_DEFAULT_SQL, params![owner_user_id, now])?;
+        }
+        let id = format!("vp_{}", self.random_hex(5)?);
+        self.conn.execute(
+            INSERT_VOICE_PROFILE_SQL,
+            params![
+                id,
+                owner_user_id,
+                name,
+                engine,
+                voice_id,
+                speed,
+                is_default as i64,
+                now,
+                now
+            ],
+        )?;
+        tx.commit()?;
+        Ok(VoiceProfile {
+            id,
+            name,
+            engine,
+            voice_id,
+            speed,
+            is_default,
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }
+
+    /// `PUT /voice/profiles/:id`: patch dos mesmos campos; `None` se o id não
+    /// existe ou pertence a outro usuário (404 no handler).
+    pub fn update_profile(
+        &self,
+        owner_user_id: &str,
+        id: &str,
+        patch: &Value,
+    ) -> Result<Option<VoiceProfile>, VoiceDataError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.ensure_schema()?;
+        let mut profile = {
+            let mut statement = self.conn.prepare_cached(GET_VOICE_PROFILE_SQL)?;
+            statement
+                .query_row(params![id, owner_user_id], row_to_profile)
+                .optional()?
+        };
+        let Some(profile) = profile.as_mut() else {
+            // Nada foi gravado: o Drop da transação faz ROLLBACK.
+            return Ok(None);
+        };
+
+        if let Some(value) = patch.get("name") {
+            profile.name = required_text(Some(value), MAX_VOICE_PROFILE_NAME, "o nome do perfil")?;
+        }
+        if let Some(value) = patch.get("engine") {
+            profile.engine =
+                required_text(Some(value), MAX_VOICE_PROFILE_ENGINE, "a engine do perfil")?;
+        }
+        if let Some(value) = patch.get("voice_id") {
+            profile.voice_id = required_text(
+                Some(value),
+                MAX_VOICE_PROFILE_VOICE_ID,
+                "o voice_id do perfil",
+            )?;
+        }
+        if let Some(value) = patch.get("speed") {
+            profile.speed = clamp_profile_speed(Some(value));
+        }
+        let now = self.now_iso()?;
+        if let Some(value) = patch.get("is_default") {
+            let is_default = js_truthy(value);
+            if is_default {
+                self.conn.execute(
+                    CLEAR_OTHER_VOICE_DEFAULT_SQL,
+                    params![owner_user_id, id, now],
+                )?;
+            }
+            profile.is_default = is_default;
+        }
+        profile.updated_at = now;
+        self.conn.execute(
+            UPDATE_VOICE_PROFILE_SQL,
+            params![
+                profile.id,
+                owner_user_id,
+                profile.name,
+                profile.engine,
+                profile.voice_id,
+                profile.speed,
+                profile.is_default as i64,
+                profile.updated_at
+            ],
+        )?;
+        let updated = profile.clone();
+        tx.commit()?;
+        Ok(Some(updated))
+    }
+
+    /// `DELETE /voice/profiles/:id`: devolve os perfis restantes do usuário,
+    /// ou `None` quando o id não existe/é de outro dono (404 no handler).
+    pub fn delete_profile(
+        &self,
+        owner_user_id: &str,
+        id: &str,
+    ) -> Result<Option<Vec<VoiceProfile>>, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.ensure_schema()?;
+        let changes = self
+            .conn
+            .prepare_cached(DELETE_VOICE_PROFILE_SQL)?
+            .execute(params![id, owner_user_id])?;
+        if changes == 0 {
+            return Ok(None);
+        }
+        let profiles = self.list_profiles(owner_user_id)?;
+        tx.commit()?;
+        Ok(Some(profiles))
+    }
+
+    /// `GET /voice/transcripts`: últimas 30 do usuário, mais recentes primeiro.
+    pub fn list_transcripts(
+        &self,
+        owner_user_id: &str,
+    ) -> Result<Vec<VoiceTranscript>, StorageError> {
+        if !self.table_exists(VOICE_TRANSCRIPTS_TABLE)? {
+            return Ok(Vec::new());
+        }
+        let mut statement = self.conn.prepare_cached(LIST_VOICE_TRANSCRIPTS_SQL)?;
+        let rows = statement.query_map([owner_user_id], row_to_transcript)?;
+        let mut transcripts = Vec::new();
+        for row in rows {
+            transcripts.push(row?);
+        }
+        Ok(transcripts)
+    }
+
+    /// `POST /voice/transcripts`: valida o texto, corta os opcionais e aplica
+    /// o teto de 30 por usuário.
+    pub fn create_transcript(
+        &self,
+        owner_user_id: &str,
+        input: &Value,
+    ) -> Result<VoiceTranscript, VoiceDataError> {
+        let text = required_text(
+            input.get("text"),
+            MAX_VOICE_TRANSCRIPT_TEXT,
+            "o texto da transcrição",
+        )?;
+        let engine = optional_text(input.get("engine"), MAX_VOICE_PROFILE_ENGINE);
+        let language = optional_text(input.get("language"), MAX_VOICE_TRANSCRIPT_LANGUAGE);
+        let source = optional_text(input.get("source"), MAX_VOICE_TRANSCRIPT_SOURCE);
+
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.ensure_schema()?;
+        let count: i64 =
+            self.conn
+                .query_row(COUNT_VOICE_TRANSCRIPTS_SQL, [owner_user_id], |row| {
+                    row.get(0)
+                })?;
+        if count as usize >= MAX_VOICE_TRANSCRIPTS_PER_USER {
+            return Err(VoiceDataError::Limit {
+                kind: "transcrições",
+                max: MAX_VOICE_TRANSCRIPTS_PER_USER,
+            });
+        }
+        let id = format!("vt_{}", self.random_hex(5)?);
+        let now = self.now_iso()?;
+        self.conn.execute(
+            INSERT_VOICE_TRANSCRIPT_SQL,
+            params![id, owner_user_id, text, engine, language, source, now],
+        )?;
+        tx.commit()?;
+        Ok(VoiceTranscript {
+            id,
+            text,
+            engine,
+            language,
+            source,
+            created_at: now,
+        })
+    }
+
+    /// `DELETE /voice/transcripts/:id`: `false` quando o id não existe ou é de
+    /// outro dono (404 no handler).
+    pub fn delete_transcript(&self, owner_user_id: &str, id: &str) -> Result<bool, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.ensure_schema()?;
+        let changes = self
+            .conn
+            .prepare_cached(DELETE_VOICE_TRANSCRIPT_SQL)?
+            .execute(params![id, owner_user_id])?;
+        tx.commit()?;
+        Ok(changes > 0)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         build_push_config_payload, mask_secret, merge_push_config, validate_safe_external_url,
-        VoiceRepository,
+        VoiceDataError, VoiceRepository,
     };
     use serde_json::json;
 
@@ -562,5 +1084,293 @@ mod tests {
             )
             .unwrap();
         assert!(revoked.is_some());
+    }
+
+    // ------------------------------------- perfis e transcrições persistidos
+
+    fn voice_repo() -> (tempfile::TempDir, VoiceRepository) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brain.db");
+        std::fs::write(&path, []).unwrap();
+        let repo = VoiceRepository::writable(&path).unwrap();
+        (dir, repo)
+    }
+
+    #[test]
+    fn perfis_crud_persiste_e_isola_por_dono() {
+        let (dir, repo) = voice_repo();
+        let created = repo
+            .create_profile(
+                "ana",
+                &json!({
+                    "name": "  Narradora  ",
+                    "engine": "kokoro_local",
+                    "voice_id": "pf_dora",
+                    "speed": 2.5,
+                    "is_default": true
+                }),
+            )
+            .unwrap();
+        assert!(created.id.starts_with("vp_"));
+        assert_eq!(created.id.len(), 3 + 10);
+        assert_eq!(created.name, "Narradora");
+        assert_eq!(created.speed, 1.8); // clamp superior
+        assert!(created.is_default);
+        assert_eq!(created.created_at, created.updated_at);
+
+        // Leitura por conexão READ-ONLY enxerga o que foi gravado.
+        let reader = VoiceRepository::read_only(dir.path().join("brain.db")).unwrap();
+        assert_eq!(reader.list_profiles("ana").unwrap(), vec![created.clone()]);
+
+        // Outro usuário não vê, não edita e não apaga.
+        assert!(reader.list_profiles("carla").unwrap().is_empty());
+        assert!(repo
+            .update_profile("carla", &created.id, &json!({ "name": "x" }))
+            .unwrap()
+            .is_none());
+        assert!(repo.delete_profile("carla", &created.id).unwrap().is_none());
+        assert_eq!(repo.list_profiles("ana").unwrap(), vec![created.clone()]);
+
+        // Patch parcial: campos ausentes ficam, limites continuam valendo.
+        let updated = repo
+            .update_profile(
+                "ana",
+                &created.id,
+                &json!({ "voice_id": "pm_alex", "speed": 0.1, "is_default": false }),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.voice_id, "pm_alex");
+        assert_eq!(updated.speed, 0.75); // clamp inferior
+        assert!(!updated.is_default);
+        assert_eq!(updated.name, "Narradora");
+        assert!(updated.updated_at >= created.updated_at);
+
+        // Delete devolve a lista restante; o segundo delete é 404 (None).
+        let remaining = repo.delete_profile("ana", &created.id).unwrap().unwrap();
+        assert!(remaining.is_empty());
+        assert!(repo.delete_profile("ana", &created.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn default_e_unico_por_usuario() {
+        let (_dir, repo) = voice_repo();
+        let first = repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "a", "engine": "e", "voice_id": "v", "is_default": true }),
+            )
+            .unwrap();
+        let second = repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "b", "engine": "e", "voice_id": "v", "is_default": true }),
+            )
+            .unwrap();
+        let carla = repo
+            .create_profile(
+                "carla",
+                &json!({ "name": "c", "engine": "e", "voice_id": "v", "is_default": true }),
+            )
+            .unwrap();
+        let defaults = |owner: &str| -> Vec<String> {
+            repo.list_profiles(owner)
+                .unwrap()
+                .into_iter()
+                .filter(|profile| profile.is_default)
+                .map(|profile| profile.id)
+                .collect()
+        };
+        // O default é por usuário: criar um novo desmarca o anterior.
+        assert_eq!(defaults("ana"), vec![second.id.clone()]);
+        assert_eq!(defaults("carla"), vec![carla.id.clone()]);
+        // Promover o antigo desmarca o atual no mesmo lease.
+        repo.update_profile("ana", &first.id, &json!({ "is_default": true }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(defaults("ana"), vec![first.id.clone()]);
+        // Desmarcar deixa o usuário sem default (permitido).
+        repo.update_profile("ana", &first.id, &json!({ "is_default": false }))
+            .unwrap()
+            .unwrap();
+        assert!(defaults("ana").is_empty());
+        assert_eq!(defaults("carla"), vec![carla.id.clone()]);
+    }
+
+    #[test]
+    fn tetos_de_20_perfis_e_30_transcricoes_respondem_limite() {
+        let (_dir, repo) = voice_repo();
+        for index in 0..20 {
+            repo.create_profile(
+                "ana",
+                &json!({ "name": format!("p{index}"), "engine": "e", "voice_id": "v" }),
+            )
+            .unwrap();
+        }
+        let err = repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "extra", "engine": "e", "voice_id": "v" }),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, VoiceDataError::Limit { max: 20, .. }),
+            "{err:?}"
+        );
+        // O teto é por usuário: outro dono ainda cria.
+        repo.create_profile(
+            "carla",
+            &json!({ "name": "c", "engine": "e", "voice_id": "v" }),
+        )
+        .unwrap();
+        // Apagar libera espaço.
+        let profiles = repo.list_profiles("ana").unwrap();
+        repo.delete_profile("ana", &profiles[0].id)
+            .unwrap()
+            .unwrap();
+        repo.create_profile(
+            "ana",
+            &json!({ "name": "nova", "engine": "e", "voice_id": "v" }),
+        )
+        .unwrap();
+
+        for index in 0..30 {
+            repo.create_transcript("ana", &json!({ "text": format!("t{index}") }))
+                .unwrap();
+        }
+        let err = repo
+            .create_transcript("ana", &json!({ "text": "extra" }))
+            .unwrap_err();
+        assert!(
+            matches!(err, VoiceDataError::Limit { max: 30, .. }),
+            "{err:?}"
+        );
+        repo.create_transcript("carla", &json!({ "text": "c" }))
+            .unwrap();
+    }
+
+    #[test]
+    fn transcricoes_listam_mais_recentes_e_cortam_opcionais() {
+        let (_dir, repo) = voice_repo();
+        let first = repo
+            .create_transcript(
+                "ana",
+                &json!({
+                    "text": "  primeira  ",
+                    "language": "pt-BR",
+                    "source": "x".repeat(60),
+                    "engine": "e".repeat(70)
+                }),
+            )
+            .unwrap();
+        assert!(first.id.starts_with("vt_"));
+        assert_eq!(first.text, "primeira");
+        assert_eq!(first.language, "pt-BR");
+        assert_eq!(first.source.len(), 40);
+        assert_eq!(first.engine.len(), 60);
+
+        let second = repo
+            .create_transcript("ana", &json!({ "text": "segunda" }))
+            .unwrap();
+        assert_eq!(second.language, "");
+        assert_eq!(second.source, "");
+        let listed = repo.list_transcripts("ana").unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].id, second.id); // mais recente primeiro
+        assert_eq!(listed[1].id, first.id);
+
+        // Isolamento: outro usuário lista/apaga vazio.
+        assert!(repo.list_transcripts("carla").unwrap().is_empty());
+        assert!(!repo.delete_transcript("carla", &first.id).unwrap());
+        assert!(repo.delete_transcript("ana", &first.id).unwrap());
+        assert!(!repo.delete_transcript("ana", &first.id).unwrap());
+    }
+
+    #[test]
+    fn validacao_de_perfis_e_transcricoes() {
+        let (_dir, repo) = voice_repo();
+        for body in [
+            json!({}),
+            json!({ "name": "  ", "engine": "e", "voice_id": "v" }),
+            json!({ "name": "n", "engine": "", "voice_id": "v" }),
+            json!({ "name": "n", "engine": "e", "voice_id": " " }),
+        ] {
+            let err = repo.create_profile("ana", &body).unwrap_err();
+            assert!(
+                matches!(err, VoiceDataError::Validation(_)),
+                "{body}: {err:?}"
+            );
+        }
+        let err = repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "a".repeat(81), "engine": "e", "voice_id": "v" }),
+            )
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "o nome do perfil excede o limite de 80 caracteres."
+        );
+
+        // Patch com nome vazio é 400 e não grava nada.
+        let profile = repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "ok", "engine": "e", "voice_id": "v" }),
+            )
+            .unwrap();
+        assert!(matches!(
+            repo.update_profile("ana", &profile.id, &json!({ "name": " " }))
+                .unwrap_err(),
+            VoiceDataError::Validation(_)
+        ));
+        assert_eq!(
+            repo.list_profiles("ana").unwrap()[0].name,
+            "ok",
+            "a transação falha inteira"
+        );
+
+        let err = repo
+            .create_transcript("ana", &json!({ "text": " " }))
+            .unwrap_err();
+        assert_eq!(err.to_string(), "Informe o texto da transcrição.");
+        assert!(matches!(
+            repo.create_transcript("ana", &json!({ "text": "a".repeat(4001) }))
+                .unwrap_err(),
+            VoiceDataError::Validation(_)
+        ));
+
+        // Speed não numérica vira 1.0; ausente também.
+        let profile = repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "n", "engine": "e", "voice_id": "v", "speed": "rápido" }),
+            )
+            .unwrap();
+        assert_eq!(profile.speed, 1.0);
+        let profile = repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "n2", "engine": "e", "voice_id": "v" }),
+            )
+            .unwrap();
+        assert_eq!(profile.speed, 1.0);
+    }
+
+    #[test]
+    fn leitura_sem_tabelas_devolve_listas_vazias() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brain.db");
+        std::fs::write(&path, []).unwrap();
+        let repo = VoiceRepository::read_only(&path).unwrap();
+        assert!(repo.list_profiles("ana").unwrap().is_empty());
+        assert!(repo.list_transcripts("ana").unwrap().is_empty());
+        // A conexão é query_only: escrita falha em vez de criar schema.
+        assert!(repo
+            .create_profile(
+                "ana",
+                &json!({ "name": "a", "engine": "e", "voice_id": "v" })
+            )
+            .is_err());
     }
 }

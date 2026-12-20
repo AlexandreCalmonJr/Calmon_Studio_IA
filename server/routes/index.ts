@@ -13,4 +13,6 @@ export * from './securityRouter.ts';
 export * from './voiceCompanionRouter.ts';
 export * from './studiosRouter.ts';
 export * from './mediaRouter.ts';
+export * from './presentationsRouter.ts';
+export * from './brandKitsRouter.ts';
 export * from './intelligenceRouter.ts';

@@ -110,6 +110,8 @@
     "contract:axum:studio-extensions": "node scripts/contract/axum-studio-extensions.mjs",
     "contract:sqlite:studio-extensions": "tsx scripts/contract/sqlite-studio-extensions-equivalence.mjs",
     "contract:rust-writes:studio-extensions": "node scripts/contract/rust-writes-studio-extensions.mjs",
+    "contract:rust-writes:brand-kits": "tsx scripts/contract/rust-writes-brand-kits.mjs",
+    "contract:rust-writes:presentations": "tsx scripts/contract/rust-writes-presentations.mjs",
     "gen:agents-tools": "tsx scripts/contract/agents-tools.ts",
     "contract:axum:agents": "node scripts/contract/axum-agents.mjs",
     "contract:sqlite:agents": "tsx scripts/contract/sqlite-agents-equivalence.mjs",
