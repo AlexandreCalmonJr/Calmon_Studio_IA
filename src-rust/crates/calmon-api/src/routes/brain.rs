@@ -32,8 +32,8 @@
 //! | 26 | `POST /mcp/servers/:id/discover` | sessão + admin | runtime MCP stdio/HTTP + grava | **migrada sob flag** |
 //! | 27 | `POST /mcp/servers/:id/invoke` | sessão + admin | runtime MCP + worker Python + grava logs | **migrada sob flag** |
 //! | 28 | `DELETE /mcp/servers/:id` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
-//! | 29 | `POST /export` | sessão | snapshot do runtime + empacota `calmon-pack` | adiada (estado do Node) |
-//! | 30 | `POST /import` | sessão | fila serial + grava pacote + callbacks | adiada (estado do Node) |
+//! | 29 | `POST /export` | sessão | lê `agents`/`skills`/`agent_skills`/`workflows`/`knowledge_documents` + perfil ativo | **migrada** (leitura; sem o sync em memória) |
+//! | 30 | `POST /import` | sessão | valida o pacote + grava as 5 tabelas + auditoria | **migrada** (sem writer: 503; sem lane/fila do Node) |
 //! | 31 | `GET /backups` | sessão | diretório de backups derivado do `brain.db` (disco) | **migrada** |
 //! | 32 | `POST /backup` | sessão | `VACUUM INTO` + grava | **migrada sob flag** (sem fila/lane do Node) |
 //! | 33 | `POST /bundle/preview` | sessão | gera bundle duplo em memória | adiada (ZIP) |
@@ -61,11 +61,26 @@
 //!
 //! As rotas adiadas dependem do worker Python (extração de fatos Hermes), do
 //! executor do daemon do agendador e do gateway de canais (IA + envio externo),
-//! de ZIP/binário (bundle), do pacote `calmon-pack` ou do estado
-//! insubstituível do Node (perfis ativos, infraestrutura). O runtime MCP de
-//! discover/invoke está migrado
+//! de ZIP/binário (bundle) ou do estado insubstituível do Node (perfis ativos,
+//! infraestrutura). O runtime MCP de discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
+//!
+//! ## Export / Import (`.calmon-pack`)
+//!
+//! `POST /export` lê `agents`, `skills`, `agent_skills`, `workflows` e
+//! `knowledge_documents` com os mesmos limites e a mesma ordem do Node e monta
+//! `{schemaVersion:'1.0', format:'calmon-brain-pack', exportedAt, sourceBrain,
+//! agents, skills, workflows, knowledge}`. O `syncSnapshotBeforeExport` do
+//! Express não existe aqui: o SQLite já é a fonte da verdade e não há
+//! `serverState` em memória para sincronizar. `POST /import` porta
+//! `validatecalmonBrainPack` (mesmos limites, defaults e mensagens) e grava o
+//! pacote normalizado nas mesmas tabelas numa transação sob o lease `brain`,
+//! seguida do log de auditoria `brain.pack.imported`. O callback
+//! `onPackImported`, que só atualiza as listas em memória do Express, e a lane
+//! serial `pack-migration` não têm equivalente: as linhas gravadas no SQLite
+//! são o efeito durável. O import fica sempre registrado e responde 503 sem
+//! escritor; o export é leitura e não exige o lease.
 //!
 //! ## OpenClaw sync e fila de jobs do worker (rotas extras)
 //!
@@ -142,8 +157,8 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Extension, Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{
-    js_string, js_trim, js_truthy, BrainError, BrainRepository, RecordSandboxSessionInput,
-    StorageError,
+    js_len, js_slice, js_string, js_trim, js_truthy, BrainError, BrainRepository,
+    RecordSandboxSessionInput, StorageError,
 };
 use serde_json::{json, Map, Value};
 
@@ -182,7 +197,12 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/brain/channels/bindings",
             get(list_channel_bindings),
         )
-        .route("/api/v1/brain/backups", get(list_backups));
+        .route("/api/v1/brain/backups", get(list_backups))
+        // Export é leitura (não exige o lease). O import fica sempre
+        // registrado e responde 503 sem o escritor `brain`, como o import de
+        // pacotes de agente em `agents.rs`.
+        .route("/api/v1/brain/export", post(export_brain_pack))
+        .route("/api/v1/brain/import", post(import_brain_pack));
     if writes_enabled {
         routes = routes
             .route("/api/v1/brain/identity", patch(update_identity))
@@ -3114,6 +3134,878 @@ async fn create_backup(
     ))
 }
 
+// ==================== EXPORT / IMPORT (.calmon-pack) ====================
+
+/// `Math.random().toString(36).slice(2, 8)` (sufixo dos ids gerados na
+/// validação do pacote).
+fn random_base36(chars: usize) -> String {
+    const ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut bytes = [0_u8; 8];
+    let _ = getrandom::getrandom(&mut bytes);
+    let mut value = u64::from_le_bytes(bytes);
+    let mut out = String::with_capacity(chars);
+    for _ in 0..chars {
+        out.push(ALPHABET[(value % 36) as usize] as char);
+        value /= 36;
+    }
+    out
+}
+
+/// `Number.prototype.toString(36)` para os ids de auditoria.
+fn base36(mut value: u64) -> String {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if value == 0 {
+        return "0".to_owned();
+    }
+    let mut digits = Vec::new();
+    while value > 0 {
+        digits.push(DIGITS[(value % 36) as usize]);
+        value /= 36;
+    }
+    digits.reverse();
+    String::from_utf8(digits).unwrap_or_default()
+}
+
+/// `String(value || fallback)`.
+fn pack_text_or(value: Option<&Value>, fallback: &str) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// `String(value || fallback).trim().slice(0, max)`.
+fn pack_trimmed_or(value: Option<&Value>, fallback: &str, max: usize) -> String {
+    let text = pack_text_or(value, fallback);
+    js_slice(js_trim(&text), max)
+}
+
+/// `String(value || '').trim().slice(0, max)`.
+fn pack_trimmed(value: Option<&Value>, max: usize) -> String {
+    pack_trimmed_or(value, "", max)
+}
+
+/// `safeJsonParse(raw, fallback)` do repositório Node.
+fn safe_json_parse(raw: &str, fallback: Value) -> Value {
+    serde_json::from_str(raw).unwrap_or(fallback)
+}
+
+/// `String(a.role || '').trim().replace(/[^a-z0-9_-]/gi, '_')`.
+fn sanitize_agent_role(raw: &str) -> String {
+    js_trim(raw)
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// `valores.map(String(...).trim().slice(0, max)).filter(Boolean).slice(0, limit)`.
+fn pack_string_list(value: Option<&Value>, max: usize, limit: usize) -> Vec<Value> {
+    match value {
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| Value::String(js_slice(js_trim(&js_string(item)), max)))
+            .filter(|item| item.as_str().map(|text| !text.is_empty()).unwrap_or(false))
+            .take(limit)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `agents` normalizados por `validatecalmonBrainPack` (máx. 80).
+fn pack_agents(raw: Option<&Value>) -> Vec<Value> {
+    let Some(items) = raw.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items.iter().take(80) {
+        let Some(agent) = item.as_object() else {
+            continue;
+        };
+        let role = js_slice(
+            &sanitize_agent_role(&pack_text_or(agent.get("role"), "")),
+            60,
+        );
+        let name = pack_trimmed(agent.get("name"), 80);
+        if js_len(&role) < 2 || js_len(&name) < 2 {
+            continue;
+        }
+        let mut normalized = Map::new();
+        normalized.insert("role".to_owned(), Value::String(role));
+        normalized.insert("name".to_owned(), Value::String(name));
+        normalized.insert(
+            "handle".to_owned(),
+            Value::String(pack_trimmed(agent.get("handle"), 40)),
+        );
+        normalized.insert(
+            "description".to_owned(),
+            Value::String(pack_trimmed(agent.get("description"), 400)),
+        );
+        normalized.insert(
+            "system_prompt".to_owned(),
+            Value::String(pack_trimmed(agent.get("system_prompt"), 4000)),
+        );
+        normalized.insert(
+            "installed_skills".to_owned(),
+            Value::Array(pack_string_list(agent.get("installed_skills"), 80, 20)),
+        );
+        normalized.insert(
+            "is_custom".to_owned(),
+            Value::Bool(agent.get("is_custom").map(js_truthy).unwrap_or(false)),
+        );
+        out.push(Value::Object(normalized));
+    }
+    out
+}
+
+/// `skills` normalizadas por `validatecalmonBrainPack` (máx. 120).
+fn pack_skills(raw: Option<&Value>) -> Vec<Value> {
+    let Some(items) = raw.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items.iter().take(120) {
+        let Some(skill) = item.as_object() else {
+            continue;
+        };
+        let name = pack_trimmed(skill.get("name"), 90);
+        if js_len(&name) < 2 {
+            continue;
+        }
+        let id = match skill.get("id") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => format!("skill_imp_{}", random_base36(6)),
+        };
+        let mut normalized = Map::new();
+        normalized.insert("id".to_owned(), Value::String(js_slice(js_trim(&id), 80)));
+        normalized.insert("name".to_owned(), Value::String(name));
+        normalized.insert(
+            "description".to_owned(),
+            Value::String(pack_trimmed(skill.get("description"), 400)),
+        );
+        normalized.insert(
+            "domain".to_owned(),
+            Value::String(pack_trimmed_or(skill.get("domain"), "geral", 40)),
+        );
+        normalized.insert(
+            "instructions".to_owned(),
+            Value::String(pack_trimmed(skill.get("instructions"), 3000)),
+        );
+        normalized.insert(
+            "assigned_agents".to_owned(),
+            Value::Array(pack_string_list(skill.get("assigned_agents"), 60, 25)),
+        );
+        out.push(Value::Object(normalized));
+    }
+    out
+}
+
+/// `workflows` normalizados por `validatecalmonBrainPack` (máx. 60).
+fn pack_workflows(raw: Option<&Value>) -> Vec<Value> {
+    let Some(items) = raw.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items.iter().take(60) {
+        let Some(workflow) = item.as_object() else {
+            continue;
+        };
+        let title = pack_trimmed(workflow.get("title"), 100);
+        if js_len(&title) < 2 {
+            continue;
+        }
+        let id = match workflow.get("id") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => format!("wf_imp_{}", random_base36(6)),
+        };
+        let schedule_cron = match workflow.get("schedule_cron") {
+            Some(Value::String(text)) => js_slice(js_trim(text), 40),
+            _ => "0 8 * * *".to_owned(),
+        };
+        let nodes = match workflow.get("nodes") {
+            Some(Value::Array(items)) => Value::Array(items.iter().take(30).cloned().collect()),
+            _ => Value::Array(Vec::new()),
+        };
+        let edges = match workflow.get("edges") {
+            Some(Value::Array(items)) => Value::Array(items.iter().take(50).cloned().collect()),
+            _ => Value::Array(Vec::new()),
+        };
+        let mut normalized = Map::new();
+        normalized.insert("id".to_owned(), Value::String(js_slice(js_trim(&id), 80)));
+        normalized.insert("title".to_owned(), Value::String(title));
+        normalized.insert(
+            "description".to_owned(),
+            Value::String(pack_trimmed(workflow.get("description"), 400)),
+        );
+        normalized.insert("schedule_cron".to_owned(), Value::String(schedule_cron));
+        normalized.insert(
+            "schedule_enabled".to_owned(),
+            Value::Bool(
+                workflow
+                    .get("schedule_enabled")
+                    .map(js_truthy)
+                    .unwrap_or(false),
+            ),
+        );
+        normalized.insert("nodes".to_owned(), nodes);
+        normalized.insert("edges".to_owned(), edges);
+        out.push(Value::Object(normalized));
+    }
+    out
+}
+
+/// `knowledge` normalizado por `validatecalmonBrainPack` (máx. 100).
+fn pack_knowledge(raw: Option<&Value>) -> Vec<Value> {
+    let Some(items) = raw.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items.iter().take(100) {
+        let Some(knowledge) = item.as_object() else {
+            continue;
+        };
+        let name = pack_trimmed(knowledge.get("name"), 120);
+        let content = js_slice(&pack_text_or(knowledge.get("content"), ""), 40_000);
+        if js_len(&name) < 2 || js_len(&content) == 0 {
+            continue;
+        }
+        let mut normalized = Map::new();
+        normalized.insert("name".to_owned(), Value::String(name));
+        normalized.insert(
+            "category".to_owned(),
+            Value::String(pack_trimmed_or(knowledge.get("category"), "geral", 40)),
+        );
+        normalized.insert("content".to_owned(), Value::String(content));
+        normalized.insert(
+            "file_type".to_owned(),
+            Value::String(pack_trimmed_or(knowledge.get("file_type"), "md", 16)),
+        );
+        out.push(Value::Object(normalized));
+    }
+    out
+}
+
+/// Porte de `validatecalmonBrainPack` (`brainArchitectureEngine.ts`).
+///
+/// Devolve o pacote normalizado (mesmos limites e defaults do Node) ou a
+/// mensagem literal que o `POST /import` responde como 400.
+fn validate_brain_pack(raw: &Value, now: &str) -> Result<Value, String> {
+    let Some(obj) = raw.as_object() else {
+        return Err(
+            "Arquivo inválido: o pacote .calmon-pack precisa ser um objeto JSON.".to_owned(),
+        );
+    };
+    if obj.get("format").and_then(Value::as_str) != Some("calmon-brain-pack")
+        || obj.get("schemaVersion").and_then(Value::as_str) != Some("1.0")
+    {
+        return Err(
+            "Formato não reconhecido. Selecione um arquivo exportado pelo calmon (schemaVersion 1.0)."
+                .to_owned(),
+        );
+    }
+
+    let source = obj.get("sourceBrain").and_then(Value::as_object);
+    let mode_raw = pack_text_or(source.and_then(|src| src.get("mode")), "local_sqlite");
+    let mode = match mode_raw.as_str() {
+        "docker_postgres" | "cloud" => mode_raw,
+        _ => "local_sqlite".to_owned(),
+    };
+    let exported_at = match obj.get("exportedAt") {
+        Some(Value::String(text)) => text.clone(),
+        _ => now.to_owned(),
+    };
+    Ok(json!({
+        "schemaVersion": "1.0",
+        "format": "calmon-brain-pack",
+        "exportedAt": exported_at,
+        "sourceBrain": {
+            "name": pack_trimmed_or(source.and_then(|src| src.get("name")), "Cérebro Importado", 80),
+            "mode": mode,
+            "databaseEngine": pack_trimmed_or(
+                source.and_then(|src| src.get("databaseEngine")),
+                "SQLite WAL",
+                60,
+            ),
+            "version": pack_trimmed_or(source.and_then(|src| src.get("version")), "3.8.0", 24),
+        },
+        "agents": pack_agents(obj.get("agents")),
+        "skills": pack_skills(obj.get("skills")),
+        "workflows": pack_workflows(obj.get("workflows")),
+        "knowledge": pack_knowledge(obj.get("knowledge")),
+    }))
+}
+
+/// Porte de `exportcalmonPack` (`brainTransferRepo.ts`).
+///
+/// Lê as mesmas tabelas, na mesma ordem e com os mesmos limites do Node.
+/// `syncSnapshotBeforeExport` não é chamado: o SQLite já é a fonte da verdade.
+fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
+    let now = repo.now_iso()?;
+    let conn = repo.connection();
+
+    // `getActiveBrainProfile()`: perfil `is_active` na ordem do Node
+    // (`is_local_current DESC, created_at ASC`), com fallback para a
+    // identidade quando a coluna está vazia.
+    let mut profile_name = String::new();
+    let mut profile_mode = String::new();
+    let mut profile_engine = String::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT name, mode, database_engine FROM brain_profiles \
+             ORDER BY is_active DESC, is_local_current DESC, created_at ASC LIMIT 1",
+        )?;
+        let mut rows = stmt.query([])?;
+        if let Some(row) = rows.next()? {
+            profile_name = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+            profile_mode = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            profile_engine = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+        }
+    }
+    let mut identity_name = String::new();
+    let mut identity_mode = String::new();
+    let mut identity_engine = String::new();
+    {
+        let mut stmt =
+            conn.prepare("SELECT name, mode, database_engine FROM brain_identity LIMIT 1")?;
+        let mut rows = stmt.query([])?;
+        if let Some(row) = rows.next()? {
+            identity_name = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+            identity_mode = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            identity_engine = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+        }
+    }
+    // `active?.name || identity.name` do Node.
+    let active_name = if profile_name.is_empty() {
+        identity_name
+    } else {
+        profile_name
+    };
+    let active_mode = if profile_mode.is_empty() {
+        identity_mode
+    } else {
+        profile_mode
+    };
+    let active_engine = if profile_engine.is_empty() {
+        identity_engine
+    } else {
+        profile_engine
+    };
+
+    let mut agents = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT role, name, handle, description, system_prompt, installed_skills_json, is_custom \
+             FROM agents ORDER BY is_custom DESC, name ASC LIMIT 500",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let installed = row.get::<_, Option<String>>(5)?.unwrap_or_default();
+            let mut agent = Map::new();
+            agent.insert(
+                "role".to_owned(),
+                Value::String(row.get::<_, Option<String>>(0)?.unwrap_or_default()),
+            );
+            agent.insert(
+                "name".to_owned(),
+                Value::String(row.get::<_, Option<String>>(1)?.unwrap_or_default()),
+            );
+            agent.insert(
+                "handle".to_owned(),
+                Value::String(row.get::<_, Option<String>>(2)?.unwrap_or_default()),
+            );
+            agent.insert(
+                "description".to_owned(),
+                Value::String(row.get::<_, Option<String>>(3)?.unwrap_or_default()),
+            );
+            agent.insert(
+                "system_prompt".to_owned(),
+                Value::String(row.get::<_, Option<String>>(4)?.unwrap_or_default()),
+            );
+            agent.insert(
+                "installed_skills".to_owned(),
+                safe_json_parse(&installed, Value::Array(Vec::new())),
+            );
+            agent.insert(
+                "is_custom".to_owned(),
+                Value::Bool(row.get::<_, i64>(6)? != 0),
+            );
+            agents.push(Value::Object(agent));
+        }
+    }
+
+    let mut links: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT agent_role, skill_id FROM agent_skills LIMIT 2000")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let agent_role = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+            let skill_id = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            links.entry(skill_id).or_default().push(agent_role);
+        }
+    }
+
+    let mut skills = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, name, description, domain, instructions FROM skills \
+             ORDER BY updated_at DESC LIMIT 500",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let id = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+            let assigned = links.get(&id).cloned().unwrap_or_default();
+            let domain = row
+                .get::<_, Option<String>>(3)?
+                .filter(|text| !text.is_empty())
+                .unwrap_or_else(|| "geral".to_owned());
+            let mut skill = Map::new();
+            skill.insert("id".to_owned(), Value::String(id));
+            skill.insert(
+                "name".to_owned(),
+                Value::String(row.get::<_, Option<String>>(1)?.unwrap_or_default()),
+            );
+            skill.insert(
+                "description".to_owned(),
+                Value::String(row.get::<_, Option<String>>(2)?.unwrap_or_default()),
+            );
+            skill.insert("domain".to_owned(), Value::String(domain));
+            skill.insert(
+                "instructions".to_owned(),
+                Value::String(row.get::<_, Option<String>>(4)?.unwrap_or_default()),
+            );
+            skill.insert(
+                "assigned_agents".to_owned(),
+                Value::Array(assigned.into_iter().map(Value::String).collect()),
+            );
+            skills.push(Value::Object(skill));
+        }
+    }
+
+    let mut workflows = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, title, description, schedule_cron, schedule_enabled, nodes_json, edges_json \
+             FROM workflows ORDER BY updated_at DESC LIMIT 500",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let cron = row.get::<_, Option<String>>(3)?.unwrap_or_default();
+            let nodes = row.get::<_, Option<String>>(5)?.unwrap_or_default();
+            let edges = row.get::<_, Option<String>>(6)?.unwrap_or_default();
+            let mut workflow = Map::new();
+            workflow.insert(
+                "id".to_owned(),
+                Value::String(row.get::<_, Option<String>>(0)?.unwrap_or_default()),
+            );
+            workflow.insert(
+                "title".to_owned(),
+                Value::String(row.get::<_, Option<String>>(1)?.unwrap_or_default()),
+            );
+            workflow.insert(
+                "description".to_owned(),
+                Value::String(row.get::<_, Option<String>>(2)?.unwrap_or_default()),
+            );
+            workflow.insert(
+                "schedule_cron".to_owned(),
+                Value::String(if cron.is_empty() {
+                    "0 8 * * *".to_owned()
+                } else {
+                    cron
+                }),
+            );
+            workflow.insert(
+                "schedule_enabled".to_owned(),
+                Value::Bool(row.get::<_, i64>(4)? != 0),
+            );
+            workflow.insert(
+                "nodes".to_owned(),
+                safe_json_parse(&nodes, Value::Array(Vec::new())),
+            );
+            workflow.insert(
+                "edges".to_owned(),
+                safe_json_parse(&edges, Value::Array(Vec::new())),
+            );
+            workflows.push(Value::Object(workflow));
+        }
+    }
+
+    let mut knowledge = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT name, category, content, file_type FROM knowledge_documents \
+             ORDER BY indexed_at DESC LIMIT 500",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let category = row
+                .get::<_, Option<String>>(1)?
+                .filter(|text| !text.is_empty())
+                .unwrap_or_else(|| "geral".to_owned());
+            let file_type = row
+                .get::<_, Option<String>>(3)?
+                .filter(|text| !text.is_empty())
+                .unwrap_or_else(|| "md".to_owned());
+            let mut document = Map::new();
+            document.insert(
+                "name".to_owned(),
+                Value::String(row.get::<_, Option<String>>(0)?.unwrap_or_default()),
+            );
+            document.insert("category".to_owned(), Value::String(category));
+            document.insert(
+                "content".to_owned(),
+                Value::String(row.get::<_, Option<String>>(2)?.unwrap_or_default()),
+            );
+            document.insert("file_type".to_owned(), Value::String(file_type));
+            knowledge.push(Value::Object(document));
+        }
+    }
+
+    let mut pack = Map::new();
+    pack.insert("schemaVersion".to_owned(), Value::String("1.0".to_owned()));
+    pack.insert(
+        "format".to_owned(),
+        Value::String("calmon-brain-pack".to_owned()),
+    );
+    pack.insert("exportedAt".to_owned(), Value::String(now));
+    pack.insert(
+        "sourceBrain".to_owned(),
+        json!({
+            "name": active_name,
+            "mode": active_mode,
+            "databaseEngine": active_engine,
+            "version": "3.8.0-dual",
+        }),
+    );
+    pack.insert("agents".to_owned(), Value::Array(agents));
+    pack.insert("skills".to_owned(), Value::Array(skills));
+    pack.insert("workflows".to_owned(), Value::Array(workflows));
+    pack.insert("knowledge".to_owned(), Value::Array(knowledge));
+    Ok(Value::Object(pack))
+}
+
+/// Porte de `importcalmonPack` (`brainTransferRepo.ts`): valida, grava as
+/// cinco tabelas numa transação e audita `brain.pack.imported`.
+fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainError> {
+    let now = repo.now_iso()?;
+    let pack = validate_brain_pack(raw, &now).map_err(BrainError::Message)?;
+    let conn = repo.connection();
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0);
+
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let outcome: Result<(u64, u64, u64, u64), BrainError> = (|| {
+        let mut counts = (0_u64, 0_u64, 0_u64, 0_u64);
+
+        if let Some(items) = pack.get("agents").and_then(Value::as_array) {
+            for agent in items {
+                let role = agent.get("role").and_then(Value::as_str).unwrap_or("");
+                let exists: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM agents WHERE role = ?1",
+                    [role],
+                    |row| row.get(0),
+                )?;
+                if exists > 0 {
+                    continue;
+                }
+                let name = agent.get("name").and_then(Value::as_str).unwrap_or("");
+                let handle = match agent.get("handle").and_then(Value::as_str) {
+                    Some(handle) if !handle.is_empty() => handle.to_owned(),
+                    _ => format!("@{role}"),
+                };
+                let description = match agent.get("description").and_then(Value::as_str) {
+                    Some(text) if !text.is_empty() => text.to_owned(),
+                    _ => "Agente migrado via .calmon-pack.".to_owned(),
+                };
+                let system_prompt = match agent.get("system_prompt").and_then(Value::as_str) {
+                    Some(text) if !text.is_empty() => text.to_owned(),
+                    _ => "Responda sempre em português do Brasil.".to_owned(),
+                };
+                let installed = agent
+                    .get("installed_skills")
+                    .and_then(Value::as_array)
+                    .and_then(|items| serde_json::to_string(items).ok())
+                    .unwrap_or_else(|| "[]".to_owned());
+                conn.execute(
+                    "INSERT INTO agents (role, name, handle, description, system_prompt, \
+                     preferred_model, autonomy_level, is_custom, installed_skills_json, version, updated_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'gemini-2.5-flash', 'confirm', 1, ?6, 1, ?7)",
+                    (
+                        role,
+                        name,
+                        handle.as_str(),
+                        description.as_str(),
+                        system_prompt.as_str(),
+                        installed.as_str(),
+                        now.as_str(),
+                    ),
+                )?;
+                counts.0 += 1;
+            }
+        }
+
+        if let Some(items) = pack.get("skills").and_then(Value::as_array) {
+            for skill in items {
+                let name = skill.get("name").and_then(Value::as_str).unwrap_or("");
+                let exists: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM skills WHERE lower(name) = lower(?1)",
+                    [name],
+                    |row| row.get(0),
+                )?;
+                if exists > 0 {
+                    continue;
+                }
+                let skill_id = match skill.get("id").and_then(Value::as_str) {
+                    Some(id) if !id.is_empty() => id.to_owned(),
+                    _ => format!("skill_pack_{}_{}", base36(now_ms), repo.random_hex(2)?),
+                };
+                let domain = skill
+                    .get("domain")
+                    .and_then(Value::as_str)
+                    .unwrap_or("geral");
+                let description = skill
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let instructions = skill
+                    .get("instructions")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                conn.execute(
+                    "INSERT INTO skills (id, name, origin, domain, description, instructions, is_approved, updated_at) \
+                     VALUES (?1, ?2, 'custom', ?3, ?4, ?5, 1, ?6)",
+                    (
+                        skill_id.as_str(),
+                        name,
+                        domain,
+                        description,
+                        instructions,
+                        now.as_str(),
+                    ),
+                )?;
+                if let Some(assigned) = skill.get("assigned_agents").and_then(Value::as_array) {
+                    for role in assigned {
+                        let role = role.as_str().unwrap_or("");
+                        let agent_exists: i64 = conn.query_row(
+                            "SELECT COUNT(*) FROM agents WHERE role = ?1",
+                            [role],
+                            |row| row.get(0),
+                        )?;
+                        if agent_exists > 0 {
+                            conn.execute(
+                                "INSERT OR IGNORE INTO agent_skills (agent_role, skill_id, linked_at) \
+                                 VALUES (?1, ?2, ?3)",
+                                (role, skill_id.as_str(), now.as_str()),
+                            )?;
+                        }
+                    }
+                }
+                counts.1 += 1;
+            }
+        }
+
+        if let Some(items) = pack.get("workflows").and_then(Value::as_array) {
+            for workflow in items {
+                let title = workflow
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let exists: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM workflows WHERE lower(title) = lower(?1)",
+                    [title],
+                    |row| row.get(0),
+                )?;
+                if exists > 0 {
+                    continue;
+                }
+                let workflow_id = match workflow.get("id").and_then(Value::as_str) {
+                    Some(id) if !id.is_empty() => id.to_owned(),
+                    _ => format!("wf_pack_{}_{}", base36(now_ms), repo.random_hex(2)?),
+                };
+                let description = workflow
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let cron = match workflow.get("schedule_cron").and_then(Value::as_str) {
+                    Some(text) if !text.is_empty() => text.to_owned(),
+                    _ => "0 8 * * *".to_owned(),
+                };
+                let enabled = if workflow
+                    .get("schedule_enabled")
+                    .map(js_truthy)
+                    .unwrap_or(false)
+                {
+                    1_i64
+                } else {
+                    0_i64
+                };
+                let nodes = workflow
+                    .get("nodes")
+                    .and_then(Value::as_array)
+                    .and_then(|items| serde_json::to_string(items).ok())
+                    .unwrap_or_else(|| "[]".to_owned());
+                let edges = workflow
+                    .get("edges")
+                    .and_then(Value::as_array)
+                    .and_then(|items| serde_json::to_string(items).ok())
+                    .unwrap_or_else(|| "[]".to_owned());
+                conn.execute(
+                    "INSERT INTO workflows (id, title, description, schedule_cron, schedule_enabled, nodes_json, edges_json, updated_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    (
+                        workflow_id.as_str(),
+                        title,
+                        description,
+                        cron.as_str(),
+                        enabled,
+                        nodes.as_str(),
+                        edges.as_str(),
+                        now.as_str(),
+                    ),
+                )?;
+                counts.2 += 1;
+            }
+        }
+
+        if let Some(items) = pack.get("knowledge").and_then(Value::as_array) {
+            for document in items {
+                let name = document
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let exists: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM knowledge_documents WHERE name = ?1",
+                    [name],
+                    |row| row.get(0),
+                )?;
+                if exists > 0 {
+                    continue;
+                }
+                let category = document
+                    .get("category")
+                    .and_then(Value::as_str)
+                    .unwrap_or("geral");
+                let file_type = document
+                    .get("file_type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("md");
+                let content = document
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let chunks = (((js_len(content) as f64) / 650.0).ceil() as i64).max(1);
+                let size_bytes = content.len() as i64;
+                conn.execute(
+                    "INSERT INTO knowledge_documents (name, category, file_type, content, chunks, size_bytes, indexed_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    (
+                        name,
+                        category,
+                        file_type,
+                        content,
+                        chunks,
+                        size_bytes,
+                        now.as_str(),
+                    ),
+                )?;
+                counts.3 += 1;
+            }
+        }
+
+        Ok(counts)
+    })();
+
+    match outcome {
+        Ok((agents, skills, workflows, knowledge)) => {
+            conn.execute_batch("COMMIT")?;
+            let source_name = pack
+                .get("sourceBrain")
+                .and_then(|value| value.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("Cérebro Importado")
+                .to_owned();
+            let detail = format!(
+                "+{agents} agentes, +{skills} skills, +{workflows} fluxos, +{knowledge} docs"
+            );
+            let audit_id = format!("aud_{}_{}", base36(now_ms), repo.random_hex(8)?);
+            conn.execute(
+                "INSERT INTO audit_logs (id, action, actor, resource, detail, created_at) \
+                 VALUES (?1, 'brain.pack.imported', 'admin', ?2, ?3, ?4)",
+                (
+                    audit_id,
+                    source_name.as_str(),
+                    detail.as_str(),
+                    now.as_str(),
+                ),
+            )?;
+            Ok(json!({
+                "imported": {
+                    "agents": agents,
+                    "skills": skills,
+                    "workflows": workflows,
+                    "knowledge": knowledge,
+                },
+                "message": format!(
+                    "Migração de \"{source_name}\" gravada no SQLite local: +{agents} agentes, +{skills} habilidades, +{workflows} fluxos e +{knowledge} documentos."
+                ),
+            }))
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+/// 29. `POST /export`: pacote `.calmon-pack` montado do SQLite.
+async fn export_brain_pack(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
+    match run_read(&state, build_brain_pack).await {
+        Ok(pack) => Ok(Json(pack)),
+        Err(error) => Err(BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({
+                "error": route_failure_text(error, "Falha ao exportar pacote .calmon-pack."),
+            }),
+        }),
+    }
+}
+
+/// 30. `POST /import`: valida e grava o pacote sob o lease `brain`.
+async fn import_brain_pack(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let raw = body_value(body);
+    let outcome = run_write(&state, move |repo| apply_brain_pack(repo, &raw)).await?;
+    match outcome {
+        Ok(payload) => Ok(Json(payload)),
+        Err(BrainError::Message(message)) => Err(BrainRouteError::Body {
+            status: StatusCode::BAD_REQUEST,
+            body: json!({ "error": message }),
+        }),
+        Err(BrainError::Storage(err)) => {
+            // `err?.message` do Node: a mensagem crua do SQLite, sem o prefixo
+            // do Display do StorageError.
+            let message = match &err {
+                StorageError::Rusqlite(inner) => inner.to_string(),
+                other => other.to_string(),
+            };
+            tracing::warn!(error = %err, "falha de SQLite na importação de pacote do Cérebro");
+            Err(BrainRouteError::Body {
+                status: StatusCode::BAD_REQUEST,
+                body: json!({ "error": message }),
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -4949,5 +5841,440 @@ mod tests {
             assert_eq!(response.json["code"], "unauthorized");
             assert!(response.json.get("error").is_none());
         }
+    }
+
+    /// Cria as tabelas que o `.calmon-pack` exporta/importa (subset de
+    /// `models.ts`) no banco do fixture.
+    fn create_pack_tables(fixture: &Fixture) {
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        chat.connection()
+            .execute_batch(
+                r#"
+CREATE TABLE IF NOT EXISTS agents (
+  role TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT '',
+  preferred_model TEXT NOT NULL DEFAULT 'gemini-4-hydrogen',
+  autonomy_level TEXT NOT NULL DEFAULT 'confirm',
+  is_custom INTEGER NOT NULL DEFAULT 0,
+  installed_skills_json TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'system',
+  domain TEXT NOT NULL DEFAULT 'geral',
+  description TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  is_approved INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  slug TEXT,
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  when_to_use TEXT NOT NULL DEFAULT '',
+  keywords_json TEXT NOT NULL DEFAULT '[]',
+  body_markdown TEXT NOT NULL DEFAULT '',
+  content_hash TEXT,
+  blueprint_version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS agent_skills (
+  agent_role TEXT NOT NULL REFERENCES agents(role) ON DELETE CASCADE,
+  skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  linked_at TEXT NOT NULL,
+  PRIMARY KEY (agent_role, skill_id)
+);
+CREATE TABLE IF NOT EXISTS workflows (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  schedule_cron TEXT,
+  schedule_enabled INTEGER NOT NULL DEFAULT 0,
+  nodes_json TEXT NOT NULL DEFAULT '[]',
+  edges_json TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS knowledge_documents (
+  name TEXT PRIMARY KEY,
+  category TEXT NOT NULL DEFAULT 'geral',
+  file_type TEXT NOT NULL DEFAULT 'md',
+  content TEXT NOT NULL,
+  chunks INTEGER NOT NULL DEFAULT 1,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  indexed_at TEXT NOT NULL
+);
+"#,
+            )
+            .unwrap();
+    }
+
+    /// Semeia as tabelas do pacote para o export.
+    fn seed_pack_tables(fixture: &Fixture) {
+        create_pack_tables(fixture);
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        let conn = chat.connection();
+        conn.execute(
+            "INSERT INTO agents
+                (role, name, handle, description, system_prompt, is_custom, installed_skills_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            (
+                "tutor",
+                "Tutor",
+                "@tutor",
+                "Ensina",
+                "Seja claro.",
+                0_i64,
+                "[\"Pesquisa\"]",
+                "2026-01-01T00:00:00.000Z",
+            ),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agents
+                (role, name, handle, description, system_prompt, is_custom, installed_skills_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            (
+                "artista",
+                "Artista",
+                "@artista",
+                "",
+                "",
+                1_i64,
+                "[]",
+                "2026-01-02T00:00:00.000Z",
+            ),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO skills (id, name, description, domain, instructions, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            (
+                "skill_pesquisa",
+                "Pesquisa",
+                "Busca fontes",
+                "geral",
+                "Passo a passo",
+                "2026-01-03T00:00:00.000Z",
+            ),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_skills (agent_role, skill_id, linked_at) VALUES (?1, ?2, ?3)",
+            ("tutor", "skill_pesquisa", "2026-01-03T00:00:00.000Z"),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workflows
+                (id, title, description, schedule_cron, schedule_enabled, nodes_json, edges_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            (
+                "wf_1",
+                "Fluxo Um",
+                "desc",
+                "0 8 * * *",
+                1_i64,
+                "[{\"id\":\"n1\"}]",
+                "[]",
+                "2026-01-04T00:00:00.000Z",
+            ),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO knowledge_documents
+                (name, category, file_type, content, chunks, size_bytes, indexed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            (
+                "manual.md",
+                "geral",
+                "md",
+                "conteúdo do manual",
+                1_i64,
+                19_i64,
+                "2026-01-05T00:00:00.000Z",
+            ),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn export_monta_o_pacote_a_partir_do_sqlite() {
+        let (state, fixture) = brain_app().await;
+        seed_pack_tables(&fixture);
+
+        // Leitura: não exige o escritor `brain`.
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/export",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["schemaVersion"], "1.0");
+        assert_eq!(response.json["format"], "calmon-brain-pack");
+        assert!(response.json["exportedAt"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
+        assert_eq!(response.json["sourceBrain"]["name"], "Local");
+        assert_eq!(response.json["sourceBrain"]["mode"], "local_sqlite");
+        assert_eq!(response.json["sourceBrain"]["databaseEngine"], "SQLite");
+        assert_eq!(response.json["sourceBrain"]["version"], "3.8.0-dual");
+
+        let agents = response.json["agents"].as_array().unwrap();
+        assert_eq!(agents.len(), 2);
+        // `ORDER BY is_custom DESC, name ASC`.
+        assert_eq!(agents[0]["role"], "artista");
+        assert_eq!(agents[0]["is_custom"], true);
+        assert_eq!(agents[1]["role"], "tutor");
+        assert_eq!(agents[1]["installed_skills"], json!(["Pesquisa"]));
+        assert_eq!(response.json["skills"][0]["id"], "skill_pesquisa");
+        assert_eq!(
+            response.json["skills"][0]["assigned_agents"],
+            json!(["tutor"])
+        );
+        assert_eq!(response.json["workflows"][0]["title"], "Fluxo Um");
+        assert_eq!(response.json["workflows"][0]["nodes"], json!([{"id": "n1"}]));
+        assert_eq!(response.json["knowledge"][0]["name"], "manual.md");
+        assert_eq!(
+            response.json["knowledge"][0]["content"],
+            "conteúdo do manual"
+        );
+    }
+
+    #[tokio::test]
+    async fn import_restaura_as_tabelas_do_pacote_e_audita() {
+        let (state, fixture) = brain_app().await;
+        create_pack_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+        let pack = json!({
+            "schemaVersion": "1.0",
+            "format": "calmon-brain-pack",
+            "exportedAt": "2026-01-01T00:00:00.000Z",
+            "sourceBrain": {
+                "name": "Cérebro Remoto",
+                "mode": "docker_postgres",
+                "databaseEngine": "PostgreSQL 16",
+                "version": "3.9.0",
+            },
+            "agents": [
+                {
+                    "role": "tutor",
+                    "name": "Tutor",
+                    "handle": "@tutor",
+                    "description": "Ensina",
+                    "system_prompt": "Prompt",
+                    "installed_skills": ["Pesquisa"],
+                    "is_custom": false,
+                },
+                {
+                    "role": "artista!",
+                    "name": "Artista",
+                    "description": "",
+                    "system_prompt": "",
+                },
+                { "role": "x", "name": "Curto" },
+            ],
+            "skills": [
+                {
+                    "id": "skill_pesquisa",
+                    "name": "Pesquisa",
+                    "description": "Busca",
+                    "domain": "geral",
+                    "instructions": "Passos",
+                    "assigned_agents": ["tutor", "fantasma"],
+                },
+                { "name": "Sem Id" },
+            ],
+            "workflows": [
+                {
+                    "id": "wf_imp",
+                    "title": "Fluxo Importado",
+                    "description": "",
+                    "schedule_cron": "",
+                    "schedule_enabled": true,
+                    "nodes": [{ "id": "n" }],
+                    "edges": [],
+                },
+            ],
+            "knowledge": [
+                {
+                    "name": "doc.md",
+                    "category": "geral",
+                    "content": "conteúdo",
+                    "file_type": "md",
+                },
+                { "name": "vazio.md", "content": "" },
+            ],
+        });
+        let pack_body = pack.to_string();
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/import",
+            &auth,
+            Some(&pack_body),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json["imported"],
+            json!({ "agents": 2, "skills": 2, "workflows": 1, "knowledge": 1 })
+        );
+        assert_eq!(
+            response.json["message"],
+            "Migração de \"Cérebro Remoto\" gravada no SQLite local: +2 agentes, +2 habilidades, +1 fluxos e +1 documentos."
+        );
+
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        let conn = chat.connection();
+        let agent: (String, i64, String) = conn
+            .query_row(
+                "SELECT preferred_model, is_custom, installed_skills_json FROM agents WHERE role = 'tutor'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(agent.0, "gemini-2.5-flash");
+        // O import sempre grava `is_custom = 1`, como o Node.
+        assert_eq!(agent.1, 1);
+        assert_eq!(agent.2, "[\"Pesquisa\"]");
+        let sanitized: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agents WHERE role = 'artista_'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(sanitized, 1);
+        let links: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_skills WHERE agent_role = 'tutor' AND skill_id = 'skill_pesquisa'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(links, 1);
+        let workflow: (String, i64, String) = conn
+            .query_row(
+                "SELECT schedule_cron, schedule_enabled, nodes_json FROM workflows WHERE id = 'wf_imp'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        // `schedule_cron: ''` é falsy no Node: grava o default.
+        assert_eq!(workflow.0, "0 8 * * *");
+        assert_eq!(workflow.1, 1);
+        assert_eq!(workflow.2, "[{\"id\":\"n\"}]");
+        let document: (i64, i64) = conn
+            .query_row(
+                "SELECT chunks, size_bytes FROM knowledge_documents WHERE name = 'doc.md'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(document.0, 1);
+        // "conteúdo" tem 8 caracteres e 9 bytes UTF-8.
+        assert_eq!(document.1, 9);
+        let audit: (String, String, String) = conn
+            .query_row(
+                "SELECT action, actor, detail FROM audit_logs ORDER BY created_at DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(audit.0, "brain.pack.imported");
+        assert_eq!(audit.1, "admin");
+        assert_eq!(audit.2, "+2 agentes, +2 skills, +1 fluxos, +1 docs");
+        drop(chat);
+
+        // Reimportar o mesmo pacote não duplica nada (mesmos critérios do Node).
+        let again = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/import",
+            &auth,
+            Some(&pack_body),
+        )
+        .await;
+        assert_eq!(again.status, StatusCode::OK);
+        assert_eq!(
+            again.json["imported"],
+            json!({ "agents": 0, "skills": 0, "workflows": 0, "knowledge": 0 })
+        );
+    }
+
+    #[tokio::test]
+    async fn import_pacote_invalido_responde_400_com_as_mensagens_do_node() {
+        let (state, fixture) = brain_app().await;
+        create_pack_tables(&fixture);
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        for (body, expected) in [
+            (
+                "[]",
+                "Arquivo inválido: o pacote .calmon-pack precisa ser um objeto JSON.",
+            ),
+            (
+                r#"{"format":"calmon-brain-pack","schemaVersion":"2.0"}"#,
+                "Formato não reconhecido. Selecione um arquivo exportado pelo calmon (schemaVersion 1.0).",
+            ),
+            (
+                r#"{"format":"outro","schemaVersion":"1.0"}"#,
+                "Formato não reconhecido. Selecione um arquivo exportado pelo calmon (schemaVersion 1.0).",
+            ),
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/brain/import",
+                &auth,
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(response.json, json!({ "error": expected }), "{body}");
+        }
+
+        // Sem corpo o `req.body` do Express é undefined e cai na mesma validação.
+        let no_body = send(state, Method::POST, "/api/v1/brain/import", &auth, None).await;
+        assert_eq!(no_body.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            no_body.json,
+            json!({ "error": "Arquivo inválido: o pacote .calmon-pack precisa ser um objeto JSON." })
+        );
+    }
+
+    #[tokio::test]
+    async fn export_e_import_sem_sessao_respondem_401() {
+        let (state, _fixture) = brain_app().await;
+        for uri in ["/api/v1/brain/export", "/api/v1/brain/import"] {
+            let response = send(state.clone(), Method::POST, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized");
+            assert!(response.json.get("error").is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn import_sem_escritor_responde_503() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/import",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"format":"calmon-brain-pack","schemaVersion":"1.0"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "service_unavailable");
     }
 }

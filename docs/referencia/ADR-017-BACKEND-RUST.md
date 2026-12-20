@@ -458,7 +458,13 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1099 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1114 testes verdes, 0 falhas.
+
+O proxy ganhou passthrough de SSE (`proxyStreamRoute`: `/chat/stream`,
+`/assistant/command/stream`, `/agents/:role/stream`, `/coding/run/stream` e
+logs, com abort no disconnect e gate de `CALMON_RUST_ASSISTANT_LOOP`), e
+`POST /brain/export|import` migraram (pacote `calmon-brain-pack` montado do
+SQLite; import transacional com auditoria e validação do Node).
 
 ### P0: ligar o Rust atrás do Express
 

@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import express, { Request, Response, NextFunction } from 'express';
@@ -723,6 +724,15 @@ export async function startServer() {
   if (process.env.CALMON_USE_AXUM === '1') {
     const axumBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
     const AXUM_PROXY_TIMEOUT_MS = 2000;
+    // Inferência não cabe nos 2s das leituras: as rotas de IA usam um teto
+    // maior (configurável) e, no streaming, ele cobre só o handshake (headers).
+    const AXUM_AI_PROXY_TIMEOUT_MS =
+      Number(process.env.CALMON_AXUM_AI_TIMEOUT_MS) || 180_000;
+    // Mesma semântica de `AssistantRuntime::from_env` no Axum (1/true/yes): o
+    // runtime de IA e as rotas de IA só existem no Axum com a flag ligada.
+    const rustAssistantLoopEnabled = ['1', 'true', 'yes'].includes(
+      String(process.env.CALMON_RUST_ASSISTANT_LOOP || '').trim().toLowerCase()
+    );
     // Limite do JSON de estado em header (o Axum valida o mesmo teto).
     const MAX_STATE_HEADER_BYTES = 2048;
 
@@ -868,9 +878,17 @@ export async function startServer() {
     // TTS/STT, pareamento etc.): repassa credencial, guard CSRF/Origin, host
     // original e o corpo bruto. Em 5xx/erro/timeout devolve o corpo ao pipeline
     // do Express (`req._body`) e cai no handler original, preservando o
-    // contrato do cliente.
+    // contrato do cliente. `stateHeaders`/`timeoutMs` são opcionais: as rotas
+    // de IA precisam do kill switch e de um teto maior que os 2s das leituras.
     const proxyBodyRoute =
-      (method: 'GET' | 'POST') => async (req: Request, res: Response, next: NextFunction) => {
+      (
+        method: 'GET' | 'POST',
+        options: {
+          stateHeaders?: (req: Request) => Record<string, string>;
+          timeoutMs?: number;
+        } = {}
+      ) =>
+      async (req: Request, res: Response, next: NextFunction) => {
         const body = await readRawBody(req);
         try {
           const upstream = await fetch(`${axumBaseUrl}${req.path}`, {
@@ -885,12 +903,13 @@ export async function startServer() {
               // O guard do Axum infere a porta local do Host; repassa o host
               // original para a allowlist same-host/loopback ficar idêntica.
               ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...(options.stateHeaders?.(req) || {}),
               ...(body
                 ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
                 : {}),
             },
             body,
-            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? AXUM_PROXY_TIMEOUT_MS),
           });
           if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
           const text = await upstream.text();
@@ -911,6 +930,119 @@ export async function startServer() {
             } catch {
               // O parser do Express responderia 400 `invalid_json`; entregar
               // `{}` ao handler mudaria o contrato no fallback.
+              res.status(400).json({
+                error: 'Bad Request',
+                detail: 'JSON inválido no corpo da requisição.',
+                code: 'invalid_json',
+                status: 400,
+              });
+              return;
+            }
+            (req as Request & { _body?: boolean })._body = true;
+          }
+          next();
+        }
+      };
+
+    // Encaminha rotas SSE/streaming ao Axum SEM bufferizar: o corpo do upstream
+    // é repassado ao cliente conforme chega (`Readable.fromWeb`). O timeout vale
+    // só até o handshake (headers); depois disso o stream vive enquanto o
+    // cliente estiver conectado, e o upstream é abortado se ele desconectar.
+    // Antes do primeiro byte, erro/timeout devolve o corpo ao pipeline do
+    // Express e cai no handler original; depois, só encerra o stream.
+    const proxyStreamRoute =
+      (
+        method: 'GET' | 'POST',
+        stateHeaders: (req: Request) => Record<string, string> = () => ({})
+      ) =>
+      async (req: Request, res: Response, next: NextFunction) => {
+        const body = await readRawBody(req);
+        const controller = new AbortController();
+        let handshakeTimedOut = false;
+        const handshakeTimeout = setTimeout(() => {
+          handshakeTimedOut = true;
+          controller.abort();
+        }, AXUM_AI_PROXY_TIMEOUT_MS);
+        // Cliente desconectou: aborta o upstream em vez de deixar a inferência
+        // rodando órfã no Axum (o SSE do Axum encerra junto com a conexão).
+        const abortOnClientClose = () => {
+          if (!res.writableEnded) controller.abort();
+        };
+        res.on('close', abortOnClientClose);
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${req.path}`, {
+            method,
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...stateHeaders(req),
+              ...(body
+                ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+                : {}),
+            },
+            body,
+            signal: controller.signal,
+          });
+          // Handshake concluído: o timeout não pode mais derrubar o SSE.
+          clearTimeout(handshakeTimeout);
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          res.status(upstream.status);
+          for (const name of ['content-type', 'cache-control', 'connection', 'x-accel-buffering']) {
+            const value = upstream.headers.get(name);
+            if (value) res.setHeader(name, value);
+          }
+          // SSE não pode passar por buffer de intermediário; o Axum não emite
+          // o header, então garante `no` quando o content-type é de stream.
+          if (
+            !upstream.headers.get('x-accel-buffering') &&
+            /text\/event-stream/i.test(upstream.headers.get('content-type') || '')
+          ) {
+            res.setHeader('X-Accel-Buffering', 'no');
+          }
+          res.flushHeaders?.();
+          if (!upstream.body) {
+            res.end();
+            return;
+          }
+          const stream = Readable.fromWeb(upstream.body);
+          stream.on('error', (streamError) => {
+            // Abort esperado (cliente desconectou): só libera a resposta.
+            if (controller.signal.aborted) {
+              if (!res.writableEnded) res.destroy();
+              return;
+            }
+            console.warn(
+              `[axum-proxy] stream ${method} ${req.path} interrompido:`,
+              streamError instanceof Error ? streamError.message : streamError
+            );
+            if (!res.writableEnded) res.destroy();
+          });
+          stream.pipe(res);
+        } catch (err) {
+          clearTimeout(handshakeTimeout);
+          res.off('close', abortOnClientClose);
+          if (res.headersSent) {
+            // Depois do primeiro byte o contrato (SSE) já foi aberto: não há
+            // como voltar ao Express, só encerrar o stream.
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          // Cliente desconectou (não é timeout): não vale abrir a inferência
+          // no Express para uma resposta que ninguém vai receber.
+          if (!handshakeTimedOut && controller.signal.aborted) return;
+          console.warn(
+            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          if (body) {
+            try {
+              req.body = JSON.parse(body.toString('utf8'));
+            } catch {
               res.status(400).json({
                 error: 'Bad Request',
                 detail: 'JSON inválido no corpo da requisição.',
@@ -2252,6 +2384,56 @@ export async function startServer() {
         next();
       }
     });
+    // --- IA e SSE (P0): encaminhamento sem buffer ---
+    // As rotas de IA do Axum só existem com CALMON_RUST_ASSISTANT_LOOP ligada
+    // (`AssistantRuntime::from_env`); sem a flag o Express atende como hoje.
+    // O kill switch vai por header porque os handlers chamam `contain` antes
+    // de abrir o SSE/inferência. `GET /system/server-logs/stream` é SSE sem IA
+    // e o Axum a registra sempre, então não depende da flag.
+    const aiContainmentHeaders = (): Record<string, string> => ({
+      'X-Calmon-Kill-Switch': serverState.killSwitchActive ? '1' : '0',
+    });
+    const proxyAiJsonRoute = proxyBodyRoute('POST', {
+      stateHeaders: aiContainmentHeaders,
+      timeoutMs: AXUM_AI_PROXY_TIMEOUT_MS,
+    });
+
+    app.get('/api/v1/system/server-logs/stream', proxyStreamRoute('GET'));
+
+    if (rustAssistantLoopEnabled) {
+      // SSE: o corpo é repassado incrementalmente, sem esperar o fim.
+      app.post('/api/v1/chat/stream', proxyStreamRoute('POST', aiContainmentHeaders));
+      app.post(
+        '/api/v1/assistant/command/stream',
+        proxyStreamRoute('POST', aiContainmentHeaders)
+      );
+      app.post('/api/v1/agents/:role/stream', proxyStreamRoute('POST', aiContainmentHeaders));
+      app.post('/api/v1/coding/run/stream', proxyStreamRoute('POST'));
+
+      // Respostas JSON de IA: mesmo pipeline, com o teto maior de inferência.
+      app.post('/api/v1/chat', proxyAiJsonRoute);
+      app.post('/api/v1/chat/compare', proxyAiJsonRoute);
+      app.post('/api/v1/chat/runs/:runId/resume', proxyAiJsonRoute);
+      app.post('/api/v1/assistant/command', proxyAiJsonRoute);
+      app.post('/api/v1/agents/:role/playground', proxyAiJsonRoute);
+      app.post('/api/v1/agents/:role/task', proxyAiJsonRoute);
+      app.post(
+        '/api/v1/models/arena',
+        proxyBodyRoute('POST', { timeoutMs: AXUM_AI_PROXY_TIMEOUT_MS })
+      );
+      app.post(
+        '/api/v1/artifacts/inline-edit',
+        proxyBodyRoute('POST', { timeoutMs: AXUM_AI_PROXY_TIMEOUT_MS })
+      );
+      app.post(
+        '/api/v1/artifacts/generate',
+        proxyBodyRoute('POST', { timeoutMs: AXUM_AI_PROXY_TIMEOUT_MS })
+      );
+      app.post(
+        '/api/v1/office/roundtable',
+        proxyBodyRoute('POST', { timeoutMs: AXUM_AI_PROXY_TIMEOUT_MS })
+      );
+    }
   }
 
   // Fase 5 (porta G9): CALMON_RUST_WRITES=skills delega as 6 rotas de escrita do
