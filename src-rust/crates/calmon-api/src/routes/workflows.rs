@@ -512,9 +512,9 @@ pub(crate) async fn execute_saved_workflow(
         .as_deref()
         .map(|storage| storage.path().to_path_buf())
         .ok_or_else(|| {
-            WorkflowRunError::Route(WorkflowRouteError::Api(
-                ApiError::service_unavailable("Storage SQLite não configurado para workflows."),
-            ))
+            WorkflowRunError::Route(WorkflowRouteError::Api(ApiError::service_unavailable(
+                "Storage SQLite não configurado para workflows.",
+            )))
         })?;
 
     let load_path = path.clone();
@@ -1881,7 +1881,10 @@ mod tests {
         }
 
         let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
-        assert_eq!(repo.load_workflows().unwrap()[0]["last_run_status"], "success");
+        assert_eq!(
+            repo.load_workflows().unwrap()[0]["last_run_status"],
+            "success"
+        );
         assert_eq!(repo.load_runs().unwrap().len(), 1);
         let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
         let brain: Vec<serde_json::Value> = agents

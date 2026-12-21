@@ -5,7 +5,7 @@
 //! | # | Rota | Auth | Estado / dependência | Situação |
 //! |---|---|---|---|---|
 //! | 1 | `GET /health` | pública | store (perfil ativo, saúde, workspace do admin) + uptime do processo | **migrada** (uptime aproximado; Gemini do ambiente) |
-//! | 2 | `GET /info` | sessão | store + adaptadores de infraestrutura + contadores vivos | adiada (adaptadores do Node + `getLiveCounts` + índice do workspace) |
+//! | 2 | `GET /info` | sessão | store + adaptadores de infraestrutura + contadores | **migrada** (contadores do SQLite; sem probe de rede) |
 //! | 3 | `PATCH /identity` | sessão | grava `brain_identity` + auditoria | **migrada sob flag** |
 //! | 4 | `GET /schema` | sessão | saúde do banco + estatísticas de tabelas | **migrada** (workspace sob lease → 503 sem escritor) |
 //! | 5 | `GET /profiles` | sessão | lê `brain_profiles` | **migrada** |
@@ -36,10 +36,10 @@
 //! | 30 | `POST /import` | sessão | valida o pacote + grava as 5 tabelas + auditoria | **migrada** (sem writer: 503; sem lane/fila do Node) |
 //! | 31 | `GET /backups` | sessão | diretório de backups derivado do `brain.db` (disco) | **migrada** |
 //! | 32 | `POST /backup` | sessão | `VACUUM INTO` + grava | **migrada sob flag** (sem fila/lane do Node) |
-//! | 33 | `POST /bundle/preview` | sessão | gera bundle duplo em memória | adiada (ZIP) |
-//! | 34 | `POST /bundle.zip` | sessão | download ZIP binário | adiada (ZIP binário) |
-//! | 35 | `GET /infra/diagnostics` | sessão | adaptadores Postgres/Redis/storage/sandbox/MCP | adiada (adaptadores de infraestrutura do Node) |
-//! | 36 | `POST /infra/postgres/migrate` | sessão | DDL no PostgreSQL | adiada (driver PostgreSQL; `sqlx` só tem SQLite aqui) |
+//! | 33 | `POST /bundle/preview` | sessão | gera bundle duplo em memória | **migrada** (ZIP armazenado; DEFLATE no Express) |
+//! | 34 | `POST /bundle.zip` | sessão | download ZIP binário | **migrada** (ZIP armazenado; DEFLATE no Express) |
+//! | 35 | `GET /infra/diagnostics` | sessão | adaptadores Postgres/Redis/storage/sandbox/MCP | **migrada** (adaptadores locais; probe de rede no Express) |
+//! | 36 | `POST /infra/postgres/migrate` | sessão | DDL no PostgreSQL | **migrada** (caminho SQLite; Postgres sem driver) |
 //! | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | **migrada** |
 //! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO e grava a sessão sob lease | **migrada** |
 //! | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | **migrada** |
@@ -59,12 +59,16 @@
 //!
 //! ## Fronteira declarada
 //!
-//! As rotas adiadas dependem do worker Python (extração de fatos Hermes), do
-//! daemon do agendador, do envio externo do gateway de canais, de
-//! ZIP/binário (bundle) ou do estado insubstituível do Node (contadores vivos,
-//! adaptadores de infraestrutura Postgres/Redis/S3). O runtime MCP
+//! As rotas ainda no Express dependem do worker Python (extração de fatos
+//! Hermes), do daemon do agendador, do envio externo do gateway de canais ou
+//! do estado insubstituível do Node (contadores vivos, adaptadores de
+//! infraestrutura Postgres/Redis/S3 e os probes de rede). O runtime MCP
 //! (discover/invoke e `GET /mcp/runtime`) está migrado
-//! ([`crate::control_plane::mcp_supervisor`]).
+//! ([`crate::control_plane::mcp_supervisor`]); `GET /info`,
+//! `GET /infra/diagnostics`, `POST /infra/postgres/migrate` e o bundle
+//! (`POST /bundle/preview|bundle.zip`) também, com as diferenças declaradas
+//! nos handlers e em [`crate::control_plane::brain_infra`] /
+//! [`crate::control_plane::brain_bundle`].
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
 //!
 //! ## Saúde, schema e perfil ativo
@@ -237,7 +241,7 @@
 //! rotas de escrita não existem aqui e o Express atende como hoje.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, patch, post, put};
@@ -253,6 +257,11 @@ use serde_json::{json, Map, Value};
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
+use crate::control_plane::brain_bundle::{build_dual_mode_bundle_zip, resolve_deployment_options};
+use crate::control_plane::brain_infra::{
+    database_diagnostics, parse_masked_postgres_url, parse_masked_redis_url, queue_diagnostics,
+    storage_diagnostics, POSTGRES_PGVECTOR_DDL,
+};
 use crate::control_plane::clock::parse_iso_ms;
 use crate::control_plane::mcp_supervisor::{
     DiscoveryStatus, McpRuntimeSupervisor, McpServerModel, McpSupervisorStore, McpToolDescriptor,
@@ -267,6 +276,14 @@ pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.brain_writer.is_some();
     let mut routes = Router::new()
         .route("/api/v1/brain/schema", get(brain_schema))
+        .route("/api/v1/brain/info", get(brain_info))
+        .route("/api/v1/brain/infra/diagnostics", get(infra_diagnostics))
+        .route(
+            "/api/v1/brain/infra/postgres/migrate",
+            post(postgres_migrate),
+        )
+        .route("/api/v1/brain/bundle/preview", post(bundle_preview))
+        .route("/api/v1/brain/bundle.zip", post(bundle_zip))
         .route("/api/v1/brain/profiles", get(list_profiles))
         .route("/api/v1/brain/workspaces", get(list_workspaces))
         .route("/api/v1/brain/memory/markdown", get(list_memory_markdown))
@@ -639,6 +656,20 @@ fn core_table_stats(repo: &BrainRepository) -> Result<Vec<Value>, StorageError> 
     Ok(stats)
 }
 
+/// `getActiveBrainProfile()`: perfil com o id ativo ou o primeiro da lista.
+fn active_profile_from_listing(listed: &Value) -> Option<Value> {
+    let profiles = listed.get("profiles").and_then(Value::as_array)?;
+    let active_id = listed
+        .get("activeProfileId")
+        .and_then(Value::as_str)
+        .unwrap_or("brain_local_primary");
+    profiles
+        .iter()
+        .find(|profile| profile.get("id").and_then(Value::as_str) == Some(active_id))
+        .or_else(|| profiles.first())
+        .cloned()
+}
+
 /// 1. `GET /health` (pública).
 ///
 /// `{status, brain_mode, database_engine, journal_mode, sqlite_integrity,
@@ -663,21 +694,10 @@ async fn brain_health(State(state): State<AppState>) -> Result<Json<Value>, Brai
     };
 
     // `getActiveBrainProfile()`: perfil com o id ativo ou o primeiro da lista.
-    let profiles = listed
-        .get("profiles")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let active_id = listed
-        .get("activeProfileId")
-        .and_then(Value::as_str)
-        .unwrap_or("brain_local_primary");
-    let active = profiles
-        .iter()
-        .find(|profile| profile.get("id").and_then(Value::as_str) == Some(active_id))
-        .or_else(|| profiles.first());
+    let active = active_profile_from_listing(&listed);
     let profile_text = |key: &str| {
         active
+            .as_ref()
             .and_then(|profile| profile.get(key))
             .and_then(Value::as_str)
             .map(str::to_owned)
@@ -772,6 +792,385 @@ async fn brain_schema(State(state): State<AppState>) -> Result<Json<Value>, Brai
         "db_size_bytes": db.get("dbSizeBytes").cloned().unwrap_or(Value::Null),
         "tables": tables,
     })))
+}
+
+// ==================== INFO & INFRAESTRUTURA ====================
+
+/// Linha de `brain_identity` usada por `GET /info` (o `getIdentity()` do Node
+/// devolve a linha crua; aqui só os campos que a rota lê).
+struct BrainIdentityRow {
+    id: String,
+    name: String,
+    mode: String,
+    schema_version: Option<String>,
+    mdns_service: Option<String>,
+}
+
+/// `store.getIdentity()`: primeira linha de `brain_identity`.
+fn read_identity(repo: &BrainRepository) -> Result<Option<BrainIdentityRow>, StorageError> {
+    let mut stmt = repo.connection().prepare(
+        "SELECT id, name, mode, schema_version, mdns_service FROM brain_identity LIMIT 1",
+    )?;
+    let mut rows = stmt.query([])?;
+    match rows.next()? {
+        Some(row) => Ok(Some(BrainIdentityRow {
+            id: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+            name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            mode: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            schema_version: row.get(3)?,
+            mdns_service: row.get(4)?,
+        })),
+        None => Ok(None),
+    }
+}
+
+/// `COUNT(*)` de uma tabela do cérebro; tabela ausente conta 0 em vez de
+/// derrubar a rota.
+fn table_count(repo: &BrainRepository, table: &str) -> i64 {
+    repo.connection()
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap_or(0)
+}
+
+/// `getLiveCounts()` do `server.ts`.
+///
+/// O Node conta listas em memória do `serverState`; aqui as mesmas entidades
+/// são contadas nas tabelas do SQLite (a fonte durável) - diferença declarada.
+fn live_counts(repo: &BrainRepository) -> Value {
+    json!({
+        "agents": table_count(repo, "agents"),
+        "skills": table_count(repo, "skills"),
+        "workflows": table_count(repo, "workflows"),
+        "knowledge": table_count(repo, "knowledge_documents"),
+        "sessions": table_count(repo, "chat_sessions"),
+        "paired_devices": table_count(repo, "paired_devices"),
+    })
+}
+
+/// `store.countRecoverableAgentRuns()`: runs `interrupted`/`paused`.
+fn recoverable_runs(repo: &BrainRepository) -> i64 {
+    repo.connection()
+        .query_row(
+            "SELECT COUNT(*) FROM agent_runs WHERE status IN ('interrupted', 'paused')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0)
+}
+
+/// `process.env.NOME ? ...`: string vazia é falsy no JS.
+fn env_present(name: &str) -> bool {
+    std::env::var_os(name)
+        .map(|value| !value.is_empty())
+        .unwrap_or(false)
+}
+
+/// `active?.<key> || fallback` do JS (string vazia também cai no fallback).
+fn profile_or(active: Option<&Value>, key: &str, fallback: String) -> String {
+    active
+        .and_then(|profile| profile.get(key))
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .unwrap_or(fallback)
+}
+
+/// `getActiveWorkspace()` + `getActiveWorkspaceStore().getIndexStats()` do
+/// dono legado `admin`, sob o lease `brain` (a abertura semeia o perfil).
+async fn active_workspace_with_stats(state: &AppState) -> Result<(Value, Value), BrainRouteError> {
+    let outcome = run_workspace_registry(state, |registry| {
+        let workspace = registry.get_active_workspace("admin")?;
+        let stats = registry
+            .get_active_workspace_store("admin")?
+            .get_index_stats()
+            .map_err(calmon_storage::WorkspaceRegistryError::Memory)?;
+        Ok((workspace, stats))
+    })
+    .await?;
+    match outcome {
+        Ok((workspace, stats)) => Ok((
+            serde_json::to_value(workspace).unwrap_or(Value::Null),
+            serde_json::to_value(stats).unwrap_or(Value::Null),
+        )),
+        // Sem try/catch no Node: a falha do workspace cai no 500 do Express.
+        Err(error) => Err(BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": error.to_string() }),
+        }),
+    }
+}
+
+/// Snapshot de `GET /info` lido numa única conexão read-only.
+struct BrainInfoSnapshot {
+    identity: Option<BrainIdentityRow>,
+    listed: Value,
+    db: Value,
+    backups: Value,
+    counts: Value,
+    recoverable_runs: i64,
+    scheduled_jobs: Value,
+    channel_bindings: Value,
+}
+
+/// 2. `GET /info`.
+///
+/// Diferenças declaradas: `counts` vêm do SQLite (o Node conta listas em
+/// memória), `uptime_seconds` começa na primeira requisição desta rota no
+/// processo e os adaptadores PostgreSQL/Redis/S3 não sondam a rede (ver
+/// [`crate::control_plane::brain_infra`]). O workspace ativo é o do dono
+/// legado `admin`, como o `getActiveWorkspace()` do Node, e é aberto sob o
+/// lease `brain` (503 sem escritor).
+async fn brain_info(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
+    let snapshot = run_read(&state, |repo| {
+        Ok(BrainInfoSnapshot {
+            identity: read_identity(repo)?,
+            listed: repo.list_brain_profiles()?,
+            db: repo.database_health()?,
+            backups: repo.list_backups()?,
+            counts: live_counts(repo),
+            recoverable_runs: recoverable_runs(repo),
+            scheduled_jobs: repo.list_scheduled_jobs(None)?,
+            channel_bindings: repo.list_channel_bindings(None)?,
+        })
+    })
+    .await?;
+    let Some(identity) = snapshot.identity else {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": "Identidade do Cérebro não encontrada." }),
+        });
+    };
+    let (active_workspace, hybrid_index) = active_workspace_with_stats(&state).await?;
+
+    let active = active_profile_from_listing(&snapshot.listed);
+    let is_docker = active
+        .as_ref()
+        .and_then(|profile| profile.get("mode"))
+        .and_then(Value::as_str)
+        == Some("docker_postgres");
+    let journal_mode = snapshot
+        .db
+        .get("journalMode")
+        .and_then(Value::as_str)
+        .unwrap_or("wal")
+        .to_owned();
+    let database_engine = profile_or(active.as_ref(), "databaseEngine", {
+        if is_docker {
+            "PostgreSQL 16 + pgvector + Redis".to_owned()
+        } else {
+            format!("SQLite {} + FTS5 + Vetores", journal_mode.to_uppercase())
+        }
+    });
+    let postgres = parse_masked_postgres_url(std::env::var("DATABASE_URL").ok().as_deref());
+    let redis = parse_masked_redis_url(std::env::var("REDIS_URL").ok().as_deref());
+    let queue = queue_diagnostics(&state.lane_queue.get_snapshot(), redis.as_ref());
+    let database =
+        database_diagnostics(&journal_mode, snapshot.recoverable_runs, postgres.as_ref());
+    let data_dir = data_dir(&state)?;
+    let artifacts_dir = data_dir.join("artifacts");
+    let db_online = snapshot.db.get("ok").map(js_truthy).unwrap_or(false);
+
+    Ok(Json(json!({
+        "brain_id": profile_or(active.as_ref(), "id", identity.id.clone()),
+        "name": profile_or(active.as_ref(), "name", identity.name.clone()),
+        "version": "3.9.0-polyglot",
+        "schema_version": identity.schema_version,
+        "mode": profile_or(active.as_ref(), "mode", identity.mode.clone()),
+        "database_engine": database_engine,
+        "storage_path": if is_docker {
+            "Volume Docker (calmon_pg_data + calmon_brain_storage)".to_owned()
+        } else {
+            storage_path(&state)?.display().to_string()
+        },
+        "db_size_bytes": snapshot.db.get("dbSizeBytes").cloned().unwrap_or(Value::Null),
+        "journal_mode": journal_mode,
+        "backups_count": snapshot
+            .backups
+            .get("backups")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0),
+        "active_workspace_slug": active_workspace.get("slug").cloned().unwrap_or(Value::Null),
+        "active_workspace_name": active_workspace.get("name").cloned().unwrap_or(Value::Null),
+        "hybrid_index": hybrid_index,
+        "mdns_service": identity.mdns_service,
+        "active_profile_id": profile_or(active.as_ref(), "id", "brain_local_primary".to_owned()),
+        "uptime_seconds": process_uptime_seconds(),
+        "services": {
+            "database": if db_online { "online" } else { "offline" },
+            "gemini_cloud": if env_configured("GEMINI_API_KEY") { "configured" } else { "standby" },
+            "ollama_local": if env_present("OLLAMA_HOST") { "detected" } else { "optional" },
+            "redis_queue": if redis.is_some() || is_docker { "online" } else { "local_scheduler" },
+        },
+        "infrastructure": {
+            "database": database,
+            "queue": queue,
+            "storage": storage_diagnostics(&artifacts_dir),
+            "sandbox": sandbox_diagnostics(&SandboxConfig::new(&data_dir)),
+            "scheduled_jobs_count": snapshot.scheduled_jobs.as_array().map(Vec::len).unwrap_or(0),
+            "channel_bindings_count": snapshot.channel_bindings.as_array().map(Vec::len).unwrap_or(0),
+        },
+        "counts": snapshot.counts,
+    })))
+}
+
+/// `mcpSupervisor.listSupervisedStatus(probe)` sobre o snapshot dos servidores.
+async fn mcp_runtime_status(state: &AppState, probe: bool) -> Result<Value, BrainRouteError> {
+    let servers = read_mcp_server_rows(state).await?;
+    let snapshot = BrainMcpSnapshotStore {
+        workspaces_dir: ensure_workspaces_dir(state)?,
+        servers: servers
+            .iter()
+            .filter_map(|value| serde_json::from_value::<McpServerModel>(value.clone()).ok())
+            .collect(),
+    };
+    let runtime = McpRuntimeSupervisor::new(snapshot)
+        .list_supervised_status(probe)
+        .await
+        .map_err(|message| BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": message }),
+        })?;
+    Ok(serde_json::to_value(runtime).unwrap_or(Value::Null))
+}
+
+/// 35. `GET /infra/diagnostics`.
+///
+/// `{database, queue, storage, sandbox, mcp_runtime, scheduler_daemon,
+/// channel_outbound, pgvector_schema_ddl}`. `probe=true` só afeta o runtime
+/// MCP: o probe de rede de Docker/PostgreSQL/Redis/S3 continua no Express
+/// (diferença declarada em [`crate::control_plane::brain_infra`]).
+async fn infra_diagnostics(
+    State(state): State<AppState>,
+    Query(query): Query<ProbeQuery>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let probe = query.probe.as_deref() == Some("true");
+    let (journal_mode, recoverable) = run_read(&state, |repo| {
+        let health = repo.database_health()?;
+        Ok((
+            health
+                .get("journalMode")
+                .and_then(Value::as_str)
+                .unwrap_or("wal")
+                .to_owned(),
+            recoverable_runs(repo),
+        ))
+    })
+    .await?;
+    let postgres = parse_masked_postgres_url(std::env::var("DATABASE_URL").ok().as_deref());
+    let redis = parse_masked_redis_url(std::env::var("REDIS_URL").ok().as_deref());
+    let data_dir = data_dir(&state)?;
+    let artifacts_dir = data_dir.join("artifacts");
+    let mcp_runtime = mcp_runtime_status(&state, probe).await?;
+    Ok(Json(json!({
+        "database": database_diagnostics(&journal_mode, recoverable, postgres.as_ref()),
+        "queue": queue_diagnostics(&state.lane_queue.get_snapshot(), redis.as_ref()),
+        "storage": storage_diagnostics(&artifacts_dir),
+        "sandbox": sandbox_diagnostics(&SandboxConfig::new(&data_dir)),
+        "mcp_runtime": mcp_runtime,
+        "scheduler_daemon": scheduler_daemon_status(),
+        "channel_outbound": channel_outbound_readiness(),
+        "pgvector_schema_ddl": POSTGRES_PGVECTOR_DDL,
+    })))
+}
+
+/// 36. `POST /infra/postgres/migrate`.
+///
+/// Sem `DATABASE_URL`, o adaptador do Node é o SQLite e `ensureSchema()`
+/// devolve `{ok:true, detail, pgvector_ready:false}` com 200. Com a variável
+/// definida, o driver PostgreSQL não existe neste processo (`sqlx` só tem
+/// SQLite): responde 503 `{ok:false, detail, pgvector_ready:false}` (diferença
+/// declarada; o Node aplicaria o DDL no Postgres).
+async fn postgres_migrate() -> (StatusCode, Json<Value>) {
+    if let Some(postgres) = parse_masked_postgres_url(std::env::var("DATABASE_URL").ok().as_deref())
+    {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "ok": false,
+                "detail": format!(
+                    "Driver PostgreSQL indisponível neste processo; o schema de {}:{} não foi aplicado.",
+                    postgres.host, postgres.port
+                ),
+                "pgvector_ready": false,
+            })),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "detail": "Schema SQLite WAL já inicializado localmente. Defina DATABASE_URL para ativar PostgreSQL + pgvector.",
+            "pgvector_ready": false,
+        })),
+    )
+}
+
+// ==================== BUNDLE DUAL-MODE (ZIP) ====================
+
+/// Erro do bundle no formato do `catch` do Node: 400 `{error}`.
+fn bundle_error(message: String, fallback: &str) -> BrainRouteError {
+    BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": if message.is_empty() { fallback.to_owned() } else { message },
+        }),
+    }
+}
+
+/// Corpo JSON da rota (`req.body || {}`).
+fn bundle_body(body: Option<Json<Value>>) -> Value {
+    match body_value(body) {
+        value @ Value::Object(_) => value,
+        _ => json!({}),
+    }
+}
+
+/// 33. `POST /bundle/preview`.
+///
+/// `{options, files, zip_size_bytes, filename}` do bundle duplo gerado em
+/// memória. Diferença declarada: o ZIP do Node usa DEFLATE (JSZip) e o do Axum
+/// usa entradas armazenadas ([`crate::control_plane::zip`]), então
+/// `zip_size_bytes` não é byte-a-byte igual - `options`, `files` e `filename`
+/// são.
+async fn bundle_preview(body: Option<Json<Value>>) -> Result<Json<Value>, BrainRouteError> {
+    let options = resolve_deployment_options(&bundle_body(body));
+    let bundle = build_dual_mode_bundle_zip(&options, now_ms() as i64).map_err(|err| {
+        bundle_error(
+            err.to_string(),
+            "Não foi possível gerar os arquivos do servidor.",
+        )
+    })?;
+    Ok(Json(json!({
+        "options": options,
+        "files": bundle.files,
+        "zip_size_bytes": bundle.zip.len(),
+        "filename": bundle.filename,
+    })))
+}
+
+/// 34. `POST /bundle.zip`: download binário do mesmo bundle.
+///
+/// `Content-Type: application/zip` e `Content-Disposition` com o nome do
+/// arquivo, como o Node; o corpo é o ZIP armazenado do workspace.
+type BundleZipResponse = ([(header::HeaderName, String); 2], Vec<u8>);
+
+async fn bundle_zip(body: Option<Json<Value>>) -> Result<BundleZipResponse, BrainRouteError> {
+    let options = resolve_deployment_options(&bundle_body(body));
+    let bundle = build_dual_mode_bundle_zip(&options, now_ms() as i64)
+        .map_err(|err| bundle_error(err.to_string(), "Falha ao compactar o servidor Poliglota."))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", bundle.filename),
+            ),
+        ],
+        bundle.zip,
+    ))
 }
 
 // ==================== LEITURAS ====================
@@ -2155,24 +2554,8 @@ async fn mcp_runtime(
     Query(query): Query<ProbeQuery>,
 ) -> Result<Json<Value>, BrainRouteError> {
     let probe = query.probe.as_deref() == Some("true");
-    let servers = read_mcp_server_rows(&state).await?;
-    let snapshot = BrainMcpSnapshotStore {
-        workspaces_dir: ensure_workspaces_dir(&state)?,
-        servers: servers
-            .iter()
-            .filter_map(|value| serde_json::from_value::<McpServerModel>(value.clone()).ok())
-            .collect(),
-    };
-    let runtime = McpRuntimeSupervisor::new(snapshot)
-        .list_supervised_status(probe)
-        .await
-        .map_err(|message| BrainRouteError::Body {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
-            body: json!({ "error": message }),
-        })?;
-    Ok(Json(json!({
-        "runtime": serde_json::to_value(runtime).unwrap_or(Value::Null),
-    })))
+    let runtime = mcp_runtime_status(&state, probe).await?;
+    Ok(Json(json!({ "runtime": runtime })))
 }
 
 /// Erro de escrita MCP no formato literal `{error}` do Express.
@@ -3960,15 +4343,13 @@ async fn execute_job_target(state: &AppState, job: &Value) -> Result<SchedulerEx
                     status: if failed { "failed" } else { "completed" },
                 })
             }
-            Err(crate::routes::workflows::WorkflowRunError::NotFound) => {
-                Ok(SchedulerExecOutcome {
-                    output: format!(
-                        "Fluxo \"{target_ref}\" não encontrado para a rotina \"{job_name}\"."
-                    ),
-                    model_used: "workflow_runner".to_owned(),
-                    status: "failed",
-                })
-            }
+            Err(crate::routes::workflows::WorkflowRunError::NotFound) => Ok(SchedulerExecOutcome {
+                output: format!(
+                    "Fluxo \"{target_ref}\" não encontrado para a rotina \"{job_name}\"."
+                ),
+                model_used: "workflow_runner".to_owned(),
+                status: "failed",
+            }),
             Err(error) => Err(error.message()),
         };
     }
@@ -4681,7 +5062,8 @@ async fn channel_webhook(
         });
     };
 
-    let user_id = binding_text(&binding, "user_id");    let agent_role = binding_text(&binding, "agent_role");
+    let user_id = binding_text(&binding, "user_id");
+    let agent_role = binding_text(&binding, "agent_role");
     let workspace_slug = binding_text(&binding, "workspace_slug");
     let binding_provider = binding_text(&binding, "provider");
     let binding_chat = binding_text(&binding, "external_chat_id");
@@ -5805,6 +6187,8 @@ mod tests {
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
 
+    use super::parse_masked_postgres_url;
+
     const SESSION: &str = "sess-ana";
 
     const BASE_DDL: &[&str] = &[
@@ -5901,6 +6285,48 @@ mod tests {
         let body = String::from_utf8(body.to_vec()).unwrap();
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
+    }
+
+    /// Resposta binária (downloads ZIP): status, headers e bytes crus.
+    struct RawResponse {
+        status: StatusCode,
+        headers: axum::http::HeaderMap,
+        bytes: Vec<u8>,
+    }
+
+    async fn send_raw(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> RawResponse {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = match body {
+            Some(raw) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(raw.to_owned()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = build_app(state).oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        RawResponse {
+            status,
+            headers,
+            bytes,
+        }
     }
 
     async fn brain_app() -> (AppState, Fixture) {
@@ -6080,11 +6506,22 @@ mod tests {
             "/api/v1/brain/profiles",
             "/api/v1/brain/mcp/servers",
             "/api/v1/brain/lanes",
+            "/api/v1/brain/info",
+            "/api/v1/brain/infra/diagnostics",
         ] {
             let response = send(state.clone(), Method::GET, uri, &[], None).await;
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
             assert_eq!(response.json["code"], "unauthorized");
             assert!(response.json.get("error").is_none());
+        }
+        for uri in [
+            "/api/v1/brain/bundle/preview",
+            "/api/v1/brain/bundle.zip",
+            "/api/v1/brain/infra/postgres/migrate",
+        ] {
+            let response = send(state.clone(), Method::POST, uri, &[], Some("{}")).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized");
         }
     }
 
@@ -6109,6 +6546,251 @@ mod tests {
         assert_eq!(mcp.json["servers"][0]["id"], "mcp_builtin");
         assert_eq!(mcp.json["servers"][0]["is_builtin"], true);
         assert_eq!(mcp.json["logs"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn info_responde_identidade_contadores_e_infra() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "admin", "Perfil Admin", true);
+        {
+            let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+            chat.connection()
+                .execute_batch(
+                    "CREATE TABLE agents (role TEXT PRIMARY KEY);
+                     INSERT INTO agents (role) VALUES ('ana'), ('beto');
+                     CREATE TABLE chat_sessions (id TEXT PRIMARY KEY);",
+                )
+                .unwrap();
+        }
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/info",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["brain_id"], "brain_local_primary");
+        assert_eq!(response.json["name"], "Local");
+        assert_eq!(response.json["version"], "3.9.0-polyglot");
+        assert_eq!(response.json["schema_version"], "2.3.0");
+        assert_eq!(response.json["mode"], "local_sqlite");
+        assert_eq!(response.json["database_engine"], "SQLite");
+        assert_eq!(response.json["active_profile_id"], "brain_local_primary");
+        assert_eq!(response.json["active_workspace_slug"], "default");
+        assert_eq!(response.json["active_workspace_name"], "Perfil Admin");
+        assert_eq!(response.json["mdns_service"], "_calmon-brain._tcp.local");
+        assert_eq!(response.json["backups_count"], 0);
+        assert!(response.json["db_size_bytes"].as_u64().unwrap() > 0);
+        assert!(response.json["uptime_seconds"].is_u64());
+        assert_eq!(response.json["services"]["database"], "online");
+        assert_eq!(
+            response.json["infrastructure"]["database"]["active_engine"],
+            "sqlite_wal"
+        );
+        assert_eq!(
+            response.json["infrastructure"]["storage"]["driver"],
+            "local_confined"
+        );
+        assert_eq!(
+            response.json["infrastructure"]["sandbox"]["driver"],
+            "local_confined"
+        );
+        assert_eq!(response.json["infrastructure"]["scheduled_jobs_count"], 0);
+        assert_eq!(response.json["infrastructure"]["channel_bindings_count"], 0);
+        assert_eq!(response.json["counts"]["agents"], 2);
+        assert_eq!(response.json["counts"]["sessions"], 0);
+        assert!(response.json["hybrid_index"]["db_path"]
+            .as_str()
+            .unwrap()
+            .ends_with("workspaces/default/state.db"));
+    }
+
+    #[tokio::test]
+    async fn info_sem_escritor_responde_503() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/info",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "service_unavailable");
+    }
+
+    #[tokio::test]
+    async fn infra_diagnostics_responde_adaptadores_locais() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/infra/diagnostics?probe=true",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let postgres = parse_masked_postgres_url(std::env::var("DATABASE_URL").ok().as_deref());
+        assert_eq!(
+            response.json["database"]["active_engine"],
+            if postgres.is_some() {
+                "postgres_pgvector"
+            } else {
+                "sqlite_wal"
+            }
+        );
+        assert_eq!(response.json["storage"]["driver"], "local_confined");
+        assert_eq!(response.json["sandbox"]["driver"], "local_confined");
+        assert_eq!(response.json["scheduler_daemon"]["running"], false);
+        assert_eq!(
+            response.json["channel_outbound"]["telegram"]["env_vars"][0],
+            "TELEGRAM_BOT_TOKEN"
+        );
+        assert!(response.json["pgvector_schema_ddl"]
+            .as_str()
+            .unwrap()
+            .contains("CREATE EXTENSION IF NOT EXISTS vector"));
+        let runtime = response.json["mcp_runtime"].as_array().unwrap();
+        assert_eq!(runtime.len(), 1);
+        assert_eq!(runtime[0]["server_id"], "mcp_builtin");
+        // Servidor embutido sem aprovação: o probe o mantém em standby.
+        assert_eq!(runtime[0]["runtime_state"], "standby");
+        assert_eq!(
+            runtime[0]["last_error"],
+            "Aguardando aprovação administrativa."
+        );
+    }
+
+    #[tokio::test]
+    async fn postgres_migrate_sem_database_url_responde_schema_sqlite() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/infra/postgres/migrate",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        let postgres = parse_masked_postgres_url(std::env::var("DATABASE_URL").ok().as_deref());
+        if postgres.is_some() {
+            // Diferença declarada: sem driver PostgreSQL o schema não é aplicado.
+            assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.json["ok"], false);
+            assert_eq!(response.json["pgvector_ready"], false);
+        } else {
+            assert_eq!(response.status, StatusCode::OK);
+            assert_eq!(
+                response.json,
+                json!({
+                    "ok": true,
+                    "detail": "Schema SQLite WAL já inicializado localmente. Defina DATABASE_URL para ativar PostgreSQL + pgvector.",
+                    "pgvector_ready": false,
+                })
+            );
+        }
+    }
+
+    /// Golden gerado do `buildDualModeServerArtifacts` real do Node (mesmo
+    /// arquivo comparado pelo teste do módulo `brain_bundle`).
+    const BUNDLE_GOLDEN: &str = include_str!("../../tests/golden/bundle_artifacts.golden.json");
+
+    #[tokio::test]
+    async fn bundle_preview_e_zip_espelham_o_bundle_do_node() {
+        let (state, _fixture) = brain_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        let golden: Value = serde_json::from_str(BUNDLE_GOLDEN).unwrap();
+        let expected = &golden["cases"][0];
+
+        let preview = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/bundle/preview",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(preview.status, StatusCode::OK);
+        assert_eq!(preview.json["options"], expected["options"]);
+        assert_eq!(preview.json["files"], expected["files"]);
+        assert_eq!(
+            preview.json["filename"],
+            "calmon-brain-server-local-sqlite.zip"
+        );
+        assert!(preview.json["zip_size_bytes"].as_u64().unwrap() > 0);
+
+        let download = send_raw(
+            state,
+            Method::POST,
+            "/api/v1/brain/bundle.zip",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(download.status, StatusCode::OK);
+        assert_eq!(
+            download
+                .headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "application/zip"
+        );
+        assert_eq!(
+            download
+                .headers
+                .get(header::CONTENT_DISPOSITION)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "attachment; filename=\"calmon-brain-server-local-sqlite.zip\""
+        );
+        let entries = crate::control_plane::zip::read_zip(&download.bytes).unwrap();
+        let env_entry = entries
+            .iter()
+            .find(|entry| entry.name == "calmon-brain-server/.env.example")
+            .expect("entrada .env.example no ZIP");
+        let expected_env = expected["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["path"] == ".env.example")
+            .unwrap()["content"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(env_entry.data.clone()).unwrap(),
+            expected_env
+        );
+        assert!(entries
+            .iter()
+            .any(|entry| entry.name == "calmon-brain-server/src/db/" && entry.is_dir));
+    }
+
+    #[tokio::test]
+    async fn bundle_preview_normaliza_opcoes_do_corpo() {
+        let (state, _fixture) = brain_app().await;
+        let preview = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/bundle/preview",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"mode":"docker_postgres","port":80,"enableOllama":false}"#),
+        )
+        .await;
+        assert_eq!(preview.status, StatusCode::OK);
+        assert_eq!(preview.json["options"]["mode"], "docker_postgres");
+        assert_eq!(preview.json["options"]["port"], 1024);
+        assert_eq!(preview.json["options"]["enableOllama"], false);
+        assert_eq!(
+            preview.json["filename"],
+            "calmon-brain-server-docker-compose.zip"
+        );
     }
 
     /// Cria `session_lane_jobs` no banco do fixture (schema de `models.ts`).
@@ -7863,7 +8545,10 @@ mod tests {
         assert_eq!(executed[0]["status"], "completed");
         assert_eq!(executed[0]["job"]["last_status"], "completed");
         let summary = executed[0]["outputSummary"].as_str().unwrap();
-        assert!(summary.contains("executado com sucesso (2/2 etapas"), "{summary}");
+        assert!(
+            summary.contains("executado com sucesso (2/2 etapas"),
+            "{summary}"
+        );
 
         // Run persistido no snapshot e datas/status do fluxo atualizados.
         let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
@@ -8265,10 +8950,7 @@ mod tests {
         ));
         assert!(!super::verify_channel_webhook_token("segredo", None));
         assert!(!super::verify_channel_webhook_token("", Some("segredo")));
-        assert!(!super::verify_channel_webhook_token(
-            "segredo",
-            Some("   ")
-        ));
+        assert!(!super::verify_channel_webhook_token("segredo", Some("   ")));
         assert!(!super::verify_channel_webhook_token(
             "segredo-maior",
             Some("segredo")
@@ -8432,7 +9114,9 @@ mod tests {
         assert_eq!(run.total_steps, 3);
         assert_eq!(run.session_id, "chn_telegram_@canal_1");
         assert_eq!(run.prompt, "[telegram/Ana] oi, tudo bem?");
-        assert!(run.final_summary.starts_with("Resposta do canal [Saída telegram: "));
+        assert!(run
+            .final_summary
+            .starts_with("Resposta do canal [Saída telegram: "));
         assert!(run.checkpoint_json.contains("outbound_status"));
         let steps = runs.list_agent_run_steps(&run.id).unwrap();
         assert_eq!(steps.len(), 3);
@@ -8442,7 +9126,14 @@ mod tests {
         assert!(steps[1].title.contains("@calmon_master"));
         assert_eq!(steps[1].output_summary, "Resposta do canal");
         assert_eq!(steps[2].kind, "response");
-        assert_eq!(steps[2].status, if delivery_status == "failed" { "failed" } else { "completed" });
+        assert_eq!(
+            steps[2].status,
+            if delivery_status == "failed" {
+                "failed"
+            } else {
+                "completed"
+            }
+        );
 
         let brain = calmon_storage::BrainRepository::read_only(fixture.db.path()).unwrap();
         let last_message_at: Option<String> = brain
@@ -8464,7 +9155,14 @@ mod tests {
         create_scheduler_runs_tables(&fixture);
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
-        seed_channel_binding(&fixture, "chn_local", "telegram", "@canal_local", "ana", true);
+        seed_channel_binding(
+            &fixture,
+            "chn_local",
+            "telegram",
+            "@canal_local",
+            "ana",
+            true,
+        );
 
         let response = send(
             state,
@@ -8492,7 +9190,14 @@ mod tests {
         let secret = ChannelSecretGuard::new();
         secret.set("segredo-canal");
         let (state, fixture) = brain_app().await;
-        seed_channel_binding(&fixture, "chn_nowriter", "telegram", "@canal_1", "ana", true);
+        seed_channel_binding(
+            &fixture,
+            "chn_nowriter",
+            "telegram",
+            "@canal_1",
+            "ana",
+            true,
+        );
 
         let response = send(
             state,
@@ -8509,8 +9214,22 @@ mod tests {
     #[tokio::test]
     async fn channel_test_reply_busca_vinculo_e_declara_envio_indisponivel() {
         let (state, fixture) = brain_app().await;
-        seed_channel_binding(&fixture, "chn_tg_reply", "telegram", "@canal_1", "ana", true);
-        seed_channel_binding(&fixture, "chn_bad_chat", "discord", "id com espaço", "ana", true);
+        seed_channel_binding(
+            &fixture,
+            "chn_tg_reply",
+            "telegram",
+            "@canal_1",
+            "ana",
+            true,
+        );
+        seed_channel_binding(
+            &fixture,
+            "chn_bad_chat",
+            "discord",
+            "id com espaço",
+            "ana",
+            true,
+        );
         let auth = [("x-calmon-session", SESSION)];
 
         // A busca é leitura: a rota existe e responde sem escritor `brain`.
@@ -8530,8 +9249,7 @@ mod tests {
         assert!(status != "sent", "{status}");
         let detail = delivery["detail"].as_str().unwrap();
         assert!(
-            detail.contains("TELEGRAM_BOT_TOKEN")
-                || detail.contains("Envio externo indisponível"),
+            detail.contains("TELEGRAM_BOT_TOKEN") || detail.contains("Envio externo indisponível"),
             "{detail}"
         );
 
@@ -8636,7 +9354,10 @@ mod tests {
             (Method::DELETE, "/api/v1/brain/scheduler/jobs/job_x"),
             (Method::GET, "/api/v1/brain/channels/bindings"),
             (Method::POST, "/api/v1/brain/channels/bindings"),
-            (Method::POST, "/api/v1/brain/channels/bindings/chn_x/test-reply"),
+            (
+                Method::POST,
+                "/api/v1/brain/channels/bindings/chn_x/test-reply",
+            ),
             (Method::DELETE, "/api/v1/brain/channels/bindings/chn_x"),
             (Method::GET, "/api/v1/brain/backups"),
             (Method::POST, "/api/v1/brain/backup"),
@@ -9133,11 +9854,25 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         let (state, fixture) = brain_app().await;
         let auth = [("x-calmon-session", SESSION)];
 
-        let unauthorized = send(state.clone(), Method::GET, "/api/v1/brain/schema", &[], None).await;
+        let unauthorized = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/schema",
+            &[],
+            None,
+        )
+        .await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized.json["code"], "unauthorized");
 
-        let no_writer = send(state.clone(), Method::GET, "/api/v1/brain/schema", &auth, None).await;
+        let no_writer = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/schema",
+            &auth,
+            None,
+        )
+        .await;
         assert_eq!(no_writer.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(no_writer.json["code"], "service_unavailable");
 
@@ -9371,8 +10106,14 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
     #[tokio::test]
     async fn mcp_runtime_lista_o_supervisor_e_exige_sessao() {
         let (state, _fixture) = brain_app().await;
-        let unauthorized =
-            send(state.clone(), Method::GET, "/api/v1/brain/mcp/runtime", &[], None).await;
+        let unauthorized = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/mcp/runtime",
+            &[],
+            None,
+        )
+        .await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized.json["code"], "unauthorized");
 

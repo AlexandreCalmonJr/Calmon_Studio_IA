@@ -3,13 +3,12 @@
  * Contrato do domínio `brain` (Lote T): Express (proxy off/on) × Axum.
  *
  * Cobre as 51 rotas de `server/brain/brainRouter.ts`:
- *  - 46 migradas (várias sob CALMON_RUST_WRITES=brain): perfis, workspaces,
+ *  - 51 migradas (várias sob CALMON_RUST_WRITES=brain): perfis, workspaces,
  *    memória Markdown/entradas/search, python status/reindex/extract-facts,
  *    MCP, backups, export/import, sandbox, agendador e canais (exceto envio
- *    externo), health/schema/mcp runtime, ping de perfil e webhook de canal;
- *  - 5 adiadas: GET /info (adaptadores de infra do Node), POST /bundle/preview
- *    e /bundle.zip (ZIP), GET /infra/diagnostics (adaptadores do Node) e POST
- *    /infra/postgres/migrate (driver PostgreSQL).
+ *    externo), health/schema/mcp runtime, ping de perfil, webhook de canal,
+ *    info, bundle (preview/zip) e infraestrutura (diagnostics/migrate);
+ *  - 0 adiadas.
  *
  * Para cada rota:
  *  - comum: 401 sem credencial idêntico Express off × on (rotas públicas
@@ -246,7 +245,7 @@ function printDiagnostics() {
  */
 const ALL_ROUTES = [
   { method: 'GET', route: '/api/v1/brain/health', public: true, migrated: true },
-  { method: 'GET', route: '/api/v1/brain/info' },
+  { method: 'GET', route: '/api/v1/brain/info', migrated: true },
   { method: 'PATCH', route: '/api/v1/brain/identity', migrated: true },
   { method: 'GET', route: '/api/v1/brain/schema', migrated: true },
   { method: 'GET', route: '/api/v1/brain/profiles', migrated: true },
@@ -277,10 +276,10 @@ const ALL_ROUTES = [
   { method: 'POST', route: '/api/v1/brain/import', migrated: true },
   { method: 'GET', route: '/api/v1/brain/backups', migrated: true },
   { method: 'POST', route: '/api/v1/brain/backup', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/bundle/preview' },
-  { method: 'POST', route: '/api/v1/brain/bundle.zip' },
-  { method: 'GET', route: '/api/v1/brain/infra/diagnostics' },
-  { method: 'POST', route: '/api/v1/brain/infra/postgres/migrate' },
+  { method: 'POST', route: '/api/v1/brain/bundle/preview', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/bundle.zip', migrated: true },
+  { method: 'GET', route: '/api/v1/brain/infra/diagnostics', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/infra/postgres/migrate', migrated: true },
   { method: 'GET', route: '/api/v1/brain/sandbox/sessions', migrated: true },
   { method: 'POST', route: '/api/v1/brain/sandbox/exec', migrated: true },
   { method: 'GET', route: '/api/v1/brain/mcp/runtime', migrated: true },

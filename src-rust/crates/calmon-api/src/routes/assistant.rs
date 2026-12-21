@@ -1764,12 +1764,7 @@ fn elapsed_ms(started: Instant) -> f64 {
 /// Registra a requisição no formato do middleware de métricas do Node
 /// (`status` HTTP → `ok`/`error`/`rate_limited` + duração) e guarda um erro
 /// interno por rota/status para as respostas >= 400.
-fn record_assistant_request(
-    state: &AppState,
-    route: &str,
-    started: Instant,
-    status: StatusCode,
-) {
+fn record_assistant_request(state: &AppState, route: &str, started: Instant, status: StatusCode) {
     let label = crate::control_plane::assistant_metrics::status_label(status.as_u16());
     state
         .assistant_metrics
@@ -2220,7 +2215,10 @@ mod tests {
         assert_eq!(snapshot["commandTotal"]["ok"], 2);
         assert_eq!(snapshot["commandTotal"]["error"], 1);
         assert_eq!(snapshot["commandDurationMs"]["count"], 3);
-        assert_eq!(snapshot["streamActive"], 0, "stream termina e libera o gauge");
+        assert_eq!(
+            snapshot["streamActive"], 0,
+            "stream termina e libera o gauge"
+        );
         assert!(state.assistant_metrics.tokens_total() >= 2);
         assert!(state.assistant_metrics.tool_calls_total().is_empty());
 

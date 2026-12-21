@@ -27,6 +27,8 @@ pub mod assistant_metrics;
 pub mod audit;
 pub mod auth_sessions;
 pub mod automation_executor;
+pub mod brain_bundle;
+pub mod brain_infra;
 pub mod chat_guard;
 pub mod clock;
 pub mod commands;

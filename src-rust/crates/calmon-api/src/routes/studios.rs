@@ -1907,7 +1907,10 @@ impl AppBlueprintSpec {
             "primaryMetricLabel".to_owned(),
             Value::from(self.primary_metric_label.clone()),
         );
-        map.insert("metricMode".to_owned(), Value::from(self.metric_mode.clone()));
+        map.insert(
+            "metricMode".to_owned(),
+            Value::from(self.metric_mode.clone()),
+        );
         if let Some(value_field_key) = &self.value_field_key {
             map.insert(
                 "valueFieldKey".to_owned(),
@@ -1916,7 +1919,13 @@ impl AppBlueprintSpec {
         }
         map.insert(
             "statusOptions".to_owned(),
-            Value::Array(self.status_options.iter().cloned().map(Value::from).collect()),
+            Value::Array(
+                self.status_options
+                    .iter()
+                    .cloned()
+                    .map(Value::from)
+                    .collect(),
+            ),
         );
         map.insert(
             "fields".to_owned(),
@@ -2070,8 +2079,10 @@ fn habit_preset_regex() -> &'static regex::Regex {
 fn agenda_preset_regex() -> &'static regex::Regex {
     static REGEX: OnceLock<regex::Regex> = OnceLock::new();
     REGEX.get_or_init(|| {
-        regex::Regex::new(r"\b(agenda|cliente|sal[aã]o|cl[ií]nica|consulta|servi[cç]o|hor[aá]rio)\b")
-            .expect("regex de agenda")
+        regex::Regex::new(
+            r"\b(agenda|cliente|sal[aã]o|cl[ií]nica|consulta|servi[cç]o|hor[aá]rio)\b",
+        )
+        .expect("regex de agenda")
     })
 }
 
@@ -2399,7 +2410,10 @@ fn serialize_app_config(spec: &AppBlueprintSpec) -> String {
         "primaryMetricLabel".to_owned(),
         Value::from(spec.primary_metric_label.clone()),
     );
-    config.insert("metricMode".to_owned(), Value::from(spec.metric_mode.clone()));
+    config.insert(
+        "metricMode".to_owned(),
+        Value::from(spec.metric_mode.clone()),
+    );
     config.insert(
         "valueFieldKey".to_owned(),
         Value::from(
@@ -2410,7 +2424,13 @@ fn serialize_app_config(spec: &AppBlueprintSpec) -> String {
     );
     config.insert(
         "statusOptions".to_owned(),
-        Value::Array(spec.status_options.iter().cloned().map(Value::from).collect()),
+        Value::Array(
+            spec.status_options
+                .iter()
+                .cloned()
+                .map(Value::from)
+                .collect(),
+        ),
     );
     config.insert(
         "fields".to_owned(),
@@ -2433,7 +2453,9 @@ fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
         let raw = &spec.accent_color;
         let valid = raw.len() == 7
             && raw.starts_with('#')
-            && raw[1..].chars().all(|character| character.is_ascii_hexdigit());
+            && raw[1..]
+                .chars()
+                .all(|character| character.is_ascii_hexdigit());
         if valid {
             raw.clone()
         } else {
@@ -2831,16 +2853,28 @@ fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedProjectFile>
         dependencies.insert("@capacitor/core".to_owned(), Value::from("^6.1.2"));
         dependencies.insert("@capacitor/android".to_owned(), Value::from("^6.1.2"));
         dev_dependencies.insert("@capacitor/cli".to_owned(), Value::from("^6.1.2"));
-        scripts.insert("android:init".to_owned(), Value::from("npx cap add android"));
-        scripts.insert("android:sync".to_owned(), Value::from("npx cap sync android"));
-        scripts.insert("android:open".to_owned(), Value::from("npx cap open android"));
+        scripts.insert(
+            "android:init".to_owned(),
+            Value::from("npx cap add android"),
+        );
+        scripts.insert(
+            "android:sync".to_owned(),
+            Value::from("npx cap sync android"),
+        );
+        scripts.insert(
+            "android:open".to_owned(),
+            Value::from("npx cap open android"),
+        );
     }
 
     if include_windows {
         dev_dependencies.insert("electron".to_owned(), Value::from("^33.2.0"));
         dev_dependencies.insert("electron-builder".to_owned(), Value::from("^25.1.8"));
         scripts.insert("win:dev".to_owned(), Value::from("electron ."));
-        scripts.insert("win:exe".to_owned(), Value::from("electron-builder --win nsis"));
+        scripts.insert(
+            "win:exe".to_owned(),
+            Value::from("electron-builder --win nsis"),
+        );
     }
 
     let mut pkg = Map::new();
@@ -2856,7 +2890,10 @@ fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedProjectFile>
     }
     pkg.insert("scripts".to_owned(), Value::Object(scripts));
     pkg.insert("dependencies".to_owned(), Value::Object(dependencies));
-    pkg.insert("devDependencies".to_owned(), Value::Object(dev_dependencies));
+    pkg.insert(
+        "devDependencies".to_owned(),
+        Value::Object(dev_dependencies),
+    );
     if include_windows {
         pkg.insert(
             "build".to_owned(),
@@ -3009,7 +3046,11 @@ fn package_app_zip(slug: &str, files: &[GeneratedProjectFile]) -> Result<Vec<u8>
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as i64)
         .unwrap_or(0);
-    let root = if slug.is_empty() { "meu-app-calmon" } else { slug };
+    let root = if slug.is_empty() {
+        "meu-app-calmon"
+    } else {
+        slug
+    };
     let mut writer = ZipWriter::new();
     let mut created: std::collections::HashSet<String> = std::collections::HashSet::new();
     writer.add_directory(root, modified_ms)?;
@@ -3147,9 +3188,7 @@ fn ai_field(index: usize, field: &Value) -> AppFieldSpec {
             .to_lowercase()
             .chars()
             .map(|character| {
-                if character.is_ascii_lowercase()
-                    || character.is_ascii_digit()
-                    || character == '_'
+                if character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
                 {
                     character
                 } else {
@@ -3180,9 +3219,7 @@ fn ai_field(index: usize, field: &Value) -> AppFieldSpec {
         .map(js_string);
     let options = if field_type == "select" {
         match field.get("options").and_then(Value::as_array) {
-            Some(options) if !options.is_empty() => {
-                Some(options.iter().map(js_string).collect())
-            }
+            Some(options) if !options.is_empty() => Some(options.iter().map(js_string).collect()),
             _ => Some(vec!["Padrão".to_owned(), "Prioritário".to_owned()]),
         }
     } else {
@@ -3295,11 +3332,17 @@ fn blueprint_from_ai(
                             Value::from(options[index % options.len()].clone())
                         }
                         _ => Value::from(
-                            field.placeholder.clone().unwrap_or_else(|| "Exemplo".to_owned()),
+                            field
+                                .placeholder
+                                .clone()
+                                .unwrap_or_else(|| "Exemplo".to_owned()),
                         ),
                     },
                     _ => Value::from(
-                        field.placeholder.clone().unwrap_or_else(|| "Exemplo".to_owned()),
+                        field
+                            .placeholder
+                            .clone()
+                            .unwrap_or_else(|| "Exemplo".to_owned()),
                     ),
                 };
                 record.insert(field.key.clone(), value);
@@ -3605,9 +3648,10 @@ async fn download_app(
         });
     };
     let mut response = Response::new(Body::from(bytes));
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
     let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
         .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
     response
@@ -3628,8 +3672,7 @@ async fn delete_app(
         let mut items = load_app_projects(repo)?;
         let before = items.len();
         items.retain(|item| {
-            item.pointer("/blueprint/id").and_then(Value::as_str)
-                != Some(id_for_write.as_str())
+            item.pointer("/blueprint/id").and_then(Value::as_str) != Some(id_for_write.as_str())
         });
         let deleted = items.len() != before;
         repo.save_snapshot(APP_PROJECTS_NAMESPACE, &Value::Array(items), &now)?;
@@ -4815,8 +4858,12 @@ mod tests {
     /// Semeia projetos no snapshot `app_projects_rust` pela conexão gravável.
     fn seed_app_projects(db: &std::path::Path, items: Value) {
         let repo = calmon_storage::StudiosRepository::writable(db).unwrap();
-        repo.save_snapshot(super::APP_PROJECTS_NAMESPACE, &items, "2026-01-01T00:00:00.000Z")
-            .unwrap();
+        repo.save_snapshot(
+            super::APP_PROJECTS_NAMESPACE,
+            &items,
+            "2026-01-01T00:00:00.000Z",
+        )
+        .unwrap();
     }
 
     #[tokio::test]
@@ -4861,7 +4908,10 @@ mod tests {
         assert_eq!(items[0]["blueprint"]["id"], "app_novo");
         assert_eq!(items[1]["blueprint"]["id"], "app_antigo");
         assert_eq!(items[0]["preview_html"], "<html>novo</html>");
-        assert_eq!(items[0]["download_zip_url"], "/api/v1/apps/app_novo/download");
+        assert_eq!(
+            items[0]["download_zip_url"],
+            "/api/v1/apps/app_novo/download"
+        );
         assert_eq!(items[0]["zip_size_bytes"], 4);
         assert_eq!(items[1]["preview_html"], "");
     }
@@ -4909,10 +4959,10 @@ mod tests {
         let items = listing.json["items"].as_array().unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["blueprint"]["id"], id);
-        assert_eq!(items[0]["files"].as_array().unwrap().len(), created.json["files"]
-            .as_array()
-            .unwrap()
-            .len());
+        assert_eq!(
+            items[0]["files"].as_array().unwrap().len(),
+            created.json["files"].as_array().unwrap().len()
+        );
 
         let (status, headers, bytes) = send_raw(
             state.clone(),
@@ -4943,7 +4993,9 @@ mod tests {
             "{names:?}"
         );
         assert!(
-            !names.iter().any(|name| name.starts_with("meu-check/electron/")),
+            !names
+                .iter()
+                .any(|name| name.starts_with("meu-check/electron/")),
             "plataforma android não gera electron: {names:?}"
         );
         let html = entries
@@ -5013,7 +5065,10 @@ mod tests {
         assert_eq!(blueprint["fields"][0]["required"], true);
         assert_eq!(blueprint["fields"][1]["key"], "valor_pago");
         assert_eq!(blueprint["fields"][2]["key"], "categoria_");
-        assert_eq!(blueprint["fields"][2]["options"], json!(["Casa", "Trabalho"]));
+        assert_eq!(
+            blueprint["fields"][2]["options"],
+            json!(["Casa", "Trabalho"])
+        );
         assert_eq!(blueprint["fields"][3]["placeholder"], "Hoje");
         assert_eq!(blueprint["sampleItems"][0]["valor_pago"], 1000);
         assert_eq!(blueprint["sampleItems"][1]["valor_pago"], 250);
@@ -5126,14 +5181,7 @@ mod tests {
         assert_eq!(scaffold.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(scaffold.json["code"], "service_unavailable");
 
-        let deleted = send(
-            state,
-            Method::DELETE,
-            "/api/v1/apps/app_x",
-            &auth,
-            None,
-        )
-        .await;
+        let deleted = send(state, Method::DELETE, "/api/v1/apps/app_x", &auth, None).await;
         assert_eq!(deleted.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(deleted.json["code"], "service_unavailable");
     }

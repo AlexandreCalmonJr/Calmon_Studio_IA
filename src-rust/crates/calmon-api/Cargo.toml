@@ -21,6 +21,9 @@ http-body-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+# Parse WHATWG das URLs de infraestrutura (DATABASE_URL/REDIS_URL) nos
+# diagnósticos do Cérebro, como o `new URL` do Node.
+url.workspace = true
 regex.workspace = true
 # Probe HTTP do Cérebro remoto (`POST /brain/profiles/:id/ping`), com timeout
 # de 3 s como o `fetch` do Node. rustls sem provedor embutido: o `ring` é
