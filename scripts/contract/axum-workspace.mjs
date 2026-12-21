@@ -2,12 +2,16 @@
 /**
  * Contrato único do domínio `workspace` (21 rotas, Lote E da Fase 4).
  *
+ * As 21 rotas de `server/routes/workspaceRouter.ts` estão migradas para o
+ * Axum (`src-rust/crates/calmon-api/src/routes/workspace.rs`).
+ *
  * Migradas (leitura/estado do Node via headers internos):
  *   GET  /api/v1/workspace/projects
  *   GET  /api/v1/workspace/projects/:id/memory
  *   GET  /api/v1/workspace/projects/:id/git-history
  *   GET  /api/v1/workspace/projects/:id/preview
  *   GET  /api/v1/workspace/projects/:id/file
+ *   GET  /api/v1/workspace/projects/:id/export-zip
  *   POST /api/v1/workspace/open-root
  *   POST /api/v1/workspace/projects/:id/open-folder
  *   POST /api/v1/workspace/projects/:id/open-code
@@ -21,19 +25,20 @@
  *   POST /api/v1/workspace/projects/:id/files/write
  *   POST /api/v1/workspace/projects/:id/rollback
  *   POST /api/v1/workspace/projects/:id/dockerize
+ *   POST /api/v1/ide/propose
  *   POST /api/v1/ide/apply
  *   POST /api/v1/ide/checkpoints/:id/restore
  *   DELETE /api/v1/workspace/projects/:id
- * Adiada (binário/ZIP do Node):
- *   GET  /api/v1/workspace/projects/:id/export-zip
  *
- * Para cada rota: sucesso autenticado, 401 sem credencial e 403 quando
- * aplicável. Nas migradas compara Express sem proxy × Express com proxy ×
- * Axum direto; nas sob flag o Axum roda com a flag e o 401 é comparado; na
- * adiada prova que o proxy não a intercepta (Express on/off idênticos), que o
- * Axum não a expõe (404) e que o guard CSRF do Express bloqueia cookie-only
- * sem X-CSRF-Token (403). Só campos voláteis são normalizados: ids gerados
- * (proj_/chk_/pm_) e timestamps.
+ * A tabela ALL_ROUTES é a fonte única da enumeração: `migrated: true` só para
+ * rota provada aqui (401 do Axum idêntico ao Express). Para cada rota: 401 sem
+ * credencial; as adiadas (se houver) provam que o proxy não as intercepta
+ * (Express on/off idênticos), que o Axum não as expõe (404) e que o guard CSRF
+ * do Express bloqueia cookie-only sem X-CSRF-Token (403). Nas leituras migradas
+ * compara Express sem proxy × Express com proxy × Axum direto; no export-zip
+ * compara as entradas e o conteúdo do ZIP (os bytes diferem entre o JSZip do
+ * Node e o escritor armazenado do Rust). Só campos voláteis são normalizados:
+ * ids gerados (proj_/chk_/pm_) e timestamps.
  *
  * Sobe 2 Express (diretórios SQLite separados, o Axum lê o do proxy) + 1 Axum
  * em portas livres e encerra todos os processos no finally.
@@ -47,6 +52,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import JSZip from 'jszip';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUST_ROOT = path.join(ROOT, 'src-rust');
@@ -169,6 +175,47 @@ async function fetchJson(baseUrl, route, { method = 'GET', headers = {}, body } 
     json = text;
   }
   return { status: response.status, json, text };
+}
+
+/** GET binário (ZIP): mantém os bytes e os headers de download. */
+async function fetchBinary(baseUrl, route, headers = {}) {
+  const response = await fetch(`${baseUrl}${route}`, {
+    headers,
+    signal: AbortSignal.timeout(10_000),
+  });
+  const buffer = Buffer.from(await response.arrayBuffer());
+  return {
+    status: response.status,
+    contentType: response.headers.get('content-type'),
+    disposition: response.headers.get('content-disposition'),
+    buffer,
+    text: buffer.toString('utf8'),
+  };
+}
+
+/** Entradas de um ZIP (nome → conteúdo), lido com o mesmo `jszip` do Node. */
+async function zipEntries(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const entries = {};
+  for (const [name, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    entries[name] = await entry.async('string');
+  }
+  return entries;
+}
+
+/** O README carrega o timestamp do processo: só ele é normalizado. */
+function normalizeZip(entries) {
+  return Object.fromEntries(
+    Object.entries(entries)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([name, content]) => [
+        name,
+        name === 'README.calmon.md'
+          ? content.replace(/Exportado em [^\n]+ pelo/, 'Exportado em <ts> pelo')
+          : content,
+      ])
+  );
 }
 
 const ADMIN_PASSWORD = 'Contract@Admin#2026';
@@ -317,7 +364,40 @@ async function seed(baseUrl, auth) {
   return projectId;
 }
 
+/**
+ * As 21 rotas do domínio `workspace`, na mesma enumeração de
+ * `src-rust/crates/calmon-api/src/routes/workspace.rs`.
+ *
+ * `migrated` só vira `true` quando a rota passa neste contrato (Axum expõe a
+ * rota e responde o mesmo 401 do Express). Ids de path são placeholders: o 401
+ * acontece antes do handler.
+ */
+const ALL_ROUTES = [
+  { method: 'GET', route: '/api/v1/workspace/projects', migrated: true },
+  { method: 'GET', route: '/api/v1/workspace/projects/proj_x/memory', migrated: true },
+  { method: 'GET', route: '/api/v1/workspace/projects/proj_x/git-history', migrated: true },
+  { method: 'GET', route: '/api/v1/workspace/projects/proj_x/preview', migrated: true },
+  { method: 'GET', route: '/api/v1/workspace/projects/proj_x/file?path=server.ts', migrated: true },
+  { method: 'GET', route: '/api/v1/workspace/projects/proj_x/export-zip', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/open-root', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/projects/proj_x/open-folder', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/projects/proj_x/open-code', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/symbols', migrated: true },
+  { method: 'GET', route: '/api/v1/architecture/analyze', migrated: true },
+  { method: 'GET', route: '/api/v1/ide/workspace', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/import', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/projects/proj_x/memory', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/projects/proj_x/files/write', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/projects/proj_x/rollback', migrated: true },
+  { method: 'POST', route: '/api/v1/workspace/projects/proj_x/dockerize', migrated: true },
+  { method: 'POST', route: '/api/v1/ide/propose', migrated: true },
+  { method: 'POST', route: '/api/v1/ide/apply', migrated: true },
+  { method: 'POST', route: '/api/v1/ide/checkpoints/chk_x/restore', migrated: true },
+  { method: 'DELETE', route: '/api/v1/workspace/projects/proj_x', migrated: true },
+];
+
 async function main() {
+  assert.equal(ALL_ROUTES.length, 21, 'o contrato precisa cobrir as 21 rotas do domínio');
   const dataDirOff = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-axum-workspace-off-'));
   const dataDirOn = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-axum-workspace-on-'));
 
@@ -469,43 +549,61 @@ async function main() {
       },
     });
 
+    // --- export-zip: ZIP binário; entradas e conteúdo devem bater ---
+    const zipResponses = [
+      ['Express sem proxy', expressOffBase, projectOff, hOff],
+      ['Express com proxy', expressOnBase, projectOn, hOn],
+      ['Axum', axumBase, projectOn, hOn],
+    ];
+    const zips = [];
+    for (const [label, base, projectId, headers] of zipResponses) {
+      const response = await fetchBinary(
+        base,
+        `/api/v1/workspace/projects/${projectId}/export-zip`,
+        headers
+      );
+      expectStatus(response, 200, `GET export-zip ${label}`);
+      assert.ok(
+        String(response.contentType).startsWith('application/zip'),
+        `${label}: content-type ${response.contentType}`
+      );
+      assert.ok(
+        String(response.disposition).includes(`filename="${projectId}.zip"`),
+        `${label}: content-disposition ${response.disposition}`
+      );
+      zips.push([label, normalizeZip(await zipEntries(response.buffer))]);
+    }
+    const [zipLabel, zipBase] = zips[0];
+    for (const name of ['src/a.ts', 'Dockerfile', 'README.calmon.md']) {
+      assert.ok(name in zipBase, `${zipLabel}: entrada ${name} ausente`);
+    }
+    for (const [label, entries] of zips.slice(1)) {
+      assert.deepEqual(entries, zipBase, `export-zip divergente (${label} × ${zipLabel})`);
+    }
+    log('PASS GET /workspace/projects/:id/export-zip (entradas e conteúdo idênticos nos 3 backends)');
+
     // O projeto criado no seed aparece na leitura migrada.
     assert.equal(snapshots.projects[0].id, projectOn);
 
-    // --- 401 sem credencial nas 20 rotas migradas (11 leituras + 9 sob flag) ---
-    const migrated = [
-      ['GET', '/api/v1/workspace/projects'],
-      ['GET', `/api/v1/workspace/projects/${projectOff}/memory`],
-      ['GET', `/api/v1/workspace/projects/${projectOff}/git-history`],
-      ['GET', `/api/v1/workspace/projects/${projectOff}/preview`],
-      ['GET', `/api/v1/workspace/projects/${projectOff}/file?path=server.ts`],
-      ['POST', '/api/v1/workspace/open-root'],
-      ['POST', `/api/v1/workspace/projects/${projectOff}/open-folder`],
-      ['POST', `/api/v1/workspace/projects/${projectOff}/open-code`],
-      ['POST', '/api/v1/workspace/symbols'],
-      ['GET', '/api/v1/architecture/analyze'],
-      ['GET', '/api/v1/ide/workspace'],
-      ['POST', '/api/v1/workspace/import'],
-      ['POST', `/api/v1/workspace/projects/${projectOff}/memory`],
-      ['POST', `/api/v1/workspace/projects/${projectOff}/files/write`],
-      ['POST', `/api/v1/workspace/projects/${projectOff}/rollback`],
-      ['POST', `/api/v1/workspace/projects/${projectOff}/dockerize`],
-      ['POST', '/api/v1/ide/propose'],
-      ['POST', '/api/v1/ide/apply'],
-      ['POST', '/api/v1/ide/checkpoints/chk_x/restore'],
-      ['DELETE', `/api/v1/workspace/projects/${projectOff}`],
-    ];
-    for (const [method, route] of migrated) {
+    // --- 401 sem credencial nas 21 rotas do domínio ---
+    for (const { method, route, migrated } of ALL_ROUTES) {
       const off = await fetchJson(expressOffBase, route, { method });
       const on = await fetchJson(expressOnBase, route, { method });
       const axum = await fetchJson(axumBase, route, { method });
       expectStatus(off, 401, `Express sem proxy ${method} ${route}`);
-      assert.equal(on.status, off.status, `proxy alterou o 401 de ${route}`);
-      assert.equal(axum.status, off.status, `Axum respondeu ${axum.status} em ${route}`);
-      assert.deepEqual(on.json, off.json, `401 divergente (proxy × Express) em ${route}`);
-      assert.deepEqual(axum.json, off.json, `401 divergente (Axum × Express) em ${route}`);
+      assert.equal(on.status, off.status, `proxy alterou o 401 de ${method} ${route}`);
+      assert.deepEqual(on.json, off.json, `401 divergente (proxy × Express) em ${method} ${route}`);
+      if (migrated) {
+        assert.equal(axum.status, off.status, `Axum respondeu ${axum.status} em ${method} ${route}`);
+        assert.deepEqual(axum.json, off.json, `401 divergente (Axum × Express) em ${method} ${route}`);
+      } else {
+        expectStatus(axum, 404, `Axum ainda não expõe ${method} ${route}`);
+        assert.equal(axum.json.code, 'not_found', `envelope do Axum em ${method} ${route}`);
+      }
     }
-    log(`PASS 401 nas ${migrated.length} rotas migradas (Express off/on e Axum idênticos)`);
+    log(
+      `PASS 401 nas ${ALL_ROUTES.filter((route) => route.migrated).length} rotas migradas (Express off/on e Axum idênticos)`
+    );
 
     // --- Axum valida os headers internos ---
     const missing = await fetchJson(axumBase, '/api/v1/workspace/projects', { headers: hOn });
@@ -529,46 +627,50 @@ async function main() {
     expectStatus(invalidVault, 400, 'Axum vault lock inválido');
     assert.equal(invalidVault.json.code, 'invalid_vault_locked_header');
 
-    // --- 1 rota adiada: fronteira 401/403/Axum ---
-    const deferred = [
-      { label: 'GET /workspace/projects/:id/export-zip', method: 'GET', route: `/api/v1/workspace/projects/${projectOff}/export-zip` },
-    ];
-
+    // --- rotas adiadas (hoje nenhuma): fronteira 401/403/Axum ---
+    const deferred = ALL_ROUTES.filter((entry) => !entry.migrated);
     for (const entry of deferred) {
       const off401 = await fetchJson(expressOffBase, entry.route, {
         method: entry.method,
-        body: entry.body,
       });
       const on401 = await fetchJson(expressOnBase, entry.route, {
         method: entry.method,
-        body: entry.body,
       });
-      expectStatus(off401, 401, `${entry.label} sem credencial (Express)`);
-      assert.deepEqual(on401.json, off401.json, `${entry.label}: 401 divergente (proxy × Express)`);
+      expectStatus(off401, 401, `${entry.method} ${entry.route} sem credencial (Express)`);
+      assert.deepEqual(
+        on401.json,
+        off401.json,
+        `${entry.method} ${entry.route}: 401 divergente (proxy × Express)`
+      );
 
       const axum = await fetchJson(axumBase, entry.route, {
         method: entry.method,
         headers: hOn,
-        body: entry.body,
       });
-      assert.equal(axum.status, 404, `${entry.label}: Axum deveria responder 404, veio ${axum.status}`);
-      assert.equal(axum.json.code, 'not_found', entry.label);
+      assert.equal(
+        axum.status,
+        404,
+        `${entry.method} ${entry.route}: Axum deveria responder 404, veio ${axum.status}`
+      );
+      assert.equal(axum.json.code, 'not_found', entry.route);
 
       if (entry.method === 'POST') {
         const off403 = await fetchJson(expressOffBase, entry.route, {
           method: entry.method,
           headers: { cookie: sessionOff.cookie },
-          body: entry.body,
         });
         const on403 = await fetchJson(expressOnBase, entry.route, {
           method: entry.method,
           headers: { cookie: sessionOn.cookie },
-          body: entry.body,
         });
-        expectStatus(off403, 403, `${entry.label} cookie sem CSRF (Express)`);
-        assert.deepEqual(on403.json, off403.json, `${entry.label}: 403 divergente (proxy × Express)`);
+        expectStatus(off403, 403, `${entry.route} cookie sem CSRF (Express)`);
+        assert.deepEqual(
+          on403.json,
+          off403.json,
+          `${entry.route}: 403 divergente (proxy × Express)`
+        );
       }
-      log(`PASS ${entry.label} → 401 Express (proxy on/off idênticos) · Axum 404 (adiada)`);
+      log(`PASS ${entry.method} ${entry.route} → 401 Express (proxy on/off idênticos) · Axum 404 (adiada)`);
     }
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
@@ -576,7 +678,9 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio workspace completo (21 rotas: 11 leituras + 9 sob flag migradas; 1 adiada documentada)');
+    log(
+      `PASS domínio workspace completo (${ALL_ROUTES.length} rotas: ${ALL_ROUTES.filter((route) => route.migrated).length} migradas, ${deferred.length} adiadas)`
+    );
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

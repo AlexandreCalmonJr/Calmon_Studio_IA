@@ -1637,6 +1637,28 @@ fn hex_suffix(bytes: usize) -> String {
     buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// `path.resolve(root, requested)` do Node: junta, absolutiza e resolve `.`/`..`
+/// lexicalmente. `std::path::absolute` preserva `..`, o que deixaria o caminho
+/// escapar da raiz (`<root>/../fora` ainda "começa com" `<root>`).
+fn resolve_workspace_path(root: &std::path::Path, requested: &str) -> PathBuf {
+    let joined = if std::path::Path::new(requested).is_absolute() {
+        PathBuf::from(requested)
+    } else {
+        root.join(requested)
+    };
+    let mut out = PathBuf::new();
+    for component in joined.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 /// `POST /workspace/symbols`: extrai símbolos de código pelo worker Python.
 ///
 /// O caminho do projeto é resolvido contra o cwd e precisa ficar dentro dele
@@ -1657,8 +1679,7 @@ async fn workspace_symbols(State(state): State<AppState>, body: Option<Json<Valu
         _ => root.display().to_string(),
     };
     let requested = requested.trim();
-    let resolved =
-        std::path::absolute(root.join(requested)).unwrap_or_else(|_| root.join(requested));
+    let resolved = resolve_workspace_path(&root, requested);
     if resolved != root && !resolved.starts_with(&root) {
         return (
             StatusCode::FORBIDDEN,
