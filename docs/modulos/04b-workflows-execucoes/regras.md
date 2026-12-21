@@ -1,0 +1,20 @@
+# Workflows & Execuções · Regras de negócio
+
+ID: `RN-EXE-<n>`. Atualizado 2026-12-21.
+
+| ID | Regra | Gatilho → Saída | Onde | Prova | Status |
+|---|---|---|---|---|---|
+| RN-EXE-001 | Run é durável | Queda ou pausa → run retomado do último checkpoint, sem repetir passo concluído | `server/agents/durableRunEngine.ts`, `repos/durableRunsRepo.ts`, `calmon-storage/src/durable_runs.rs` | testes de `calmon-storage`, `contract:axum:chat` (runs) | implementada · prova de contrato |
+| RN-EXE-002 | Todo passo é registrado | Execução de passo → linha em `agent_run_steps` (entrada, saída, status) | `durableRunEngine.ts` | `contract:sqlite:workflows` | implementada · prova de contrato |
+| RN-EXE-003 | Cancelamento interrompe | `POST /workflows/:id/cancel` → run marcado e passo seguinte recusado | `workflowsRouter.ts` | `contract:axum:workflows` | implementada · prova de contrato |
+| RN-EXE-004 | Orçamento encerra o run | Iterações/tokens acima do limite → run finaliza com erro de orçamento | `iterationBudget.ts` (4a), `durableRunEngine.ts` | `iterationBudget.test.ts` | implementada · testada |
+| RN-EXE-005 | Workflow exige agente válido | Workflow apontando agente inexistente → 400 antes de executar | `workflowsRouter.ts` | `contract:axum:workflows` | implementada · prova de contrato |
+| RN-EXE-006 | Escrita sob lease | Escrita no domínio workflows → exige lease válido | `writer_lease.rs`, `durable_runs.rs` | `contract:rust-writes:workflows` | implementada · prova de contrato |
+| RN-EXE-007 | Artefato do run tem hash e dono | Artefato salvo → storage confinado com SHA-256; download só pelo dono | `storageAdapter`, `run_artifacts` | `contract:axum:workflows`, `contract:axum:chat` | implementada · prova de contrato |
+| RN-EXE-008 | Agendador só dispara | `schedule.triggered` → o 4b decide o workflow; o 4b não lê o relógio | `scheduler` (9c) → `workflowsRouter` | `contract:axum:workflows` | implementada · prova parcial |
+| RN-EXE-009 | Aprovação bloqueia o passo | Passo sensível → `approval.requested`; só continua após decisão do 4c | `durableRunEngine.ts`, `control_plane` | `contract:axum:control-plane` | implementada · prova de contrato |
+
+## Dívidas expostas
+
+- Não há suíte unitária dedicada a workflow no Node; a garantia hoje é contrato + storage.
+- RN-EXE-008 não tem teste de que o 4b não consulta o relógio diretamente.
