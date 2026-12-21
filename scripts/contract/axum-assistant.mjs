@@ -2,8 +2,9 @@
 /**
  * Contrato único do domínio `assistant` (46 rotas, Lote S da Fase 4).
  *
- * Migradas (18 leituras + 11 escritas sob flag):
+ * Migradas (19 leituras + 11 escritas sob flag):
  *   GET  /api/v1/assistant/playbooks
+ *   GET  /api/v1/assistant/metrics
  *   GET  /api/v1/assistant/sessions
  *   GET  /api/v1/assistant/sessions/:sessionId
  *   GET  /api/v1/assistant/governance
@@ -25,11 +26,11 @@
  * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor; neste contrato
  * o runtime não é configurado, então o Axum responde 404):
  *   POST /api/v1/assistant/command · POST /api/v1/assistant/command/stream
- * Adiadas (15): xlsx, rede externa, SO, cofre/PIN, estado do Node e companion
+ * Adiadas (14): xlsx, rede externa, SO, cofre/PIN, estado do Node e companion
  * (listadas em DEFERRED).
  *
  * Semeia o MESMO banco (SQLite direto, após o boot) nos dois Express e compara
- * Express sem proxy × Express com proxy × Axum direto. As 15 adiadas comparam
+ * Express sem proxy × Express com proxy × Axum direto. As 14 adiadas comparam
  * off/on e exigem Axum 404; as 11 escritas sob flag comparam off/on e exigem
  * Axum 401 sem credencial. Nenhum aviso [axum-proxy] é aceito. Encerra tudo no
  * finally.
@@ -48,6 +49,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const RUST_ROOT = path.join(ROOT, 'src-rust');
 
 const PLAYBOOKS = '/api/v1/assistant/playbooks';
+const METRICS = '/api/v1/assistant/metrics';
 const SESSIONS = '/api/v1/assistant/sessions';
 const SESSION_1 = '/api/v1/assistant/sessions/sess_hud_1';
 const SESSION_MISSING = '/api/v1/assistant/sessions/sess_inexistente';
@@ -66,9 +68,8 @@ const AUTOMATIONS = '/api/v1/assistant/automations';
 const AUTOMATION_RUNS = '/api/v1/assistant/automations/runs';
 const OUTBOX = '/api/v1/assistant/automations/outbox';
 
-/** As 15 rotas adiadas (método, caminho, status esperado no Axum). */
+/** As 14 rotas adiadas (método, caminho, status esperado no Axum). */
 const DEFERRED = [
-  ['GET', '/api/v1/assistant/metrics', 404],
   ['POST', '/api/v1/assistant/excel-dashboard', 404],
   ['POST', '/api/v1/assistant/connectors/home-assistant', 404],
   ['POST', '/api/v1/assistant/connectors/youtube-search', 404],
@@ -461,6 +462,10 @@ async function main() {
     assertSame(await backends(PLAYBOOKS), 'GET playbooks');
     log(`PASS GET ${PLAYBOOKS} → 200 × 3 backends`);
 
+    // Métricas do assistente (admin): snapshot + texto Prometheus.
+    assertSame(await backends(METRICS), 'GET metrics');
+    log(`PASS GET ${METRICS} → 200 × 3 backends`);
+
     assertSame(await backends(SESSIONS), 'GET sessions');
     const sessions = (await backends(SESSIONS))[0].json;
     assert.deepEqual(
@@ -540,6 +545,7 @@ async function main() {
     // --- 401 das 17 leituras migradas (off/on/Axum) ---
     for (const [method, route, body] of [
       ['GET', PLAYBOOKS],
+      ['GET', METRICS],
       ['GET', SESSIONS],
       ['GET', SESSION_1],
       ['GET', GOVERNANCE],
@@ -630,7 +636,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio assistant completo (46 rotas: 18 leituras + 11 sob flag + 2 de IA; 15 adiadas documentadas)');
+    log('PASS domínio assistant completo (46 rotas: 19 leituras + 11 sob flag + 2 de IA; 14 adiadas documentadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

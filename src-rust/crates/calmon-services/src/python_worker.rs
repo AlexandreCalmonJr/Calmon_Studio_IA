@@ -203,11 +203,12 @@ impl PythonWorker {
         self.post("/rag/query", body, DEFAULT_TIMEOUT_MS).await
     }
 
-    /// `POST /rag/extract-facts`.
+    /// `POST /rag/extract-facts` (o corpo é `{transcript}`, como o
+    /// `ExtractFactsRequest` do FastAPI).
     pub async fn extract_facts(&self, text: &str) -> Option<Value> {
         self.post(
             "/rag/extract-facts",
-            &serde_json::json!({ "text": text }),
+            &serde_json::json!({ "transcript": text }),
             LONG_TIMEOUT_MS,
         )
         .await
@@ -355,6 +356,10 @@ mod tests {
         assert_eq!(embeddings["method"], "POST");
         assert_eq!(embeddings["path"], "/embeddings");
         assert_eq!(embeddings["body"]["text"], "oi");
+        // O FastAPI espera `transcript` no /rag/extract-facts.
+        let facts = worker.extract_facts("um trecho de conversa").await.unwrap();
+        assert_eq!(facts["path"], "/rag/extract-facts");
+        assert_eq!(facts["body"]["transcript"], "um trecho de conversa");
         assert_eq!(worker.job_status("abc").await.unwrap()["path"], "/jobs/abc");
         assert_eq!(
             worker.code_symbols("workspace", 7).await.unwrap()["body"]["max_files"],

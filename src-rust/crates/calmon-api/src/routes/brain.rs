@@ -23,8 +23,8 @@
 //! | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | **migrada sob flag** (lane serial) |
 //! | 18 | `POST /memory/search` | sessao | worker Python (busca hibrida) | **migrada** (workspace ativo + `/rag/query`) |
 //! | 19 | `GET /python/status` | sessao | worker Python + filas | **migrada** (ponte stdio + workspace ativo + lane queue) |
-//! | 20 | `POST /python/reindex` | sessao | worker Python + fila + grava | **migrada** (ponte stdio + lane serial + workspace ativo) |
-//! | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | adiada (worker Python) |
+//! | 20 | `POST /python/reindex` | sessao | worker Python + fila + grava | **migrada** (ponte stdio ou `/embeddings` + lane serial + workspace ativo) |
+//! | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | **migrada** (ponte stdio ou `/rag/extract-facts` + lane serial) |
 //! | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | **migrada** |
 //! | 23 | `GET /mcp/servers` | sessão | lê `mcp_servers` + `mcp_tool_logs` | **migrada** |
 //! | 24 | `POST /mcp/servers` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
@@ -52,18 +52,17 @@
 //! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
 //! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | **migrada** |
 //! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | **migrada sob flag** |
-//! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | busca o vínculo do dono + envio externo | **migrada parcialmente** (busca/formato; envio adiado) |
+//! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | busca o vínculo do dono + envio externo | **migrada** |
 //! | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | **migrada sob flag** |
-//! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | **migrada parcialmente** (inbound + IA; envio de saída adiado) |
+//! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | **migrada** (inbound + IA + envio de saída) |
 //! | 52 | `POST /openclaw/sync` | sessão | worker Python (`/openclaw/sync`) + workspace ativo | **migrada** (rota extra: não existe no Node) |
 //!
 //! ## Fronteira declarada
 //!
-//! As rotas ainda no Express dependem do worker Python (extração de fatos
-//! Hermes), do daemon do agendador, do envio externo do gateway de canais ou
-//! do estado insubstituível do Node (contadores vivos, adaptadores de
-//! infraestrutura Postgres/Redis/S3 e os probes de rede). O runtime MCP
-//! (discover/invoke e `GET /mcp/runtime`) está migrado
+//! As rotas ainda no Express dependem do daemon do agendador (estado em
+//! memória do processo) ou do estado insubstituível do Node (contadores vivos,
+//! adaptadores de infraestrutura Postgres/Redis/S3 e os probes de rede). O
+//! runtime MCP (discover/invoke e `GET /mcp/runtime`) está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /info`,
 //! `GET /infra/diagnostics`, `POST /infra/postgres/migrate` e o bundle
 //! (`POST /bundle/preview|bundle.zip`) também, com as diferenças declaradas
@@ -166,8 +165,8 @@
 //!
 //! ## Agendador, canais e backups
 //!
-//! O daemon 24/7 (`startDaemon`) e o envio externo do gateway de canais
-//! continuam no Express. `GET /scheduler/status` e `POST /scheduler/toggle`
+//! O daemon 24/7 (`startDaemon`) continua no Express (estado do processo).
+//! `GET /scheduler/status` e `POST /scheduler/toggle`
 //! respondem no formato do Node (`{daemon: {...}}`) com o daemon parado e um
 //! campo `note`:
 //! nada do estado do daemon (`running`, contadores, in-flight, `started_at`) é
@@ -216,14 +215,15 @@
 //! sistema) e os mesmos fallbacks locais quando não há runtime ou o provedor
 //! falha. O recibo `{status:'routed', run_id, user_id, delivery}` é idêntico.
 //!
-//! O **envio da resposta de saída** (Telegram/Discord/Slack/WhatsApp) é
-//! adiado: o `calmon-api` não tem cliente HTTP de saída genérico. `delivery`
-//! mantém o formato `OutboundDeliveryResult`: `skipped_unconfigured` com o
-//! texto literal do Node quando o token do provedor não está no ambiente e
-//! `failed` com o motivo declarado quando está. `POST
-//! /channels/bindings/:id/test-reply` migra a busca do vínculo do dono (404
-//! literal) e devolve `{binding, delivery}` no mesmo formato; nenhum envio
-//! real acontece.
+//! O **envio da resposta de saída** (Telegram/Discord/Slack/WhatsApp) é o
+//! `sendChannelOutboundReply` do Node: mesmo corpo por provedor, mesmos cortes
+//! em unidades UTF-16, timeout de 1–15 s (default 8 s) e o formato
+//! `OutboundDeliveryResult` (`sent`/`skipped_unconfigured`/`failed` com
+//! `http_status`). Sem token o provedor é `skipped_unconfigured` com o texto
+//! literal do Node; `POST /channels/bindings/:id/test-reply` migra a busca do
+//! vínculo do dono (404 literal) e devolve `{binding, delivery}` no mesmo
+//! formato. Diferença declarada: a mensagem de erro de rede é a do `reqwest`
+//! (o Node usa a do `fetch`).
 //!
 //! Diferenças declaradas: `findChannelBinding` e
 //! `touchChannelBindingActivity` não existem no `BrainRepository`, então são
@@ -248,9 +248,9 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Extension, Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{
-    js_len, js_slice, js_string, js_trim, js_truthy, AppendRunStepInput, BrainError,
-    BrainRepository, CreateAgentRunInput, DurableRunsRepository, RecordSandboxSessionInput,
-    StorageError, UpdateAgentRunPatch,
+    js_encode_uri_component, js_len, js_slice, js_string, js_trim, js_truthy, AppendRunStepInput,
+    BrainError, BrainRepository, CreateAgentRunInput, DurableRunsRepository,
+    RecordSandboxSessionInput, StorageError, UpdateAgentRunPatch,
 };
 use serde_json::{json, Map, Value};
 
@@ -2044,6 +2044,8 @@ async fn vectorize_memory_text(
             json!({
                 "heading": heading,
                 "content": content,
+                // `hashlib.sha256(piece.encode()).hexdigest()[:20]` do worker.
+                "content_hash": content_hash_short(content),
                 "token_estimate": (calmon_storage::js_len(content) as i64 / 4).max(1),
                 "vector": vectors.get(index).cloned().unwrap_or_else(|| json!([])),
             })
@@ -2054,6 +2056,19 @@ async fn vectorize_memory_text(
         dimensions,
         elapsed_ms,
     })
+}
+
+/// `hashlib.sha256(text.encode('utf-8')).hexdigest()[:20]` do `chunk_markdown`
+/// do worker (usado quando o chunking acontece no Rust).
+fn content_hash_short(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(text.as_bytes());
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    hex.truncate(20);
+    hex
 }
 
 /// Chunk vetorizado → entrada de `replaceChunksForSource`.
@@ -3153,11 +3168,12 @@ async fn python_status(
     })))
 }
 
-/// Erro 500 `{error}` das rotas do worker.
+/// Erro 500 `{error, code}` das rotas do worker (o wrapper de `/api` do Express
+/// acrescenta `internal_error`).
 fn worker_error(message: String) -> BrainRouteError {
     BrainRouteError::Body {
         status: StatusCode::INTERNAL_SERVER_ERROR,
-        body: json!({ "error": message }),
+        body: json!({ "error": message, "code": "internal_error" }),
     }
 }
 
@@ -3234,22 +3250,35 @@ async fn python_extract_facts(
         return Err(BrainRouteError::Body {
             status: StatusCode::BAD_REQUEST,
             body: json!({
-                "error": "Forneça um trecho de conversa ou nota (mínimo 15 caracteres) para extração."
+                "error": "Forneça um trecho de conversa ou nota (mínimo 15 caracteres) para extração.",
+                "code": "api_error",
             }),
         });
     }
-    let Some(bridge) = state.python_bridge.clone() else {
-        return Err(worker_error(
-            "Worker Python 3.11 indisponível no momento.".to_owned(),
-        ));
-    };
     let owner = session.username.clone();
     let (_, workspace_slug) = open_active_workspace(&state, &owner).await?;
 
-    let (extracted, python_elapsed_ms) = bridge
-        .call("extract_facts", json!({ "text": text }))
-        .await
-        .map_err(worker_error)?;
+    // Extração no worker: ponte stdio (`extract_facts`) ou FastAPI completo
+    // (`POST /rag/extract-facts`, como o `pythonWorker.extractFacts` do Node).
+    let (extracted, python_elapsed_ms) = if let Some(bridge) = state.python_bridge.clone() {
+        bridge
+            .call("extract_facts", json!({ "text": text }))
+            .await
+            .map_err(worker_error)?
+    } else {
+        let config = match state.python_worker.as_deref() {
+            Some(config) => config.clone(),
+            None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
+        };
+        let started = std::time::Instant::now();
+        let response = calmon_services::python_worker::PythonWorker::new(config)
+            .extract_facts(&text)
+            .await
+            .ok_or_else(|| {
+                worker_error("Worker Python 3.11 indisponível no momento.".to_owned())
+            })?;
+        (response, (started.elapsed().as_millis() as i64).max(0))
+    };
     let facts: Vec<Value> = extracted
         .get("facts")
         .and_then(Value::as_array)
@@ -3272,29 +3301,21 @@ async fn python_extract_facts(
             .get("scope")
             .and_then(Value::as_str)
             .unwrap_or("memory");
-        let (vectorized_result, _) = bridge
-            .call(
-                "chunk_and_vectorize",
-                json!({
-                    "text": format!("{title}\n{content}"),
-                    "source_ref": format!("hermes:{scope}"),
-                }),
-            )
-            .await
-            .map_err(worker_error)?;
-        let first_vector: Vec<f64> = vectorized_result
-            .get("chunks")
-            .and_then(Value::as_array)
-            .and_then(|chunks| chunks.first())
+        let vectorized_text = vectorize_memory_text(
+            &state,
+            &format!("{title}\n{content}"),
+            &format!("hermes:{scope}"),
+        )
+        .await
+        .map_err(worker_error)?;
+        let first_vector: Vec<f64> = vectorized_text
+            .chunks
+            .first()
             .and_then(|chunk| chunk.get("vector"))
             .and_then(Value::as_array)
             .map(|items| items.iter().filter_map(Value::as_f64).collect())
             .unwrap_or_default();
-        let dimensions = vectorized_result
-            .get("dimensions")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
-        vectorized.push((fact.clone(), first_vector, dimensions));
+        vectorized.push((fact.clone(), first_vector, vectorized_text.dimensions));
     }
 
     let task_state = state.clone();
@@ -3396,11 +3417,6 @@ async fn python_reindex(
     use calmon_storage::{ChunkInsertInput, SourceType};
 
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
-    let Some(bridge) = state.python_bridge.clone() else {
-        return Err(worker_error(
-            "Worker Python 3.11 indisponível no momento.".to_owned(),
-        ));
-    };
     let owner = session.username.clone();
     let requested_session = body
         .get("session_id")
@@ -3423,108 +3439,81 @@ async fn python_reindex(
         .await?;
     let session_id = requested_session.unwrap_or_else(|| format!("python:{workspace_slug}"));
 
-    // Vetoriza sequencialmente (o Node usa Promise.all).
+    // Vetoriza sequencialmente (o Node usa Promise.all). A ponte stdio faz o
+    // chunking no worker; no FastAPI completo o chunking é local e só os
+    // vetores vêm de `POST /embeddings` ([`vectorize_memory_text`]).
     let mut prepared_markdown: Vec<(String, Vec<ChunkInsertInput>)> = Vec::new();
     for (filename, content) in &markdown_files {
-        let (vectorized, _) = bridge
-            .call(
-                "chunk_and_vectorize",
-                json!({ "text": content, "source_ref": filename }),
-            )
+        let vectorized = vectorize_memory_text(&state, content, filename)
             .await
             .map_err(worker_error)?;
-        let model = format!(
-            "python-hash-{}d",
-            vectorized
-                .get("dimensions")
-                .and_then(Value::as_i64)
-                .unwrap_or(0)
-        );
+        let model = format!("python-hash-{}d", vectorized.dimensions);
         let chunks = vectorized
-            .get("chunks")
-            .and_then(Value::as_array)
-            .map(|chunks| {
-                chunks
-                    .iter()
-                    .map(|chunk| ChunkInsertInput {
-                        heading: chunk
-                            .get("heading")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        content: chunk
-                            .get("content")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        content_hash: chunk
-                            .get("content_hash")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        token_estimate: chunk
-                            .get("token_estimate")
-                            .and_then(Value::as_i64)
-                            .unwrap_or(0),
-                        vector: chunk
-                            .get("vector")
-                            .and_then(Value::as_array)
-                            .map(|items| items.iter().filter_map(Value::as_f64).collect())
-                            .unwrap_or_default(),
-                        model: Some(model.clone()),
-                    })
-                    .collect()
+            .chunks
+            .iter()
+            .map(|chunk| ChunkInsertInput {
+                heading: chunk
+                    .get("heading")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                content: chunk
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                content_hash: chunk
+                    .get("content_hash")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                token_estimate: chunk
+                    .get("token_estimate")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
+                vector: chunk
+                    .get("vector")
+                    .and_then(Value::as_array)
+                    .map(|items| items.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_default(),
+                model: Some(model.clone()),
             })
-            .unwrap_or_default();
+            .collect();
         prepared_markdown.push((filename.clone(), chunks));
     }
     let mut prepared_entries: Vec<(String, String, Vec<ChunkInsertInput>)> = Vec::new();
     for entry in &entries {
-        let (vectorized, _) = bridge
-            .call(
-                "chunk_and_vectorize",
-                json!({
-                    "text": format!("{}\n{}", entry.title, entry.content),
-                    "source_ref": format!("entry:{}", entry.id),
-                }),
-            )
-            .await
-            .map_err(worker_error)?;
-        let model = format!(
-            "python-hash-{}d",
-            vectorized
-                .get("dimensions")
-                .and_then(Value::as_i64)
-                .unwrap_or(0)
-        );
+        let vectorized = vectorize_memory_text(
+            &state,
+            &format!("{}\n{}", entry.title, entry.content),
+            &format!("entry:{}", entry.id),
+        )
+        .await
+        .map_err(worker_error)?;
+        let model = format!("python-hash-{}d", vectorized.dimensions);
         let chunks = vectorized
-            .get("chunks")
-            .and_then(Value::as_array)
-            .map(|chunks| {
-                chunks
-                    .iter()
-                    .map(|chunk| ChunkInsertInput {
-                        heading: format!("[{}] {}", entry.scope.as_str(), entry.title),
-                        content: entry.content.clone(),
-                        content_hash: chunk
-                            .get("content_hash")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        token_estimate: chunk
-                            .get("token_estimate")
-                            .and_then(Value::as_i64)
-                            .unwrap_or(0),
-                        vector: chunk
-                            .get("vector")
-                            .and_then(Value::as_array)
-                            .map(|items| items.iter().filter_map(Value::as_f64).collect())
-                            .unwrap_or_default(),
-                        model: Some(model.clone()),
-                    })
-                    .collect()
+            .chunks
+            .iter()
+            .map(|chunk| ChunkInsertInput {
+                heading: format!("[{}] {}", entry.scope.as_str(), entry.title),
+                content: entry.content.clone(),
+                content_hash: chunk
+                    .get("content_hash")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                token_estimate: chunk
+                    .get("token_estimate")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
+                vector: chunk
+                    .get("vector")
+                    .and_then(Value::as_array)
+                    .map(|items| items.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_default(),
+                model: Some(model.clone()),
             })
-            .unwrap_or_default();
+            .collect();
         prepared_entries.push((entry.id.clone(), entry.title.clone(), chunks));
     }
 
@@ -4626,7 +4615,10 @@ async fn run_scheduler_job(
     let Some(job) = job else {
         return Err(BrainRouteError::Body {
             status: StatusCode::NOT_FOUND,
-            body: json!({ "error": "Agendamento não encontrado para este usuário." }),
+            body: json!({
+                "error": "Agendamento não encontrado para este usuário.",
+                "code": "not_found",
+            }),
         });
     };
     let receipt = execute_scheduled_job(&state, &job, "manual")
@@ -4827,14 +4819,81 @@ fn is_safe_external_chat_id(value: &str) -> bool {
     (1..=128).contains(&length)
 }
 
-/// `sendChannelOutboundReply` até a borda de rede.
+/// Tokens dos provedores de canal (o `env` do `sendChannelOutboundReply`).
 ///
-/// O `calmon-api` não tem cliente HTTP de saída genérico: o envio real aos
-/// provedores é adiado. O formato `OutboundDeliveryResult` e as validações
-/// (chat externo, texto, token do provedor) são os do Node; sem token a
-/// resposta é `skipped_unconfigured` com o texto literal, e com token é
-/// `failed` com o motivo declarado.
-fn channel_outbound_delivery(provider: &str, external_chat_id: &str, text: &str) -> Value {
+/// Lido do processo nas rotas e construído diretamente nos testes, sem mutar o
+/// ambiente global.
+#[derive(Debug, Default, Clone)]
+struct ChannelOutboundEnv {
+    telegram_bot_token: String,
+    discord_bot_token: String,
+    slack_bot_token: String,
+    whatsapp_access_token: String,
+    whatsapp_phone_number_id: String,
+}
+
+impl ChannelOutboundEnv {
+    /// `(env.X || '').trim()` de cada token do Node.
+    fn from_process() -> Self {
+        let read = |name: &str| {
+            std::env::var(name)
+                .map(|value| value.trim().to_owned())
+                .unwrap_or_default()
+        };
+        Self {
+            telegram_bot_token: read("TELEGRAM_BOT_TOKEN"),
+            discord_bot_token: read("DISCORD_BOT_TOKEN"),
+            slack_bot_token: read("SLACK_BOT_TOKEN"),
+            whatsapp_access_token: read("WHATSAPP_ACCESS_TOKEN"),
+            whatsapp_phone_number_id: read("WHATSAPP_PHONE_NUMBER_ID"),
+        }
+    }
+}
+
+/// Base de cada API de canal. Injetável para que o envio seja testado contra um
+/// servidor local, sem rede externa.
+#[derive(Debug, Clone)]
+struct ChannelOutboundEndpoints {
+    telegram: String,
+    discord: String,
+    slack: String,
+    whatsapp: String,
+}
+
+impl Default for ChannelOutboundEndpoints {
+    fn default() -> Self {
+        Self {
+            telegram: "https://api.telegram.org".to_owned(),
+            discord: "https://discord.com".to_owned(),
+            slack: "https://slack.com".to_owned(),
+            whatsapp: "https://graph.facebook.com".to_owned(),
+        }
+    }
+}
+
+/// `{provider, status:'skipped_unconfigured', detail}` do Node.
+fn skipped_delivery(provider: &str, detail: &str) -> Value {
+    json!({ "provider": provider, "status": "skipped_unconfigured", "detail": detail })
+}
+
+/// `sendChannelOutboundReply` (`channelsAndScheduler.ts`).
+///
+/// Monta a URL, o header de autorização e o corpo de cada provedor com os
+/// mesmos cortes em unidades UTF-16 do Node, envia com timeout (1–15 s,
+/// default 8 s) e devolve o `OutboundDeliveryResult`:
+/// `{provider, status, http_status?, detail}`. Sem token o provedor é
+/// `skipped_unconfigured` com o texto literal; falha de HTTP/rede é `failed`.
+/// Diferença declarada: a mensagem de erro de rede é a do `reqwest` (o Node usa
+/// a do `fetch`).
+async fn send_channel_outbound_reply(
+    provider: &str,
+    external_chat_id: &str,
+    text: &str,
+    env: &ChannelOutboundEnv,
+    endpoints: &ChannelOutboundEndpoints,
+    client: &reqwest::Client,
+    timeout: std::time::Duration,
+) -> Value {
     let chat_id = external_chat_id.trim();
     let message = text.trim();
     if !is_safe_external_chat_id(chat_id) {
@@ -4851,37 +4910,193 @@ fn channel_outbound_delivery(provider: &str, external_chat_id: &str, text: &str)
             "detail": "Texto da resposta de saída vazio.",
         });
     }
-    let (configured, unconfigured_detail) = match provider {
-        "telegram" => (
-            env_configured("TELEGRAM_BOT_TOKEN"),
-            "Defina TELEGRAM_BOT_TOKEN no servidor para enviar respostas ao Telegram.",
-        ),
-        "discord" => (
-            env_configured("DISCORD_BOT_TOKEN"),
-            "Defina DISCORD_BOT_TOKEN no servidor para enviar respostas ao Discord.",
-        ),
-        "slack" => (
-            env_configured("SLACK_BOT_TOKEN"),
-            "Defina SLACK_BOT_TOKEN no servidor para enviar respostas ao Slack.",
-        ),
-        "whatsapp" => (
-            env_configured("WHATSAPP_ACCESS_TOKEN") && env_configured("WHATSAPP_PHONE_NUMBER_ID"),
-            "Defina WHATSAPP_ACCESS_TOKEN e WHATSAPP_PHONE_NUMBER_ID no servidor para responder via WhatsApp.",
-        ),
-        _ => (false, "Canal inválido."),
+
+    let base = |value: &str| value.trim_end_matches('/').to_owned();
+    let (url, authorization, body) = match provider {
+        "telegram" => {
+            if env.telegram_bot_token.is_empty() {
+                return skipped_delivery(
+                    "telegram",
+                    "Defina TELEGRAM_BOT_TOKEN no servidor para enviar respostas ao Telegram.",
+                );
+            }
+            (
+                format!(
+                    "{}/bot{}/sendMessage",
+                    base(&endpoints.telegram),
+                    js_encode_uri_component(&env.telegram_bot_token)
+                ),
+                None,
+                json!({ "chat_id": chat_id, "text": js_slice(message, 4000) }),
+            )
+        }
+        "discord" => {
+            if env.discord_bot_token.is_empty() {
+                return skipped_delivery(
+                    "discord",
+                    "Defina DISCORD_BOT_TOKEN no servidor para enviar respostas ao Discord.",
+                );
+            }
+            (
+                format!(
+                    "{}/api/v10/channels/{}/messages",
+                    base(&endpoints.discord),
+                    js_encode_uri_component(chat_id)
+                ),
+                Some(format!("Bot {}", env.discord_bot_token)),
+                json!({ "content": js_slice(message, 1950) }),
+            )
+        }
+        "slack" => {
+            if env.slack_bot_token.is_empty() {
+                return skipped_delivery(
+                    "slack",
+                    "Defina SLACK_BOT_TOKEN no servidor para enviar respostas ao Slack.",
+                );
+            }
+            (
+                format!("{}/api/chat.postMessage", base(&endpoints.slack)),
+                Some(format!("Bearer {}", env.slack_bot_token)),
+                json!({ "channel": chat_id, "text": js_slice(message, 3900) }),
+            )
+        }
+        "whatsapp" => {
+            if env.whatsapp_access_token.is_empty() || env.whatsapp_phone_number_id.is_empty() {
+                return skipped_delivery(
+                    "whatsapp",
+                    "Defina WHATSAPP_ACCESS_TOKEN e WHATSAPP_PHONE_NUMBER_ID no servidor para responder via WhatsApp.",
+                );
+            }
+            (
+                format!(
+                    "{}/v20.0/{}/messages",
+                    base(&endpoints.whatsapp),
+                    js_encode_uri_component(&env.whatsapp_phone_number_id)
+                ),
+                Some(format!("Bearer {}", env.whatsapp_access_token)),
+                json!({
+                    "messaging_product": "whatsapp",
+                    "to": chat_id,
+                    "type": "text",
+                    "text": { "body": js_slice(message, 4000) },
+                }),
+            )
+        }
+        _ => {
+            return json!({
+                "provider": provider,
+                "status": "failed",
+                "detail": "Canal inválido.",
+            })
+        }
     };
-    if !configured {
+
+    let timeout = timeout.clamp(
+        std::time::Duration::from_millis(1_000),
+        std::time::Duration::from_millis(15_000),
+    );
+    let mut request = client
+        .post(&url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .timeout(timeout)
+        .json(&body);
+    if let Some(value) = authorization {
+        request = request.header(reqwest::header::AUTHORIZATION, value);
+    }
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            return json!({
+                "provider": provider,
+                "status": "failed",
+                "detail": error.to_string(),
+            })
+        }
+    };
+    let status = response.status();
+    if !status.is_success() {
+        let err_body = response.text().await.unwrap_or_default();
+        let err_body = js_slice(&err_body, 140);
+        let detail = if err_body.is_empty() {
+            format!("API {provider} respondeu HTTP {}", status.as_u16())
+        } else {
+            format!(
+                "API {provider} respondeu HTTP {}: {err_body}",
+                status.as_u16()
+            )
+        };
         return json!({
             "provider": provider,
-            "status": "skipped_unconfigured",
-            "detail": unconfigured_detail,
+            "status": "failed",
+            "http_status": status.as_u16(),
+            "detail": detail,
         });
+    }
+    if provider == "slack" {
+        let slack_json = response.json::<Value>().await.ok();
+        if slack_json
+            .as_ref()
+            .and_then(|value| value.get("ok"))
+            .and_then(Value::as_bool)
+            == Some(false)
+        {
+            let error = slack_json
+                .as_ref()
+                .and_then(|value| value.get("error"))
+                .and_then(Value::as_str)
+                .unwrap_or("erro desconhecido");
+            return json!({
+                "provider": "slack",
+                "status": "failed",
+                "http_status": status.as_u16(),
+                "detail": format!("Slack API recusou envio: {error}"),
+            });
+        }
     }
     json!({
         "provider": provider,
-        "status": "failed",
-        "detail": "Envio externo indisponível no Axum: o cliente HTTP de saída dos canais não foi migrado.",
+        "status": "sent",
+        "http_status": status.as_u16(),
+        "detail": format!(
+            "Resposta entregue com sucesso via {}.",
+            provider.to_ascii_uppercase()
+        ),
     })
+}
+
+/// rustls sem provedor embutido: instala o `ring` uma única vez (o reqwest
+/// exige provedor configurado mesmo para URLs `http`).
+fn install_crypto_provider() {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
+/// [`send_channel_outbound_reply`] com o ambiente e os endpoints do processo.
+async fn channel_outbound_delivery(provider: &str, external_chat_id: &str, text: &str) -> Value {
+    install_crypto_provider();
+    let client = match reqwest::Client::builder().build() {
+        Ok(client) => client,
+        Err(error) => {
+            return json!({
+                "provider": provider,
+                "status": "failed",
+                "detail": error.to_string(),
+            })
+        }
+    };
+    send_channel_outbound_reply(
+        provider,
+        external_chat_id,
+        text,
+        &ChannelOutboundEnv::from_process(),
+        &ChannelOutboundEndpoints::default(),
+        &client,
+        std::time::Duration::from_millis(8_000),
+    )
+    .await
 }
 
 /// Campo texto de uma linha de `channel_bindings`.
@@ -4941,7 +5156,7 @@ fn webhook_error(err: BrainError) -> BrainRouteError {
     };
     BrainRouteError::Body {
         status: StatusCode::NOT_FOUND,
-        body: json!({ "error": message }),
+        body: json!({ "error": message, "code": "not_found" }),
     }
 }
 
@@ -4978,7 +5193,10 @@ async fn test_channel_binding_reply(
     let Some(binding) = binding else {
         return Err(BrainRouteError::Body {
             status: StatusCode::NOT_FOUND,
-            body: json!({ "error": "Vínculo de canal não encontrado para este usuário." }),
+            body: json!({
+                "error": "Vínculo de canal não encontrado para este usuário.",
+                "code": "not_found",
+            }),
         });
     };
     let label = binding_text(&binding, "label");
@@ -4993,7 +5211,8 @@ async fn test_channel_binding_reply(
         &binding_text(&binding, "provider"),
         &binding_text(&binding, "external_chat_id"),
         &text,
-    );
+    )
+    .await;
     Ok(Json(json!({ "binding": binding, "delivery": delivery })))
 }
 
@@ -5166,7 +5385,7 @@ async fn channel_webhook(
 
     // 3) Entrega (adiada) + passos finais + fechamento do run.
     let delivery_started = state.gateway.clock().now_ms();
-    let delivery = channel_outbound_delivery(&binding_provider, &binding_chat, &reply);
+    let delivery = channel_outbound_delivery(&binding_provider, &binding_chat, &reply).await;
     let delivery_duration = (state.gateway.clock().now_ms() - delivery_started).max(1);
     let delivery_status = delivery
         .get("status")
@@ -6412,7 +6631,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn python_extract_facts_valida_texto_e_ponte() {
+    async fn python_extract_facts_valida_texto_e_exige_escritor() {
         let (state, _fixture) = brain_app().await;
         let auth = [("x-calmon-session", "sess-ana")];
         let short = send(
@@ -6426,7 +6645,9 @@ mod tests {
         assert_eq!(short.status, StatusCode::BAD_REQUEST);
         assert!(short.json["error"].as_str().unwrap().contains("mínimo 15"));
 
-        let no_bridge = send(
+        // A rota abre o workspace ativo (e fala com o worker): sem escritor
+        // `brain`, a convenção é 503 antes de qualquer chamada externa.
+        let no_writer = send(
             state,
             Method::POST,
             "/api/v1/brain/python/extract-facts",
@@ -6434,11 +6655,11 @@ mod tests {
             Some(r#"{"text":"um trecho de conversa bem maior"}"#),
         )
         .await;
-        assert_eq!(no_bridge.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(no_writer.status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
-    async fn python_reindex_sem_ponte_responde_500() {
+    async fn python_reindex_sem_escritor_responde_503() {
         let (state, _fixture) = brain_app().await;
         let response = send(
             state,
@@ -6448,11 +6669,7 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            response.json,
-            json!({ "error": "Worker Python 3.11 indisponível no momento." })
-        );
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     fn brain_writer(
@@ -7471,6 +7688,46 @@ mod tests {
         (format!("http://{address}"), task)
     }
 
+    /// Worker Python falso com `POST /rag/extract-facts` (corpo `{transcript}`)
+    /// e `POST /embeddings` (vetor de 3 dimensões).
+    async fn fake_facts_worker() -> (String, tokio::task::JoinHandle<()>) {
+        async fn facts(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
+            let transcript = body.get("transcript").and_then(Value::as_str).unwrap_or("");
+            axum::Json(json!({
+                "facts": [{
+                    "scope": "user",
+                    "title": "Prefere WAL",
+                    "content": transcript,
+                    "tags": ["wal"],
+                    "confidence": 0.9,
+                }],
+                "count": 1,
+            }))
+        }
+        async fn embeddings(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
+            let count = body
+                .get("texts")
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(0);
+            let vectors: Vec<Value> = (0..count).map(|_| json!([0.1, 0.2, 0.3])).collect();
+            axum::Json(json!({
+                "model": "fake-3d",
+                "dimensions": 3,
+                "vectors": vectors,
+            }))
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route("/rag/extract-facts", axum::routing::post(facts))
+            .route("/embeddings", axum::routing::post(embeddings));
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), task)
+    }
+
     /// Corpo recebido pelo worker falso de OpenClaw.
     #[derive(Clone, Default)]
     struct OpenClawCapture {
@@ -7615,6 +7872,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn python_reindex_e_extract_facts_pelo_worker_http() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let (worker_url, server) = fake_facts_worker().await;
+        let state = state.with_python_worker(
+            calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
+        );
+        let auth = [("x-calmon-session", SESSION)];
+
+        let reindexed = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/python/reindex",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(reindexed.status, StatusCode::OK);
+        assert!(reindexed.json["chunks_reindexed"].as_i64().unwrap() >= 1);
+        assert_eq!(reindexed.json["markdown_files"], 3);
+        assert_eq!(
+            reindexed.json["lane_job"]["job_type"],
+            "python.hybrid_reindex"
+        );
+        assert_eq!(reindexed.json["lane_job"]["session_id"], "python:default");
+
+        let extracted = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/python/extract-facts",
+            &auth,
+            Some(r#"{"text":"Eu prefiro usar SQLite WAL no servidor"}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(extracted.status, StatusCode::OK);
+        assert_eq!(extracted.json["persisted_count"], 1);
+        assert_eq!(extracted.json["saved_entries"][0]["title"], "Prefere WAL");
+        assert_eq!(
+            extracted.json["saved_entries"][0]["content"],
+            "Eu prefiro usar SQLite WAL no servidor"
+        );
+        assert_eq!(
+            extracted.json["lane_job"]["job_type"],
+            "python.extract_facts"
+        );
+    }
+
+    #[tokio::test]
     async fn post_e_delete_de_entrada_na_lane_serial() {
         let (state, fixture, _lease) = workspace_state().await;
         seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
@@ -7736,7 +8042,10 @@ mod tests {
         assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(
             response.json,
-            json!({ "error": "Worker Python 3.11 indisponível no momento." })
+            json!({
+                "error": "Worker Python 3.11 indisponível no momento.",
+                "code": "internal_error",
+            })
         );
     }
 
@@ -8680,7 +8989,10 @@ mod tests {
         assert_eq!(other_owner.status, StatusCode::NOT_FOUND);
         assert_eq!(
             other_owner.json,
-            json!({ "error": "Agendamento não encontrado para este usuário." })
+            json!({
+                "error": "Agendamento não encontrado para este usuário.",
+                "code": "not_found",
+            })
         );
 
         let missing = send(
@@ -8694,7 +9006,10 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(
             missing.json,
-            json!({ "error": "Agendamento não encontrado para este usuário." })
+            json!({
+                "error": "Agendamento não encontrado para este usuário.",
+                "code": "not_found",
+            })
         );
     }
 
@@ -8932,6 +9247,77 @@ mod tests {
                 ),
             )
             .unwrap();
+    }
+
+    /// Pedido HTTP recebido pelo provedor falso de canal.
+    #[derive(Debug, Clone)]
+    struct CapturedOutbound {
+        path: String,
+        authorization: Option<String>,
+        body: Value,
+    }
+
+    /// Provedor de canal falso (Axum local): captura caminho, autorização e
+    /// corpo de cada pedido e responde com o status/corpo pedidos.
+    async fn fake_outbound_provider(
+        status: StatusCode,
+        response_body: &'static str,
+    ) -> (
+        String,
+        std::sync::Arc<std::sync::Mutex<Vec<CapturedOutbound>>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        #[derive(Clone)]
+        struct FakeProvider {
+            requests: std::sync::Arc<std::sync::Mutex<Vec<CapturedOutbound>>>,
+            status: StatusCode,
+            body: &'static str,
+        }
+        async fn handler(
+            axum::extract::State(fake): axum::extract::State<FakeProvider>,
+            uri: axum::http::Uri,
+            headers: axum::http::HeaderMap,
+            body: axum::body::Bytes,
+        ) -> axum::response::Response {
+            fake.requests.lock().unwrap().push(CapturedOutbound {
+                path: uri.path().to_owned(),
+                authorization: headers
+                    .get(axum::http::header::AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned),
+                body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+            });
+            axum::response::Response::builder()
+                .status(fake.status)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(fake.body))
+                .unwrap()
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let fake = FakeProvider {
+            requests: requests.clone(),
+            status,
+            body: response_body,
+        };
+        let app = axum::Router::new()
+            .route("/{*path}", axum::routing::any(handler))
+            .with_state(fake);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), requests, task)
+    }
+
+    /// Endpoints todos apontando para o provedor falso local.
+    fn outbound_endpoints(base: &str) -> super::ChannelOutboundEndpoints {
+        super::ChannelOutboundEndpoints {
+            telegram: base.to_owned(),
+            discord: base.to_owned(),
+            slack: base.to_owned(),
+            whatsapp: base.to_owned(),
+        }
     }
 
     #[test]
@@ -9212,7 +9598,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn channel_test_reply_busca_vinculo_e_declara_envio_indisponivel() {
+    async fn channel_test_reply_busca_vinculo_e_formata_entrega() {
         let (state, fixture) = brain_app().await;
         seed_channel_binding(
             &fixture,
@@ -9248,10 +9634,7 @@ mod tests {
         let status = delivery["status"].as_str().unwrap();
         assert!(status != "sent", "{status}");
         let detail = delivery["detail"].as_str().unwrap();
-        assert!(
-            detail.contains("TELEGRAM_BOT_TOKEN") || detail.contains("Envio externo indisponível"),
-            "{detail}"
-        );
+        assert!(detail.contains("TELEGRAM_BOT_TOKEN"), "{detail}");
 
         // Validação literal do chat externo (linha legada fora do upsert).
         let bad_chat = send(
@@ -9280,7 +9663,239 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(
             missing.json,
-            json!({ "error": "Vínculo de canal não encontrado para este usuário." })
+            json!({
+                "error": "Vínculo de canal não encontrado para este usuário.",
+                "code": "not_found",
+            })
+        );
+    }
+
+    /// Envia por `send_channel_outbound_reply` contra o provedor falso local.
+    async fn deliver(
+        provider: &str,
+        chat: &str,
+        text: &str,
+        env: &super::ChannelOutboundEnv,
+        base: &str,
+    ) -> Value {
+        super::install_crypto_provider();
+        let client = reqwest::Client::new();
+        super::send_channel_outbound_reply(
+            provider,
+            chat,
+            text,
+            env,
+            &outbound_endpoints(base),
+            &client,
+            std::time::Duration::from_millis(2_000),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn outbound_telegram_monta_url_e_corpo() {
+        let (base, requests, server) =
+            fake_outbound_provider(StatusCode::OK, r#"{"ok":true}"#).await;
+        let env = super::ChannelOutboundEnv {
+            telegram_bot_token: "123:ABC".to_owned(),
+            ..Default::default()
+        };
+        let delivery = deliver("telegram", " @canal_1 ", "  olá  ", &env, &base).await;
+        server.abort();
+        assert_eq!(
+            delivery,
+            json!({
+                "provider": "telegram",
+                "status": "sent",
+                "http_status": 200,
+                "detail": "Resposta entregue com sucesso via TELEGRAM.",
+            })
+        );
+        let captured = requests.lock().unwrap();
+        assert_eq!(captured.len(), 1);
+        // `encodeURIComponent(token)` no caminho do Bot API.
+        assert_eq!(captured[0].path, "/bot123%3AABC/sendMessage");
+        assert_eq!(captured[0].authorization, None);
+        assert_eq!(
+            captured[0].body,
+            json!({ "chat_id": "@canal_1", "text": "olá" })
+        );
+    }
+
+    #[tokio::test]
+    async fn outbound_discord_corta_em_unidades_utf16_e_autoriza_bot() {
+        let (base, requests, server) = fake_outbound_provider(StatusCode::OK, "{}").await;
+        let env = super::ChannelOutboundEnv {
+            discord_bot_token: "tok".to_owned(),
+            ..Default::default()
+        };
+        // 1000 emojis = 2000 unidades UTF-16; o corte de 1950 não parte o par.
+        let text = "😀".repeat(1000);
+        let delivery = deliver("discord", "@canal", &text, &env, &base).await;
+        server.abort();
+        assert_eq!(delivery["status"], "sent");
+        let captured = requests.lock().unwrap();
+        assert_eq!(captured[0].path, "/api/v10/channels/%40canal/messages");
+        assert_eq!(captured[0].authorization.as_deref(), Some("Bot tok"));
+        let content = captured[0].body["content"].as_str().unwrap();
+        assert_eq!(content.encode_utf16().count(), 1950);
+        assert_eq!(content.chars().count(), 975);
+    }
+
+    #[tokio::test]
+    async fn outbound_slack_trata_recusa_da_api() {
+        let (base, requests, server) = fake_outbound_provider(
+            StatusCode::OK,
+            r#"{"ok":false,"error":"channel_not_found"}"#,
+        )
+        .await;
+        let env = super::ChannelOutboundEnv {
+            slack_bot_token: "s".to_owned(),
+            ..Default::default()
+        };
+        let delivery = deliver("slack", "G123", "oi", &env, &base).await;
+        server.abort();
+        assert_eq!(
+            delivery,
+            json!({
+                "provider": "slack",
+                "status": "failed",
+                "http_status": 200,
+                "detail": "Slack API recusou envio: channel_not_found",
+            })
+        );
+        let captured = requests.lock().unwrap();
+        assert_eq!(captured[0].path, "/api/chat.postMessage");
+        assert_eq!(captured[0].authorization.as_deref(), Some("Bearer s"));
+        assert_eq!(captured[0].body, json!({ "channel": "G123", "text": "oi" }));
+    }
+
+    #[tokio::test]
+    async fn outbound_whatsapp_monta_url_e_corpo() {
+        let (base, requests, server) = fake_outbound_provider(StatusCode::OK, "{}").await;
+        let env = super::ChannelOutboundEnv {
+            whatsapp_access_token: "wa".to_owned(),
+            whatsapp_phone_number_id: "phone/1".to_owned(),
+            ..Default::default()
+        };
+        let delivery = deliver("whatsapp", "5511999999999", "oi", &env, &base).await;
+        server.abort();
+        assert_eq!(delivery["status"], "sent");
+        let captured = requests.lock().unwrap();
+        assert_eq!(captured[0].path, "/v20.0/phone%2F1/messages");
+        assert_eq!(captured[0].authorization.as_deref(), Some("Bearer wa"));
+        assert_eq!(
+            captured[0].body,
+            json!({
+                "messaging_product": "whatsapp",
+                "to": "5511999999999",
+                "type": "text",
+                "text": { "body": "oi" },
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn outbound_http_falho_vira_failed_com_status_e_corpo() {
+        let (base, _requests, server) =
+            fake_outbound_provider(StatusCode::INTERNAL_SERVER_ERROR, "boom").await;
+        let env = super::ChannelOutboundEnv {
+            telegram_bot_token: "t".to_owned(),
+            ..Default::default()
+        };
+        let delivery = deliver("telegram", "@canal", "oi", &env, &base).await;
+        server.abort();
+        assert_eq!(
+            delivery,
+            json!({
+                "provider": "telegram",
+                "status": "failed",
+                "http_status": 500,
+                "detail": "API telegram respondeu HTTP 500: boom",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn outbound_sem_token_e_entrada_invalida_mantem_textos_do_node() {
+        super::install_crypto_provider();
+        let env = super::ChannelOutboundEnv::default();
+        let client = reqwest::Client::new();
+        // Nenhum pedido sai daqui: o provedor nem é resolvido.
+        let endpoints = outbound_endpoints("http://127.0.0.1:1");
+        for (provider, detail) in [
+            (
+                "telegram",
+                "Defina TELEGRAM_BOT_TOKEN no servidor para enviar respostas ao Telegram.",
+            ),
+            (
+                "discord",
+                "Defina DISCORD_BOT_TOKEN no servidor para enviar respostas ao Discord.",
+            ),
+            (
+                "slack",
+                "Defina SLACK_BOT_TOKEN no servidor para enviar respostas ao Slack.",
+            ),
+            (
+                "whatsapp",
+                "Defina WHATSAPP_ACCESS_TOKEN e WHATSAPP_PHONE_NUMBER_ID no servidor para responder via WhatsApp.",
+            ),
+        ] {
+            let delivery = super::send_channel_outbound_reply(
+                provider,
+                "@canal",
+                "oi",
+                &env,
+                &endpoints,
+                &client,
+                std::time::Duration::from_millis(2_000),
+            )
+            .await;
+            assert_eq!(
+                delivery,
+                json!({
+                    "provider": provider,
+                    "status": "skipped_unconfigured",
+                    "detail": detail,
+                }),
+                "{provider}"
+            );
+        }
+        let bad_chat = super::send_channel_outbound_reply(
+            "telegram",
+            "id com espaço",
+            "oi",
+            &env,
+            &endpoints,
+            &client,
+            std::time::Duration::from_millis(2_000),
+        )
+        .await;
+        assert_eq!(
+            bad_chat,
+            json!({
+                "provider": "telegram",
+                "status": "failed",
+                "detail": "Identificador de chat externo em formato inválido.",
+            })
+        );
+        let empty_text = super::send_channel_outbound_reply(
+            "telegram",
+            "@canal",
+            "   ",
+            &env,
+            &endpoints,
+            &client,
+            std::time::Duration::from_millis(2_000),
+        )
+        .await;
+        assert_eq!(
+            empty_text,
+            json!({
+                "provider": "telegram",
+                "status": "failed",
+                "detail": "Texto da resposta de saída vazio.",
+            })
         );
     }
 
