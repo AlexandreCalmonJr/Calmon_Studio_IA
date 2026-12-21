@@ -2,8 +2,8 @@
 
 - **Status:** Aceito
 - **Data:** 2026-12-04
-- **Resolve:** pendência **P-02** da [`AUDITORIA_PROJETO_2026-12-04.md`](./AUDITORIA_PROJETO_2026-12-04.md)
-- **Refina:** decisão **D1 / ADR-004** do [`PLANNING_NODE_PYTHON_EVOLUTION.md`](./PLANNING_NODE_PYTHON_EVOLUTION.md)
+- **Resolve:** pendência **P-02** da [`AUDITORIA_PROJETO_2026-12-04.md`](../arquivo/AUDITORIA_PROJETO_2026-12-04.md)
+- **Refina:** decisão **D1 / ADR-004** do [`PLANNING_NODE_PYTHON_EVOLUTION.md`](../arquivo/PLANNING_NODE_PYTHON_EVOLUTION.md)
 - **Escopo:** recuperação de contexto para o chat do assistente e para a memória do workspace
 
 ## 1. Contexto
@@ -126,8 +126,8 @@ pela memória do assistente.
 
 ## 7. Referências
 
-- [`AUDITORIA_PROJETO_2026-12-04.md`](./AUDITORIA_PROJETO_2026-12-04.md) — P-02 e A-10.
-- [`PLANNING_NODE_PYTHON_EVOLUTION.md`](./PLANNING_NODE_PYTHON_EVOLUTION.md) — decisão D1, PY-07 e PY-08.
+- [`AUDITORIA_PROJETO_2026-12-04.md`](../arquivo/AUDITORIA_PROJETO_2026-12-04.md) — P-02 e A-10.
+- [`PLANNING_NODE_PYTHON_EVOLUTION.md`](../arquivo/PLANNING_NODE_PYTHON_EVOLUTION.md) — decisão D1, PY-07 e PY-08.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — visão geral do worker Python e do banco local.
 - Código: `server/services/streamOrchestrator.ts`, `server/brain/projectSemanticRag.ts`,
   `server/brain/repos/studioExtensionsRepo.ts`, `server/brain/pythonWorkerHttpClient.ts`,

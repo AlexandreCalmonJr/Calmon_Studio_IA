@@ -1,7 +1,7 @@
 # Provedores e ferramentas (tool calling)
 
 > **Atualizado em:** 11/12/2026
-> **Origem:** F6-A do [plano de tratativa](./PLANO_TRATATIVA_ASSISTENTE_2026-12-11.md).
+> **Origem:** F6-A do [plano de tratativa](../arquivo/PLANO_TRATATIVA_ASSISTENTE_2026-12-11.md).
 
 ## Matriz atual
 

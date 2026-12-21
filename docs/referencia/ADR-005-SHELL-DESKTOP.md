@@ -16,7 +16,7 @@ Avaliamos substituir o Electron por Tauri 2 + Wry. Foi construído um shell Taur
 | CPU ociosa (10 min) | 2,93% | **0,26%** | ~0 |
 | Shutdown | 131 ms | 134 ms | sem regressão |
 
-Relatório completo: `docs/referencia/COMPARATIVO_ELECTRON_TAURI_2026-12-15.md`.
+Relatório completo: `docs/arquivo/COMPARATIVO_ELECTRON_TAURI_2026-12-15.md`.
 
 ## Decisão
 

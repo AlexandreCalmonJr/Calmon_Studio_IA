@@ -12,8 +12,8 @@
   direto no JSX. O script passou a tratar esse formato.
 
 ### Documentação
-- Novo `docs/referencia/AUDITORIA_PAGINAS_2026-12-09.md` com as 35 rotas.
-- Novo `docs/referencia/PLANO_TRATATIVA_ERROS.md` com as 3 ondas.
+- Novo `docs/arquivo/AUDITORIA_PAGINAS_2026-12-09.md` com as 35 rotas.
+- Novo `docs/arquivo/PLANO_TRATATIVA_ERROS.md` com as 3 ondas.
 
 ### Ambiente
 - Sidecar Python instalado (`.venv`, perfil core). `/health` em 8001 responde

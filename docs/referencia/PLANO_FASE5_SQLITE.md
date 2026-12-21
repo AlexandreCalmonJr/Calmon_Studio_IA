@@ -188,7 +188,7 @@ Sequência:
 **Objetivo:** apagar o caminho Node do domínio migrado.
 
 - Remover repositório/queries antigas do domínio, testes duplicados e flags.
-- Atualizar documentação e o mapa de domínios (`docs/referencia/FASE4_FATIAMENTO_DOMINIOS.md`).
+- Atualizar documentação e o mapa de domínios (`docs/arquivo/FASE4_FATIAMENTO_DOMINIOS.md`).
 - Verificar que nenhum import/rota ainda usa o caminho antigo.
 
 **Porta G10:** build + suite completa verdes; nenhuma referência morta.
