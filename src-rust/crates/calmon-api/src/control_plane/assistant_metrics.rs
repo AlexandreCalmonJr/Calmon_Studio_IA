@@ -93,7 +93,11 @@ impl AssistantMetrics {
 
     /// `recordAssistantRateLimited`.
     pub fn record_rate_limited(&self, route: &str) {
-        let route = if route.is_empty() { "assistant" } else { route };
+        let route = if route.is_empty() {
+            "assistant"
+        } else {
+            route
+        };
         self.with(|inner| inner.rate_limited_total.bump(route));
     }
 
@@ -309,11 +313,7 @@ mod tests {
         metrics.stream_ended();
         metrics.stream_ended();
         metrics.stream_ended();
-        assert_eq!(
-            metrics.snapshot()["streamActive"],
-            0,
-            "gauge nunca fica negativo"
-        );
+        assert_eq!(metrics.snapshot()["streamActive"], 0, "gauge nunca fica negativo");
     }
 
     #[test]
@@ -384,7 +384,10 @@ mod tests {
         assert_eq!(metrics.tokens_total(), 5);
         assert_eq!(
             metrics.tool_calls_total(),
-            vec![("files.read".to_owned(), 2), ("shell.run".to_owned(), 1),]
+            vec![
+                ("files.read".to_owned(), 2),
+                ("shell.run".to_owned(), 1),
+            ]
         );
         assert_eq!(
             metrics.errors_total(),
