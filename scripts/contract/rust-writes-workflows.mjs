@@ -7,8 +7,8 @@
  *     Axum via proxy do Express (que nunca cai no handler Express de escrita);
  *  2. cada escrita via Axum é confirmada por leitura via Express (estado em
  *     memória recarregado do snapshot) e por leitura direta do SQLite;
- *  3. `POST /workflows/:id/run` e `POST /office/roundtable` continuam no
- *     Express (documentados como adiados: IA/streaming/WS);
+ *  3. `POST /workflows/:id/run` é atendida pelo Axum (proxy da flag);
+ *     `POST /office/roundtable` segue no Express neste processo;
  *  4. segunda instância/sessão tentando escrever é recusada pelo lease;
  *  5. Axum morto → 503 `writer_unavailable` e NENHUMA escrita no Express;
  *  6. flag desligada (com domínio desconhecido na lista) → o Node volta a
@@ -360,6 +360,22 @@ async function main() {
     );
     log('PASS escrita Axum → leitura Express (generate 201)');
 
+    // (3b) POST /workflows/:id/run via Axum (sem runtime de IA: fallback
+    // textual nos nós `agent`, como o Node sem provedor).
+    const ran = await fetchJson(expressBase, `${WORKFLOWS}/${generated.json.id}/run`, {
+      method: 'POST',
+      headers: auth,
+    });
+    expectStatus(ran, 200, 'POST /workflows/:id/run via Axum');
+    assert.equal(ran.json.status, 'success');
+    assert.ok(ran.json.steps.length >= 2, 'o fluxo gerado tem etapas');
+    assert.ok(String(ran.json.summary).includes('executado com sucesso'));
+    const afterRun = (await workflows(expressBase, auth)).find(
+      (entry) => entry.id === generated.json.id
+    );
+    assert.equal(afterRun.last_run_status, 'success');
+    log('PASS run via Axum → run record e last_run_status no snapshot');
+
     // (4) DELETE /workflows/:id via Axum → leitura Express confirma.
     const deleted = await fetchJson(expressBase, `${WORKFLOWS}/${workflowId}`, {
       method: 'DELETE',
@@ -377,13 +393,15 @@ async function main() {
     );
     log('PASS escrita Axum → leitura Express (delete 200)');
 
-    // (5) rotas de IA/streaming continuam no Express (não interceptadas).
+    // (5) run é atendida pelo Axum via proxy da flag; roundtable segue no
+    // Express (o Axum só a recebe direto) e o cancel é sempre do Express.
     const run = await fetchJson(expressBase, `${WORKFLOWS}/wf_inexistente/run`, {
       method: 'POST',
       headers: auth,
     });
-    expectStatus(run, 404, 'POST /workflows/:id/run no Express');
+    expectStatus(run, 404, 'POST /workflows/:id/run via Axum');
     assert.equal(run.json.detail, 'Fluxo não encontrado para execução.');
+    assert.equal(run.json.code, 'not_found');
     const roundtable = await fetchJson(expressBase, '/api/v1/office/roundtable', {
       method: 'POST',
       headers: auth,
@@ -391,7 +409,17 @@ async function main() {
     });
     expectStatus(roundtable, 400, 'POST /office/roundtable no Express');
     assert.equal(roundtable.json.detail, 'Informe um tema para a Mesa Redonda.');
-    log('PASS run/roundtable seguem no Express (adiadas)');
+    assert.equal(roundtable.json.code, 'api_error');
+    const cancel = await fetchJson(expressBase, `${WORKFLOWS}/wf_inexistente/cancel`, {
+      method: 'POST',
+      headers: auth,
+    });
+    expectStatus(cancel, 200, 'POST /workflows/:id/cancel');
+    assert.deepEqual(cancel.json, {
+      cancelled: false,
+      detail: 'Nenhuma execução ativa para este fluxo.',
+    });
+    log('PASS run migrada (404 do Axum), roundtable no Express e cancel 200');
 
     // (6) segunda instância/sessão: lease ocupado → recusa sem alterar estado.
     const holder = spawnTracked('lease-holder', leaseHolder, ['--dir', dataDir, '--ms', '6000']);

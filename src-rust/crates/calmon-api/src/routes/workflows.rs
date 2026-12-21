@@ -1,17 +1,18 @@
 //! Domínio `workflows` (server/routes/workflowsRouter.ts) — Lotes D e F da Fase 4.
 //!
-//! ## Enumeração das 9 rotas
+//! ## Enumeração das 10 rotas
 //!
 //! | Rota | Situação | Motivo |
 //! |---|---|---|
 //! | `GET /api/v1/office/state` | **migrada** | só lê `serverState.officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` (estado via headers) |
-//! | `GET /api/v1/workflows` | **migrada** | só lê `serverState.savedWorkflows`/`workflowRuns` (estado via headers) + `workflowTemplates` estático |
+//! | `GET /api/v1/workflows` | **migrada** | só lê `serverState.savedWorkflows`/`workflowRuns` (estado via headers) + `workflowTemplates` estático; `?limit=` 1..60 como o Node |
 //! | `POST /api/v1/workflows` | **migrada sob flag** | escrita no SQLite (snapshot + espelho `workflows`); `CALMON_RUST_WRITES=workflows` |
 //! | `POST /api/v1/workflows/generate` | **migrada sob flag** | parser determinístico do Flow Architect (sem IA) + escrita |
 //! | `PUT /api/v1/workflows/:id` | **migrada sob flag** | muta o fluxo do snapshot e persiste |
 //! | `DELETE /api/v1/workflows/:id` | **migrada sob flag** | remove do snapshot e persiste |
+//! | `POST /api/v1/workflows/:id/cancel` | **migrada** | só marca a execução ativa do processo (sem SQLite) |
 //! | `POST /api/v1/office/roundtable` | **migrada** | deliberação no runtime OpenAI-compatible; veredito no Cérebro sob lease `workflows`; eventos WS pela ponte Axum → Express |
-//! | `POST /api/v1/workflows/:id/run` | **migrada sob flag** | executa os nós (IA no runtime OpenAI-compatible), grava fluxo/execuções/cérebro no snapshot sob lease; eventos WS de progresso ficam no Express |
+//! | `POST /api/v1/workflows/:id/run` | **migrada sob flag** | executa os nós (IA no runtime OpenAI-compatible), grava fluxo/execuções/cérebro no snapshot sob lease; eventos WS de progresso pela ponte |
 //! | `POST /api/v1/artifacts/generate` | **migrada** | fábrica de artefatos (PPTX/PDF/PNG) no runtime OpenAI-compatible; o motor portado devolve o payload estruturado |
 //!
 //! ## Escrita (Lote F)
@@ -40,7 +41,7 @@
 //! divergência silenciosa. O Axum aplica os mesmos cortes de leitura do Express:
 //! `workflowRuns` em 20 e `recentRoundtables` em 6.
 
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
@@ -110,6 +111,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/workflows", workflows_route)
         .route("/api/v1/office/state", get(office_state))
         .route("/api/v1/office/roundtable", post(office_roundtable))
+        // O cancelamento não grava no SQLite: só marca a execução ativa do
+        // processo (o `activeWorkflowRuns` do Node), então existe sempre.
+        .route("/api/v1/workflows/{id}/cancel", post(cancel_workflow))
         // A fábrica de artefatos não grava no SQLite do cérebro: fica sempre
         // exposta, sem depender do lease de escrita.
         .route("/api/v1/artifacts/generate", post(generate_artifact));
@@ -137,9 +141,17 @@ fn workflow_templates() -> Vec<Value> {
         .expect("WORKFLOW_TEMPLATES_JSON é uma constante JSON válida")
 }
 
-/// Espelha `GET /workflows`: fluxos e as 20 execuções mais recentes do Node +
+/// Espelha `GET /workflows`: fluxos e as execuções mais recentes do Node +
 /// templates estáticos.
-async fn list_workflows(headers: HeaderMap) -> Result<Json<WorkflowsResponse>, ApiError> {
+///
+/// `?limit=` reproduz `Number(req.query.limit)` com o clamp do Node
+/// (`Math.min(60, Math.max(1, Math.floor(requested)))`, default 20 quando não
+/// é finito). Param ausente vira `NaN` (default), `?limit=` vazio vira `0`
+/// (clamp em 1) e chaves repetidas viram `a,b` como o `String(array)`.
+async fn list_workflows(
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Result<Json<WorkflowsResponse>, ApiError> {
     let workflows_raw = state_header(
         &headers,
         WORKFLOWS_HEADER,
@@ -153,6 +165,19 @@ async fn list_workflows(headers: HeaderMap) -> Result<Json<WorkflowsResponse>, A
         "invalid_workflow_runs_header",
     )?;
 
+    let pairs = crate::routes::chat::parse_query(query);
+    let has_limit = pairs.iter().any(|(name, _)| name == "limit");
+    let requested = if has_limit {
+        crate::routes::chat::js_number(&crate::routes::chat::query_js_string(&pairs, "limit"))
+    } else {
+        f64::NAN
+    };
+    let run_limit = if requested.is_finite() {
+        requested.floor().clamp(1.0, 60.0) as usize
+    } else {
+        20
+    };
+
     Ok(Json(WorkflowsResponse {
         workflows: parse_array(workflows_raw, WORKFLOWS_HEADER, "invalid_workflows_header")?,
         runs: parse_array(
@@ -161,7 +186,7 @@ async fn list_workflows(headers: HeaderMap) -> Result<Json<WorkflowsResponse>, A
             "invalid_workflow_runs_header",
         )?
         .into_iter()
-        .take(20)
+        .take(run_limit)
         .collect(),
         templates: workflow_templates(),
     }))
@@ -268,6 +293,7 @@ fn state_header<'a>(
 
 /// Erro das rotas de escrita: o Express responde 400/404 como `{detail, code}`
 /// (o wrapper da API acrescenta o code) e o lease/SQLite no envelope padrão.
+#[derive(Debug)]
 pub(crate) enum WorkflowRouteError {
     Api(ApiError),
     Detail {
@@ -440,6 +466,7 @@ fn hex_suffix(bytes: usize) -> String {
 /// O handler HTTP traduz `NotFound` no mesmo 404 `{detail, code}` do Express;
 /// o executor do Agendador (`brain.rs`) registra a falha no run sem derrubar o
 /// tick.
+#[derive(Debug)]
 pub(crate) enum WorkflowRunError {
     /// Fluxo inexistente no snapshot `saved_workflows`.
     NotFound,
@@ -592,11 +619,41 @@ pub(crate) async fn execute_saved_workflow(
     let runtime = state.assistant_loop.clone();
     let mut step_results: Vec<Value> = Vec::new();
     let mut memories: Vec<Value> = Vec::new();
+    let mut stopped_at: Option<String> = None;
+
+    // `activeWorkflowRuns.set(workflow.id, runState)` do Node; o guard remove
+    // a entrada no Drop (o `finally` do runner).
+    let run_guard = state.workflow_runs.begin(workflow_id);
 
     for node in &nodes {
+        if run_guard.is_cancelled() {
+            break;
+        }
         let t0 = std::time::Instant::now();
         let node_type = node.get("type").and_then(Value::as_str).unwrap_or("");
         let node_title = node.get("title").and_then(Value::as_str).unwrap_or("");
+        let mut condition_failed = false;
+        emit_realtime(
+            state,
+            "workflow_run_progress",
+            progress_payload(workflow_id, node.get("id"), "running"),
+        )
+        .await;
+        if let Some(agent_role) = node.get("agentRole").and_then(Value::as_str) {
+            emit_realtime(
+                state,
+                "office_agent_event",
+                serde_json::json!({
+                    "agent_role": agent_role,
+                    "agent_name": node_title.split(" · ").next().unwrap_or(""),
+                    "zone": "desk",
+                    "activity": format!("Fluxo: {}", slice_utf16(&title, 32)),
+                    "mood": "creating",
+                    "updated_at": state.gateway.clock().now_iso(),
+                }),
+            )
+            .await;
+        }
         let output = match node_type {
             "trigger" => {
                 if schedule_enabled {
@@ -652,6 +709,40 @@ pub(crate) async fn execute_saved_workflow(
                     ),
                 }
             }
+            "condition" => {
+                let operator = node
+                    .get("config")
+                    .and_then(|config| config.get("operator"))
+                    .filter(|value| calmon_storage::js_truthy(value))
+                    .map(calmon_storage::js_string)
+                    .unwrap_or_else(|| "contains".to_owned());
+                let expected = match node.get("config").and_then(|config| config.get("value")) {
+                    None | Some(Value::Null) => String::new(),
+                    Some(value) => calmon_storage::js_string(value),
+                };
+                let subject = step_results
+                    .last()
+                    .and_then(|step| step.get("output"))
+                    .and_then(Value::as_str)
+                    .filter(|output| !output.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        if description.is_empty() {
+                            title.clone()
+                        } else {
+                            description.clone()
+                        }
+                    });
+                let passed = evaluate_workflow_condition(&subject, &operator, &expected);
+                condition_failed = !passed;
+                if passed {
+                    format!("Condição atendida ({operator} \"{expected}\").")
+                } else {
+                    format!(
+                        "Condição não atendida ({operator} \"{expected}\"): o fluxo é interrompido aqui."
+                    )
+                }
+            }
             _ => {
                 let joined = step_results
                     .iter()
@@ -699,6 +790,14 @@ pub(crate) async fn execute_saved_workflow(
                     "created_at": &now,
                     "updated_at": &now,
                 }));
+                if let Some(memory) = memories.last() {
+                    emit_realtime(
+                        state,
+                        "brain_memory_updated",
+                        serde_json::json!({ "action": "created", "memory": memory }),
+                    )
+                    .await;
+                }
                 "Resultado salvo automaticamente no Segundo Cérebro e notificação pronta."
                     .to_owned()
             }
@@ -711,20 +810,49 @@ pub(crate) async fn execute_saved_workflow(
             "output": output,
             "duration_ms": duration_ms,
         }));
+        emit_realtime(
+            state,
+            "workflow_run_progress",
+            progress_payload(workflow_id, node.get("id"), "success"),
+        )
+        .await;
+        if condition_failed {
+            stopped_at = Some(node_title.to_owned());
+            break;
+        }
     }
+    let cancelled = run_guard.is_cancelled();
+    // O `finally` do Node apaga a entrada antes de montar o run record.
+    drop(run_guard);
 
     let finished_at = state.gateway.clock().now_iso();
+    let status = if cancelled { "error" } else { "success" };
+    let summary = if cancelled {
+        format!(
+            "Fluxo \"{title}\" cancelado após {}/{} etapas.",
+            step_results.len(),
+            nodes.len()
+        )
+    } else if let Some(stopped) = &stopped_at {
+        format!(
+            "Fluxo \"{title}\" interrompido pela condição em \"{stopped}\" ({}/{} etapas).",
+            step_results.len(),
+            nodes.len()
+        )
+    } else {
+        format!(
+            "Fluxo \"{title}\" executado com sucesso ({}/{} etapas concluídas).",
+            step_results.len(),
+            nodes.len()
+        )
+    };
     let run_record = serde_json::json!({
         "id": format!("run_{}", hex_suffix(5)),
         "workflow_id": workflow_id,
         "workflow_title": &title,
-        "status": "success",
+        "status": status,
         "steps": &step_results,
-        "summary": format!(
-            "Fluxo \"{title}\" executado com sucesso ({}/{} etapas concluídas).",
-            step_results.len(),
-            nodes.len()
-        ),
+        "summary": summary,
         "started_at": started_at,
         "finished_at": &finished_at,
     });
@@ -748,7 +876,7 @@ pub(crate) async fn execute_saved_workflow(
                 );
                 object.insert(
                     "last_run_status".to_owned(),
-                    Value::String("success".to_owned()),
+                    Value::String(status.to_owned()),
                 );
                 object.insert(
                     "updated_at".to_owned(),
@@ -787,13 +915,60 @@ pub(crate) async fn execute_saved_workflow(
     Ok(response_record)
 }
 
+/// `POST /workflows/:id/cancel`: marca a execução ativa do fluxo no processo.
+///
+/// Sempre 200 com `{cancelled, detail}`, como o Node; o run checa a marca
+/// entre um nó e outro e encerra com status `error`.
+async fn cancel_workflow(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
+    let cancelled = state.workflow_runs.request_cancel(&id);
+    Json(serde_json::json!({
+        "cancelled": cancelled,
+        "detail": if cancelled {
+            "Cancelamento solicitado; a execução para após o passo atual."
+        } else {
+            "Nenhuma execução ativa para este fluxo."
+        },
+    }))
+}
+
+/// Payload de `workflow_run_progress`.
+///
+/// `node_id` só entra quando o nó tem id: o `JSON.stringify` do Node omite
+/// `undefined`.
+fn progress_payload(workflow_id: &str, node_id: Option<&Value>, status: &str) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert(
+        "workflow_id".to_owned(),
+        Value::String(workflow_id.to_owned()),
+    );
+    if let Some(node_id) = node_id {
+        map.insert("node_id".to_owned(), node_id.clone());
+    }
+    map.insert("status".to_owned(), Value::String(status.to_owned()));
+    Value::Object(map)
+}
+
+/// `evaluateWorkflowCondition` (workflowRunner.ts:97-115).
+fn evaluate_workflow_condition(subject: &str, operator: &str, expected: &str) -> bool {
+    let subject_trimmed = subject.trim_matches(is_js_whitespace);
+    let expected_trimmed = expected.trim_matches(is_js_whitespace);
+    match operator {
+        "not_contains" => !subject.contains(expected),
+        "equals" => subject_trimmed == expected_trimmed,
+        "not_equals" => subject_trimmed != expected_trimmed,
+        _ => subject.contains(expected),
+    }
+}
+
 // ------------------------------------------------------- Mesa Redonda (office)
 
-/// Erro da Mesa Redonda: o Express responde só `{detail}` (400/502), sem o
-/// envelope `{detail, error, code}` do wrapper.
+/// Erro da Mesa Redonda: o Express responde `{detail}` (400/502) e o wrapper
+/// da API (`server.ts`) acrescenta o `code` de fallback (`api_error` /
+/// `internal_error`), sem o campo `error`.
 struct RoundtableError {
     status: StatusCode,
     detail: String,
+    code: &'static str,
 }
 
 impl RoundtableError {
@@ -801,6 +976,7 @@ impl RoundtableError {
         Self {
             status: StatusCode::BAD_REQUEST,
             detail: detail.into(),
+            code: "api_error",
         }
     }
 
@@ -808,6 +984,7 @@ impl RoundtableError {
         Self {
             status: StatusCode::BAD_GATEWAY,
             detail: detail.into(),
+            code: "internal_error",
         }
     }
 }
@@ -817,6 +994,7 @@ impl From<ApiError> for RoundtableError {
         Self {
             status: value.status,
             detail: value.detail,
+            code: value.code,
         }
     }
 }
@@ -825,7 +1003,7 @@ impl IntoResponse for RoundtableError {
     fn into_response(self) -> Response {
         (
             self.status,
-            Json(serde_json::json!({ "detail": self.detail })),
+            Json(serde_json::json!({ "detail": self.detail, "code": self.code })),
         )
             .into_response()
     }
@@ -1150,11 +1328,13 @@ async fn office_roundtable(
 
 // ------------------------------------------------- Fábrica de artefatos
 
-/// Erro da fábrica de artefatos: o Express responde só `{detail}` (400/502),
-/// sem o envelope `{detail, error, code}` do wrapper.
+/// Erro da fábrica de artefatos: o Express responde `{detail}` (400/502) e o
+/// wrapper da API acrescenta `code` (`api_error` / `internal_error`), sem
+/// `error`.
 struct ArtifactError {
     status: StatusCode,
     detail: String,
+    code: &'static str,
 }
 
 impl ArtifactError {
@@ -1162,6 +1342,7 @@ impl ArtifactError {
         Self {
             status: StatusCode::BAD_REQUEST,
             detail: detail.into(),
+            code: "api_error",
         }
     }
 
@@ -1169,6 +1350,7 @@ impl ArtifactError {
         Self {
             status: StatusCode::BAD_GATEWAY,
             detail: detail.into(),
+            code: "internal_error",
         }
     }
 }
@@ -1177,7 +1359,7 @@ impl IntoResponse for ArtifactError {
     fn into_response(self) -> Response {
         (
             self.status,
-            Json(serde_json::json!({ "detail": self.detail })),
+            Json(serde_json::json!({ "detail": self.detail, "code": self.code })),
         )
             .into_response()
     }
@@ -1281,6 +1463,7 @@ mod tests {
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use crate::control_plane::turn_context::TurnAgent;
+    use crate::control_plane::workflow_runs::ActiveWorkflowRuns;
     use crate::{build_app, state::AppState};
 
     const SESSION: &str = "sess-ana";
@@ -1432,6 +1615,91 @@ mod tests {
         assert_eq!(response.json["runs"][19]["id"], "run_19");
         assert_eq!(response.json["templates"][0]["id"], "tpl-morning-briefing");
         assert_eq!(response.json["templates"][4]["id"], "tpl-research-pptx");
+    }
+
+    #[tokio::test]
+    async fn workflows_aplicam_o_limit_da_query_como_o_express() {
+        let (state, _fixture) = authenticated_app().await;
+        let runs = runs_json(21);
+        // `Number(req.query.limit)` + clamp 1..60; ausente/NaN → 20.
+        let cases: &[(&str, usize)] = &[
+            ("/api/v1/workflows", 20),
+            ("/api/v1/workflows?limit=5", 5),
+            ("/api/v1/workflows?limit=0", 1),
+            ("/api/v1/workflows?limit=", 1),
+            ("/api/v1/workflows?limit=abc", 20),
+            ("/api/v1/workflows?limit=2.9", 2),
+            ("/api/v1/workflows?limit=1e1", 10),
+            ("/api/v1/workflows?limit=0x10", 16),
+            ("/api/v1/workflows?limit=-3", 1),
+            // Repetido vira `1,2` (o `String(array)` do JS) → NaN → 20.
+            ("/api/v1/workflows?limit=1&limit=2", 20),
+            // Clamp em 60, mas só há 21 execuções no header.
+            ("/api/v1/workflows?limit=100", 21),
+        ];
+        for (uri, expected) in cases {
+            let response = request(
+                state.clone(),
+                Method::GET,
+                uri,
+                &[
+                    ("x-calmon-session", SESSION),
+                    ("X-Calmon-Workflows", "[]"),
+                    ("X-Calmon-Workflow-Runs", &runs),
+                ],
+            )
+            .await;
+
+            assert_eq!(response.status, StatusCode::OK, "{uri}");
+            assert_eq!(
+                response.json["runs"].as_array().unwrap().len(),
+                *expected,
+                "{uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelamento_marca_a_execucao_ativa_e_responde_200() {
+        let (state, _fixture) = authenticated_app().await;
+        let guard = state.workflow_runs.begin("wf_ativo");
+        let auth = [("x-calmon-session", SESSION)];
+
+        let active = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workflows/wf_ativo/cancel",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(active.status, StatusCode::OK);
+        assert_eq!(
+            active.json,
+            serde_json::json!({
+                "cancelled": true,
+                "detail": "Cancelamento solicitado; a execução para após o passo atual.",
+            })
+        );
+        assert!(guard.is_cancelled());
+        drop(guard);
+
+        let idle = send(
+            state,
+            Method::POST,
+            "/api/v1/workflows/wf_ativo/cancel",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(idle.status, StatusCode::OK);
+        assert_eq!(
+            idle.json,
+            serde_json::json!({
+                "cancelled": false,
+                "detail": "Nenhuma execução ativa para este fluxo.",
+            })
+        );
     }
 
     #[tokio::test]
@@ -1844,6 +2112,113 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelamento_entre_nos_encerra_o_run_como_erro() {
+        let (state, fixture) = workflow_app_with(Some(seeded_agents())).await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+
+        let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
+        let now = repo.now_iso().unwrap();
+        repo.create_workflow(
+            &serde_json::json!({
+                "title": "Fluxo Cancelável",
+                "nodes": [
+                    {"id": "n1", "title": "Gatilho", "type": "trigger"},
+                    {"id": "n2", "title": "Especialista", "type": "agent", "agentRole": "software_architect"},
+                    {"id": "n3", "title": "Memória", "type": "memory"}
+                ]
+            }),
+            &now,
+            Some("wf_cancel"),
+        )
+        .unwrap();
+        drop(repo);
+
+        // O provedor falso pede o cancelamento ao receber a inferência do nó
+        // `agent`: o run termina o passo em andamento e para no próximo nó.
+        let (base_url, server, _captured) = spawn_fake_with_cancel(
+            vec![text_round("resposta do especialista")],
+            state.workflow_runs.clone(),
+            "wf_cancel",
+        )
+        .await;
+        let state = state.with_assistant_loop(roundtable_runtime(base_url));
+
+        let run = super::execute_saved_workflow(&state, "ana", "Ana", "wf_cancel")
+            .await
+            .expect("run");
+        server.abort();
+
+        assert_eq!(run["status"], "error");
+        // trigger + agent; o nó de memória não roda.
+        assert_eq!(run["steps"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            run["summary"],
+            "Fluxo \"Fluxo Cancelável\" cancelado após 2/3 etapas."
+        );
+
+        let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
+        assert_eq!(
+            repo.load_workflows().unwrap()[0]["last_run_status"],
+            "error"
+        );
+        assert_eq!(repo.load_runs().unwrap()[0]["status"], "error");
+        // A execução saiu do registro ao terminar.
+        assert!(!state.workflow_runs.is_running("wf_cancel"));
+    }
+
+    #[tokio::test]
+    async fn condicao_interrompe_o_fluxo_quando_nao_atendida() {
+        let (state, fixture) = workflow_app().await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+
+        let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
+        let now = repo.now_iso().unwrap();
+        for (id, value) in [("wf_cond_ok", "manual"), ("wf_cond_fail", "inexistente")] {
+            repo.create_workflow(
+                &serde_json::json!({
+                    "title": format!("Fluxo {id}"),
+                    "nodes": [
+                        {"id": "n1", "title": "Gatilho", "type": "trigger"},
+                        {"id": "n2", "title": "Checagem", "type": "condition", "config": {"operator": "contains", "value": value}},
+                        {"id": "n3", "title": "Memória", "type": "memory"}
+                    ]
+                }),
+                &now,
+                Some(id),
+            )
+            .unwrap();
+        }
+        drop(repo);
+
+        // O gatilho manual produz "...painel Flow Architect.", que contém "manual".
+        let ok = super::execute_saved_workflow(&state, "ana", "Ana", "wf_cond_ok")
+            .await
+            .expect("run ok");
+        assert_eq!(ok["status"], "success");
+        assert_eq!(ok["steps"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            ok["steps"][1]["output"],
+            "Condição atendida (contains \"manual\")."
+        );
+
+        let failed = super::execute_saved_workflow(&state, "ana", "Ana", "wf_cond_fail")
+            .await
+            .expect("run fail");
+        assert_eq!(failed["status"], "success");
+        assert_eq!(failed["steps"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            failed["steps"][1]["output"],
+            "Condição não atendida (contains \"inexistente\"): o fluxo é interrompido aqui."
+        );
+        assert_eq!(
+            failed["summary"],
+            "Fluxo \"Fluxo wf_cond_fail\" interrompido pela condição em \"Checagem\" (2/3 etapas)."
+        );
+    }
+
+    #[tokio::test]
     async fn execute_saved_workflow_direto_persiste_e_sinaliza_fluxo_inexistente() {
         let (state, fixture) = workflow_app().await;
         let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
@@ -2052,6 +2427,9 @@ mod tests {
     struct FakeProvider {
         scripts: Arc<Mutex<VecDeque<String>>>,
         captured: Arc<Mutex<Vec<serde_json::Value>>>,
+        /// Quando presente, o pedido ao provedor dispara o cancelamento do run
+        /// (mesma marcação de `POST /workflows/:id/cancel`) antes de responder.
+        cancel: Option<(Arc<ActiveWorkflowRuns>, String)>,
     }
 
     async fn provider_handler(
@@ -2064,6 +2442,9 @@ mod tests {
                 captured.push(serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null))
             })
             .ok();
+        if let Some((registry, workflow_id)) = &fake.cancel {
+            registry.request_cancel(workflow_id);
+        }
         let script = fake
             .scripts
             .lock()
@@ -2084,11 +2465,36 @@ mod tests {
         tokio::task::JoinHandle<()>,
         Arc<Mutex<Vec<serde_json::Value>>>,
     ) {
+        spawn_fake_inner(scripts, None).await
+    }
+
+    /// Provedor falso que cancela o run ao receber o pedido de inferência.
+    async fn spawn_fake_with_cancel(
+        scripts: Vec<String>,
+        registry: Arc<ActiveWorkflowRuns>,
+        workflow_id: &str,
+    ) -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        Arc<Mutex<Vec<serde_json::Value>>>,
+    ) {
+        spawn_fake_inner(scripts, Some((registry, workflow_id.to_owned()))).await
+    }
+
+    async fn spawn_fake_inner(
+        scripts: Vec<String>,
+        cancel: Option<(Arc<ActiveWorkflowRuns>, String)>,
+    ) -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        Arc<Mutex<Vec<serde_json::Value>>>,
+    ) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta");
         let address = listener.local_addr().expect("endereço");
         let fake = FakeProvider {
             scripts: Arc::new(Mutex::new(scripts.into())),
             captured: Arc::new(Mutex::new(Vec::new())),
+            cancel,
         };
         let captured = fake.captured.clone();
         let app = Router::new()
@@ -2264,7 +2670,8 @@ mod tests {
         .await;
         assert_eq!(empty.status, StatusCode::BAD_REQUEST);
         assert_eq!(empty.json["detail"], "Informe um tema para a Mesa Redonda.");
-        assert!(empty.json.get("code").is_none());
+        // O wrapper do Express (`server.ts`) acrescenta o code de fallback.
+        assert_eq!(empty.json["code"], "api_error");
         assert!(empty.json.get("error").is_none());
 
         let without_runtime = send(
@@ -2280,7 +2687,8 @@ mod tests {
             without_runtime.json["detail"],
             "Falha ao conduzir Mesa Redonda."
         );
-        assert!(without_runtime.json.get("code").is_none());
+        assert_eq!(without_runtime.json["code"], "internal_error");
+        assert!(without_runtime.json.get("error").is_none());
     }
 
     #[tokio::test]
@@ -2333,10 +2741,13 @@ mod tests {
 
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
-        // O Express responde só `{detail}` (sem `error` nem `code`).
+        // O Express responde `{detail}` e o wrapper acrescenta o code.
         assert_eq!(
             response.json,
-            serde_json::json!({ "detail": "Formato inválido. Escolha pptx, pdf ou png." })
+            serde_json::json!({
+                "detail": "Formato inválido. Escolha pptx, pdf ou png.",
+                "code": "api_error",
+            })
         );
     }
 
@@ -2356,7 +2767,10 @@ mod tests {
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(
                 response.json,
-                serde_json::json!({ "detail": "Informe o tema do artefato a ser gerado." }),
+                serde_json::json!({
+                    "detail": "Informe o tema do artefato a ser gerado.",
+                    "code": "api_error",
+                }),
                 "{body}"
             );
         }
@@ -2377,7 +2791,10 @@ mod tests {
         assert_eq!(response.status, StatusCode::BAD_GATEWAY);
         assert_eq!(
             response.json,
-            serde_json::json!({ "detail": "Falha ao gerar artefato." })
+            serde_json::json!({
+                "detail": "Falha ao gerar artefato.",
+                "code": "internal_error",
+            })
         );
     }
 

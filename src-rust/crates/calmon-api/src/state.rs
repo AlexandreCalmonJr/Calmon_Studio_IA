@@ -155,6 +155,10 @@ pub struct AppState {
     pub python_supervisor: Option<Arc<crate::control_plane::python_supervisor::PythonSupervisor>>,
     /// Fila serial por sessão do processo (snapshot em `GET /python/status`).
     pub lane_queue: Arc<crate::lane_queue::SessionLaneQueue>,
+    /// Execuções de fluxo ativas no processo (`activeWorkflowRuns` do Node):
+    /// o run registra, `POST /workflows/:id/cancel` marca e o guard remove no
+    /// fim.
+    pub workflow_runs: Arc<crate::control_plane::workflow_runs::ActiveWorkflowRuns>,
     /// Barramento dos clientes WebSocket atendidos pelo servidor nativo do
     /// Axum (`CALMON_RUST_WS=1`): registro, broadcast e entrega por alvo.
     /// Substituível nos testes por `with_realtime_hub`.
@@ -213,6 +217,7 @@ impl AppState {
             python_bridge: None,
             python_supervisor: None,
             lane_queue: Arc::new(crate::lane_queue::SessionLaneQueue::default()),
+            workflow_runs: Arc::new(crate::control_plane::workflow_runs::ActiveWorkflowRuns::new()),
             realtime: Arc::new(RealtimeHub::new()),
             native_ws: false,
             internal_event_token: None,

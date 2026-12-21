@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * Contrato único do domínio `workflows` (9 rotas, Lote D da Fase 4).
+ * Contrato único do domínio `workflows` (10 rotas, Lote D da Fase 4).
  *
  * Migradas (leitura, estado do Node via headers internos):
- *   GET /api/v1/workflows
+ *   GET /api/v1/workflows            (com ?limit= 1..60)
  *   GET /api/v1/office/state
- *   POST /api/v1/office/roundtable
- *   POST /api/v1/artifacts/generate
+ * Migradas sem depender de flag:
+ *   POST /api/v1/office/roundtable   (runtime de IA; 502 sem ele)
+ *   POST /api/v1/artifacts/generate  (runtime de IA; 502 sem ele)
+ *   POST /api/v1/workflows/:id/cancel (só marca a execução ativa do processo)
  * Migradas sob `CALMON_RUST_WRITES=workflows` (o Axum as expõe no processo do
  * contrato; o comportamento completo fica em rust-writes-workflows.mjs):
  *   POST   /api/v1/workflows/generate
@@ -39,6 +41,23 @@ const RUST_ROOT = path.join(ROOT, 'src-rust');
 
 const WORKFLOWS = '/api/v1/workflows';
 const OFFICE_STATE = '/api/v1/office/state';
+
+/**
+ * As 10 rotas do domínio: método, caminho, se já migraram para o Axum e o
+ * corpo usado nas checagens de 401/403. Ids de path são placeholders.
+ */
+const ALL_ROUTES = [
+  { method: 'GET', route: WORKFLOWS, migrated: true },
+  { method: 'GET', route: OFFICE_STATE, migrated: true },
+  { method: 'POST', route: '/api/v1/office/roundtable', migrated: true, body: { topic: 'Contrato' } },
+  { method: 'POST', route: '/api/v1/artifacts/generate', migrated: true, body: { kind: 'pdf', topic: 'Contrato' } },
+  { method: 'POST', route: `${WORKFLOWS}/generate`, migrated: true, body: { prompt: 'Contrato' } },
+  { method: 'POST', route: WORKFLOWS, migrated: true, body: { title: 'Contrato' } },
+  { method: 'PUT', route: `${WORKFLOWS}/wf_inexistente`, migrated: true, body: { title: 'Contrato' } },
+  { method: 'DELETE', route: `${WORKFLOWS}/wf_inexistente`, migrated: true },
+  { method: 'POST', route: `${WORKFLOWS}/wf_inexistente/run`, migrated: true },
+  { method: 'POST', route: `${WORKFLOWS}/wf_inexistente/cancel`, migrated: true },
+];
 
 const children = [];
 
@@ -441,17 +460,11 @@ async function main() {
     assert.equal(axumOfficeInvalid.json.code, 'invalid_active_roundtable_header');
 
     // --- Rotas migradas sob flag/runtime: 401/403/Axum ---
-    const migratedWrites = [
-      { label: 'POST /office/roundtable', method: 'POST', route: '/api/v1/office/roundtable', body: { topic: 'Contrato' } },
-      { label: 'POST /workflows/generate', method: 'POST', route: `${WORKFLOWS}/generate`, body: { prompt: 'Contrato' } },
-      { label: 'POST /workflows', method: 'POST', route: WORKFLOWS, body: { title: 'Contrato' } },
-      { label: 'PUT /workflows/:id', method: 'PUT', route: `${WORKFLOWS}/wf_inexistente`, body: { title: 'Contrato' } },
-      { label: 'DELETE /workflows/:id', method: 'DELETE', route: `${WORKFLOWS}/wf_inexistente` },
-      { label: 'POST /workflows/:id/run', method: 'POST', route: `${WORKFLOWS}/wf_inexistente/run` },
-      { label: 'POST /artifacts/generate', method: 'POST', route: '/api/v1/artifacts/generate', body: { kind: 'pdf', topic: 'Contrato' } },
-    ];
+    assert.equal(ALL_ROUTES.length, 10, 'o contrato precisa cobrir as 10 rotas');
+    const migratedWrites = ALL_ROUTES.filter((entry) => entry.method !== 'GET');
 
     for (const entry of migratedWrites) {
+      const label = `${entry.method} ${entry.route}`;
       const off401 = await fetchJson(expressOffBase, entry.route, {
         method: entry.method,
         body: entry.body,
@@ -460,15 +473,15 @@ async function main() {
         method: entry.method,
         body: entry.body,
       });
-      expectStatus(off401, 401, `${entry.label} sem credencial (Express)`);
-      assert.deepEqual(on401.json, off401.json, `${entry.label}: 401 divergente (proxy × Express)`);
+      expectStatus(off401, 401, `${label} sem credencial (Express)`);
+      assert.deepEqual(on401.json, off401.json, `${label}: 401 divergente (proxy × Express)`);
 
       const axum = await fetchJson(axumBase, entry.route, {
         method: entry.method,
         body: entry.body,
       });
-      expectStatus(axum, 401, `${entry.label} sem credencial (Axum)`);
-      assert.deepEqual(axum.json, off401.json, `${entry.label}: 401 divergente (Axum × Express)`);
+      expectStatus(axum, 401, `${label} sem credencial (Axum)`);
+      assert.deepEqual(axum.json, off401.json, `${label}: 401 divergente (Axum × Express)`);
 
       // Cookie-only sem X-CSRF-Token: o guard do Express bloqueia as escritas.
       const off403 = await fetchJson(expressOffBase, entry.route, {
@@ -481,18 +494,59 @@ async function main() {
         headers: { cookie: sessionOn.cookie },
         body: entry.body,
       });
-      expectStatus(off403, 403, `${entry.label} cookie sem CSRF (Express)`);
-      assert.deepEqual(on403.json, off403.json, `${entry.label}: 403 divergente (proxy × Express)`);
+      expectStatus(off403, 403, `${label} cookie sem CSRF (Express)`);
+      assert.deepEqual(on403.json, off403.json, `${label}: 403 divergente (proxy × Express)`);
 
-      log(`PASS ${entry.label} → 401/403 Express (proxy on/off idênticos) · Axum 401 (migrada)`);
+      log(`PASS ${label} → 401/403 Express (proxy on/off idênticos) · Axum 401 (migrada)`);
     }
+
+    // --- GET /workflows?limit=: mesmo recorte no Express e no Axum ---
+    for (const query of ['?limit=1', '?limit=0', '?limit=abc', '?limit=100']) {
+      const offLimit = await fetchJson(expressOffBase, `${WORKFLOWS}${query}`, { headers: hOff });
+      const axumLimit = await fetchJson(axumBase, `${WORKFLOWS}${query}`, {
+        headers: {
+          ...hOn,
+          'X-Calmon-Workflows': headerSafeJson(offLimit.json.workflows),
+          'X-Calmon-Workflow-Runs': headerSafeJson(offLimit.json.runs),
+        },
+      });
+      expectStatus(offLimit, 200, `Express ${WORKFLOWS}${query}`);
+      expectStatus(axumLimit, 200, `Axum ${WORKFLOWS}${query}`);
+      assert.deepEqual(
+        normalizeVolatile(axumLimit.json),
+        normalizeVolatile(offLimit.json),
+        `workflows divergentes em ${query}`
+      );
+    }
+    log(`PASS ${WORKFLOWS}?limit= (Express × Axum)`);
+
+    // --- POST /workflows/:id/cancel: 200 idêntico sem execução ativa ---
+    const offCancel = await fetchJson(expressOffBase, `${WORKFLOWS}/wf_inexistente/cancel`, {
+      method: 'POST',
+      headers: hOff,
+    });
+    const onCancel = await fetchJson(expressOnBase, `${WORKFLOWS}/wf_inexistente/cancel`, {
+      method: 'POST',
+      headers: hOn,
+    });
+    const axumCancel = await fetchJson(axumBase, `${WORKFLOWS}/wf_inexistente/cancel`, {
+      method: 'POST',
+      headers: hOn,
+    });
+    expectStatus(offCancel, 200, `Express sem proxy POST ${WORKFLOWS}/:id/cancel`);
+    expectStatus(onCancel, 200, `Express com proxy POST ${WORKFLOWS}/:id/cancel`);
+    expectStatus(axumCancel, 200, `Axum POST ${WORKFLOWS}/:id/cancel`);
+    assert.deepEqual(onCancel.json, offCancel.json, 'cancel divergente (proxy × Express)');
+    assert.deepEqual(axumCancel.json, offCancel.json, 'cancel divergente (Axum × Express)');
+    assert.equal(offCancel.json.cancelled, false);
+    log(`PASS POST ${WORKFLOWS}/:id/cancel 200 (sem execução ativa, três lados idênticos)`);
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
     await delay(250);
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio workflows completo (9 rotas migradas: 2 leituras + 4 sob flag + roundtable + artefatos + run)');
+    log('PASS domínio workflows completo (10 rotas migradas: 2 leituras + 5 sob flag + roundtable + artefatos + cancel)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

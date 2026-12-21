@@ -303,7 +303,7 @@ where
 // ------------------------------------------------------------------ query string
 
 /// Pares `chave=valor` decodificados na ordem original (`querystring` do Node).
-fn parse_query(raw: Option<String>) -> Vec<(String, String)> {
+pub(crate) fn parse_query(raw: Option<String>) -> Vec<(String, String)> {
     let Some(raw) = raw else {
         return Vec::new();
     };
@@ -361,7 +361,7 @@ fn query_single<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str>
 
 /// `String(req.query[key] || '')`: uma ocorrência vira string; repetidas viram
 /// `a,b` (o `String(array)` do JS).
-fn query_js_string(pairs: &[(String, String)], key: &str) -> String {
+pub(crate) fn query_js_string(pairs: &[(String, String)], key: &str) -> String {
     let values: Vec<&str> = pairs
         .iter()
         .filter(|(name, _)| name == key)
@@ -981,7 +981,7 @@ pub(crate) fn contain(kind: ContainmentKind, headers: &HeaderMap) -> Result<(), 
 }
 
 /// `Number(text)` do JS para os valores de query string.
-fn js_number(text: &str) -> f64 {
+pub(crate) fn js_number(text: &str) -> f64 {
     let trimmed = js_trim(text);
     if trimmed.is_empty() {
         return 0.0;
@@ -1015,18 +1015,21 @@ fn normalize_runs_limit(raw: &str) -> i64 {
 }
 
 /// `String.prototype.replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,80) || 'artifact.txt'`.
+///
+/// A regex do Node (sem flag `u`) percorre unidades UTF-16: um caractere fora
+/// do BMP vira dois `_`. O corte em 80 também é por unidades UTF-16.
 fn safe_artifact_filename(title: &str) -> String {
-    let cleaned: String = title
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-') {
-                character
-            } else {
-                '_'
+    let mut cleaned = String::new();
+    for character in title.chars() {
+        if character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-') {
+            cleaned.push(character);
+        } else {
+            for _ in 0..character.len_utf16() {
+                cleaned.push('_');
             }
-        })
-        .collect();
-    let sliced: String = cleaned.chars().take(80).collect();
+        }
+    }
+    let sliced = js_slice(&cleaned, 80);
     if sliced.is_empty() {
         "artifact.txt".to_owned()
     } else {
