@@ -8,6 +8,7 @@
 //! | [`BrainRepository::list_mcp_servers`] | `GET /brain/mcp/servers` |
 //! | [`BrainRepository::update_identity`] | `PATCH /brain/identity` |
 //! | [`BrainRepository::add_brain_profile`] | `POST /brain/profiles` |
+//! | [`BrainRepository::update_brain_profile_health`] | `POST /brain/profiles/:id/ping` |
 //! | [`BrainRepository::delete_brain_profile`] | `DELETE /brain/profiles/:id` |
 //! | [`BrainRepository::add_mcp_server`] | `POST /brain/mcp/servers` |
 //! | [`BrainRepository::toggle_mcp_server_approval`] | `PATCH /brain/mcp/servers/:id/approval` |
@@ -357,6 +358,45 @@ impl BrainRepository {
         let listed = self.list_brain_profiles()?;
         tx.commit()?;
         Ok(listed)
+    }
+
+    /// `updateBrainProfileHealth(id, status, latencyMs, checkedAt)` do
+    /// `brainProfilesRepo.ts`: grava a saúde do perfil (`status`, latência e
+    /// verificação) e devolve `{profile, profiles}`. Perfil inexistente é a
+    /// mensagem literal do Node (a rota decide o status).
+    pub fn update_brain_profile_health(
+        &self,
+        id: &str,
+        status: &str,
+        latency_ms: Option<i64>,
+        checked_at: &str,
+    ) -> Result<Value, BrainError> {
+        let existing = self
+            .conn
+            .query_row("SELECT id FROM brain_profiles WHERE id = ?1", [id], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()?;
+        if existing.is_none() {
+            return Err(BrainError::Message("Cérebro não encontrado.".to_owned()));
+        }
+        let now = self.now_iso()?;
+        self.conn.execute(
+            "UPDATE brain_profiles SET status = ?1, latency_ms = ?2, last_checked_at = ?3, updated_at = ?4 WHERE id = ?5",
+            params![status, latency_ms, checked_at, now, id],
+        )?;
+
+        let listed = self.list_brain_profiles()?;
+        let mut out = Map::new();
+        out.insert("profile".to_owned(), find_by_id(&listed, "profiles", id));
+        out.insert(
+            "profiles".to_owned(),
+            listed
+                .get("profiles")
+                .cloned()
+                .unwrap_or_else(|| Value::Array(Vec::new())),
+        );
+        Ok(Value::Object(out))
     }
 
     /// `POST /brain/mcp/servers`: valida, insere `mcp_servers` e audita.
@@ -2084,6 +2124,45 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM audit_logs", [], |row| row.get(0))
             .unwrap();
         assert_eq!(audits, 2);
+    }
+
+    #[test]
+    fn perfil_atualiza_saude_e_devolve_envelope() {
+        let (_dir, repo) = seeded();
+        let updated = repo
+            .update_brain_profile_health(
+                "brain_local_primary",
+                "online",
+                Some(3),
+                "2026-01-02T00:00:00.000Z",
+            )
+            .unwrap();
+        assert_eq!(updated["profile"]["id"], "brain_local_primary");
+        assert_eq!(updated["profile"]["status"], "online");
+        assert_eq!(updated["profile"]["latencyMs"], 3);
+        assert_eq!(
+            updated["profile"]["lastCheckedAt"],
+            "2026-01-02T00:00:00.000Z"
+        );
+        assert_eq!(updated["profiles"].as_array().unwrap().len(), 1);
+
+        let offline = repo
+            .update_brain_profile_health(
+                "brain_local_primary",
+                "offline",
+                None,
+                "2026-01-03T00:00:00.000Z",
+            )
+            .unwrap();
+        assert_eq!(offline["profile"]["status"], "offline");
+        assert_eq!(offline["profile"]["latencyMs"], Value::Null);
+
+        let missing = repo
+            .update_brain_profile_health("brain_x", "online", Some(1), "2026-01-04T00:00:00.000Z")
+            .unwrap_err();
+        assert!(
+            matches!(missing, BrainError::Message(message) if message == "Cérebro não encontrado.")
+        );
     }
 
     #[test]

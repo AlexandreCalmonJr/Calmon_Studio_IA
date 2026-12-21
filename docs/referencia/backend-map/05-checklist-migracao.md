@@ -33,7 +33,7 @@ Este documento é o checklist vivo da retirada do Express. Ele responde: **onde 
 - [x] **Estúdios**: studios, studio-extensions, brand kits e apresentações (escritas sob lease).
 - [x] **Cofre**: paridade de criptografia (`contract:vault-crypto`).
 - [x] **Proxy do frontdoor**: o Axum pode ser a porta pública (`CALMON_AXUM_FRONTDOOR`).
-- [x] **Contrato do Cérebro reconciliado** (2026-12-21): `axum-brain.mjs` passou de 34 para 45 rotas migradas; as 6 restantes (info, ping, bundle ×2, infra/diagnostics, postgres/migrate) têm motivo declarado. O webhook de canal ganhou `code` de erro igual ao Express.
+- [x] **Contrato do Cérebro reconciliado** (2026-12-21): `axum-brain.mjs` passou de 34 para 46 rotas migradas; as 5 restantes (info, bundle ×2, infra/diagnostics, postgres/migrate) têm motivo declarado. O webhook de canal ganhou `code` de erro igual ao Express e `POST /profiles/:id/ping` foi migrado (probe HTTP em `reqwest`, saúde persistida).
 
 ---
 

@@ -201,6 +201,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "regex",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",

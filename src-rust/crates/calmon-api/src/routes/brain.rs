@@ -11,7 +11,7 @@
 //! | 5 | `GET /profiles` | sessão | lê `brain_profiles` | **migrada** |
 //! | 6 | `POST /profiles` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
 //! | 7 | `POST /profiles/:id/activate` | sessão | grava perfil ativo + callback no estado do Node | **migrada sob flag** (sem o callback `onActiveBrainChanged`) |
-//! | 8 | `POST /profiles/:id/ping` | sessão | probe HTTP externo + grava saúde | adiada (rede externa) |
+//! | 8 | `POST /profiles/:id/ping` | sessão | probe HTTP externo + grava saúde | **migrada sob flag** (probe com timeout de 3 s) |
 //! | 9 | `DELETE /profiles/:id` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
 //! | 10 | `GET /workspaces` | sessão | lê `agent_workspaces` + índices do workspace ativo | **migrada** (workspace ativo sob lease) |
 //! | 11 | `POST /workspaces` | sessão | cria diretório + `state.db` próprio | **migrada sob flag** (fila serial + registro) |
@@ -88,8 +88,11 @@
 //! `brain.profile.activated`, respondendo `{active, activeProfileId,
 //! profiles}` (404 `Cérebro não encontrado.`). O callback
 //! `onActiveBrainChanged` do Express não tem equivalente: não há perfil ativo
-//! em memória para atualizar no Axum. `POST /profiles/:id/ping` segue adiada
-//! porque o `probeBrainHealth` faz HTTP no Cérebro remoto.
+//! em memória para atualizar no Axum. `POST /profiles/:id/ping` porta o
+//! `probeBrainHealth` com `reqwest` (timeout de 3 s): perfil local atual
+//! responde online com latência 3 sem rede, URL inválida vira offline com o
+//! motivo da validação e a saúde (`status`, `latency_ms`, `last_checked_at`)
+//! é gravada no perfil antes de responder `{profile, profiles, detail}`.
 //!
 //! ## Apps e mock
 //!
@@ -314,6 +317,7 @@ pub fn router(state: AppState) -> Router<AppState> {
                 "/api/v1/brain/profiles/{id}/activate",
                 post(activate_profile),
             )
+            .route("/api/v1/brain/profiles/{id}/ping", post(ping_profile))
             .route("/api/v1/brain/workspaces", post(create_workspace))
             .route(
                 "/api/v1/brain/workspaces/{slug}/activate",
@@ -946,6 +950,167 @@ async fn activate_profile(
         // O catch do Node responde 404 para qualquer falha da ativação.
         .map_err(|err| operation_error(err, StatusCode::NOT_FOUND))?;
     Ok(Json(payload))
+}
+
+/// Resultado de `probeBrainHealth` (`server/brain/brainServer.ts`).
+struct BrainHealthProbe {
+    status: &'static str,
+    latency_ms: Option<i64>,
+    checked_at: String,
+    detail: String,
+}
+
+/// Porte de `probeBrainHealth`: o perfil local atual responde online com
+/// latência 3 sem rede; URL inválida vira offline com o motivo da validação;
+/// senão faz `GET {url}/api/v1/brain/health` com timeout de 3 s (o
+/// `AbortController` do Node). Falha de rede vira offline sem latência, como
+/// o `catch` do Node.
+async fn probe_brain_health(
+    raw_base_url: &str,
+    is_local_current: bool,
+    checked_at: String,
+) -> BrainHealthProbe {
+    if is_local_current {
+        return BrainHealthProbe {
+            status: "online",
+            latency_ms: Some(3),
+            checked_at,
+            detail: "Cérebro ativo respondendo localmente nesta instância.".to_owned(),
+        };
+    }
+    let normalized = match calmon_storage::validate_brain_profile_url(raw_base_url) {
+        Ok(url) => url,
+        Err(error) => {
+            return BrainHealthProbe {
+                status: "offline",
+                latency_ms: None,
+                checked_at,
+                detail: error,
+            }
+        }
+    };
+
+    // rustls sem provedor embutido: instala o `ring` uma única vez (mesma
+    // decisão do cliente do worker Python).
+    static INSTALL_CRYPTO_PROVIDER: std::sync::Once = std::sync::Once::new();
+    INSTALL_CRYPTO_PROVIDER.call_once(|| {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => return BrainHealthProbe {
+            status: "offline",
+            latency_ms: None,
+            checked_at,
+            detail:
+                "Servidor inacessível no momento (verifique se o Docker ou PC está ligado na rede)."
+                    .to_owned(),
+        },
+    };
+    let started = std::time::Instant::now();
+    match client
+        .get(format!("{normalized}/api/v1/brain/health"))
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+    {
+        Ok(response) => {
+            // `Math.max(1, Date.now() - startedAt)`.
+            let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+            if response.status().is_success() {
+                BrainHealthProbe {
+                    status: "online",
+                    latency_ms: Some(latency_ms),
+                    checked_at,
+                    detail: format!("Cérebro online ({latency_ms} ms)."),
+                }
+            } else {
+                BrainHealthProbe {
+                    status: "offline",
+                    latency_ms: Some(latency_ms),
+                    checked_at,
+                    detail: format!(
+                        "Servidor respondeu com HTTP {}.",
+                        response.status().as_u16()
+                    ),
+                }
+            }
+        }
+        Err(_) => BrainHealthProbe {
+            status: "offline",
+            latency_ms: None,
+            checked_at,
+            detail:
+                "Servidor inacessível no momento (verifique se o Docker ou PC está ligado na rede)."
+                    .to_owned(),
+        },
+    }
+}
+
+/// 8. `POST /profiles/:id/ping`.
+///
+/// Lista os perfis, acha o alvo (404 literal quando não existe), sonda a saúde
+/// e persiste `status`/`latency_ms`/`last_checked_at`, respondendo
+/// `{profile, profiles, detail}`. O catch do Node responde 400 para falha da
+/// atualização (o wrapper da API acrescenta `code`).
+async fn ping_profile(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    // `store.listBrainProfiles()` + o `checkedAt` que o probe calcula no
+    // início (capturado na mesma leitura).
+    let (listed, checked_at) = run_read(&state, |repo| {
+        let listed = repo.list_brain_profiles()?;
+        let checked_at = repo.now_iso()?;
+        Ok((listed, checked_at))
+    })
+    .await?;
+    let target = listed
+        .get("profiles")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|profile| profile.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        })
+        .cloned();
+    let Some(target) = target else {
+        return Err(BrainRouteError::ErrorBody {
+            status: StatusCode::NOT_FOUND,
+            error: "Cérebro não encontrado.".to_owned(),
+            code: "not_found",
+        });
+    };
+    let base_url = target
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let is_local_current = target.get("isLocalCurrent").map(js_truthy).unwrap_or(false);
+    let BrainHealthProbe {
+        status,
+        latency_ms,
+        checked_at,
+        detail,
+    } = probe_brain_health(&base_url, is_local_current, checked_at).await;
+
+    let payload = run_write(&state, move |repo| {
+        repo.update_brain_profile_health(&id, status, latency_ms, &checked_at)
+    })
+    .await?
+    // O catch do Node responde 400 para qualquer falha da atualização.
+    .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+
+    let mut out = match payload {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    out.insert("detail".to_owned(), Value::String(detail));
+    Ok(Json(Value::Object(out)))
 }
 
 /// 24. `POST /mcp/servers` (201, admin).
@@ -9100,6 +9265,107 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         )
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn ping_perfil_inexistente_responde_404() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/profiles/brain_x/ping",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            response.json,
+            json!({ "error": "Cérebro não encontrado.", "code": "not_found" })
+        );
+    }
+
+    #[tokio::test]
+    async fn ping_do_perfil_local_responde_online_sem_rede() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+
+        // `brain_local_primary` tem `is_local_current = 1`: o probe responde
+        // online com latência 3 sem nenhuma chamada de rede.
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/profiles/brain_local_primary/ping",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["profile"]["id"], "brain_local_primary");
+        assert_eq!(response.json["profile"]["status"], "online");
+        assert_eq!(response.json["profile"]["latencyMs"], 3);
+        assert!(response.json["profile"]["lastCheckedAt"].is_string());
+        assert_eq!(response.json["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            response.json["detail"],
+            "Cérebro ativo respondendo localmente nesta instância."
+        );
+
+        // O banco reflete a saúde gravada.
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        let (status, latency): (String, Option<i64>) = chat
+            .connection()
+            .query_row(
+                "SELECT status, latency_ms FROM brain_profiles WHERE id = 'brain_local_primary'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(status, "online");
+        assert_eq!(latency, Some(3));
+    }
+
+    #[tokio::test]
+    async fn ping_com_url_invalida_grava_offline_com_detalhe() {
+        let (state, fixture) = brain_app().await;
+        // Perfil remoto com URL inválida: o probe nem tenta rede.
+        {
+            let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+            repo.connection()
+                .execute(
+                    "INSERT INTO brain_profiles
+                       (id, name, base_url, database_engine, created_at, updated_at)
+                     VALUES ('brain_remoto', 'Remoto', 'ftp://example.com', 'PostgreSQL',
+                             '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                    [],
+                )
+                .unwrap();
+        }
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/profiles/brain_remoto/ping",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["profile"]["id"], "brain_remoto");
+        assert_eq!(response.json["profile"]["status"], "offline");
+        assert!(response.json["profile"]["latencyMs"].is_null());
+        assert!(response.json["profile"]["lastCheckedAt"].is_string());
+        assert_eq!(
+            response.json["detail"],
+            "Use apenas conexões http:// (rede local) ou https:// (remoto)."
+        );
+        assert_eq!(response.json["profiles"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]

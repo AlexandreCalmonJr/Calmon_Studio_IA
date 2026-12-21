@@ -3,13 +3,12 @@
  * Contrato do domínio `brain` (Lote T): Express (proxy off/on) × Axum.
  *
  * Cobre as 51 rotas de `server/brain/brainRouter.ts`:
- *  - 45 migradas (várias sob CALMON_RUST_WRITES=brain): perfis, workspaces,
+ *  - 46 migradas (várias sob CALMON_RUST_WRITES=brain): perfis, workspaces,
  *    memória Markdown/entradas/search, python status/reindex/extract-facts,
  *    MCP, backups, export/import, sandbox, agendador e canais (exceto envio
- *    externo), health/schema/mcp runtime e webhook de canal;
- *  - 6 adiadas: GET /info (adaptadores de infra do Node), POST
- *    /profiles/:id/ping (rede externa), POST /bundle/preview e /bundle.zip
- *    (ZIP), GET /infra/diagnostics (adaptadores do Node) e POST
+ *    externo), health/schema/mcp runtime, ping de perfil e webhook de canal;
+ *  - 5 adiadas: GET /info (adaptadores de infra do Node), POST /bundle/preview
+ *    e /bundle.zip (ZIP), GET /infra/diagnostics (adaptadores do Node) e POST
  *    /infra/postgres/migrate (driver PostgreSQL).
  *
  * Para cada rota:
@@ -253,7 +252,7 @@ const ALL_ROUTES = [
   { method: 'GET', route: '/api/v1/brain/profiles', migrated: true },
   { method: 'POST', route: '/api/v1/brain/profiles', migrated: true },
   { method: 'POST', route: '/api/v1/brain/profiles/brain_x/activate', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/profiles/brain_x/ping' },
+  { method: 'POST', route: '/api/v1/brain/profiles/brain_x/ping', migrated: true },
   { method: 'DELETE', route: '/api/v1/brain/profiles/brain_x', migrated: true },
   { method: 'GET', route: '/api/v1/brain/workspaces', migrated: true },
   { method: 'POST', route: '/api/v1/brain/workspaces', migrated: true },

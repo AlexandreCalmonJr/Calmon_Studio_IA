@@ -22,6 +22,11 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 regex.workspace = true
+# Probe HTTP do Cérebro remoto (`POST /brain/profiles/:id/ping`), com timeout
+# de 3 s como o `fetch` do Node. rustls sem provedor embutido: o `ring` é
+# instalado uma vez no handler (mesma decisão do cliente do worker Python).
+reqwest.workspace = true
+rustls.workspace = true
 # Hash canônico da entrada de ferramenta (fatia 3c, mesmo sha2 do calmon-storage).
 sha2 = "0.10"
 # Entropia dos ids de aprovação/undo/auditoria (mesma versão já no lockfile).
