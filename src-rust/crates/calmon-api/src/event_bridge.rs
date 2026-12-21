@@ -60,6 +60,21 @@ impl InternalToken {
     fn expose(&self) -> &str {
         &self.0
     }
+
+    /// Compara o token recebido com o esperado em tempo constante (mesma
+    /// regra do `crypto.timingSafeEqual` do Express, que checa o tamanho antes).
+    pub fn matches(&self, provided: &str) -> bool {
+        let expected = self.0.as_bytes();
+        let actual = provided.as_bytes();
+        if expected.len() != actual.len() {
+            return false;
+        }
+        let mut diff = 0_u8;
+        for (left, right) in expected.iter().zip(actual) {
+            diff |= left ^ right;
+        }
+        diff == 0
+    }
 }
 
 impl fmt::Debug for InternalToken {
@@ -361,6 +376,16 @@ mod tests {
         let debug = format!("{bridge:?}");
         assert!(!debug.contains("super-secret-token"), "{debug}");
         assert!(debug.contains("<redacted>"), "{debug}");
+    }
+
+    #[test]
+    fn token_matches_only_the_exact_value() {
+        let token = InternalToken::new("segredo-interno").unwrap();
+        assert!(token.matches("segredo-interno"));
+        assert!(!token.matches("segredo-internO"));
+        assert!(!token.matches("segredo"));
+        assert!(!token.matches(""));
+        assert!(!token.matches("segredo-interno "));
     }
 
     #[test]

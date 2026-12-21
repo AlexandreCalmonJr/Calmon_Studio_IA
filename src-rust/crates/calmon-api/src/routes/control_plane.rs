@@ -1521,18 +1521,15 @@ async fn proactivity_tick(State(state): State<AppState>, Json(body): Json<Value>
     let automatic = body.get("automatic") != Some(&Value::Bool(false));
     let approvals = state.gateway.approvals();
     let ids = state.gateway.id_source();
-    let bridge = state.event_bridge.clone();
+    let sink = state.clone();
     let broadcast = move |kind: &str, payload: Value| {
-        if let Some(bridge) = bridge.clone() {
-            let kind = kind.to_owned();
-            tokio::spawn(async move {
-                let _ = bridge
-                    .send(&crate::event_bridge::RealtimeEvent::broadcast(
-                        kind, payload,
-                    ))
-                    .await;
-            });
-        }
+        let sink = sink.clone();
+        let kind = kind.to_owned();
+        tokio::spawn(async move {
+            let _ = sink
+                .emit_realtime(crate::event_bridge::RealtimeEvent::broadcast(kind, payload))
+                .await;
+        });
     };
     let result = lock(&state.domains.proactivity).run_tick(
         automatic,

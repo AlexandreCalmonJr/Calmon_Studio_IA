@@ -10,7 +10,7 @@ use crate::control_plane::domains::FirstDomainState;
 use crate::control_plane::gateway::ToolGateway;
 use crate::control_plane::realtime::RealtimeHub;
 use crate::control_plane::registry::CapabilityRegistry;
-use crate::event_bridge::EventBridge;
+use crate::event_bridge::{EventBridge, EventBridgeError, InternalToken, RealtimeEvent};
 use crate::frontdoor::FrontdoorConfig;
 use crate::platform::{ClipboardSnapshot, HostControl, NativeHost, SharedClipboard};
 use crate::rate_limit::RateLimiter;
@@ -159,6 +159,14 @@ pub struct AppState {
     /// Axum (`CALMON_RUST_WS=1`): registro, broadcast e entrega por alvo.
     /// Substituível nos testes por `with_realtime_hub`.
     pub realtime: Arc<RealtimeHub>,
+    /// `CALMON_RUST_WS=1`: o Axum atende `/ws` e é o dono dos clientes WS.
+    /// Quando ligado, os eventos das rotas Rust vão direto ao [`RealtimeHub`]
+    /// em vez da ponte HTTP para o Express.
+    pub native_ws: bool,
+    /// Token do endpoint interno `POST /internal/realtime/broadcast` servido
+    /// pelo Axum quando ele é dono dos clientes WS (o Express reencaminha os
+    /// eventos dele para cá). `None` mantém o caminho 404 na borda.
+    pub internal_event_token: Option<InternalToken>,
 }
 
 impl AppState {
@@ -206,6 +214,8 @@ impl AppState {
             python_supervisor: None,
             lane_queue: Arc::new(crate::lane_queue::SessionLaneQueue::default()),
             realtime: Arc::new(RealtimeHub::new()),
+            native_ws: false,
+            internal_event_token: None,
         }
     }
 
@@ -214,6 +224,59 @@ impl AppState {
     pub fn with_realtime_hub(mut self, hub: Arc<RealtimeHub>) -> Self {
         self.realtime = hub;
         self
+    }
+
+    /// Liga o modo "Axum dono dos clientes WS" (`CALMON_RUST_WS=1`) sem tocar
+    /// no ambiente (usado pelos testes).
+    pub fn with_native_ws(mut self, enabled: bool) -> Self {
+        self.native_ws = enabled;
+        self
+    }
+
+    /// Configura o token do endpoint interno servido pelo Axum quando ele é
+    /// dono dos clientes WS.
+    pub fn with_internal_event_token(mut self, token: InternalToken) -> Self {
+        self.internal_event_token = Some(token);
+        self
+    }
+
+    /// Há um destino para eventos em tempo real: hub local (servidor WS
+    /// nativo) ou ponte HTTP para o Express.
+    pub fn realtime_available(&self) -> bool {
+        self.native_ws || self.event_bridge.is_some()
+    }
+
+    /// Entrega direto no [`RealtimeHub`] local e devolve quantos clientes
+    /// receberam. A ordem das chamadas é a ordem de entrega (canal FIFO).
+    pub fn publish_realtime(&self, event: &RealtimeEvent) -> usize {
+        match event.target.as_ref() {
+            Some(target) => self.realtime.send_to_target(
+                &crate::control_plane::realtime::RealtimeTarget {
+                    session_id: target.session_id.clone(),
+                    username: target.username.clone(),
+                },
+                &event.event_type,
+                event.payload.clone(),
+            ),
+            None => self
+                .realtime
+                .broadcast(&event.event_type, event.payload.clone()),
+        }
+    }
+
+    /// Entrega o evento ao dono atual dos clientes WS: hub local quando o
+    /// servidor nativo está ligado (`CALMON_RUST_WS=1`), senão a ponte HTTP
+    /// para o Express. Sem destino o evento é descartado, como o
+    /// `broadcastRealtimeEvent` do Node sem clientes (nunca falha a rota).
+    pub async fn emit_realtime(&self, event: RealtimeEvent) -> Result<(), EventBridgeError> {
+        if self.native_ws {
+            self.publish_realtime(&event);
+            return Ok(());
+        }
+        match self.event_bridge.as_ref() {
+            Some(bridge) => bridge.send(&event).await,
+            None => Ok(()),
+        }
     }
 
     /// Substitui o executor do control plane (testes usam capacidades falsas).
@@ -407,6 +470,13 @@ impl AppState {
             .unwrap_or_else(|| "3.9.0".to_owned());
         let mut state = Self::new(app_version);
         state.frontdoor = FrontdoorConfig::from_env().map(Arc::new);
+        // A rota `/ws` nativa só existe no frontdoor: fora dele o Express
+        // continua dono dos clientes e a ponte Axum → Express é o destino.
+        state.native_ws = state.frontdoor.is_some()
+            && native_ws_flag(std::env::var("CALMON_RUST_WS").ok().as_deref());
+        state.internal_event_token = std::env::var("CALMON_INTERNAL_EVENT_TOKEN")
+            .ok()
+            .and_then(|raw| InternalToken::new(raw.trim()));
         state.event_bridge = EventBridge::from_env().map(Arc::new);
         state.assistant_loop = AssistantRuntime::from_env().map(Arc::new);
         // Um único coordenador por processo: epoch compartilhado entre os
@@ -494,5 +564,84 @@ impl AppState {
             )));
         }
         state
+    }
+}
+
+/// `CALMON_RUST_WS=1` (com trim, como as demais flags): só o valor `1` liga o
+/// servidor WebSocket nativo.
+fn native_ws_flag(value: Option<&str>) -> bool {
+    matches!(value.map(str::trim), Some("1"))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    #[test]
+    fn flag_do_servidor_nativo() {
+        assert!(native_ws_flag(Some("1")));
+        assert!(native_ws_flag(Some(" 1 ")));
+        assert!(!native_ws_flag(Some("0")));
+        assert!(!native_ws_flag(Some("")));
+        assert!(!native_ws_flag(None));
+    }
+
+    #[test]
+    fn modo_local_entrega_no_hub_e_nao_na_ponte() {
+        let state = AppState::new("test").with_native_ws(true);
+        assert!(state.realtime_available());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        state.realtime.register(Some("ana".into()), None, tx);
+
+        let delivered = state.publish_realtime(&RealtimeEvent::broadcast("probe", json!({"n": 1})));
+        assert_eq!(delivered, 1);
+        let frame: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(frame["type"], "probe");
+        assert_eq!(frame["payload"]["n"], 1);
+    }
+
+    #[tokio::test]
+    async fn sem_destino_o_evento_e_descartado() {
+        let state = AppState::new("test");
+        assert!(!state.realtime_available());
+        state
+            .emit_realtime(RealtimeEvent::broadcast("probe", json!({})))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn hub_nativo_vence_a_ponte_quando_os_dois_estao_configurados() {
+        // Listener parado: se a ponte fosse usada, haveria conexão.
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let bridge = Arc::new(EventBridge::new(
+            "127.0.0.1",
+            port,
+            InternalToken::new("tok").unwrap(),
+            std::time::Duration::from_millis(200),
+        ));
+        let state = AppState::new("test")
+            .with_native_ws(true)
+            .with_event_bridge(bridge);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        state.realtime.register(None, None, tx);
+
+        state
+            .emit_realtime(RealtimeEvent::broadcast("probe", json!({})))
+            .await
+            .unwrap();
+        assert!(rx.try_recv().is_ok(), "evento deveria ir ao hub local");
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), listener.accept())
+                .await
+                .is_err(),
+            "a ponte HTTP não deveria ser usada com o hub nativo ligado"
+        );
     }
 }

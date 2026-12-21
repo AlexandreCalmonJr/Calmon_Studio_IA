@@ -99,18 +99,10 @@ const CONNECTED_FRAME: &str = r#"{"type":"connected","payload":{"status":"ready"
 
 /// Atende `/ws`: servidor nativo com `CALMON_RUST_WS=1`, senão túnel ao Express.
 pub(crate) async fn proxy_ws(State(state): State<AppState>, req: Request<Body>) -> Response {
-    if native_ws_enabled() {
+    if state.native_ws {
         return serve_native(state, req).await;
     }
     proxy_tunnel(state, req).await
-}
-
-fn native_ws_enabled() -> bool {
-    native_ws_enabled_value(std::env::var("CALMON_RUST_WS").ok().as_deref())
-}
-
-fn native_ws_enabled_value(value: Option<&str>) -> bool {
-    matches!(value.map(str::trim), Some("1"))
 }
 
 // ---------------------------------------------------------------------------
@@ -956,15 +948,6 @@ mod tests {
             WsEvent::Text(text) => serde_json::from_str(&text).unwrap(),
             other => panic!("esperava texto JSON, veio {other:?}"),
         }
-    }
-
-    #[test]
-    fn flag_do_servidor_nativo() {
-        assert!(native_ws_enabled_value(Some("1")));
-        assert!(native_ws_enabled_value(Some(" 1 ")));
-        assert!(!native_ws_enabled_value(Some("0")));
-        assert!(!native_ws_enabled_value(Some("")));
-        assert!(!native_ws_enabled_value(None));
     }
 
     #[tokio::test]

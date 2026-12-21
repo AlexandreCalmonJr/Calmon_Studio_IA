@@ -512,9 +512,9 @@ pub(crate) async fn execute_saved_workflow(
         .as_deref()
         .map(|storage| storage.path().to_path_buf())
         .ok_or_else(|| {
-            WorkflowRunError::Route(WorkflowRouteError::Api(
-                ApiError::service_unavailable("Storage SQLite não configurado para workflows."),
-            ))
+            WorkflowRunError::Route(WorkflowRouteError::Api(ApiError::service_unavailable(
+                "Storage SQLite não configurado para workflows.",
+            )))
         })?;
 
     let load_path = path.clone();
@@ -932,18 +932,17 @@ fn default_roundtable_participants() -> Vec<RoundtableParticipant> {
     .collect()
 }
 
-/// Emite um evento WS pela ponte Axum → Express, quando configurada.
+/// Emite um evento WS pelo destino do processo: hub nativo do Axum
+/// (`CALMON_RUST_WS=1`) ou ponte Axum → Express.
 ///
 /// Best-effort e sequencial: um evento perdido não falha a rota (o
 /// `broadcastRealtimeEvent` do Node também não falha) e a ordem é preservada.
 async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
-    if let Some(bridge) = state.event_bridge.as_ref() {
-        let _ = bridge
-            .send(&crate::event_bridge::RealtimeEvent::broadcast(
-                event_type, payload,
-            ))
-            .await;
-    }
+    let _ = state
+        .emit_realtime(crate::event_bridge::RealtimeEvent::broadcast(
+            event_type, payload,
+        ))
+        .await;
 }
 
 /// `POST /office/roundtable`: delibera, persiste o veredito e emite os
@@ -1881,7 +1880,10 @@ mod tests {
         }
 
         let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
-        assert_eq!(repo.load_workflows().unwrap()[0]["last_run_status"], "success");
+        assert_eq!(
+            repo.load_workflows().unwrap()[0]["last_run_status"],
+            "success"
+        );
         assert_eq!(repo.load_runs().unwrap().len(), 1);
         let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
         let brain: Vec<serde_json::Value> = agents

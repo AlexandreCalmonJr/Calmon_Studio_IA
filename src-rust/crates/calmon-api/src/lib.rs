@@ -53,19 +53,23 @@ pub fn build_app(state: AppState) -> Router {
 
     // Fase 4b: frontdoor desligado = comportamento da Fase 4 (fallback 404).
     let app = if state.frontdoor.is_some() {
-        // O endpoint interno da ponte de eventos existe só no Express: na
-        // porta pública ele é 404 local (nunca proxiado).
-        app.route(
-            event_bridge::INTERNAL_EVENT_PATH,
-            any(frontdoor::proxy::block_internal_endpoint),
-        )
-        .route("/ws", any(frontdoor::ws::proxy_ws))
-        .fallback(frontdoor::proxy::fallback)
-        .method_not_allowed_fallback(frontdoor::proxy::fallback)
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            frontdoor::proxy::dispatch,
-        ))
+        // Com o WebSocket nativo (`CALMON_RUST_WS=1`) o Axum é dono dos
+        // clientes e atende o endpoint interno que o Express reencaminha; sem
+        // ele, o caminho existe só no Express e na porta pública é 404 local
+        // (nunca proxiado).
+        let internal_events = if state.native_ws && state.internal_event_token.is_some() {
+            any(frontdoor::internal_events::broadcast)
+        } else {
+            any(frontdoor::proxy::block_internal_endpoint)
+        };
+        app.route(event_bridge::INTERNAL_EVENT_PATH, internal_events)
+            .route("/ws", any(frontdoor::ws::proxy_ws))
+            .fallback(frontdoor::proxy::fallback)
+            .method_not_allowed_fallback(frontdoor::proxy::fallback)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                frontdoor::proxy::dispatch,
+            ))
     } else {
         app.fallback(error::not_found)
     };

@@ -48,9 +48,9 @@
 //!
 //! `POST /ide/apply` e `POST /ide/checkpoints/:id/restore` gravam a auditoria em
 //! `audit_logs` (mesmo `recordAuditEntry` do Node) na MESMA transação da
-//! mutação. O `broadcastRealtimeEvent` do Express vira, quando a ponte
-//! [`crate::event_bridge`] está configurada, um POST best-effort ao endpoint
-//! interno; sem a ponte o evento WS permanece no Express (diferença declarada).
+//! mutação. O `broadcastRealtimeEvent` do Express vira uma entrega best-effort
+//! no hub do WebSocket nativo (`CALMON_RUST_WS=1`) ou, sem ele, um POST à
+//! ponte [`crate::event_bridge`] do endpoint interno do Express.
 //!
 //! Regras de segurança preservadas nas rotas migradas: path guard
 //! (`resolveSafeProjectFilePath`), hard-block de segredos/bancos, Vault Lock e
@@ -1053,18 +1053,17 @@ fn js_extname(base: &str) -> String {
     }
 }
 
-/// Emite um evento WS pela ponte Axum → Express, quando configurada.
+/// Emite um evento WS pelo destino do processo: hub nativo do Axum
+/// (`CALMON_RUST_WS=1`) ou ponte Axum → Express.
 ///
 /// Best-effort, como o `broadcastRealtimeEvent` do Node (que não falha a
-/// rota); sem a ponte o evento permanece no Express (diferença declarada).
+/// rota); sem destino o evento é descartado.
 async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
-    if let Some(bridge) = state.event_bridge.as_ref() {
-        let _ = bridge
-            .send(&crate::event_bridge::RealtimeEvent::broadcast(
-                event_type, payload,
-            ))
-            .await;
-    }
+    let _ = state
+        .emit_realtime(crate::event_bridge::RealtimeEvent::broadcast(
+            event_type, payload,
+        ))
+        .await;
 }
 
 /// `POST /ide/apply` sob lease: valida o caminho (allowlist), grava arquivo e
@@ -2898,6 +2897,38 @@ mod tests {
         )
         .await;
         assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn ide_apply_emite_checkpoint_no_hub_nativo_do_axum() {
+        let (state, fixture) = workspace_app().await;
+        let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let state = state.with_workspace_writer(writer).with_native_ws(true);
+        state
+            .realtime
+            .register(Some("ana".into()), Some(SESSION.into()), tx);
+
+        let applied = send(
+            state,
+            Method::POST,
+            "/api/v1/ide/apply",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Vault-Locked", "0"),
+            ],
+            Some(r#"{"file_path":"src/a.ts","content":"const a = 1;","label":"hub"}"#),
+        )
+        .await;
+        assert_eq!(applied.status, StatusCode::OK, "{}", applied.body);
+
+        // Com o WebSocket nativo o evento vai direto ao hub, sem ponte HTTP.
+        let frame: serde_json::Value =
+            serde_json::from_str(&rx.try_recv().expect("evento entregue no hub")).unwrap();
+        assert_eq!(frame["type"], "ide_checkpoint_created");
+        assert_eq!(frame["payload"]["file_path"], "src/a.ts");
+        assert_eq!(frame["payload"]["checkpoint"]["label"], "hub");
+        assert!(frame["timestamp"].as_str().unwrap().ends_with('Z'));
     }
 
     #[tokio::test]

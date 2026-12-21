@@ -277,8 +277,35 @@ async function connectWs(url, options) {
   return ws;
 }
 
-async function main() {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-axum-ws-bridge-'));
+/** Consome mensagens por `timeoutMs` e falha se um evento do tipo proibido chegar. */
+async function expectNoWsEvent(queue, type, timeoutMs = 800) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    let message;
+    try {
+      message = await queue.next(left);
+    } catch {
+      return;
+    }
+    if (message === null) return;
+    assert.notEqual(
+      message.type,
+      type,
+      `evento ${type} não deveria chegar neste cliente: ${JSON.stringify(message)}`
+    );
+  }
+}
+
+/**
+ * Sobe um Express interno + um Axum frontdoor em portas livres.
+ * `native` liga `CALMON_RUST_WS=1` nos dois processos (topologia B).
+ */
+async function startStack(native) {
+  const dataDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), native ? 'calmon-axum-ws-native-' : 'calmon-axum-ws-bridge-')
+  );
   const staticDir = path.join(dataDir, 'static');
   fs.mkdirSync(staticDir, { recursive: true });
   fs.writeFileSync(
@@ -286,60 +313,80 @@ async function main() {
     '<!doctype html><html><head><title>bridge</title></head><body><div id="root">bridge-contract</div></body></html>'
   );
 
-  try {
-    const binary = ensureAxumBinary();
-    const [internalPort, publicPort] = await freePorts(2);
-    const expressBase = `http://127.0.0.1:${internalPort}`;
-    const frontBase = `http://127.0.0.1:${publicPort}`;
+  const binary = ensureAxumBinary();
+  const [internalPort, publicPort] = await freePorts(2);
+  const expressBase = `http://127.0.0.1:${internalPort}`;
+  const frontBase = `http://127.0.0.1:${publicPort}`;
 
-    const sharedEnv = {
-      ...process.env,
-      NODE_ENV: 'production',
-      SQLITE_DATA_DIR: dataDir,
-      CALMON_SQLITE_PATH: path.join(dataDir, 'brain.db'),
-      CALMON_APP_VERSION: '4.1.7-bridge-contract',
-      CALMON_ENABLE_PYTHON_WORKER: '0',
-      CALMON_INTERNAL_EVENT_TOKEN: INTERNAL_TOKEN,
-    };
+  const sharedEnv = {
+    ...process.env,
+    NODE_ENV: 'production',
+    SQLITE_DATA_DIR: dataDir,
+    CALMON_SQLITE_PATH: path.join(dataDir, 'brain.db'),
+    CALMON_APP_VERSION: '4.1.7-ws-contract',
+    CALMON_ENABLE_PYTHON_WORKER: '0',
+    CALMON_INTERNAL_EVENT_TOKEN: INTERNAL_TOKEN,
+    CALMON_AXUM_PORT: String(publicPort),
+    // A topologia vem do cenário, nunca do ambiente externo.
+    CALMON_RUST_WS: native ? '1' : '0',
+  };
 
-    const expressEntry = spawnTracked(
-      'express-interno',
-      process.execPath,
-      ['--import', 'tsx', 'server.ts'],
-      {
-        cwd: ROOT,
-        env: {
-          ...sharedEnv,
-          HOST: '127.0.0.1',
-          PORT: String(publicPort),
-          CALMON_EXPRESS_INTERNAL_PORT: String(internalPort),
-          CALMON_AXUM_FRONTDOOR: '1',
-          CALMON_USE_AXUM: '0',
-          STATIC_DIST_DIR: staticDir,
-          ADMIN_PASSWORD,
-        },
-      }
-    );
-    await waitForHttp(`${expressBase}/livez`, 90_000, expressEntry);
-
-    const axumEntry = spawnTracked('axum-frontdoor', binary, [], {
-      cwd: RUST_ROOT,
+  const expressEntry = spawnTracked(
+    'express-interno',
+    process.execPath,
+    ['--import', 'tsx', 'server.ts'],
+    {
+      cwd: ROOT,
       env: {
         ...sharedEnv,
-        CALMON_AXUM_PORT: String(publicPort),
+        HOST: '127.0.0.1',
+        PORT: String(publicPort),
+        CALMON_EXPRESS_INTERNAL_PORT: String(internalPort),
         CALMON_AXUM_FRONTDOOR: '1',
-        CALMON_EXPRESS_INTERNAL_URL: expressBase,
-        CALMON_FRONTDOOR_DEBUG_HEADERS: '1',
-        CALMON_RUST_WRITES: 'remote-control',
+        CALMON_USE_AXUM: '0',
+        STATIC_DIST_DIR: staticDir,
+        ADMIN_PASSWORD,
       },
-    });
-    await waitForHttp(`${frontBase}/api/v1/system/update-check`, 30_000, axumEntry);
-    await waitForHttp(`${frontBase}/livez`, 30_000, axumEntry);
+    }
+  );
+  await waitForHttp(`${expressBase}/livez`, 90_000, expressEntry);
 
-    const session = await localSession(frontBase);
-    await changePassword(frontBase, session.token);
-    const auth = { 'X-calmon-Session': session.token };
-    const devToken = await developerSession(frontBase, session.token);
+  const axumEntry = spawnTracked('axum-frontdoor', binary, [], {
+    cwd: RUST_ROOT,
+    env: {
+      ...sharedEnv,
+      CALMON_AXUM_FRONTDOOR: '1',
+      CALMON_EXPRESS_INTERNAL_URL: expressBase,
+      CALMON_FRONTDOOR_DEBUG_HEADERS: '1',
+      CALMON_RUST_WRITES: 'remote-control',
+    },
+  });
+  await waitForHttp(`${frontBase}/api/v1/system/update-check`, 30_000, axumEntry);
+  await waitForHttp(`${frontBase}/livez`, 30_000, axumEntry);
+
+  return { dataDir, internalPort, publicPort, expressBase, frontBase };
+}
+
+/** Sessão admin local (com troca de senha inicial) + token de developer. */
+async function prepareSessions(frontBase) {
+  const session = await localSession(frontBase);
+  await changePassword(frontBase, session.token);
+  const auth = { 'X-calmon-Session': session.token };
+  const devToken = await developerSession(frontBase, session.token);
+  return { session, auth, devToken };
+}
+
+/**
+ * Topologia A: o Express é dono dos clientes WS (`/ws` tunelado pelo Axum).
+ * O Axum entrega eventos de rotas migradas pela ponte interna do Express.
+ */
+async function runBridgeTopology() {
+  log('--- topologia A: clientes WS no Express (ponte Axum → Express) ---');
+  let stack;
+  try {
+    stack = await startStack(false);
+    const { frontBase, expressBase, publicPort } = stack;
+    const { session, auth, devToken } = await prepareSessions(frontBase);
 
     // ---------------- 1. WS via porta pública + evento da rota no Axum ----------------
     const ws = await connectWs(`ws://127.0.0.1:${publicPort}/ws`, {
@@ -449,8 +496,154 @@ async function main() {
     log('PASS contrato da ponte de eventos Axum → Express completo');
   } finally {
     await stopAll();
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    if (stack) fs.rmSync(stack.dataDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Topologia B: o Axum é dono dos clientes WS (`CALMON_RUST_WS=1`).
+ * - eventos de rotas Rust (`mobile_notification`) vão direto ao hub;
+ * - eventos produzidos no Express (sync, assistants, sentinel, IDE do Node…)
+ *   são reencaminhados pelo `broadcastRealtimeEvent` ao endpoint interno do
+ *   Axum, que os entrega aos clientes;
+ * - o caminho interno do Express continua válido e o do Axum passa a existir
+ *   na porta pública (loopback + token), em vez do 404 da topologia A.
+ */
+async function runNativeTopology() {
+  log('--- topologia B: WebSocket nativo no Axum (CALMON_RUST_WS=1) ---');
+  let stack;
+  try {
+    stack = await startStack(true);
+    const { frontBase, expressBase, internalPort, publicPort } = stack;
+    const { session, auth } = await prepareSessions(frontBase);
+
+    // Cliente no Axum (porta pública) e um cliente direto no Express interno,
+    // para provar que cada evento chega ao processo dono uma única vez.
+    const ws = await connectWs(`ws://127.0.0.1:${publicPort}/ws`, {
+      headers: { cookie: session.cookie },
+    });
+    const wsEvents = wsQueue(ws);
+    const connected = await wsEvents.next();
+    assert.equal(connected.type, 'connected', `mensagem inicial: ${JSON.stringify(connected)}`);
+
+    const expressWs = await connectWs(`ws://127.0.0.1:${internalPort}/ws`, {
+      headers: { cookie: session.cookie },
+    });
+    const expressEvents = wsQueue(expressWs);
+    assert.equal((await expressEvents.next()).type, 'connected');
+
+    // ---------------- 1. mobile_notification no hub nativo ----------------
+    const before = Date.now();
+    const notification = await fetchJson(frontBase, '/api/v1/remote/notification', {
+      method: 'POST',
+      headers: auth,
+      body: { title: 'Ponte nativa', body: 'evento do hub', app_name: 'Contract' },
+    });
+    expectStatus(notification, 200, 'POST /remote/notification nativo');
+    assert.deepEqual(notification.json, { ok: true });
+    assert.equal(notification.headers.get('x-calmon-frontdoor'), 'axum');
+    const event = await waitForWsEvent(wsEvents, 'mobile_notification');
+    assert.equal(event.payload.title, 'Ponte nativa');
+    assert.equal(event.payload.body, 'evento do hub');
+    assert.equal(event.payload.app_name, 'Contract');
+    assert.match(String(event.payload.received_at), /^\d{4}-\d{2}-\d{2}T.*Z$/);
+    assert.ok(Date.parse(event.payload.received_at) >= before - 1000);
+    assert.match(String(event.timestamp), /^\d{4}-\d{2}-\d{2}T.*Z$/);
+    // Se o Rust usasse a ponte para o Express, o cliente direto receberia.
+    await expectNoWsEvent(expressEvents, 'mobile_notification');
+    log('PASS mobile_notification entregue pelo hub nativo (sem ponte ao Express)');
+
+    // ---------------- 2. Express → Axum pelo endpoint interno do Express ----------------
+    const probe = await fetchJson(expressBase, INTERNAL_PATH, {
+      method: 'POST',
+      headers: { 'x-calmon-internal-token': INTERNAL_TOKEN },
+      body: { type: 'bridge_probe', payload: { source: 'express' } },
+    });
+    expectStatus(probe, 200, 'endpoint interno do Express com token');
+    const probeEvent = await waitForWsEvent(wsEvents, 'bridge_probe');
+    assert.deepEqual(probeEvent.payload, { source: 'express' });
+    // O cliente direto do Express também recebe (entrega local preservada).
+    await waitForWsEvent(expressEvents, 'bridge_probe');
+
+    const targeted = await fetchJson(expressBase, INTERNAL_PATH, {
+      method: 'POST',
+      headers: { 'x-calmon-internal-token': INTERNAL_TOKEN },
+      body: { type: 'bridge_targeted', payload: { only: 'admin' }, target: { username: 'admin' } },
+    });
+    expectStatus(targeted, 200, 'endpoint interno do Express com target');
+    const targetedEvent = await waitForWsEvent(wsEvents, 'bridge_targeted');
+    assert.deepEqual(targetedEvent.payload, { only: 'admin' });
+    log('PASS Express → Axum: broadcast e alvo reencaminhados ao hub');
+
+    // ---------------- 3. produtor real do Express (sync) chega no Axum ----------------
+    const sync = await fetchJson(frontBase, '/api/v1/sync/delta', {
+      method: 'POST',
+      headers: auth,
+      body: {},
+    });
+    expectStatus(sync, 200, 'POST /sync/delta');
+    assert.equal(sync.json.ok, true);
+    const syncEvent = await waitForWsEvent(wsEvents, 'sync_delta_applied');
+    assert.equal(syncEvent.payload.merged_sessions, 0);
+    assert.match(String(syncEvent.payload.cursor), /^\d{4}-\d{2}-\d{2}T.*Z$/);
+    log('PASS produtor do Express (sync_delta_applied) entregue no WS do Axum');
+
+    // ---------------- 4. endpoint interno do Axum: token, entrega e limites ----------------
+    const noToken = await fetchJson(frontBase, INTERNAL_PATH, {
+      method: 'POST',
+      body: { type: 'bridge_probe', payload: { n: 1 } },
+    });
+    expectStatus(noToken, 401, 'endpoint interno do Axum sem token');
+    assert.equal(noToken.json.code, 'unauthorized');
+
+    const wrongToken = await fetchJson(frontBase, INTERNAL_PATH, {
+      method: 'POST',
+      headers: { 'x-calmon-internal-token': 'token-errado' },
+      body: { type: 'bridge_probe', payload: { n: 1 } },
+    });
+    expectStatus(wrongToken, 401, 'endpoint interno do Axum com token errado');
+
+    const direct = await fetchJson(frontBase, INTERNAL_PATH, {
+      method: 'POST',
+      headers: { 'x-calmon-internal-token': INTERNAL_TOKEN },
+      body: { type: 'axum_probe', payload: { via: 'axum' } },
+    });
+    expectStatus(direct, 200, 'endpoint interno do Axum com token');
+    assert.deepEqual(direct.json, { ok: true });
+    const directEvent = await waitForWsEvent(wsEvents, 'axum_probe');
+    assert.deepEqual(directEvent.payload, { via: 'axum' });
+    // O endpoint do Axum entrega no hub; nunca reencaminha ao Express.
+    await expectNoWsEvent(expressEvents, 'axum_probe', 400);
+
+    const invalidType = await fetchJson(frontBase, INTERNAL_PATH, {
+      method: 'POST',
+      headers: { 'x-calmon-internal-token': INTERNAL_TOKEN },
+      body: { type: 'com espaço' },
+    });
+    expectStatus(invalidType, 400, 'endpoint interno do Axum com type inválido');
+    assert.equal(invalidType.json.code, 'api_error');
+
+    const oversized = await fetchJson(frontBase, INTERNAL_PATH, {
+      method: 'POST',
+      headers: { 'x-calmon-internal-token': INTERNAL_TOKEN },
+      body: { type: 'bridge_probe', payload: { blob: 'x'.repeat(20 * 1024) } },
+    });
+    expectStatus(oversized, 413, 'endpoint interno do Axum acima de 16 KB');
+    assert.equal(oversized.json.code, 'payload_too_large');
+    log('PASS endpoint interno do Axum: 401 sem/errado token, 200 com token, 400 type, 413 limite');
+
+    ws.close();
+    expressWs.close();
+    log('PASS contrato do WebSocket nativo (CALMON_RUST_WS=1) completo');
+  } finally {
+    await stopAll();
+    if (stack) fs.rmSync(stack.dataDir, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  await runBridgeTopology();
+  await runNativeTopology();
 }
 
 main()

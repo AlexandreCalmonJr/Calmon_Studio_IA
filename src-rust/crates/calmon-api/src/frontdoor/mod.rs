@@ -22,6 +22,7 @@
 //! fallback 404 da Fase 4.
 
 mod edge;
+pub(crate) mod internal_events;
 pub(crate) mod proxy;
 pub(crate) mod ws;
 

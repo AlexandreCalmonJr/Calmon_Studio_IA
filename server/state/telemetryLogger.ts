@@ -7,6 +7,104 @@ import { redactSecrets } from '../security/redaction.ts';
 
 export const realtimeClients = new Set<WebSocket>();
 
+/**
+ * Encaminhamento Express → Axum quando o WebSocket nativo atende os clientes
+ * (`CALMON_RUST_WS=1`): o hub do Axum é o dono das conexões e recebe os mesmos
+ * eventos por `POST /internal/realtime/broadcast` (loopback + token interno).
+ * Sem a flag nada muda: os clientes locais (`realtimeClients`) seguem sendo o
+ * único destino.
+ */
+type PendingAxumEvent = {
+  type: string;
+  payload: unknown;
+  target?: { sessionId?: string; username?: string };
+};
+
+const AXUM_HUB_QUEUE_LIMIT = 1000;
+const axumHubQueue: PendingAxumEvent[] = [];
+let axumHubDrain: Promise<void> | null = null;
+let axumHubDropped = 0;
+let axumHubFailureWarned = false;
+
+function axumHubEndpoint(): { url: string; token: string } | null {
+  if (String(process.env.CALMON_RUST_WS || '').trim() !== '1') return null;
+  const token = String(process.env.CALMON_INTERNAL_EVENT_TOKEN || '').trim();
+  const port = String(process.env.CALMON_AXUM_PORT || '').trim();
+  if (!token || !/^\d+$/.test(port)) return null;
+  return { url: `http://127.0.0.1:${port}/internal/realtime/broadcast`, token };
+}
+
+function forwardRealtimeEventToAxum(event: PendingAxumEvent): void {
+  if (!axumHubEndpoint()) return;
+  if (axumHubQueue.length >= AXUM_HUB_QUEUE_LIMIT) {
+    axumHubDropped += 1;
+    return;
+  }
+  axumHubQueue.push(event);
+  scheduleAxumHubDrain();
+}
+
+function scheduleAxumHubDrain(): void {
+  if (axumHubDrain) return;
+  axumHubDrain = drainAxumHubQueue()
+    .catch(() => undefined)
+    .finally(() => {
+      axumHubDrain = null;
+      // Evento enfileirado entre o fim do laço e o `finally` não fica parado.
+      if (axumHubQueue.length) scheduleAxumHubDrain();
+    });
+}
+
+async function drainAxumHubQueue(): Promise<void> {
+  while (axumHubQueue.length) {
+    const event = axumHubQueue.shift()!;
+    const endpoint = axumHubEndpoint();
+    if (!endpoint) {
+      axumHubQueue.length = 0;
+      break;
+    }
+    try {
+      const response = await fetch(endpoint.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-calmon-internal-token': endpoint.token,
+        },
+        body: JSON.stringify({
+          type: event.type,
+          payload: event.payload ?? null,
+          ...(event.target ? { target: event.target } : {}),
+        }),
+        signal: AbortSignal.timeout(1500),
+      });
+      // Consome o corpo para liberar a conexão; nunca loga conteúdo.
+      await response.arrayBuffer().catch(() => undefined);
+      if (!response.ok && !axumHubFailureWarned) {
+        axumHubFailureWarned = true;
+        console.warn(
+          `[realtime] hub do Axum respondeu ${response.status}; eventos WS locais seguem`
+        );
+      }
+    } catch {
+      if (!axumHubFailureWarned) {
+        axumHubFailureWarned = true;
+        console.warn('[realtime] hub do Axum indisponível; eventos WS locais seguem');
+      }
+    }
+  }
+  if (axumHubDropped > 0) {
+    console.warn(`[realtime] ${axumHubDropped} evento(s) descartado(s) com a fila do Axum cheia`);
+    axumHubDropped = 0;
+  }
+}
+
+/** Aguarda a fila de encaminhamento ao Axum esvaziar (shutdown e testes). */
+export async function flushRealtimeBridge(): Promise<void> {
+  while (axumHubDrain) {
+    await axumHubDrain;
+  }
+}
+
 type RealtimeClientIdentity = { sessionId?: string; username?: string };
 type RealtimeClientValidator = (identity: RealtimeClientIdentity) => boolean;
 
@@ -47,6 +145,7 @@ export function broadcastRealtimeEvent(type: string, payload: unknown): void {
       // ignore dropped socket
     }
   });
+  forwardRealtimeEventToAxum({ type, payload });
 }
 
 export function sendRealtimeEventToTarget(
@@ -69,6 +168,7 @@ export function sendRealtimeEventToTarget(
       // ignore dropped socket
     }
   });
+  forwardRealtimeEventToAxum({ type, payload, target });
 }
 
 export interface ServerLogEntry {

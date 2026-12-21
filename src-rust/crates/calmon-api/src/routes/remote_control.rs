@@ -138,10 +138,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/remote/slides", post(remote_slides))
         .route("/api/v1/remote/screen-peek", get(screen_peek))
         .route("/api/v1/remote/system-action", post(system_action));
-    // `notification`/`upload`/`clipboard`/`status` só existem quando a ponte de
-    // eventos está configurada: sem ela o Express continua atendendo as rotas
-    // (a flag sozinha não basta) e o cache de clipboard não é dividido.
-    if state.event_bridge.is_some() {
+    // `notification`/`upload`/`clipboard`/`status` só existem quando há destino
+    // para os eventos: o hub do WebSocket nativo (`CALMON_RUST_WS=1`) ou a
+    // ponte para o Express. Sem nenhum dos dois o Express continua atendendo as
+    // rotas (a flag sozinha não basta) e o cache de clipboard não é dividido.
+    if state.realtime_available() {
         routes = routes
             .route("/api/v1/remote/notification", post(mobile_notification))
             .route("/api/v1/remote/upload", post(remote_upload))
@@ -682,7 +683,7 @@ async fn remote_clipboard_post(
         Ok(host.clipboard_write(&text_for_write))
     })
     .await?;
-    if let Some(bridge) = state.event_bridge.clone() {
+    if state.realtime_available() {
         let event = RealtimeEvent::targeted(
             "clipboard_sync",
             json!({ "text": text, "updated_at": updated_at }),
@@ -691,8 +692,8 @@ async fn remote_clipboard_post(
                 username: Some(session.username),
             },
         );
-        if let Err(err) = bridge.send(&event).await {
-            tracing::warn!(error = %err, "ponte de eventos indisponível em POST /remote/clipboard");
+        if let Err(err) = state.emit_realtime(event).await {
+            tracing::warn!(error = %err, "destino de eventos indisponível em POST /remote/clipboard");
         }
     }
     Ok(Json(json!({ "ok": true, "updated_at": updated_at })))
@@ -1151,20 +1152,20 @@ async fn perform_system_action(
 
         match step {
             ApprovalStep::Pending { approval_id } => {
-                if let Some(bridge) = state.event_bridge.clone() {
+                if state.realtime_available() {
                     let event = RealtimeEvent::broadcast(
                         "approval_requested",
                         json!({ "id": approval_id.clone(), "action": action, "actor": actor }),
                     );
-                    if let Err(err) = bridge.send(&event).await {
+                    if let Err(err) = state.emit_realtime(event).await {
                         tracing::warn!(
                             error = %err,
-                            "ponte de eventos indisponível em POST /remote/system-action"
+                            "destino de eventos indisponível em POST /remote/system-action"
                         );
                     }
                 } else {
                     tracing::debug!(
-                        "sem ponte de eventos: approval_requested não emitido em POST /remote/system-action"
+                        "sem destino de eventos: approval_requested não emitido em POST /remote/system-action"
                     );
                 }
                 return Ok((
@@ -1245,12 +1246,13 @@ async fn perform_system_action(
     })
 }
 
-/// 7. `POST /remote/notification` (flag do domínio + ponte de eventos).
+/// 7. `POST /remote/notification` (flag do domínio + destino de eventos).
 ///
 /// Mesmo corpo observável do Express: `title` (120), `body` (500) e
 /// `app_name` (60) são `String(...).slice(...)` em unidades UTF-16 e o evento
-/// `mobile_notification` carrega `received_at` ISO. O envio é feito pela
-/// ponte; uma falha dela vira 502 (nunca 200 sem o evento).
+/// `mobile_notification` carrega `received_at` ISO. O envio vai ao hub local
+/// com `CALMON_RUST_WS=1` ou à ponte do Express; uma falha vira 502 (nunca 200
+/// sem o evento).
 async fn mobile_notification(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -1259,9 +1261,11 @@ async fn mobile_notification(
     let title = js_slice(&string_or(body.get("title"), "Notificação Mobile"), 120);
     let message = js_slice(&string_or(body.get("body"), ""), 500);
     let app_name = js_slice(&string_or(body.get("app_name"), "Android"), 60);
-    let bridge = state.event_bridge.clone().ok_or_else(|| {
-        ApiError::service_unavailable("Ponte de eventos não configurada no Axum.")
-    })?;
+    if !state.realtime_available() {
+        return Err(
+            ApiError::service_unavailable("Ponte de eventos não configurada no Axum.").into(),
+        );
+    }
     let event = RealtimeEvent::broadcast(
         "mobile_notification",
         json!({
@@ -1271,7 +1275,7 @@ async fn mobile_notification(
             "received_at": crate::routes::auth::now_iso(),
         }),
     );
-    bridge.send(&event).await.map_err(|err| {
+    state.emit_realtime(event).await.map_err(|err| {
         tracing::warn!(
             error = %err,
             "ponte de eventos indisponível em POST /remote/notification"
@@ -1537,7 +1541,7 @@ async fn remote_upload(
         }
     };
 
-    if let Some(bridge) = state.event_bridge.clone() {
+    if state.realtime_available() {
         let event = RealtimeEvent::targeted(
             "mobile_file_received",
             json!({
@@ -1547,9 +1551,9 @@ async fn remote_upload(
             }),
             RealtimeTarget::user(actor),
         );
-        if let Err(err) = bridge.send(&event).await {
+        if let Err(err) = state.emit_realtime(event).await {
             // O arquivo já foi gravado: o evento é best-effort, como no Node.
-            tracing::warn!(error = %err, "ponte de eventos indisponível em POST /remote/upload");
+            tracing::warn!(error = %err, "destino de eventos indisponível em POST /remote/upload");
         }
     }
 
@@ -1979,6 +1983,35 @@ mod tests {
             "{event}"
         );
         assert!(event.get("target").is_none());
+    }
+
+    #[tokio::test]
+    async fn notification_admin_entrega_no_hub_nativo_sem_ponte() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_native_ws(true);
+        state.realtime.register(Some("admin".into()), None, tx);
+
+        let response = send(
+            state,
+            Method::POST,
+            NOTIFICATION,
+            &[("x-calmon-session", ADMIN)],
+            Some(r#"{"title":"Nativa","body":"hub"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+        assert_eq!(response.json, json!({"ok": true}));
+
+        let frame: Value =
+            serde_json::from_str(&rx.try_recv().expect("evento entregue no hub")).unwrap();
+        assert_eq!(frame["type"], "mobile_notification");
+        assert_eq!(frame["payload"]["title"], "Nativa");
+        assert_eq!(frame["payload"]["body"], "hub");
+        assert!(frame.get("target").is_none());
     }
 
     #[tokio::test]
