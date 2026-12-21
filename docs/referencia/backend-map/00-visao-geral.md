@@ -10,6 +10,7 @@ comunicam durante a migração do ADR-017.
 - [`02-rust.md`](./02-rust.md) — backend Rust/Axum: crates, rotas, control plane, lease, storage e runtime de IA.
 - [`03-python.md`](./03-python.md) — worker Python de ML: endpoints, modelos, dependências e integração.
 - [`04-pendencias.md`](./04-pendencias.md) — o que falta para retirar o Express, bloqueios, próximas fatias e dívidas.
+- [`05-checklist-migracao.md`](./05-checklist-migracao.md) — checklist vivo: onde estamos, contrato por domínio, o que falta e o que fazer.
 
 ## Os três processos
 
