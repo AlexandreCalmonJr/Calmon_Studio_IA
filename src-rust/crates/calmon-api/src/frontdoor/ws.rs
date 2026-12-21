@@ -1067,6 +1067,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn origem_permitida_com_token_valido_aceita_o_upgrade() {
+        let fixture = fixture().await;
+        let state = AppState::new("ws-test").with_storage(fixture.db);
+        let hub = state.realtime.clone();
+        let (addr, server) = spawn_server(state).await;
+
+        // Origem same-host (`http://127.0.0.1:porta`) entra na allowlist como
+        // no `isOriginAllowed` do Node, e a credencial explícita é válida.
+        let (mut socket, head) = open_client(
+            addr,
+            &format!("x-calmon-session: sess-ana\r\nOrigin: http://{addr}\r\n"),
+        )
+        .await;
+        let head_text = String::from_utf8_lossy(&head).to_ascii_lowercase();
+        assert!(head_text.starts_with("http/1.1 101"), "{head_text}");
+
+        // `connected` inicial e close limpo: o cliente sai do hub.
+        let mut client = WsCodec::client(1 << 20);
+        let connected = next_json(&mut client, &mut socket).await;
+        assert_eq!(connected["type"], "connected");
+        client
+            .write_close(&mut socket, CloseCode::NORMAL)
+            .await
+            .unwrap();
+        assert_eq!(
+            client.read_event(&mut socket).await.unwrap(),
+            WsEvent::Close(Some(CloseCode::NORMAL))
+        );
+        for _ in 0..100 {
+            if hub.client_count() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(hub.client_count(), 0);
+
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn origem_fora_da_allowlist_responde_401() {
         let fixture = fixture().await;
         let state = AppState::new("ws-test").with_storage(fixture.db);
