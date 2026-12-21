@@ -4468,7 +4468,7 @@ async fn channel_webhook(
     if !is_valid_channel_provider(&provider) {
         return Err(BrainRouteError::Body {
             status: StatusCode::BAD_REQUEST,
-            body: json!({ "error": "Canal inválido." }),
+            body: json!({ "error": "Canal inválido.", "code": "api_error" }),
         });
     }
     let secret_env_key = format!("CHANNEL_{}_WEBHOOK_SECRET", provider.to_ascii_uppercase());
@@ -4484,6 +4484,7 @@ async fn channel_webhook(
                 "error": format!(
                     "Assinatura de webhook ausente ou inválida ({secret_env_key})."
                 ),
+                "code": "unauthorized",
             }),
         });
     }
@@ -4510,6 +4511,7 @@ async fn channel_webhook(
                 "error": format!(
                     "Nenhum vínculo ativo encontrado para {provider}:{external_chat_id}."
                 ),
+                "code": "not_found",
             }),
         });
     };
@@ -8120,7 +8122,10 @@ mod tests {
         )
         .await;
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
-        assert_eq!(response.json, json!({ "error": "Canal inválido." }));
+        assert_eq!(
+            response.json,
+            json!({ "error": "Canal inválido.", "code": "api_error" })
+        );
     }
 
     #[tokio::test]
@@ -8142,7 +8147,8 @@ mod tests {
         assert_eq!(
             no_env.json,
             json!({
-                "error": "Assinatura de webhook ausente ou inválida (CHANNEL_TELEGRAM_WEBHOOK_SECRET)."
+                "error": "Assinatura de webhook ausente ou inválida (CHANNEL_TELEGRAM_WEBHOOK_SECRET).",
+                "code": "unauthorized"
             })
         );
 
@@ -8185,7 +8191,7 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(
             missing.json,
-            json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@nao_existe." })
+            json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@nao_existe.", "code": "not_found" })
         );
 
         // Vínculo desligado não é encontrado (`enabled = 1` no filtro).
@@ -8201,7 +8207,7 @@ mod tests {
         assert_eq!(disabled.status, StatusCode::NOT_FOUND);
         assert_eq!(
             disabled.json,
-            json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@desligado." })
+            json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@desligado.", "code": "not_found" })
         );
     }
 

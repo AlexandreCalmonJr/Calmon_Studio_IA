@@ -3,12 +3,14 @@
  * Contrato do domínio `brain` (Lote T): Express (proxy off/on) × Axum.
  *
  * Cobre as 51 rotas de `server/brain/brainRouter.ts`:
- *  - 34 migradas (várias sob CALMON_RUST_WRITES=brain): perfis, workspaces,
- *    memória Markdown/entradas/search, python status/reindex, MCP, backups,
- *    sandbox, agendador (exceto o executor) e canais (exceto envio externo);
- *  - 17 adiadas (worker Python de fatos, runtime MCP em memória, executor do
- *    agendador, ZIP/binário, infra do Node, envio externo ou estado
- *    insubstituível do Node).
+ *  - 45 migradas (várias sob CALMON_RUST_WRITES=brain): perfis, workspaces,
+ *    memória Markdown/entradas/search, python status/reindex/extract-facts,
+ *    MCP, backups, export/import, sandbox, agendador e canais (exceto envio
+ *    externo), health/schema/mcp runtime e webhook de canal;
+ *  - 6 adiadas: GET /info (adaptadores de infra do Node), POST
+ *    /profiles/:id/ping (rede externa), POST /bundle/preview e /bundle.zip
+ *    (ZIP), GET /infra/diagnostics (adaptadores do Node) e POST
+ *    /infra/postgres/migrate (driver PostgreSQL).
  *
  * Para cada rota:
  *  - comum: 401 sem credencial idêntico Express off × on (rotas públicas
@@ -244,13 +246,13 @@ function printDiagnostics() {
  * Ids de path são placeholders: as rotas adiadas nunca chegam ao handler.
  */
 const ALL_ROUTES = [
-  { method: 'GET', route: '/api/v1/brain/health', public: true },
+  { method: 'GET', route: '/api/v1/brain/health', public: true, migrated: true },
   { method: 'GET', route: '/api/v1/brain/info' },
   { method: 'PATCH', route: '/api/v1/brain/identity', migrated: true },
-  { method: 'GET', route: '/api/v1/brain/schema' },
+  { method: 'GET', route: '/api/v1/brain/schema', migrated: true },
   { method: 'GET', route: '/api/v1/brain/profiles', migrated: true },
   { method: 'POST', route: '/api/v1/brain/profiles', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/profiles/brain_x/activate' },
+  { method: 'POST', route: '/api/v1/brain/profiles/brain_x/activate', migrated: true },
   { method: 'POST', route: '/api/v1/brain/profiles/brain_x/ping' },
   { method: 'DELETE', route: '/api/v1/brain/profiles/brain_x', migrated: true },
   { method: 'GET', route: '/api/v1/brain/workspaces', migrated: true },
@@ -264,7 +266,7 @@ const ALL_ROUTES = [
   { method: 'POST', route: '/api/v1/brain/memory/search', migrated: true },
   { method: 'GET', route: '/api/v1/brain/python/status', migrated: true },
   { method: 'POST', route: '/api/v1/brain/python/reindex', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/python/extract-facts' },
+  { method: 'POST', route: '/api/v1/brain/python/extract-facts', migrated: true },
   { method: 'GET', route: '/api/v1/brain/lanes', migrated: true },
   { method: 'GET', route: '/api/v1/brain/mcp/servers', migrated: true },
   { method: 'POST', route: '/api/v1/brain/mcp/servers', migrated: true },
@@ -272,8 +274,8 @@ const ALL_ROUTES = [
   { method: 'POST', route: '/api/v1/brain/mcp/servers/mcp_x/discover', migrated: true },
   { method: 'POST', route: '/api/v1/brain/mcp/servers/mcp_x/invoke', migrated: true },
   { method: 'DELETE', route: '/api/v1/brain/mcp/servers/mcp_x', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/export' },
-  { method: 'POST', route: '/api/v1/brain/import' },
+  { method: 'POST', route: '/api/v1/brain/export', migrated: true },
+  { method: 'POST', route: '/api/v1/brain/import', migrated: true },
   { method: 'GET', route: '/api/v1/brain/backups', migrated: true },
   { method: 'POST', route: '/api/v1/brain/backup', migrated: true },
   { method: 'POST', route: '/api/v1/brain/bundle/preview' },
@@ -282,19 +284,19 @@ const ALL_ROUTES = [
   { method: 'POST', route: '/api/v1/brain/infra/postgres/migrate' },
   { method: 'GET', route: '/api/v1/brain/sandbox/sessions', migrated: true },
   { method: 'POST', route: '/api/v1/brain/sandbox/exec', migrated: true },
-  { method: 'GET', route: '/api/v1/brain/mcp/runtime' },
+  { method: 'GET', route: '/api/v1/brain/mcp/runtime', migrated: true },
   { method: 'GET', route: '/api/v1/brain/scheduler/status', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/scheduler/tick' },
+  { method: 'POST', route: '/api/v1/brain/scheduler/tick', migrated: true },
   { method: 'POST', route: '/api/v1/brain/scheduler/toggle', migrated: true },
   { method: 'GET', route: '/api/v1/brain/scheduler/jobs', migrated: true },
   { method: 'POST', route: '/api/v1/brain/scheduler/jobs', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/scheduler/jobs/job_x/run' },
+  { method: 'POST', route: '/api/v1/brain/scheduler/jobs/job_x/run', migrated: true },
   { method: 'DELETE', route: '/api/v1/brain/scheduler/jobs/job_x', migrated: true },
   { method: 'GET', route: '/api/v1/brain/channels/bindings', migrated: true },
   { method: 'POST', route: '/api/v1/brain/channels/bindings', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/channels/bindings/ch_x/test-reply' },
+  { method: 'POST', route: '/api/v1/brain/channels/bindings/ch_x/test-reply', migrated: true },
   { method: 'DELETE', route: '/api/v1/brain/channels/bindings/ch_x', migrated: true },
-  { method: 'POST', route: '/api/v1/brain/channels/webhook/telegram', public: true },
+  { method: 'POST', route: '/api/v1/brain/channels/webhook/telegram', public: true, migrated: true },
 ];
 
 async function main() {
@@ -367,8 +369,19 @@ async function main() {
       const axum = await fetchJson(axumBase, route, { method });
       if (isPublic) {
         assert.ok(off.status < 500 && on.status < 500, `pública ${method} ${route}: ${off.status}/${on.status}`);
-        expectStatus(axum, 404, `Axum pública adiada ${method} ${route}`);
-        assert.equal(axum.json.code, 'not_found');
+        if (migrated) {
+          // Payload público pode ser dinâmico (uptime, tamanho do banco): compara status e,
+          // quando é erro, o envelope JSON.
+          assert.equal(
+            axum.status,
+            on.status,
+            `pública migrada ${method} ${route}: Axum ${axum.status} × Express ${on.status}`
+          );
+          if (on.status >= 400) same(axum.json, on.json, `pública migrada ${method} ${route}`);
+        } else {
+          expectStatus(axum, 404, `Axum pública adiada ${method} ${route}`);
+          assert.equal(axum.json.code, 'not_found');
+        }
         continue;
       }
       expectStatus(off, 401, `401 sem proxy ${method} ${route}`);
@@ -382,7 +395,7 @@ async function main() {
         assert.equal(axum.json.code, 'not_found', `envelope do Axum em ${method} ${route}`);
       }
     }
-    log('PASS 401/404 das 51 rotas (Express off/on idênticos; Axum só expõe as 34 migradas)');
+    log(`PASS 401/404 das 51 rotas (Express off/on idênticos; Axum só expõe as ${ALL_ROUTES.filter((r) => r.migrated).length} migradas)`);
 
     // ---------------- leituras migradas: 200 nos 3 backends ----------------
     for (const route of ['/api/v1/brain/profiles', '/api/v1/brain/mcp/servers']) {
@@ -398,7 +411,7 @@ async function main() {
     log('PASS leituras migradas 200 × 3 backends');
 
     // ---------------- 403 cookie-only sem CSRF nas 6 escritas ----------------
-    const WRITE_ROUTES = ALL_ROUTES.filter((route) => route.migrated && route.method !== 'GET');
+    const WRITE_ROUTES = ALL_ROUTES.filter((route) => route.migrated && !route.public && route.method !== 'GET');
     for (const { method, route } of WRITE_ROUTES) {
       const off = await fetchJson(expressOffBase, route, {
         method,

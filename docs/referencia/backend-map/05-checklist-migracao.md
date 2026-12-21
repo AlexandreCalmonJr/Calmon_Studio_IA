@@ -33,6 +33,7 @@ Este documento é o checklist vivo da retirada do Express. Ele responde: **onde 
 - [x] **Estúdios**: studios, studio-extensions, brand kits e apresentações (escritas sob lease).
 - [x] **Cofre**: paridade de criptografia (`contract:vault-crypto`).
 - [x] **Proxy do frontdoor**: o Axum pode ser a porta pública (`CALMON_AXUM_FRONTDOOR`).
+- [x] **Contrato do Cérebro reconciliado** (2026-12-21): `axum-brain.mjs` passou de 34 para 45 rotas migradas; as 6 restantes (info, ping, bundle ×2, infra/diagnostics, postgres/migrate) têm motivo declarado. O webhook de canal ganhou `code` de erro igual ao Express.
 
 ---
 
@@ -102,7 +103,7 @@ Legenda: ✓ existe script · — não existe.
 - [ ] Binários/mídia: as ≈20 rotas do grupo (a).
 - [ ] WebSocket nativo: as 9 rotas do grupo (f) + remover `/internal/realtime/broadcast`.
 - [ ] Grupo (h) restante, começando pelo corte do `systemRouter`.
-- [ ] Atualizar os scripts `contract:*` (o `axum-chat.mjs` ainda trata rotas migradas como adiadas).
+- [ ] Atualizar os scripts `contract:*` restantes (`axum-brain.mjs` foi reconciliado em 2026-12-21; o `axum-chat.mjs` ainda trata rotas migradas como adiadas).
 - [ ] Cumprir as 72 h de monitoramento.
 
 **Critério de saída de cada fatia:** contrato Node × Rust verde, teste SQLite equivalente verde (quando há escrita), e nenhuma duplicação de lógica entre os runtimes.
