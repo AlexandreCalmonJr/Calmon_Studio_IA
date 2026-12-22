@@ -1,7 +1,7 @@
 # 4b · Workflows & Execuções
 
 **Camada:** L2 (Interação) · **Status:** rascunho acordado · **Depende de:** 1, 3, 5, 4a, 4c · **É usado por:** 7 Dev, 8 Integrações.
-**Atualizado:** 2026-12-21
+**Atualizado:** 2026-12-22
 
 ## Ficha-mãe
 
@@ -32,3 +32,4 @@
 - O 4b **pergunta ao 4c** antes de cada passo sensível; o 4c não executa nada.
 - O 9c é dono do tempo; o 4b só reage a `schedule.triggered`.
 - Artefato do run é do 4b; artefato de estúdio (`artifact_versions`) é do 6.
+- O run de fluxo (`POST /workflows/:id/run`) grava `saved_workflows` (datas e `last_run_*` do fluxo), `workflow_runs` (corte 60), o espelho `workflows` e `brain_memories` pelo `persist_run` do repositório Rust. Como no Node, ele **não** cria `agent_runs`: o run durável de agente é do chat e do agendador, que envolvem a execução nos dois runtimes.

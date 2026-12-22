@@ -328,6 +328,74 @@ impl WorkflowsRepository {
         Ok(())
     }
 
+    /// Fim de `executeSavedWorkflow` (`server/workflows/workflowRunner.ts`):
+    /// grava o run recém-executado e a memória criada no Segundo Cérebro.
+    ///
+    /// É o mesmo efeito do `persistWorkflowState` do runner mais os
+    /// `persistStateNamespace(store, 'brain_memories', ...)` dos nós de memória:
+    ///
+    /// 1. o fluxo do snapshot recebe `last_run_at`/`updated_at` do `finished_at`
+    ///    do run e `last_run_status` do `status` (o runner atribui exatamente
+    ///    esses valores antes de montar o registro);
+    /// 2. o run entra no início de `workflow_runs` (corte 60) e o espelho
+    ///    `workflows` é atualizado como em [`Self::persist_state`];
+    /// 3. as memórias novas são prefixadas em `brain_memories` (corte 300).
+    ///
+    /// Tudo em uma transação `BEGIN IMMEDIATE`. Fluxo removido do snapshot entre
+    /// a execução e a gravação não volta: só o run é registrado, como no Node
+    /// (o objeto em memória é mutado, mas o array persistido não o contém).
+    pub fn persist_run(
+        &self,
+        workflow_id: &str,
+        run: &Value,
+        memories: &[Value],
+        now: &str,
+    ) -> Result<(), WorkflowError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let mut workflows = self.load_workflows()?;
+        let mut runs = self.load_runs()?;
+
+        let finished_at = run
+            .get("finished_at")
+            .and_then(Value::as_str)
+            .unwrap_or(now);
+        let status = run
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("success");
+        if let Some(target) = workflows
+            .iter_mut()
+            .find(|workflow| matches!(workflow.get("id"), Some(Value::String(value)) if value == workflow_id))
+        {
+            if let Some(object) = target.as_object_mut() {
+                object.insert(
+                    "last_run_at".to_owned(),
+                    Value::String(finished_at.to_owned()),
+                );
+                object.insert(
+                    "last_run_status".to_owned(),
+                    Value::String(status.to_owned()),
+                );
+                object.insert("updated_at".to_owned(), Value::String(finished_at.to_owned()));
+            }
+        }
+
+        runs.insert(0, run.clone());
+        self.persist_state(&workflows, &runs, now)?;
+
+        if !memories.is_empty() {
+            let mut brain = self.load_namespace(crate::BRAIN_MEMORIES_NAMESPACE)?;
+            for memory in memories {
+                brain.insert(0, memory.clone());
+            }
+            brain.truncate(300);
+            self.save_namespace(crate::BRAIN_MEMORIES_NAMESPACE, &Value::Array(brain), now)?;
+        }
+
+        tx.commit()?;
+        Ok(())
+    }
+
     fn build_created(
         &self,
         draft: Value,
@@ -1270,6 +1338,114 @@ CREATE TABLE workflow_runs (
         let saved = repo.load_runs().unwrap();
         assert_eq!(saved.len(), 60);
         assert_eq!(saved[0]["id"], "run_0");
+    }
+
+    fn run_record(id: &str, status: &str, finished_at: &str) -> Value {
+        serde_json::json!({
+            "id": id,
+            "workflow_id": "wf_1",
+            "workflow_title": "Fluxo",
+            "status": status,
+            "steps": [{"node_id": "n1", "title": "Gatilho", "status": "success", "output": "ok", "duration_ms": 45}],
+            "summary": "resumo",
+            "started_at": finished_at,
+            "finished_at": finished_at,
+        })
+    }
+
+    #[tokio::test]
+    async fn persist_run_atualiza_o_fluxo_e_grava_run_e_memorias() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.create_workflow(&Value::Null, NOW, Some("wf_1"))
+            .unwrap();
+        let run = run_record("run_1", "error", T1);
+        repo.persist_run(
+            "wf_1",
+            &run,
+            &[
+                serde_json::json!({"id": "mem_1"}),
+                serde_json::json!({"id": "mem_2"}),
+            ],
+            T1,
+        )
+        .unwrap();
+
+        let saved = repo.load_workflows().unwrap();
+        assert_eq!(saved[0]["last_run_at"], T1);
+        assert_eq!(saved[0]["last_run_status"], "error");
+        assert_eq!(saved[0]["updated_at"], T1);
+        let runs = repo.load_runs().unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0], run);
+        let brain: Value = serde_json::from_str(
+            &repo
+                .connection()
+                .query_row(
+                    "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'brain_memories'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        // O prefixo de cada memória reproduz o unshift dos nós no Node.
+        assert_eq!(brain, serde_json::json!([{"id": "mem_2"}, {"id": "mem_1"}]));
+        let mirrored: String = repo
+            .connection()
+            .query_row(
+                "SELECT updated_at FROM workflows WHERE id = 'wf_1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(mirrored, T1);
+    }
+
+    #[tokio::test]
+    async fn persist_run_corta_runs_em_60_e_memorias_em_300() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.create_workflow(&Value::Null, NOW, Some("wf_1"))
+            .unwrap();
+        let runs: Value = Value::Array(
+            (0..70)
+                .map(|index| serde_json::json!({"id": format!("run_{index}")}))
+                .collect(),
+        );
+        let brain: Value = Value::Array(
+            (0..300)
+                .map(|index| serde_json::json!({"id": format!("mem_old_{index}")}))
+                .collect(),
+        );
+        repo.save_namespace(WORKFLOW_RUNS_NAMESPACE, &runs, NOW)
+            .unwrap();
+        repo.save_namespace(crate::BRAIN_MEMORIES_NAMESPACE, &brain, NOW)
+            .unwrap();
+
+        let run = run_record("run_novo", "success", T2);
+        repo.persist_run("wf_1", &run, &[serde_json::json!({"id": "mem_nova"})], T2)
+            .unwrap();
+
+        let saved = repo.load_runs().unwrap();
+        assert_eq!(saved.len(), 60);
+        assert_eq!(saved[0]["id"], "run_novo");
+        let brain = repo
+            .load_namespace(crate::BRAIN_MEMORIES_NAMESPACE)
+            .unwrap();
+        assert_eq!(brain.len(), 300);
+        assert_eq!(brain[0]["id"], "mem_nova");
+    }
+
+    #[tokio::test]
+    async fn persist_run_de_fluxo_removido_grava_so_o_run() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.create_workflow(&Value::Null, NOW, Some("wf_1"))
+            .unwrap();
+        repo.delete_workflow("wf_1", NOW).unwrap();
+
+        repo.persist_run("wf_1", &run_record("run_1", "success", T1), &[], T1)
+            .unwrap();
+        assert!(repo.load_workflows().unwrap().is_empty());
+        assert_eq!(repo.load_runs().unwrap().len(), 1);
     }
 
     #[tokio::test]

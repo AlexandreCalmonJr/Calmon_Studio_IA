@@ -6473,6 +6473,13 @@ mod tests {
         "CREATE TABLE app_state_snapshots (
             namespace TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL
         )",
+        // Espelho relacional gravado pelo `persist_run` e pelo sync do Node.
+        "CREATE TABLE workflows (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            schedule_cron TEXT, schedule_enabled INTEGER NOT NULL DEFAULT 0,
+            nodes_json TEXT NOT NULL DEFAULT '[]', edges_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL
+        )",
     ];
 
     struct Response {
@@ -8876,6 +8883,25 @@ mod tests {
         assert_eq!(last_status.as_deref(), Some("completed"));
         assert_ne!(next_run_at.as_deref(), Some("2020-01-01T00:00:00.000Z"));
 
+        // O run durável do agendador (mesmo `PersistentSchedulerService` do
+        // Node) registra `agent_runs` + passos mesmo quando o alvo é um fluxo.
+        let durable = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
+        let listed = durable.list_agent_runs(Some("ana"), None, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].status, "completed");
+        assert_eq!(listed[0].execution_mode, "scheduled_daemon");
+        assert_eq!(listed[0].agent_name, "Agendador 24/7");
+        assert_eq!(listed[0].agent_role, "calmon_master");
+        assert_eq!(
+            listed[0].final_summary,
+            "Fluxo \"Fluxo Agendado\" executado com sucesso (2/2 etapas concluídas)."
+        );
+        let steps = durable.list_agent_run_steps(&listed[0].id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].kind, "plan");
+        assert_eq!(steps[1].kind, "model");
+        assert_eq!(steps[1].status, "completed");
+
         // Disparo manual de fluxo inexistente: falha registrada, rota 200.
         seed_scheduled_job(
             &fixture,
@@ -8903,6 +8929,11 @@ mod tests {
         assert_eq!(missing.json["job"]["last_status"], "failed");
         let (_, last_status, _) = scheduled_job_row(&fixture, "job_flow_missing");
         assert_eq!(last_status.as_deref(), Some("failed"));
+
+        // O fluxo inexistente também fecha o run durável como falha.
+        let listed = durable.list_agent_runs(Some("ana"), None, None).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().any(|run| run.status == "failed"));
     }
 
     #[tokio::test]

@@ -51,6 +51,16 @@ enum Op {
     },
     #[serde(rename = "deleteWorkflow")]
     DeleteWorkflow { id: String, now: String },
+    /// Fim de `executeSavedWorkflow`: grava o run produzido pelo Node e as
+    /// memórias criadas (o runtime do fluxo vive no `calmon-api`).
+    #[serde(rename = "persistRun")]
+    PersistRun {
+        id: String,
+        run: Value,
+        #[serde(default)]
+        memories: Vec<Value>,
+        now: String,
+    },
     #[serde(rename = "listWorkflows")]
     ListWorkflows,
     #[serde(rename = "listRuns")]
@@ -67,6 +77,7 @@ fn op_name(op: &Op) -> &'static str {
         Op::GenerateWorkflow { .. } => "generateWorkflow",
         Op::UpdateWorkflow { .. } => "updateWorkflow",
         Op::DeleteWorkflow { .. } => "deleteWorkflow",
+        Op::PersistRun { .. } => "persistRun",
         Op::ListWorkflows => "listWorkflows",
         Op::ListRuns => "listRuns",
         Op::ForeignKeyCheck => "foreignKeyCheck",
@@ -158,6 +169,15 @@ fn run_op(repo: &WorkflowsRepository, op: &Op) -> Result<Value, WorkflowError> {
         Op::DeleteWorkflow { id, now } => {
             repo.delete_workflow(id, now)?;
             json!({ "deleted": true })
+        }
+        Op::PersistRun {
+            id,
+            run,
+            memories,
+            now,
+        } => {
+            repo.persist_run(id, run, memories, now)?;
+            run.clone()
         }
         Op::ListWorkflows => Value::Array(repo.load_workflows()?),
         Op::ListRuns => Value::Array(repo.load_runs()?),

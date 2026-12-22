@@ -21,7 +21,7 @@ Tokio), conforme o `docs/referencia/ADR-017-BACKEND-RUST.md`. O processo Rust
 
 | Papel | Como aparece no código |
 |---|---|
-| **API de aplicação migrada** | 24 módulos de rota em `src-rust/crates/calmon-api/src/routes/`; 464 rotas declaradas nos domínios, das quais 270 estão registradas no roteador Axum (método + caminho) e 194 seguem no Express. |
+| **API de aplicação migrada** | 24 módulos de rota em `src-rust/crates/calmon-api/src/routes/`; 465 rotas declaradas nos domínios, das quais 274 estão registradas no roteador Axum (método + caminho) e 191 seguem no Express. |
 | **Leitor read-only do SQLite** | `calmon_storage::ReadOnlyDb` abre o `brain.db` com `read_only(true)`, `pragma query_only=true`, `busy_timeout` de 5 s e valida cada SQL com `validate_read_query` antes de chegar ao SQLite (`src-rust/crates/calmon-storage/src/lib.rs:186-257`). O runtime do `calmon-api` nunca abre conexão gravável permanente. |
 | **Escritor sob lease** | Só para domínios ligados por `CALMON_RUST_WRITES`: `DomainWriter` adquire o lease do `WriterCoordinator`, confere o epoch, abre uma conexão gravável de vida curta (`BEGIN IMMEDIATE`), escreve, fecha e libera (`src-rust/crates/calmon-api/src/writer.rs:1-21`). |
 | **Runtime de IA OpenAI-compatible** | `calmon-services::provider` (cliente HTTP com streaming SSE + loop de ferramentas) ligado ao `ToolGateway` do control plane; `AssistantRuntime` existe só com `CALMON_RUST_ASSISTANT_LOOP` ligada (`src-rust/crates/calmon-api/src/control_plane/assistant_loop.rs:244-274`). |
@@ -149,7 +149,7 @@ Base: `src-rust/crates/calmon-api/src/`.
 | `routes/notebooks.rs` | Domínio `notebooks` (11 rotas; 7 escritas sob flag). |
 | `routes/media.rs` | Domínio `media` (2 leituras migradas via headers; 9 adiadas). |
 | `routes/models.rs` | Domínio `models` (cofre: metadados read-only; 2 escritas sob flag; 20 adiadas). |
-| `routes/workflows.rs` | Domínio `workflows` (2 leituras + 4 escritas sob flag; 3 adiadas). |
+| `routes/workflows.rs` | Domínio `workflows` (2 leituras + 5 escritas sob flag + mesa redonda, artefatos e cancelamento; nenhuma adiada). |
 | `routes/workspace.rs` | Domínio `workspace` (8 leituras + 5 escritas sob flag; 8 adiadas), com path guard e Vault Lock. |
 | `routes/knowledge.rs` | Domínio `knowledge` (4 leituras + 9 escritas sob flag; 4 adiadas). |
 | `routes/packs.rs` | Domínio `packs` (1 leitura + 3 escritas sob flag; 6 adiadas). |
@@ -253,12 +253,12 @@ Resumo por domínio:
 | sync | `routes/sync.rs` | 2 | 1 | 0 | 0 | 1 |
 | system | `routes/system.rs` | 4 | 4 | 0 | 0 | 0 |
 | voice | `routes/voice.rs` | 22 | 9 | 2 | 0 | 13 |
-| workflows | `routes/workflows.rs` | 9 | 6 | 4 | 0 | 3 |
+| workflows | `routes/workflows.rs` | 10 | 10 | 5 | 0 | 0 |
 | workspace | `routes/workspace.rs` | 21 | 13 | 5 | 0 | 8 |
 | integrations | `routes/integrations.rs` | 15 | 6 | 4 | 0 | 9 |
 | intelligence | `routes/intelligence.rs` | 3 | 3 | 0 | 0 | 0 |
 | auth | `routes/auth.rs` | 24 | 6 | 0 | 0 | 18 |
-| **Total** | | **464 (+1)** | **270 (+1)** | **104** | **4** | **194** |
+| **Total** | | **465 (+1)** | **274 (+1)** | **105** | **4** | **191** |
 
 Além dos 24 domínios, `build_app` registra no modo frontdoor o túnel `/ws` e o
 bloqueio local de `/internal/realtime/broadcast`. Uma rota que exige duas flags
@@ -804,23 +804,36 @@ Arquivo `src-rust/crates/calmon-api/src/routes/voice.rs` (cabeçalho
 áudio binário, probes do worker Python, WebSocket, estado efêmero do Node ou
 ZIP binário.
 
-### workflows (9)
+### workflows (10)
 
 Arquivo `src-rust/crates/calmon-api/src/routes/workflows.rs` (cabeçalho
-`workflows.rs:1-37`). 6 registradas, 3 adiadas.
+`workflows.rs:1-43`). Todas as 10 registradas; 5 só com
+`CALMON_RUST_WRITES=workflows` (a mesa redonda, a fábrica de artefatos e o
+cancelamento existem sempre). Nenhuma adiada.
 
 | Método | Caminho | Auth | Flag/lease | Status |
 |---|---|---|---|---|
-| GET | `/api/v1/workflows` | sessão | headers internos | migrada |
+| GET | `/api/v1/workflows` | sessão | headers internos + `?limit=` 1..60 | migrada |
 | GET | `/api/v1/office/state` | sessão | headers internos | migrada |
+| POST | `/api/v1/office/roundtable` | sessão | runtime de IA; lease `workflows` para o veredito | migrada |
+| POST | `/api/v1/artifacts/generate` | sessão | runtime de IA | migrada |
+| POST | `/api/v1/workflows/{id}/cancel` | sessão | registro de execuções do processo | migrada |
 | POST | `/api/v1/workflows` | sessão | writes:workflows | migrada sob flag |
 | POST | `/api/v1/workflows/generate` | sessão | writes:workflows | migrada sob flag |
+| POST | `/api/v1/workflows/{id}/run` | sessão | writes:workflows + runtime de IA | migrada sob flag |
 | PUT | `/api/v1/workflows/{id}` | sessão | writes:workflows | migrada sob flag |
 | DELETE | `/api/v1/workflows/{id}` | sessão | writes:workflows | migrada sob flag |
 
-**Adiadas (3):** `POST /office/roundtable`, `POST /workflows/:id/run`,
-`POST /artifacts/generate` — deliberação/inferência por IA, mutação de estado e
-WS; geração de artefato binário.
+O `run` executa os nós (`trigger`, `agent` no runtime OpenAI-compatible com
+fallback textual, `condition`, memória no Segundo Cérebro), grava sob o lease
+`saved_workflows` (com `last_run_at`/`last_run_status`), o namespace
+`workflow_runs` (corte 60), o espelho `workflows` e `brain_memories` (corte
+300) por `WorkflowsRepository::persist_run`, e emite os eventos WS de
+progresso pela ponte. O `cancel` marca a execução ativa do processo
+(`ActiveWorkflowRuns`) e o run encerra como `error` com o resumo
+"cancelado após N/M etapas". Diferenças declaradas: provedor/modelo
+injetados, estado do escritório em memória no Express e a tabela legada
+`workflow_runs` sem escritor (igual ao Node).
 
 ### workspace (21)
 
@@ -1082,7 +1095,7 @@ gateway:
 | `sync::SyncRepository` | `chat_sessions`, `chat_messages` | Delta de sincronização das sessões/mensagens. |
 | `vault::VaultRepository` | `provider_vault_keys`, `audit_logs` | Escrita/remoção do cofre com auditoria. |
 | `voice::VoiceRepository` | `paired_devices`, `app_state_snapshots` (`push_bridge_config`) | Dispositivos pareados e configuração de push. |
-| `workflows::WorkflowsRepository` | `workflows`, `workflow_runs`, `app_state_snapshots` (`saved_workflows`, `workflow_runs`) | Fluxos salvos, espelho relacional e execuções. |
+| `workflows::WorkflowsRepository` | `workflows`, `workflow_runs`, `app_state_snapshots` (`saved_workflows`, `workflow_runs`, `brain_memories`) | Fluxos salvos, espelho relacional e execuções (o `persist_run` grava o fim de `executeSavedWorkflow`: datas/status do fluxo, run, espelho e memórias). |
 | `workspace::WorkspaceRepository` | `app_state_snapshots` (`workspace_projects`, `ide_files`, `ide_checkpoints`, `project_memories`) | Projetos, arquivos da IDE, checkpoints e memórias de projeto. |
 | `writer_lease` | arquivos `writer.lock`, `writer.json`, `writer-audit.jsonl` | Coordenação de escrita (nenhuma conexão de banco). |
 | `query`, `path`, `recovery`, `vault_crypto`, `write_support` | — | Validação de SQL read-only, resolução do caminho do banco, integridade/backup/quarentena, criptografia do cofre e helpers de escrita. |
@@ -1206,12 +1219,12 @@ porta efêmera.
 
 ### 12.1 Rotas ainda no Express
 
-Das 464 rotas declaradas nos domínios, 194 estão adiadas (tabela do §5),
+Das 465 rotas declaradas nos domínios, 191 estão adiadas (tabela do §5),
 agrupadas pelo motivo:
 
 | Motivo | Exemplos (domínio · rota) | Bloqueio |
 |---|---|---|
-| IA/SSE/inferência | `assistant · POST /assistant/command[/stream]`, `agents · POST /agents/:role/playground`, `workflows · POST /workflows/:id/run`, `voice · POST /voice/converse`, `studio-extensions · POST /artifacts/inline-edit` | Runtime de IA completo, streaming e seleção de provedor do Node. |
+| IA/SSE/inferência | `assistant · POST /assistant/command[/stream]`, `agents · POST /agents/:role/playground`, `voice · POST /voice/converse`, `studio-extensions · POST /artifacts/inline-edit`, `coding · POST /coding/run/stream` | Runtime de IA completo, streaming e seleção de provedor do Node. |
 | Cofre/PIN/credenciais | `auth · POST /auth/*` (login, senha, usuários), `models · /settings/provider-keys*`, `security · POST /security/sentinel/vault` | Contrato de credenciais/cofre próprio; o PIN é verificado no Express com `node:crypto`. |
 | Estado insubstituível do Node | `chat · DELETE /tasks/:id`, `sync · POST /sync/delta`, `assistant · /mobile/pair*`, `voice · /companion/*`, `brain · /scheduler/*`, `brain · /channels/*`, `packs · GET /packs*` | Memória do processo Express, WebSocket ou provisionamento de estado. |
 | Worker Python | `brain · /memory/*`, `/python/*`, `workspace · POST /workspace/symbols`, `voice · GET /voice/engines` | Worker de ML/modelos do ADR-007. |

@@ -858,56 +858,11 @@ pub(crate) async fn execute_saved_workflow(
     });
     let response_record = run_record.clone();
 
+    // A gravação do run (snapshot do fluxo + execuções + espelho + memórias)
+    // vive no repositório para o contrato SQLite exercitar o mesmo código.
     let write_id = workflow_id.to_owned();
-    let write_finished = finished_at;
-    run_namespace_write(state, move |db_path| {
-        let agents = calmon_storage::AgentsRepository::writable(db_path)?;
-        let mut workflows: Vec<Value> = agents
-            .load_namespace(calmon_storage::SAVED_WORKFLOWS_NAMESPACE)?
-            .unwrap_or_default();
-        if let Some(target) = workflows
-            .iter_mut()
-            .find(|wf| wf.get("id").and_then(Value::as_str) == Some(write_id.as_str()))
-        {
-            if let Some(object) = target.as_object_mut() {
-                object.insert(
-                    "last_run_at".to_owned(),
-                    Value::String(write_finished.clone()),
-                );
-                object.insert(
-                    "last_run_status".to_owned(),
-                    Value::String(status.to_owned()),
-                );
-                object.insert(
-                    "updated_at".to_owned(),
-                    Value::String(write_finished.clone()),
-                );
-            }
-        }
-        agents.save_namespace(
-            calmon_storage::SAVED_WORKFLOWS_NAMESPACE,
-            &Value::Array(workflows),
-        )?;
-        let mut runs: Vec<Value> = agents
-            .load_namespace(calmon_storage::WORKFLOW_RUNS_NAMESPACE)?
-            .unwrap_or_default();
-        runs.insert(0, run_record);
-        runs.truncate(calmon_storage::MAX_PERSISTED_RUNS);
-        agents.save_namespace(calmon_storage::WORKFLOW_RUNS_NAMESPACE, &Value::Array(runs))?;
-        if !memories.is_empty() {
-            let mut brain: Vec<Value> = agents
-                .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)?
-                .unwrap_or_default();
-            for memory in memories {
-                brain.insert(0, memory);
-            }
-            brain.truncate(300);
-            agents.save_namespace(
-                calmon_storage::BRAIN_MEMORIES_NAMESPACE,
-                &Value::Array(brain),
-            )?;
-        }
-        Ok(())
+    run_workflow_write(state, move |repo, now| {
+        repo.persist_run(&write_id, &run_record, &memories, now)
     })
     .await
     .map_err(WorkflowRunError::Route)?;
