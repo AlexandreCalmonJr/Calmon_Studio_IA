@@ -11,9 +11,12 @@
  * `rust-writes-agents.mjs`):
  *   POST/DELETE /agents/:role/memories(/:memoryId) · PUT/DELETE /agent-routes/:role ·
  *   POST /agents/apply-model-recommendations · POST /agents/:role/package/import
- * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor; neste contrato
- * o runtime não é configurado, então o Axum responde 404):
+ * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor):
  *   POST /agents/:role/playground · POST /agents/:role/task · POST /agents/:role/stream
+ * O Axum principal sobe SEM runtime (as 3 respondem 404, como nas adiadas); o
+ * `stream` é então provado numa instância Axum com o loop ligado e um provedor
+ * OpenAI-compatible falso em localhost (SSE start/thinking/assistant/final,
+ * 404 de papel, 400 sem prompt, 423 do Kill Switch e histórico gravado).
  * Adiadas (14): pacote/núcleo, CRUD do catálogo e provisão.
  *
  * Para cada rota: sucesso autenticado, 401 e erros relevantes. Nas migradas
@@ -28,6 +31,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,6 +66,49 @@ async function freePorts(count) {
     await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
   }
   return [...ports];
+}
+
+/**
+ * Provedor OpenAI-compatible falso em porta efêmera (nada sai da máquina):
+ * devolve uma rodada de texto em SSE e registra os corpos recebidos.
+ */
+function startFakeProvider() {
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      requests.push(body);
+      response.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      });
+      response.write(
+        `data: ${JSON.stringify({
+          choices: [{ index: 0, delta: { content: 'Resposta do provedor falso.' } }],
+        })}\n\n`
+      );
+      response.write(
+        `data: ${JSON.stringify({
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+        })}\n\n`
+      );
+      response.write('data: [DONE]\n\n');
+      response.end();
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        server,
+        requests,
+        url: `http://127.0.0.1:${server.address().port}/v1`,
+      });
+    });
+  });
 }
 
 function spawnTracked(name, command, args, options) {
@@ -368,7 +415,7 @@ async function main() {
     seedDatabase(dataDirOn);
 
     const binary = ensureAxumBinary();
-    const [expressOffPort, expressOnPort, axumPort] = await freePorts(3);
+    const [expressOffPort, expressOnPort, axumPort, axumRuntimePort] = await freePorts(4);
     const expressOffBase = `http://127.0.0.1:${expressOffPort}`;
     const expressOnBase = `http://127.0.0.1:${expressOnPort}`;
     const axumBase = `http://127.0.0.1:${axumPort}`;
@@ -578,6 +625,136 @@ async function main() {
     }
     log('PASS 3 rotas de IA sob runtime → 401 off/on · Axum 404 sem runtime');
 
+    // --- Stream do agente sob `CALMON_RUST_ASSISTANT_LOOP` ---
+    // Instância Axum própria (com o lease de escrita) apontando para um
+    // provedor OpenAI-compatible falso em localhost: prova a rota SSE de ponta
+    // a ponta sem depender de modelo real.
+    {
+      const provider = await startFakeProvider();
+      // O catálogo do SQLite pode ter sido regravado pelo Express desde a
+      // semeadura (provisão de pacotes): usa um papel que existe agora.
+      const catalogDb = new DatabaseSync(path.join(dataDirOn, 'brain.db'), { readOnly: true });
+      let agentRole;
+      try {
+        const row = catalogDb
+          .prepare("SELECT payload_json FROM app_state_snapshots WHERE namespace = 'agents_list'")
+          .get();
+        const agents = row ? JSON.parse(row.payload_json) : [];
+        agentRole = Array.isArray(agents) ? agents.find((agent) => agent?.role)?.role : undefined;
+      } finally {
+        catalogDb.close();
+      }
+      assert.ok(agentRole, 'agents_list vazio no SQLite do contrato');
+      const missingRole = 'fantasma_inexistente';
+      const axumRuntimeBase = `http://127.0.0.1:${axumRuntimePort}`;
+      const axumRuntimeEntry = spawnTracked('axum-runtime', binary, [], {
+        cwd: RUST_ROOT,
+        env: {
+          ...process.env,
+          CALMON_AXUM_PORT: String(axumRuntimePort),
+          SQLITE_DATA_DIR: dataDirOn,
+          CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+          CALMON_RUST_WRITES: 'agents',
+          CALMON_RUST_ASSISTANT_LOOP: '1',
+          CALMON_ASSISTANT_BASE_URL: provider.url,
+          CALMON_ASSISTANT_API_KEY: 'contract',
+          CALMON_ASSISTANT_MODEL: 'contract-model',
+          CALMON_ASSISTANT_MAX_STEPS: '2',
+        },
+      });
+      try {
+        await waitForHttp(`${axumRuntimeBase}/api/v1/system/update-check`, 30_000, axumRuntimeEntry);
+        const runtimeHeaders = axumHeaders();
+
+        const missing = await fetchJson(
+          axumRuntimeBase,
+          `/api/v1/agents/${missingRole}/stream`,
+          {
+            method: 'POST',
+            headers: runtimeHeaders,
+            body: { prompt: 'oi' },
+          }
+        );
+        expectStatus(missing, 404, 'Axum stream de papel inexistente');
+        assert.deepEqual(missing.json, {
+          error_code: 'agent_not_found',
+          detail: `Especialista "${missingRole}" não encontrado.`,
+          agent_role: missingRole,
+        });
+        log('PASS stream de papel inexistente → 404 agent_not_found (sem abrir SSE)');
+
+        const empty = await fetchJson(axumRuntimeBase, `/api/v1/agents/${agentRole}/stream`, {
+          method: 'POST',
+          headers: runtimeHeaders,
+          body: {},
+        });
+        expectStatus(empty, 400, 'Axum stream sem prompt');
+        assert.deepEqual(empty.json, {
+          detail: 'Informe um comando ou pergunta para o especialista.',
+        });
+        log('PASS stream sem prompt → 400 com o detail do Express');
+
+        const contained = await fetchJson(axumRuntimeBase, `/api/v1/agents/${agentRole}/stream`, {
+          method: 'POST',
+          headers: { ...runtimeHeaders, 'X-Calmon-Kill-Switch': '1' },
+          body: { prompt: 'oi' },
+        });
+        expectStatus(contained, 423, 'Axum stream contido pelo Kill Switch');
+        assert.deepEqual(contained.json, {
+          detail: 'Kill Switch Global ativo: inferência de agente está contida.',
+          code: 'kill_switch_active',
+        });
+        log('PASS stream com Kill Switch → 423 {detail, code}');
+
+        const stream = await fetchJson(axumRuntimeBase, `/api/v1/agents/${agentRole}/stream`, {
+          method: 'POST',
+          headers: runtimeHeaders,
+          body: { prompt: 'Explique X', session_id: 'sess_contract_stream' },
+        });
+        expectStatus(stream, 200, 'Axum stream sob runtime');
+        const events = stream.text
+          .split('\n\n')
+          .filter((frame) => frame.startsWith('data: '))
+          .map((frame) => JSON.parse(frame.slice('data: '.length)));
+        const types = events.map((event) => event.type);
+        assert.deepEqual(types.slice(0, 2), ['start', 'thinking']);
+        assert.ok(types.includes('assistant'), `eventos: ${types.join(',')}`);
+        assert.equal(types.at(-1), 'final', `eventos: ${types.join(',')}`);
+        const final = events.at(-1);
+        assert.equal(final.summary, 'Resposta do provedor falso.');
+        assert.equal(final.agent_role, agentRole);
+        assert.equal(final.session_id, 'sess_contract_stream');
+        assert.equal(final.task.status, 'completed');
+        assert.equal(final.task.final_summary, 'Resposta do provedor falso.');
+        assert.ok(provider.requests.length >= 1, 'o provedor falso não foi chamado');
+
+        const db = new DatabaseSync(path.join(dataDirOn, 'brain.db'), { readOnly: true });
+        try {
+          const rows = db
+            .prepare(
+              `SELECT role, content FROM agent_conversation_history
+               WHERE owner_user_id = 'admin' AND agent_role = ? AND session_id = ?
+               ORDER BY id`
+            )
+            .all(agentRole, 'sess_contract_stream');
+          assert.deepEqual(
+            rows.map((row) => row.role),
+            ['user', 'assistant']
+          );
+          assert.equal(rows[0].content, 'Explique X');
+          assert.equal(rows[1].content, 'Resposta do provedor falso.');
+        } finally {
+          db.close();
+        }
+        log(
+          'PASS POST /agents/:role/stream sob runtime → SSE start/thinking/assistant/final e histórico gravado'
+        );
+      } finally {
+        await stopTracked(axumRuntimeEntry);
+        await new Promise((resolve) => provider.server.close(resolve));
+      }
+    }
+
     // --- Escritas sob flag: o Express atende e o Axum responde 401 sem credencial ---
     const memory = await fetchJson(expressOnBase, '/api/v1/agents/tutor/memories', {
       method: 'POST',
@@ -666,7 +843,7 @@ async function main() {
       line.includes('[axum-proxy]')
     );
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
-    log('PASS domínio agents completo (32 rotas: 9 leituras + 6 sob flag + 3 sob runtime; 14 adiadas documentadas)');
+    log('PASS domínio agents completo (32 rotas: 9 leituras + 6 sob flag + 3 sob runtime, stream provado com provedor falso; 14 adiadas documentadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

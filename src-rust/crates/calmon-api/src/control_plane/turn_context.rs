@@ -109,7 +109,8 @@ const MASTER_AGENT_ROLES: &[&str] = &["calmon_master", "jarvis_master", "maestro
 // ---------------------------------------------------------------------------
 
 /// Mascote do agente (`AgentServerRecord['mascot']`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Mascot {
     pub id: String,
     pub color: String,
@@ -121,26 +122,46 @@ pub struct Mascot {
 ///
 /// Só os campos que o turno lê ou devolve entram; campos opcionais do Node
 /// (`description`, `installed_skills`...) ficam fora porque não influenciam o
-/// contexto montado.
+/// contexto montado. Cada campo tem default de desserialização porque o Node lê
+/// propriedades ausentes como `undefined` (ex.: `agent.strict_focus`): um
+/// registro parcial no `agents_list` não pode zerar o catálogo inteiro.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnAgent {
+    #[serde(default)]
     pub role: String,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub proper_name: String,
+    #[serde(default)]
     pub handle: String,
+    #[serde(default)]
     pub category: String,
+    #[serde(default)]
     pub mission: String,
+    #[serde(default)]
     pub preferred_model: String,
+    #[serde(default)]
     pub routing_policy: String,
+    #[serde(default)]
     pub autonomy_level: String,
+    #[serde(default)]
     pub is_read_only: bool,
+    #[serde(default)]
     pub strict_focus: bool,
+    #[serde(default)]
     pub strict_topic: String,
+    #[serde(default)]
     pub delegation_targets: Vec<String>,
+    #[serde(default)]
     pub allowed_tools: Vec<String>,
+    #[serde(default)]
     pub system_prompt: String,
+    #[serde(default)]
     pub mascot: Mascot,
+    #[serde(default)]
     pub version: u64,
+    #[serde(default)]
     pub updated_at: String,
 }
 
@@ -2656,6 +2677,25 @@ mod tests {
         agents: Vec<TurnAgent>,
         memory_summary: AgentCoreSummary,
         output: serde_json::Value,
+    }
+
+    #[test]
+    fn registro_parcial_de_agente_usa_defaults_em_vez_de_zerar_o_catalogo() {
+        // O `agents_list` persistido pode vir de uma instalação antiga ou de um
+        // seed mínimo: o Node lê campos ausentes como `undefined`; o catálogo
+        // inteiro não pode sumir por causa de um registro incompleto.
+        let agents: Vec<TurnAgent> = serde_json::from_value(serde_json::json!([
+            { "role": "tutor", "name": "Tutor" },
+            { "role": "outro", "proper_name": "Outro", "mascot": { "id": "x" } }
+        ]))
+        .expect("registros parciais desserializam");
+        assert_eq!(agents.len(), 2);
+        assert_eq!(agents[0].role, "tutor");
+        assert_eq!(agents[0].preferred_model, "");
+        assert!(!agents[0].strict_focus);
+        assert_eq!(agents[1].mascot.id, "x");
+        assert_eq!(agents[1].mascot.color, "");
+        assert_eq!(agents[1].version, 0);
     }
 
     #[test]

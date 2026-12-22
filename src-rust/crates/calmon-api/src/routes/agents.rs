@@ -1793,21 +1793,21 @@ async fn agent_stream(
     let body = body
         .map(|Json(value)| value)
         .unwrap_or_else(|| Value::Object(Map::new()));
-    let string_field = |key: &str| -> String {
-        match body.get(key) {
-            None | Some(Value::Null) => String::new(),
-            Some(value) => calmon_storage::js_string(value),
+    // `String(req.body?.prompt || '').trim()`: valor falsy vira string vazia.
+    let prompt = body
+        .get("prompt")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(calmon_storage::js_string)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    // `String(req.body?.session_id || 'default').trim()`: o default só entra
+    // quando o valor é falsy; `'  '` vira `''` depois do trim, como no Node.
+    let session_id = match body.get("session_id") {
+        Some(value) if calmon_storage::js_truthy(value) => {
+            calmon_storage::js_string(value).trim().to_owned()
         }
-    };
-    let prompt = string_field("prompt").trim().to_owned();
-    let session_id = {
-        let raw = string_field("session_id");
-        let trimmed = raw.trim().to_owned();
-        if trimmed.is_empty() {
-            "default".to_owned()
-        } else {
-            trimmed
-        }
+        _ => "default".to_owned(),
     };
     let optional_field = |key: &str| -> Option<String> {
         match body.get(key) {
@@ -1847,7 +1847,7 @@ async fn agent_stream(
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({
                 "error_code": "agent_not_found",
-                "detail": format!("Especialista \"{role}\" nao encontrado."),
+                "detail": format!("Especialista \"{role}\" não encontrado."),
                 "agent_role": role,
             })),
         )
@@ -2232,7 +2232,7 @@ async fn load_agent_turn(
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({
                 "error_code": "agent_not_found",
-                "detail": format!("Especialista \"{role}\" nao encontrado."),
+                "detail": format!("Especialista \"{role}\" não encontrado."),
                 "agent_role": role,
             })),
         )
@@ -2787,46 +2787,55 @@ mod tests {
         .concat()
     }
 
-    #[tokio::test]
-    async fn stream_do_agente_emite_eventos_e_grava_historico() {
-        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
-        {
-            let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
-            let mut agent = crate::control_plane::turn_context::TurnAgent::master_default(
-                "2026-01-01T00:00:00.000Z",
-            );
-            agent.role = "tutor".to_owned();
-            agent.name = "Tutor".to_owned();
-            agent.proper_name = "Tutor".to_owned();
-            agent.handle = "@tutor".to_owned();
-            repo.save_namespace("agents_list", &serde_json::to_value(vec![agent]).unwrap())
-                .unwrap();
-            calmon_storage::ChatRepository::writable(fixture.db.path())
-                .unwrap()
-                .connection()
-                .execute_batch(
-                    "CREATE TABLE app_tasks (
-                        task_id TEXT PRIMARY KEY,
-                        session_id TEXT,
-                        user_prompt TEXT NOT NULL,
-                        status TEXT NOT NULL DEFAULT 'completed',
-                        payload_json TEXT NOT NULL,
-                        created_at TEXT NOT NULL
-                    )",
-                )
-                .unwrap();
-        }
-        let (base_url, server) = spawn_fake(vec![text_round("Resposta do tutor.")]).await;
+    /// Runtime do assistente apontando para o provedor SSE falso.
+    fn stream_runtime(
+        base_url: &str,
+    ) -> Arc<crate::control_plane::assistant_loop::AssistantRuntime> {
         let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
             .build()
             .unwrap();
-        let state = state.with_assistant_loop(Arc::new(
-            crate::control_plane::assistant_loop::AssistantRuntime {
-                client,
-                model: "test-model".to_owned(),
-                max_steps: 2,
-            },
-        ));
+        Arc::new(crate::control_plane::assistant_loop::AssistantRuntime {
+            client,
+            model: "test-model".to_owned(),
+            max_steps: 2,
+        })
+    }
+
+    /// Semeia o agente `tutor` no `agents_list` e a tabela `app_tasks` usada
+    /// pelas rotas de execução do agente.
+    fn seed_stream_agent(fixture: &Fixture) {
+        let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let mut agent = crate::control_plane::turn_context::TurnAgent::master_default(
+            "2026-01-01T00:00:00.000Z",
+        );
+        agent.role = "tutor".to_owned();
+        agent.name = "Tutor".to_owned();
+        agent.proper_name = "Tutor".to_owned();
+        agent.handle = "@tutor".to_owned();
+        repo.save_namespace("agents_list", &serde_json::to_value(vec![agent]).unwrap())
+            .unwrap();
+        calmon_storage::ChatRepository::writable(fixture.db.path())
+            .unwrap()
+            .connection()
+            .execute_batch(
+                "CREATE TABLE app_tasks (
+                    task_id TEXT PRIMARY KEY,
+                    session_id TEXT,
+                    user_prompt TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'completed',
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )",
+            )
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn stream_do_agente_emite_eventos_e_grava_historico() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        seed_stream_agent(&fixture);
+        let (base_url, server) = spawn_fake(vec![text_round("Resposta do tutor.")]).await;
+        let state = state.with_assistant_loop(stream_runtime(&base_url));
         let response = send(
             state,
             Method::POST,
@@ -2877,49 +2886,121 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stream_do_agente_so_existe_com_runtime_e_escritor() {
+        // Só o lease de escrita, sem runtime de IA: a rota não é registrada.
+        let (state, _fixture, _lease_dir) = agents_app_with_writer().await;
+        let without_runtime = send(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/stream",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "prompt": "oi" })),
+        )
+        .await;
+        assert!(
+            matches!(
+                without_runtime.status,
+                StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+            ),
+            "sem runtime veio {}",
+            without_runtime.status
+        );
+
+        // Só o runtime, sem o escritor: também não é registrada.
+        let (state, _fixture) = agents_app().await;
+        let (base_url, server) = spawn_fake(Vec::new()).await;
+        let state = state.with_assistant_loop(stream_runtime(&base_url));
+        let without_writer = send(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/stream",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "prompt": "oi" })),
+        )
+        .await;
+        server.abort();
+        assert!(
+            matches!(
+                without_writer.status,
+                StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+            ),
+            "sem escritor veio {}",
+            without_writer.status
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_do_agente_valida_papel_prompt_e_contencao() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        seed_stream_agent(&fixture);
+        let (base_url, server) = spawn_fake(Vec::new()).await;
+        let state = state.with_assistant_loop(stream_runtime(&base_url));
+        let auth = [("x-calmon-session", SESSION)];
+
+        // Papel inexistente → 404 do Node, antes de abrir o SSE.
+        let missing = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/fantasma/stream",
+            &auth,
+            Some(serde_json::json!({ "prompt": "oi" })),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            serde_json::json!({
+                "error_code": "agent_not_found",
+                "detail": "Especialista \"fantasma\" não encontrado.",
+                "agent_role": "fantasma",
+            })
+        );
+
+        // Sem prompt → 400 literal do Express.
+        let empty = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/tutor/stream",
+            &auth,
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            empty.json,
+            serde_json::json!({ "detail": "Informe um comando ou pergunta para o especialista." })
+        );
+
+        // Kill Switch → 423 `{detail, code}` do `respondIfContained`.
+        let contained = send(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/stream",
+            &[("x-calmon-session", SESSION), ("x-calmon-kill-switch", "1")],
+            Some(serde_json::json!({ "prompt": "oi" })),
+        )
+        .await;
+        server.abort();
+        assert_eq!(contained.status, StatusCode::LOCKED);
+        assert_eq!(
+            contained.json,
+            serde_json::json!({
+                "detail": "Kill Switch Global ativo: inferência de agente está contida.",
+                "code": "kill_switch_active",
+            })
+        );
+    }
+
+    #[tokio::test]
     async fn playground_e_task_respondem_e_persistem() {
         let (state, fixture, _lease_dir) = agents_app_with_writer().await;
-        {
-            let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
-            let mut agent = crate::control_plane::turn_context::TurnAgent::master_default(
-                "2026-01-01T00:00:00.000Z",
-            );
-            agent.role = "tutor".to_owned();
-            agent.name = "Tutor".to_owned();
-            agent.proper_name = "Tutor".to_owned();
-            agent.handle = "@tutor".to_owned();
-            repo.save_namespace("agents_list", &serde_json::to_value(vec![agent]).unwrap())
-                .unwrap();
-            calmon_storage::ChatRepository::writable(fixture.db.path())
-                .unwrap()
-                .connection()
-                .execute_batch(
-                    "CREATE TABLE app_tasks (
-                        task_id TEXT PRIMARY KEY,
-                        session_id TEXT,
-                        user_prompt TEXT NOT NULL,
-                        status TEXT NOT NULL DEFAULT 'completed',
-                        payload_json TEXT NOT NULL,
-                        created_at TEXT NOT NULL
-                    )",
-                )
-                .unwrap();
-        }
+        seed_stream_agent(&fixture);
         let (base_url, server) = spawn_fake(vec![
             text_round("Resposta do playground."),
             text_round("Resposta da tarefa."),
         ])
         .await;
-        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
-            .build()
-            .unwrap();
-        let state = state.with_assistant_loop(Arc::new(
-            crate::control_plane::assistant_loop::AssistantRuntime {
-                client,
-                model: "test-model".to_owned(),
-                max_steps: 2,
-            },
-        ));
+        let state = state.with_assistant_loop(stream_runtime(&base_url));
         let auth = [("x-calmon-session", SESSION)];
 
         let playground = send(
