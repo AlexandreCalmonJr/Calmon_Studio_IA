@@ -267,6 +267,30 @@ async function waitForWsEvent(queue, type, timeoutMs = 8000) {
   }
 }
 
+/** Envia uma mensagem pelo WS e espera o próximo evento do tipo. */
+async function wsExchange(queue, ws, message, type) {
+  ws.send(JSON.stringify(message));
+  return waitForWsEvent(queue, type);
+}
+
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** Normalização declarada do Modo Live: ids/tokens opacos e timestamps ISO. */
+function normalizeLive(value) {
+  if (typeof value === 'string') {
+    if (ISO_TIMESTAMP.test(value)) return '<ts>';
+    if (/^(live|turn|eph)_[A-Za-z0-9_-]+$/.test(value)) return '<id>';
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(normalizeLive);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, normalizeLive(item)])
+    );
+  }
+  return value;
+}
+
 async function connectWs(url, options) {
   const ws = new WebSocket(url, options);
   await Promise.race([
@@ -587,6 +611,135 @@ async function runNativeTopology() {
     assert.equal(syncEvent.payload.merged_sessions, 0);
     assert.match(String(syncEvent.payload.cursor), /^\d{4}-\d{2}-\d{2}T.*Z$/);
     log('PASS produtor do Express (sync_delta_applied) entregue no WS do Axum');
+
+    // ---------------- 3b. Modo Live no WS nativo: Node × Axum ----------------
+    {
+      const [nodeStarted, rustStarted] = await Promise.all([
+        wsExchange(expressEvents, expressWs, { type: 'live.start', payload: {} }, 'live.started'),
+        wsExchange(wsEvents, ws, { type: 'live.start', payload: {} }, 'live.started'),
+      ]);
+      assert.deepEqual(
+        normalizeLive(rustStarted),
+        normalizeLive(nodeStarted),
+        'live.start divergente (Axum × Express)'
+      );
+      for (const started of [nodeStarted, rustStarted]) {
+        assert.equal(started.payload.session.transport, 'websocket');
+        assert.equal(started.payload.session.mode, 'live');
+        assert.equal(started.payload.session.status, 'active');
+        assert.equal(started.payload.fallbackToText, true);
+        assert.ok(started.payload.ephemeralToken.startsWith('eph_'));
+      }
+      const nodeId = nodeStarted.payload.session.id;
+      const rustId = rustStarted.payload.session.id;
+
+      const exchange = async (build, type, label) => {
+        const [nodeEvent, rustEvent] = await Promise.all([
+          wsExchange(expressEvents, expressWs, build(nodeId), type),
+          wsExchange(wsEvents, ws, build(rustId), type),
+        ]);
+        assert.deepEqual(
+          normalizeLive(rustEvent),
+          normalizeLive(nodeEvent),
+          `live ${label} divergente (Axum × Express)`
+        );
+        return { nodeEvent, rustEvent };
+      };
+
+      const ping = await exchange(() => ({ type: 'live.ping', payload: {} }), 'live.pong', 'ping');
+      assert.match(String(ping.nodeEvent.payload.at), /^\d{4}-\d{2}-\d{2}T.*Z$/);
+
+      const muted = await exchange(
+        (id) => ({ type: 'live.mute', payload: { session_id: id, muted: true } }),
+        'live.muted',
+        'mute'
+      );
+      assert.equal(muted.rustEvent.payload.session.status, 'muted');
+
+      const mode = await exchange(
+        (id) => ({ type: 'live.mode', payload: { session_id: id, mode: 'discreet' } }),
+        'live.mode_changed',
+        'mode'
+      );
+      assert.equal(mode.rustEvent.payload.session.mode, 'discreet');
+
+      const interrupted = await exchange(
+        (id) => ({ type: 'live.barge_in', payload: { session_id: id } }),
+        'live.interrupted',
+        'barge-in'
+      );
+      assert.equal(interrupted.rustEvent.payload.budget_ms, 150);
+      assert.match(String(interrupted.rustEvent.payload.session.lastBargeInAt), /Z$/);
+
+      const invalidMime = await exchange(
+        (id) => ({ type: 'live.audio.begin', payload: { session_id: id, mime_type: 'video/mp4' } }),
+        'live.error',
+        'audio mime inválido'
+      );
+      assert.equal(invalidMime.rustEvent.payload.error, 'unsupported_audio_mime');
+
+      const audioStarted = await exchange(
+        (id) => ({
+          type: 'live.audio.begin',
+          payload: { session_id: id, turn_id: 't1', mime_type: 'audio/webm' },
+        }),
+        'live.audio.started',
+        'audio begin'
+      );
+      assert.equal(audioStarted.rustEvent.payload.turn_id, 't1');
+      assert.equal(audioStarted.rustEvent.payload.partials, false);
+
+      // O cancel seguinte prova a ordem das respostas do turno.
+      const cancelled = await exchange(
+        (id) => ({ type: 'live.audio.cancel', payload: { session_id: id, turn_id: 't1' } }),
+        'live.audio.cancelled',
+        'audio cancel'
+      );
+      assert.equal(cancelled.rustEvent.payload.turn_id, 't1');
+
+      const noTurn = await exchange(
+        (id) => ({ type: 'live.audio.end', payload: { session_id: id } }),
+        'live.error',
+        'audio end sem turno'
+      );
+      assert.equal(noTurn.rustEvent.payload.error, 'audio_turn_not_started');
+
+      const fallback = await exchange(
+        (id) => ({ type: 'live.audio', payload: { session_id: id } }),
+        'live.fallback',
+        'audio fallback'
+      );
+      assert.equal(fallback.rustEvent.payload.reason, 'audio_uses_http_transport');
+
+      const emptyPrompt = await exchange(
+        (id) => ({ type: 'live.text', payload: { session_id: id, prompt: '  ' } }),
+        'live.error',
+        'text sem prompt'
+      );
+      assert.equal(emptyPrompt.rustEvent.payload.error, 'prompt_required');
+
+      const unknownSession = await exchange(
+        () => ({ type: 'live.mute', payload: { session_id: 'live_inexistente' } }),
+        'live.error',
+        'sessão inexistente'
+      );
+      assert.equal(unknownSession.rustEvent.payload.error, 'session_not_found');
+
+      const unknownType = await exchange(
+        (id) => ({ type: 'live.desconhecida', payload: { session_id: id } }),
+        'live.error',
+        'tipo desconhecido'
+      );
+      assert.equal(unknownType.rustEvent.payload.error, 'unknown_live_message');
+
+      const stopped = await exchange(
+        (id) => ({ type: 'live.stop', payload: { session_id: id } }),
+        'live.stopped',
+        'stop'
+      );
+      assert.equal(stopped.rustEvent.payload.session.status, 'closed');
+      log('PASS Modo Live no WS nativo: sessão, mute, modo, barge-in, áudio e erros Node × Axum');
+    }
 
     // ---------------- 4. endpoint interno do Axum: token, entrega e limites ----------------
     const noToken = await fetchJson(frontBase, INTERNAL_PATH, {

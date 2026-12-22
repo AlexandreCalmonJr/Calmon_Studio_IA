@@ -39,6 +39,7 @@ pub mod executor;
 pub mod gateway;
 pub mod hash;
 pub mod ide_proposal;
+pub mod live_transport;
 pub mod maestro_engine;
 pub mod mcp;
 pub mod mcp_supervisor;

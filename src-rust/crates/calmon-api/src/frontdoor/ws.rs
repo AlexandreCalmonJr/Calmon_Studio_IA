@@ -32,8 +32,9 @@
 //! - heartbeat: o `ws` do Node não faz ping por padrão; aqui o servidor envia
 //!   ping a cada 30 s e encerra (1001) após 75 s sem nenhum byte recebido.
 //! - mensagens tratadas nesta fatia: `connected` inicial, `ping`→`pong`
-//!   (requisito desta fatia; o Node não tem esse tipo), `live.ping`→
-//!   `live.pong`, `live.*` restantes → `live.error` de adiado, e
+//!   (requisito desta fatia; o Node não tem esse tipo), `live.*` pelo
+//!   [`crate::control_plane::live_transport`] (`start`, `stop`, `barge_in`,
+//!   `mute`, `mode`, `ping`, `text`, `audio.*` e `audio`), e
 //!   `remote_input`/`terminal_exec` (só `admin`, como no Node). Broadcast e
 //!   alvo chegam pelo hub.
 //! - `remote_input` executa as ações do `executeRemoteInput` do Node no
@@ -51,12 +52,16 @@
 //!   acumulada e cortada em 8192/4096 caracteres (o Node transmite chunks
 //!   crus) e o Node WS não tem timeout. Como no Node, esse caminho não grava
 //!   `sandbox_sessions`.
-//! - `live.start`/áudio/texto (dependem do `liveSessionManager` e dos
-//!   provedores do Node) continuam adiados.
+//! - `live.start`/áudio/texto rodam no processo: sessões no [`LiveState`] do
+//!   gateway, transcrição no worker Python local (a cascata de nuvem do Node
+//!   fica adiada) e `live.text` no núcleo Rust do comando do assistente
+//!   (`AssistantRuntime`); cada mensagem `live.*` roda em tarefa própria, como
+//!   o `void handleLiveMessage` do Node, para barge-in continuar funcionando.
 //! - subprotocolos não são negociados (o `ws` sem `handleProtocols` também
 //!   não devolve `Sec-WebSocket-Protocol`) e não há permessage-deflate.
 //! - nenhum log de conteúdo: só opcode/tamanho/código nos erros.
 
+use std::future::Future;
 use std::io;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -68,18 +73,27 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use calmon_services::python_worker::{call_worker_route, PythonWorkerConfig};
 use calmon_storage::{js_slice, js_string, js_trim, js_truthy};
 use hyper::upgrade::{OnUpgrade, Upgraded};
 use hyper_util::rt::TokioIo;
+use serde_json::json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::auth::{Role, SessionUser};
+use crate::control_plane::clock::OsIdSource;
+use crate::control_plane::live_transport::{
+    LiveAssistant, LiveAssistantReply, LiveAssistantRequest, LiveContext, LiveTranscribeInput,
+    LiveTranscriber, LiveTranscript, LiveTransport,
+};
 use crate::control_plane::realtime::RealtimeHub;
 use crate::control_plane::redaction::redact_secrets;
 use crate::control_plane::sandbox::{self, ProcessRunner, SandboxConfig, StdProcessRunner};
 use crate::platform::HostControl;
 use crate::routes::remote_control::{bounded_int, MAX_INPUT_TEXT_UNITS};
+use crate::routes::voice::worker_config;
 use crate::state::AppState;
 
 use super::proxy::UPSTREAM_MARKER;
@@ -110,19 +124,120 @@ pub(crate) async fn proxy_ws(State(state): State<AppState>, req: Request<Body>) 
 // ---------------------------------------------------------------------------
 
 /// Sessão autenticada do upgrade (o `calmonSession` anexado ao socket no Node).
+#[derive(Clone)]
 struct WsSession {
     session_id: String,
     username: String,
     role: String,
 }
 
-/// Dependências dos comandos do cliente: host do SO (`remote_input`) e
-/// executor/configuração do sandbox (`terminal_exec`).
+/// Dependências dos comandos do cliente: host do SO (`remote_input`),
+/// executor/configuração do sandbox (`terminal_exec`) e transporte do Modo
+/// Live (`live.*`).
 #[derive(Clone)]
 struct WsRuntime {
     host: Arc<dyn HostControl>,
     sandbox_runner: Arc<dyn ProcessRunner>,
     sandbox_config: SandboxConfig,
+    live: LiveTransport,
+}
+
+/// Transcrição do Modo Live pelo worker Python local, a mesma rota do
+/// `POST /voice/transcribe` do Axum (a cascata de nuvem do Node fica adiada).
+struct WorkerLiveTranscriber {
+    config: PythonWorkerConfig,
+}
+
+impl LiveTranscriber for WorkerLiveTranscriber {
+    fn transcribe<'a>(
+        &'a self,
+        input: LiveTranscribeInput,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<LiveTranscript>, String>> + Send + 'a>> {
+        Box::pin(async move {
+            // Timeout de 12 s do `transcribeAudio` do Node.
+            let body = json!({ "audio_base64": input.audio_base64, "language": input.language });
+            let data = call_worker_route(
+                &self.config,
+                "/voice/transcribe",
+                "POST",
+                Some(&body),
+                Some(12_000),
+            )
+            .await;
+            Ok(data.and_then(|data| {
+                let ok = data.get("ok").map(js_truthy).unwrap_or(false);
+                let text = js_trim(&data.get("text").map(js_string).unwrap_or_default()).to_owned();
+                if !ok || text.is_empty() {
+                    return None;
+                }
+                Some(LiveTranscript {
+                    transcript: text,
+                    provider: "python_worker_whisper".to_owned(),
+                    model: Some("faster-whisper".to_owned()),
+                })
+            }))
+        })
+    }
+
+    fn partial<'a>(
+        &'a self,
+        audio_base64: String,
+        language: String,
+    ) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>> {
+        Box::pin(async move {
+            // Timeout de 8 s da parcial do Node.
+            let body = json!({ "audio_base64": audio_base64, "language": language });
+            let data = call_worker_route(
+                &self.config,
+                "/voice/transcribe",
+                "POST",
+                Some(&body),
+                Some(8_000),
+            )
+            .await?;
+            let ok = data.get("ok").map(js_truthy).unwrap_or(false);
+            let text = js_trim(&data.get("text").map(js_string).unwrap_or_default()).to_owned();
+            if ok && !text.is_empty() {
+                Some(text)
+            } else {
+                None
+            }
+        })
+    }
+}
+
+/// Executa `live.text` no núcleo Rust do comando do assistente.
+struct AxumLiveAssistant {
+    state: AppState,
+}
+
+impl LiveAssistant for AxumLiveAssistant {
+    fn reply<'a>(
+        &'a self,
+        request: LiveAssistantRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<LiveAssistantReply, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let role = match request.user_role.as_str() {
+                "admin" => Role::Admin,
+                "developer" => Role::Developer,
+                _ => Role::Auditor,
+            };
+            let session = SessionUser {
+                session_id: request.user_session_id,
+                username: request.user_id,
+                role,
+                display_name: String::new(),
+                must_change_password: false,
+            };
+            crate::routes::assistant::live_assistant_reply(
+                &self.state,
+                &session,
+                &request.prompt,
+                &request.session_id,
+            )
+            .await
+        })
+    }
 }
 
 /// Diretório de dados do Node (`SQLITE_DATA_DIR`): pai do `brain.db`, com o
@@ -177,10 +292,24 @@ pub(crate) async fn serve_native(state: AppState, mut req: Request<Body>) -> Res
         }
     };
 
+    let mut live = LiveTransport::new(
+        state.domains.live.clone(),
+        state.gateway.clock_handle(),
+        Arc::new(OsIdSource),
+        Arc::new(WorkerLiveTranscriber {
+            config: worker_config(&state),
+        }),
+    );
+    if state.assistant_loop.is_some() {
+        live = live.with_assistant(Arc::new(AxumLiveAssistant {
+            state: state.clone(),
+        }));
+    }
     let runtime = WsRuntime {
         host: state.host.clone(),
         sandbox_runner: Arc::new(StdProcessRunner),
         sandbox_config: SandboxConfig::new(&data_dir(&state)),
+        live,
     };
     let on_upgrade = hyper::upgrade::on(&mut req);
     tokio::spawn(run_connection(
@@ -358,7 +487,7 @@ async fn run_connection(
     let client_id = hub.register(
         Some(session.username.clone()),
         Some(session.session_id.clone()),
-        events_tx,
+        events_tx.clone(),
     );
     let mut conn = WsServerConnection::new(
         FramedIo {
@@ -368,12 +497,25 @@ async fn run_connection(
         },
         WS_MAX_MESSAGE_BYTES,
     );
+    // Tarefas `live.*` em voo: cada mensagem roda fora do laço de leitura
+    // (como o `void handleLiveMessage` do Node) para o barge-in poder
+    // interromper um turno de texto em andamento.
+    let mut live_tasks = tokio::task::JoinSet::new();
 
     loop {
         tokio::select! {
             incoming = conn.recv() => match incoming {
                 Ok(Some(message)) => {
-                    if !handle_message(&session, message, &mut conn, &runtime).await {
+                    if !handle_message(
+                        &session,
+                        message,
+                        &mut conn,
+                        &runtime,
+                        &events_tx,
+                        &mut live_tasks,
+                    )
+                    .await
+                    {
                         break;
                     }
                 }
@@ -401,6 +543,11 @@ async fn run_connection(
         }
     }
 
+    live_tasks.abort_all();
+    while live_tasks.join_next().await.is_some() {}
+    // Sem o clone local o canal fecha quando o hub soltar o cliente, e a
+    // tarefa de escrita encerra.
+    drop(events_tx);
     hub.unregister(client_id);
     drop(conn);
     let _ = writer_task.await;
@@ -474,18 +621,50 @@ async fn writer_loop<W>(
 /// Trata uma mensagem JSON do cliente. Devolve `false` quando a conexão não
 /// aceita mais escrita (o laço encerra). Tipos desconhecidos são ignorados,
 /// como no Node; nunca loga conteúdo.
+///
+/// `live.*` é despachado para uma tarefa própria que escreve direto no canal
+/// de eventos da conexão: o laço de leitura continua livre para receber
+/// barge-in/stop enquanto o turno roda.
 async fn handle_message(
     session: &WsSession,
     message: WsMessage,
     conn: &mut WsServerConnection<FramedIo<tokio::io::ReadHalf<TokioIo<Upgraded>>>>,
     runtime: &WsRuntime,
+    events: &mpsc::UnboundedSender<String>,
+    live_tasks: &mut tokio::task::JoinSet<()>,
 ) -> bool {
     let text = match message {
         WsMessage::Text(text) => text,
         // O Node faz `raw.toString('utf8')` também para frames binários.
         WsMessage::Binary(data) => String::from_utf8_lossy(&data).into_owned(),
     };
-    for reply in process_message(session, &text, runtime).await {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return true;
+    };
+    let msg_type = value
+        .get("type")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+
+    if msg_type.starts_with("live.") {
+        let runtime = runtime.clone();
+        let context = LiveContext {
+            user_id: session.username.clone(),
+            session_id: session.session_id.clone(),
+            role: session.role.clone(),
+        };
+        let events = events.clone();
+        live_tasks.spawn(async move {
+            for frame in runtime.live.handle_value(&value, &context).await {
+                if events.send(frame).is_err() {
+                    break;
+                }
+            }
+        });
+        return true;
+    }
+
+    for reply in process_value(session, &value, runtime).await {
         if conn.send_text(&reply).await.is_err() {
             return false;
         }
@@ -495,10 +674,20 @@ async fn handle_message(
 
 /// Trata uma mensagem JSON do cliente e devolve os quadros a enviar, na ordem
 /// do Node. Tipos desconhecidos são ignorados; nunca loga conteúdo.
+#[cfg(test)]
 async fn process_message(session: &WsSession, text: &str, runtime: &WsRuntime) -> Vec<String> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
         return Vec::new();
     };
+    process_value(session, &value, runtime).await
+}
+
+/// Núcleo de [`process_message`] sobre a mensagem já decodificada.
+async fn process_value(
+    session: &WsSession,
+    value: &serde_json::Value,
+    runtime: &WsRuntime,
+) -> Vec<String> {
     let msg_type = value
         .get("type")
         .and_then(|value| value.as_str())
@@ -510,18 +699,6 @@ async fn process_message(session: &WsSession, text: &str, runtime: &WsRuntime) -
             "type": "pong",
             "payload": payload.cloned().unwrap_or_else(|| serde_json::json!({})),
             "timestamp": crate::control_plane::realtime::now_iso8601(),
-        })
-        .to_string()],
-        "live.ping" => vec![serde_json::json!({
-            "type": "live.pong",
-            "payload": { "at": crate::control_plane::realtime::now_iso8601() },
-        })
-        .to_string()],
-        // live.start, áudio, texto, barge-in e modo dependem do
-        // liveSessionManager/provedores do Node (adiados).
-        t if t.starts_with("live.") => vec![serde_json::json!({
-            "type": "live.error",
-            "payload": { "error": "not_implemented_in_axum", "type": t },
         })
         .to_string()],
         // O Node só entra no bloco quando `msg.payload` é truthy.
@@ -986,7 +1163,7 @@ mod tests {
         assert_eq!(pong["payload"]["n"], 1);
         assert!(pong["timestamp"].as_str().unwrap().ends_with('Z'));
 
-        // live.ping → live.pong (o único live.* tratável sem o estado do Node).
+        // live.ping → live.pong.
         client
             .write_text(&mut socket, r#"{"type":"live.ping","payload":{}}"#)
             .await
@@ -995,14 +1172,107 @@ mod tests {
         assert_eq!(live_pong["type"], "live.pong");
         assert!(live_pong["payload"]["at"].is_string());
 
-        // live.* adiado responde erro claro.
+        // live.start abre a sessão (transporte WebSocket) no estado do gateway.
         client
-            .write_text(&mut socket, r#"{"type":"live.start","payload":{}}"#)
+            .write_text(
+                &mut socket,
+                r#"{"type":"live.start","payload":{"mode":"focus"}}"#,
+            )
             .await
             .unwrap();
-        let live_error = next_json(&mut client, &mut socket).await;
-        assert_eq!(live_error["type"], "live.error");
-        assert_eq!(live_error["payload"]["error"], "not_implemented_in_axum");
+        let started = next_json(&mut client, &mut socket).await;
+        assert_eq!(started["type"], "live.started");
+        assert_eq!(started["payload"]["session"]["mode"], "focus");
+        assert_eq!(started["payload"]["session"]["transport"], "websocket");
+        assert!(started["payload"]["ephemeralToken"]
+            .as_str()
+            .unwrap()
+            .starts_with("eph_"));
+        let live_session_id = started["payload"]["session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // mute/mode/barge-in/stop sobre a mesma sessão.
+        client
+            .write_text(
+                &mut socket,
+                &format!(
+                    r#"{{"type":"live.mute","payload":{{"session_id":"{live_session_id}","muted":true}}}}"#
+                ),
+            )
+            .await
+            .unwrap();
+        let muted = next_json(&mut client, &mut socket).await;
+        assert_eq!(muted["type"], "live.muted");
+        assert_eq!(muted["payload"]["session"]["status"], "muted");
+
+        client
+            .write_text(
+                &mut socket,
+                &format!(
+                    r#"{{"type":"live.mode","payload":{{"session_id":"{live_session_id}","mode":"discreet"}}}}"#
+                ),
+            )
+            .await
+            .unwrap();
+        let mode = next_json(&mut client, &mut socket).await;
+        assert_eq!(mode["type"], "live.mode_changed");
+        assert_eq!(mode["payload"]["session"]["mode"], "discreet");
+
+        client
+            .write_text(
+                &mut socket,
+                &format!(
+                    r#"{{"type":"live.barge_in","payload":{{"session_id":"{live_session_id}"}}}}"#
+                ),
+            )
+            .await
+            .unwrap();
+        let interrupted = next_json(&mut client, &mut socket).await;
+        assert_eq!(interrupted["type"], "live.interrupted");
+        assert_eq!(interrupted["payload"]["budget_ms"], 150);
+        assert!(interrupted["payload"]["session"]["lastBargeInAt"].is_string());
+
+        // live.text sem runtime de IA: erro claro, como o `fetchAssistant`
+        // ausente do Node (o erro vem antes do `live.thinking`).
+        client
+            .write_text(
+                &mut socket,
+                &format!(
+                    r#"{{"type":"live.text","payload":{{"session_id":"{live_session_id}","prompt":"oi"}}}}"#
+                ),
+            )
+            .await
+            .unwrap();
+        let unavailable = next_json(&mut client, &mut socket).await;
+        assert_eq!(unavailable["type"], "live.error");
+        assert_eq!(unavailable["payload"]["error"], "assistant_unavailable");
+
+        client
+            .write_text(
+                &mut socket,
+                &format!(
+                    r#"{{"type":"live.stop","payload":{{"session_id":"{live_session_id}"}}}}"#
+                ),
+            )
+            .await
+            .unwrap();
+        let stopped = next_json(&mut client, &mut socket).await;
+        assert_eq!(stopped["type"], "live.stopped");
+        assert_eq!(stopped["payload"]["session"]["status"], "closed");
+
+        // Sessão inexistente devolve o erro do Node.
+        client
+            .write_text(
+                &mut socket,
+                r#"{"type":"live.mute","payload":{"session_id":"live_inexistente"}}"#,
+            )
+            .await
+            .unwrap();
+        let missing = next_json(&mut client, &mut socket).await;
+        assert_eq!(missing["type"], "live.error");
+        assert_eq!(missing["payload"]["error"], "session_not_found");
 
         // Broadcast do hub chega no mesmo socket.
         assert_eq!(hub.broadcast("workflow_progress", json!({"run": "r1"})), 1);
@@ -1253,6 +1523,40 @@ mod tests {
         }
     }
 
+    /// Transcritor inerte dos testes puros de `remote_input`/`terminal_exec`.
+    struct NoopTranscriber;
+
+    impl LiveTranscriber for NoopTranscriber {
+        fn transcribe<'a>(
+            &'a self,
+            _input: LiveTranscribeInput,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<LiveTranscript>, String>> + Send + 'a>>
+        {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn partial<'a>(
+            &'a self,
+            _audio_base64: String,
+            _language: String,
+        ) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>> {
+            Box::pin(async { None })
+        }
+    }
+
+    fn test_live_transport() -> LiveTransport {
+        LiveTransport::new(
+            Arc::new(Mutex::new(
+                crate::control_plane::domains::live::LiveState::default(),
+            )),
+            Arc::new(crate::control_plane::clock::FixedClock::new(
+                1_700_000_000_000,
+            )),
+            Arc::new(crate::control_plane::clock::SequentialIdSource::new(0)),
+            Arc::new(NoopTranscriber),
+        )
+    }
+
     fn test_runtime(
         host: Arc<dyn HostControl>,
         runner: Arc<dyn ProcessRunner>,
@@ -1267,6 +1571,7 @@ mod tests {
                 docker_image: sandbox::DEFAULT_DOCKER_IMAGE.to_owned(),
                 allow_local_fallback: false,
             },
+            live: test_live_transport(),
         }
     }
 

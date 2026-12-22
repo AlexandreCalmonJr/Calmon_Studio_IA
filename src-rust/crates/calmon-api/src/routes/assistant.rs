@@ -1376,7 +1376,7 @@ use crate::routes::chat::ChatError;
 
 /// Entrada validada do `AssistantCommandSchema`.
 #[derive(Debug, Clone)]
-struct AssistantCommandInput {
+pub(crate) struct AssistantCommandInput {
     prompt: String,
     /// Linhas tabulares do comando (validadas, ainda sem uso nesta fatia).
     #[allow(dead_code)]
@@ -1472,7 +1472,7 @@ fn validate_assistant_command(body: &Value) -> Result<AssistantCommandInput, Cha
 }
 
 /// Resposta do comando do assistente (o mesmo payload no JSON e no evento `final`).
-struct AssistantCommandOutcome {
+pub(crate) struct AssistantCommandOutcome {
     route: Value,
     cascade_tier: String,
     orchestration: Value,
@@ -1501,7 +1501,7 @@ impl AssistantCommandOutcome {
 /// Os ramos determinísticos do Maestro (offline brain, intenções pessoais,
 /// conectores de domínio, mídia, notebooks, air-gapped) ainda não foram
 /// portados; o comando vai direto ao LLM com as ferramentas do gateway.
-async fn run_assistant_command(
+pub(crate) async fn run_assistant_command(
     state: &AppState,
     session: &SessionUser,
     input: &AssistantCommandInput,
@@ -1756,6 +1756,34 @@ async fn run_assistant_command(
     })
 }
 
+/// Executa um turno de `live.text` no núcleo do comando do assistente.
+///
+/// É o mesmo caminho do `POST /assistant/command` ([`run_assistant_command`]),
+/// com a sessão Live como `sessionId` e o usuário da sessão WS como ator. O
+/// Node devolve também `control`, `disambiguation`, `pendingApproval` e `card`;
+/// o núcleo Rust simplificado não os produz, então ficam ausentes (o
+/// `undefined` do `JSON.stringify`).
+pub(crate) async fn live_assistant_reply(
+    state: &AppState,
+    session: &SessionUser,
+    prompt: &str,
+    session_id: &str,
+) -> Result<crate::control_plane::live_transport::LiveAssistantReply, String> {
+    let input = AssistantCommandInput {
+        prompt: prompt.to_owned(),
+        rows: None,
+        spotify_token: None,
+        history: None,
+        session_id: Some(session_id.to_owned()),
+        assistant_name: None,
+    };
+    let outcome = run_assistant_command(state, session, &input, None).await?;
+    Ok(crate::control_plane::live_transport::LiveAssistantReply {
+        reply: outcome.reply,
+        ..Default::default()
+    })
+}
+
 /// Duração em ms inteiros, como `Date.now() - start` do Node.
 fn elapsed_ms(started: Instant) -> f64 {
     started.elapsed().as_millis() as f64
@@ -1764,12 +1792,7 @@ fn elapsed_ms(started: Instant) -> f64 {
 /// Registra a requisição no formato do middleware de métricas do Node
 /// (`status` HTTP → `ok`/`error`/`rate_limited` + duração) e guarda um erro
 /// interno por rota/status para as respostas >= 400.
-fn record_assistant_request(
-    state: &AppState,
-    route: &str,
-    started: Instant,
-    status: StatusCode,
-) {
+fn record_assistant_request(state: &AppState, route: &str, started: Instant, status: StatusCode) {
     let label = crate::control_plane::assistant_metrics::status_label(status.as_u16());
     state
         .assistant_metrics
@@ -1929,7 +1952,10 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::auth::{Role, SessionUser};
     use crate::{build_app, state::AppState};
+
+    use super::live_assistant_reply;
 
     const SESSION: &str = "sess-ana";
 
@@ -2169,6 +2195,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn live_reply_usa_o_nucleo_do_comando() {
+        let (state, _fixture) = assistant_app().await;
+        let (base_url, server) = spawn_fake(vec![text_round("Resposta live.")]).await;
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .unwrap();
+        let state = state.with_assistant_loop(std::sync::Arc::new(
+            crate::control_plane::assistant_loop::AssistantRuntime {
+                client,
+                model: "test-model".to_owned(),
+                max_steps: 2,
+            },
+        ));
+        let session = SessionUser {
+            session_id: "sess-ana".to_owned(),
+            username: "ana".to_owned(),
+            role: Role::Admin,
+            display_name: String::new(),
+            must_change_password: false,
+        };
+        let reply = live_assistant_reply(&state, &session, "Oi", "live_1")
+            .await
+            .expect("resposta do núcleo");
+        server.abort();
+        assert_eq!(reply.reply, "Resposta live.");
+        // O núcleo simplificado não produz os campos do pipeline completo.
+        assert!(reply.control.is_none());
+        assert!(reply.disambiguation.is_none());
+        assert!(reply.pending_approval.is_none());
+        assert!(reply.card.is_none());
+    }
+
+    #[tokio::test]
     async fn metricas_incrementam_apos_command_e_stream() {
         let (state, _fixture) = assistant_app().await;
         let (base_url, server) = spawn_fake(vec![text_round("Um."), text_round("Dois.")]).await;
@@ -2220,7 +2279,10 @@ mod tests {
         assert_eq!(snapshot["commandTotal"]["ok"], 2);
         assert_eq!(snapshot["commandTotal"]["error"], 1);
         assert_eq!(snapshot["commandDurationMs"]["count"], 3);
-        assert_eq!(snapshot["streamActive"], 0, "stream termina e libera o gauge");
+        assert_eq!(
+            snapshot["streamActive"], 0,
+            "stream termina e libera o gauge"
+        );
         assert!(state.assistant_metrics.tokens_total() >= 2);
         assert!(state.assistant_metrics.tool_calls_total().is_empty());
 

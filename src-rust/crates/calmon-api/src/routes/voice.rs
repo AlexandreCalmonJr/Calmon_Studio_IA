@@ -500,7 +500,7 @@ async fn tts_sentences(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, V
 // ---------------------------------------------------------- voz local (TTS/STT)
 
 /// Configuração do worker: a injetada no estado ou, em produção, a do ambiente.
-fn worker_config(state: &AppState) -> PythonWorkerConfig {
+pub(crate) fn worker_config(state: &AppState) -> PythonWorkerConfig {
     match state.python_worker.as_deref() {
         Some(config) => config.clone(),
         None => PythonWorkerConfig::from_env(),

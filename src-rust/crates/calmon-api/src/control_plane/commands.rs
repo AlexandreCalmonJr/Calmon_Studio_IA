@@ -225,7 +225,7 @@ pub fn normalize_utterance(text: &str) -> String {
 }
 
 /// Dobra acentos latinos comuns (equivalente ao NFD + remoção de marcas).
-fn fold_accent(character: char) -> char {
+pub(crate) fn fold_accent(character: char) -> char {
     match character {
         'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
         'é' | 'è' | 'ê' | 'ë' => 'e',
