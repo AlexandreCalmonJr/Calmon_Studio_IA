@@ -21,7 +21,7 @@ Tokio), conforme o `docs/referencia/ADR-017-BACKEND-RUST.md`. O processo Rust
 
 | Papel | Como aparece no código |
 |---|---|
-| **API de aplicação migrada** | 24 módulos de rota em `src-rust/crates/calmon-api/src/routes/`; 465 rotas declaradas nos domínios, das quais 274 estão registradas no roteador Axum (método + caminho) e 191 seguem no Express. |
+| **API de aplicação migrada** | 24 módulos de rota em `src-rust/crates/calmon-api/src/routes/`; 465 rotas declaradas nos domínios, das quais 282 estão registradas no roteador Axum (método + caminho) e 183 seguem no Express. |
 | **Leitor read-only do SQLite** | `calmon_storage::ReadOnlyDb` abre o `brain.db` com `read_only(true)`, `pragma query_only=true`, `busy_timeout` de 5 s e valida cada SQL com `validate_read_query` antes de chegar ao SQLite (`src-rust/crates/calmon-storage/src/lib.rs:186-257`). O runtime do `calmon-api` nunca abre conexão gravável permanente. |
 | **Escritor sob lease** | Só para domínios ligados por `CALMON_RUST_WRITES`: `DomainWriter` adquire o lease do `WriterCoordinator`, confere o epoch, abre uma conexão gravável de vida curta (`BEGIN IMMEDIATE`), escreve, fecha e libera (`src-rust/crates/calmon-api/src/writer.rs:1-21`). |
 | **Runtime de IA OpenAI-compatible** | `calmon-services::provider` (cliente HTTP com streaming SSE + loop de ferramentas) ligado ao `ToolGateway` do control plane; `AssistantRuntime` existe só com `CALMON_RUST_ASSISTANT_LOOP` ligada (`src-rust/crates/calmon-api/src/control_plane/assistant_loop.rs:244-274`). |
@@ -150,7 +150,7 @@ Base: `src-rust/crates/calmon-api/src/`.
 | `routes/media.rs` | Domínio `media` (2 leituras migradas via headers; 9 adiadas). |
 | `routes/models.rs` | Domínio `models` (cofre: metadados read-only; 2 escritas sob flag; 20 adiadas). |
 | `routes/workflows.rs` | Domínio `workflows` (2 leituras + 5 escritas sob flag + mesa redonda, artefatos e cancelamento; nenhuma adiada). |
-| `routes/workspace.rs` | Domínio `workspace` (8 leituras + 5 escritas sob flag; 8 adiadas), com path guard e Vault Lock. |
+| `routes/workspace.rs` | Domínio `workspace` (21 rotas: 13 registradas sempre + 8 escritas sob flag; nenhuma adiada), com path guard e Vault Lock. |
 | `routes/knowledge.rs` | Domínio `knowledge` (4 leituras + 9 escritas sob flag; 4 adiadas). |
 | `routes/packs.rs` | Domínio `packs` (1 leitura + 3 escritas sob flag; 6 adiadas). |
 | `routes/remote_control.rs` | Domínio `remote-control` (10 rotas registradas só com flag; execução no SO via `platform`; 3 adiadas). |
@@ -254,11 +254,11 @@ Resumo por domínio:
 | system | `routes/system.rs` | 4 | 4 | 0 | 0 | 0 |
 | voice | `routes/voice.rs` | 22 | 9 | 2 | 0 | 13 |
 | workflows | `routes/workflows.rs` | 10 | 10 | 5 | 0 | 0 |
-| workspace | `routes/workspace.rs` | 21 | 13 | 5 | 0 | 8 |
+| workspace | `routes/workspace.rs` | 21 | 21 | 8 | 0 | 0 |
 | integrations | `routes/integrations.rs` | 15 | 6 | 4 | 0 | 9 |
 | intelligence | `routes/intelligence.rs` | 3 | 3 | 0 | 0 | 0 |
 | auth | `routes/auth.rs` | 24 | 6 | 0 | 0 | 18 |
-| **Total** | | **465 (+1)** | **274 (+1)** | **105** | **4** | **191** |
+| **Total** | | **465 (+1)** | **282 (+1)** | **108** | **4** | **183** |
 
 Além dos 24 domínios, `build_app` registra no modo frontdoor o túnel `/ws` e o
 bloqueio local de `/internal/realtime/broadcast`. Uma rota que exige duas flags
@@ -838,7 +838,7 @@ injetados, estado do escritório em memória no Express e a tabela legada
 ### workspace (21)
 
 Arquivo `src-rust/crates/calmon-api/src/routes/workspace.rs` (cabeçalho
-`workspace.rs:1-48`). 13 registradas, 8 adiadas.
+`workspace.rs:1-58`). 21 registradas, 0 adiadas.
 
 | Método | Caminho | Auth | Flag/lease | Status |
 |---|---|---|---|---|
@@ -846,22 +846,36 @@ Arquivo `src-rust/crates/calmon-api/src/routes/workspace.rs` (cabeçalho
 | GET | `/api/v1/workspace/projects/{id}/memory` | sessão | header `X-Calmon-Project-Memories` | migrada |
 | GET | `/api/v1/workspace/projects/{id}/git-history` | sessão | header `X-Calmon-Ide-Checkpoints` | migrada |
 | GET | `/api/v1/workspace/projects/{id}/preview` | sessão | header `X-Calmon-Workspace-Projects` | migrada |
-| POST | `/api/v1/workspace/open-root` | sessão | — | migrada (resposta estática) |
-| POST | `/api/v1/workspace/projects/{id}/open-folder` | sessão | header `X-Calmon-Workspace-Projects` | migrada |
-| POST | `/api/v1/workspace/projects/{id}/open-code` | sessão | — | migrada (resposta estática) |
+| GET | `/api/v1/workspace/projects/{id}/file` | sessão | headers `X-Calmon-Ide-Files`/`-Workspace-Projects`/`-Vault-Locked` + disco | migrada |
+| GET | `/api/v1/workspace/projects/{id}/export-zip` | sessão | SQLite (`ide_files` + projetos) | migrada |
 | GET | `/api/v1/ide/workspace` | sessão | headers `X-Calmon-Ide-Files`/`-Ide-Checkpoints`/`-Vault-Locked` | migrada |
+| GET | `/api/v1/architecture/analyze` | sessão | raiz = `cwd` | migrada |
+| POST | `/api/v1/workspace/open-root` | sessão | — | migrada (resposta estática `web_mode`) |
+| POST | `/api/v1/workspace/projects/{id}/open-folder` | sessão | header `X-Calmon-Workspace-Projects` | migrada (resposta estática `web_mode`) |
+| POST | `/api/v1/workspace/projects/{id}/open-code` | sessão | — | migrada (resposta estática `web_mode`) |
+| POST | `/api/v1/workspace/symbols` | sessão | worker Python; caminho confinado ao `cwd` | migrada |
+| POST | `/api/v1/ide/propose` | sessão | IA opcional; incidente sob lease `workspace` | migrada |
+| POST | `/api/v1/workspace/import` | sessão | writes:workspace | migrada sob flag |
 | POST | `/api/v1/workspace/projects/{id}/memory` | sessão | writes:workspace | migrada sob flag |
-| DELETE | `/api/v1/workspace/projects/{id}` | sessão | writes:workspace | migrada sob flag |
 | POST | `/api/v1/workspace/projects/{id}/files/write` | sessão | writes:workspace | migrada sob flag |
 | POST | `/api/v1/workspace/projects/{id}/rollback` | sessão | writes:workspace | migrada sob flag |
 | POST | `/api/v1/workspace/projects/{id}/dockerize` | sessão | writes:workspace | migrada sob flag |
+| POST | `/api/v1/ide/apply` | sessão | writes:workspace | migrada sob flag |
+| POST | `/api/v1/ide/checkpoints/{id}/restore` | sessão | writes:workspace | migrada sob flag |
+| DELETE | `/api/v1/workspace/projects/{id}` | sessão | writes:workspace | migrada sob flag |
 
-**Adiadas (8):** `POST /workspace/import`, `GET /workspace/projects/:id/file`,
-`GET /workspace/projects/:id/export-zip`, `GET /architecture/analyze`,
-`POST /ide/propose`, `POST /ide/apply`,
-`POST /ide/checkpoints/:id/restore`, `POST /workspace/symbols` — disco do
-processo Node, ZIP binário, analisador do Node, IA, WebSocket/auditoria ou
-worker Python.
+O contrato `contract:axum:workspace` (`scripts/contract/axum-workspace.mjs`)
+enumera as 21 rotas em `ALL_ROUTES`: 21 migradas, 0 adiadas. Além do 401 sem
+credencial em todas, compara Express sem proxy × Express com proxy × Axum
+direto nas leituras e nas respostas estáticas de abertura (200) e no
+`export-zip`, cujas entradas e conteúdo do ZIP são idênticos nos 3 backends
+(os bytes diferem do JSZip do Node; o ZIP do Axum é montado pelo escritor
+armazenado de `control_plane/zip.rs`). `open-root`, `open-folder` e
+`open-code` respondem `web_mode` estático; a abertura real no SO
+pertence ao 11 Runtime do SO. `POST /workspace/symbols` resolve o caminho com
+`resolve_workspace_path`, que normaliza `.`/`..` como o `path.resolve` do Node
+(o `std::path::absolute` preservava `..` e permitia escape); fora da raiz
+responde 403.
 
 ### integrations (15)
 
@@ -1219,7 +1233,7 @@ porta efêmera.
 
 ### 12.1 Rotas ainda no Express
 
-Das 465 rotas declaradas nos domínios, 191 estão adiadas (tabela do §5),
+Das 465 rotas declaradas nos domínios, 183 estão adiadas (tabela do §5),
 agrupadas pelo motivo:
 
 | Motivo | Exemplos (domínio · rota) | Bloqueio |
@@ -1227,10 +1241,10 @@ agrupadas pelo motivo:
 | IA/SSE/inferência | `assistant · POST /assistant/command[/stream]`, `agents · POST /agents/:role/playground`, `voice · POST /voice/converse`, `studio-extensions · POST /artifacts/inline-edit`, `coding · POST /coding/run/stream` | Runtime de IA completo, streaming e seleção de provedor do Node. |
 | Cofre/PIN/credenciais | `auth · POST /auth/*` (login, senha, usuários), `models · /settings/provider-keys*`, `security · POST /security/sentinel/vault` | Contrato de credenciais/cofre próprio; o PIN é verificado no Express com `node:crypto`. |
 | Estado insubstituível do Node | `chat · DELETE /tasks/:id`, `sync · POST /sync/delta`, `assistant · /mobile/pair*`, `voice · /companion/*`, `brain · /scheduler/*`, `brain · /channels/*`, `packs · GET /packs*` | Memória do processo Express, WebSocket ou provisionamento de estado. |
-| Worker Python | `brain · /memory/*`, `/python/*`, `workspace · POST /workspace/symbols`, `voice · GET /voice/engines` | Worker de ML/modelos do ADR-007. |
+| Worker Python | `brain · /memory/*`, `/python/*`, `voice · GET /voice/engines` | Worker de ML/modelos do ADR-007. |
 | Binários/ZIP | `agents · package/export e package/import`, `brain · /backup`, `/bundle.zip`, `media · arquivos de vídeo/xlsx`, `voice · /android-app/package.zip` | Buffers binários e geração de arquivo. |
 | Rede externa/OAuth | `integrations · /github/*`, `/figma/sync`, `/oauth/*`, `maestro · /domains/*`, `models · /huggingface/search` | Chamadas externas, OAuth em memória, SSRF guard. |
-| Disco/`cwd` do processo Node | `security · POST /security/scan-cves/:projectId`, `workspace · /import`, `GET /projects/:id/file`, `GET /architecture/analyze` | Leitura do disco do processo Express com o mesmo path guard. |
+| Disco/`cwd` do processo Node | `security · POST /security/scan-cves/:projectId` | Leitura do disco do processo Express com o mesmo path guard. |
 | WebSocket | `security · sentinel/scan e sentinel/playbook`, `remote-control · /remote/ring e /remote/battery`, `voice · /push/test`, `assistant · companion/*` | Servidor WS vive no Express; o Axum só tunela `/ws` no frontdoor. |
 
 ### 12.2 Limites conhecidos

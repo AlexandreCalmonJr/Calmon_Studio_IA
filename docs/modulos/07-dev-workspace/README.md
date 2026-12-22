@@ -1,7 +1,7 @@
 # 7 · Desenvolvimento & Workspace
 
 **Camada:** L3 (Experiências) · **Status:** rascunho acordado · **Depende de:** 1 Núcleo, 4a Agentes, 4b Execuções · **É usado por:** 8 Integrações, 10 Shell.
-**Atualizado:** 2026-12-21
+**Atualizado:** 2026-12-22
 
 ## Ficha-mãe
 
@@ -32,6 +32,8 @@
 - Arquivo do usuário no disco é do 7; documento de estúdio no banco é do 6.
 - O sandbox é o primeiro executor seguro e será reusado pelo Runtime do SO (11) e pelo Calmon.
 - `coding_session_messages` é histórico da IDE, separado de `chat_messages`.
+- O domínio `workspace` está migrado 21/21 no Axum (0 adiadas), provado por `contract:axum:workspace`.
+- `open-root`, `open-folder` e `open-code` respondem `web_mode` estático; a abertura real no SO é do 11 Runtime do SO.
 
 ## Aberto
 
