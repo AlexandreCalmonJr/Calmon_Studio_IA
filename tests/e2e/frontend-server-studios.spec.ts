@@ -117,6 +117,16 @@ test.describe('Frontend novo → backend: demais estúdios', () => {
       ).toBeVisible();
     }
 
+    // --- Conhecimento: painel de Ontologia (sidecar opcional) ---
+    {
+      const status = waitForApi(page, 'GET', '/api/v1/ontology/status');
+      await sidebar.getByRole('button', { name: 'Conhecimento', exact: true }).click();
+      await page.getByRole('tab', { name: 'Ontologia', exact: true }).click();
+      expect((await status).status(), 'GET /ontology/status').toBe(200);
+      await expect(page.getByText('Ontology Anything', { exact: false }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Atualizar', exact: true })).toBeVisible();
+    }
+
     expect(pageErrors, 'erros JS nos estúdios').toEqual([]);
   });
 });
