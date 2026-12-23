@@ -1766,7 +1766,13 @@ mod tests {
 
     #[test]
     fn basename_e_extensao_seguem_o_algoritmo_do_node() {
-        assert_eq!(super::js_basename(r"C:\pasta\arquivo.md"), "arquivo.md");
+        // `path.basename` do Node só trata `\` como separador no Windows.
+        let windows_path = r"C:\pasta\arquivo.md";
+        if cfg!(windows) {
+            assert_eq!(super::js_basename(windows_path), "arquivo.md");
+        } else {
+            assert_eq!(super::js_basename(windows_path), windows_path);
+        }
         assert_eq!(super::js_basename("a/b/c.tar.gz"), "c.tar.gz");
         assert_eq!(super::js_extname("a/b/c.tar.gz"), ".gz");
         assert_eq!(super::js_extname(".bashrc"), "");

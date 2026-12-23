@@ -351,13 +351,25 @@ rl.on('line', (line) => {
 
     #[tokio::test]
     async fn timeout_e_encerramento() {
-        let bridge = bridge(300);
-        let error = bridge.call("slow", json!({})).await.expect_err("timeout");
+        // Fase 1: o worker fake ignora `slow` e nunca responde, então o
+        // timeout curto e explícito dispara sem depender do timing do host.
+        let timeout_bridge = bridge(300);
+        let error = timeout_bridge
+            .call("slow", json!({}))
+            .await
+            .expect_err("timeout");
         assert!(error.contains("Timeout no Worker Python"));
-        bridge.close();
-        // Após o close, uma nova chamada reinicia o processo (como no Node).
-        let (result, _) = bridge.call("ping", json!({})).await.expect("reiniciou");
+        timeout_bridge.close();
+
+        // Fase 2: após o close, uma nova chamada reinicia o processo (como no
+        // Node). Timeout folgado para que o boot do processo sob carga
+        // paralela não transforme a asserção em flake.
+        let warm = bridge(30_000);
+        let (result, _) = warm.call("ping", json!({})).await.expect("primeiro");
         assert_eq!(result["method"], "ping");
-        bridge.close();
+        warm.close();
+        let (result, _) = warm.call("ping", json!({})).await.expect("reiniciou");
+        assert_eq!(result["method"], "ping");
+        warm.close();
     }
 }

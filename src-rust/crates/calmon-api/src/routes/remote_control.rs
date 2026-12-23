@@ -2207,7 +2207,13 @@ mod tests {
             b"abc",
         )
         .unwrap();
-        assert_eq!(first.filename, "relat_rio_final.PDF");
+        // `path.basename` do Node só separa `\` no Windows; no Linux o nome
+        // inteiro é um único componente saneado.
+        if cfg!(windows) {
+            assert_eq!(first.filename, "relat_rio_final.PDF");
+        } else {
+            assert_eq!(first.filename, "C__caminho_relat_rio_final.PDF");
+        }
         assert_eq!(first.size_bytes, 3);
         assert_eq!(std::fs::read(&first.path).unwrap(), b"abc");
         assert!(first.path.starts_with(
@@ -2217,13 +2223,16 @@ mod tests {
                 .join("admin")
         ));
 
+        // Mesmo nome saneado de novo: renomeia com timestamp + hex e `wx`,
+        // sem sobrescrever o arquivo anterior.
+        let stem = first.filename.trim_end_matches(".PDF");
         let second =
-            super::write_received_file(home.path(), "admin", "relatório final.PDF", b"def")
-                .unwrap();
+            super::write_received_file(home.path(), "admin", &first.filename, b"def").unwrap();
         assert_ne!(second.filename, first.filename);
-        assert!(second.filename.starts_with("relat_rio_final_"));
+        assert!(second.filename.starts_with(&format!("{stem}_")));
         assert!(second.filename.ends_with(".PDF"));
         assert_eq!(std::fs::read(&second.path).unwrap(), b"def");
+        assert_eq!(std::fs::read(&first.path).unwrap(), b"abc");
     }
 
     #[tokio::test]

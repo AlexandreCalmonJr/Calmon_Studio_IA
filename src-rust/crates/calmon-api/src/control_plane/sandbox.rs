@@ -730,7 +730,17 @@ mod tests {
 
     #[test]
     fn bloqueia_caminhos_e_traversal() {
-        for bad in ["../etc", "a/../b", "C:\\Windows", "/etc/passwd", "C:foo"] {
+        // Bloqueados em qualquer plataforma: traversal (com `/` e `\`),
+        // absoluto POSIX e caminho relativo a drive do Windows.
+        for bad in [
+            "../etc",
+            "a/../b",
+            "a\\..\\b",
+            "..",
+            "/etc/passwd",
+            "//etc/passwd",
+            "C:foo",
+        ] {
             assert!(
                 matches!(
                     validate_sandbox_command("cat", &args(&[bad])),
@@ -738,6 +748,21 @@ mod tests {
                 ),
                 "{bad} deveria ser bloqueado"
             );
+        }
+        // `path.isAbsolute` do Node depende da plataforma: `C:\Windows` só é
+        // absoluto no Windows; no Linux é um nome relativo comum (o
+        // confinamento real continua coberto pelos casos acima).
+        let windows_absolute = r"C:\Windows";
+        if cfg!(windows) {
+            assert!(matches!(
+                validate_sandbox_command("cat", &args(&[windows_absolute])),
+                SandboxValidation::Blocked { .. }
+            ));
+        } else {
+            assert!(matches!(
+                validate_sandbox_command("cat", &args(&[windows_absolute])),
+                SandboxValidation::Valid { .. }
+            ));
         }
         assert!(matches!(
             validate_sandbox_command("cat", &args(&["relatorio.txt"])),
