@@ -43,10 +43,10 @@
 //! | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | **migrada** |
 //! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO e grava a sessão sob lease | **migrada** |
 //! | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | **migrada** |
-//! | 40 | `GET /scheduler/status` | sessão | daemon em memória (nada persistido) | **migrada** (sem daemon; declarado) |
-//! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | **migrada** (ciclo único; daemon 24/7 no Express) |
-//! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon (memória) | **migrada** (sem daemon; nada persistível) |
-//! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | **migrada** (daemon declarado) |
+//! | 40 | `GET /scheduler/status` | sessão | daemon em memória (nada persistido) | **migrada** |
+//! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | **migrada** (mesmo ciclo do daemon) |
+//! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon (memória) | **migrada** |
+//! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | **migrada** |
 //! | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | **migrada sob flag** |
 //! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP/fluxo) + grava runs | **migrada** (executor completo) |
 //! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
@@ -165,24 +165,25 @@
 //!
 //! ## Agendador, canais e backups
 //!
-//! O daemon 24/7 (`startDaemon`) continua no Express (estado do processo).
-//! `GET /scheduler/status` e `POST /scheduler/toggle`
-//! respondem no formato do Node (`{daemon: {...}}`) com o daemon parado e um
-//! campo `note`:
-//! nada do estado do daemon (`running`, contadores, in-flight, `started_at`) é
-//! gravado em `app_state_snapshots` ou em tabela, então não há o que aplicar
-//! do toggle além de devolver o estado padrão. `GET /scheduler/jobs`, o CRUD
-//! de rotinas e o CRUD de vínculos de canal leem/gravam `scheduled_jobs` e
-//! `channel_bindings`.
+//! O daemon 24/7 (`startDaemon`) foi portado para
+//! [`crate::control_plane::scheduler_daemon`]: `GET /scheduler/status` e
+//! `POST /scheduler/toggle` operam o MESMO estado em memória do loop de 30 s
+//! (intervalo clampado em 2 s..5 min, `enabled !== false`, contadores, in-flight
+//! e `last_error` no formato `{daemon: {...}}` do Node). Nada do estado do
+//! daemon é persistido (`app_state_snapshots`/tabelas só guardam as rotinas),
+//! como no Express. O daemon sobe no boot quando este processo é o dono do
+//! agendador (escritor `brain`) e o Express desliga o dele no mesmo cenário
+//! (`brainRouter.ts`), então só um processo executa rotinas vencidas.
+//! `GET /scheduler/jobs`, o CRUD de rotinas e o CRUD de vínculos de canal
+//! leem/gravam `scheduled_jobs` e `channel_bindings`.
 //!
 //! `POST /scheduler/tick` e `POST /scheduler/jobs/:id/run` portam o executor
 //! (`tickDueJobs`/`triggerJobNow`/`executeJob`): seleção das rotinas devidas
 //! (`enabled`, fora de execução e `next_run_at <= agora`), run + dois passos em
 //! `agent_runs`/`agent_run_steps`, atualização de `last_run_at`,
 //! `last_status` e `next_run_at`, e o recibo `{job, runId, outputSummary,
-//! status}`. O tick do Axum executa UM ciclo (como o Node chamado manualmente);
-//! o loop de 30s segue no Express. Travas anti-duplicação continuam em memória
-//! do processo. `agent_prompt` usa o runtime OpenAI-compatible
+//! status}`. O tick executa UM ciclo (o mesmo do loop do daemon) e compartilha
+//! com ele as travas anti-duplicação em memória do processo. `agent_prompt` usa o runtime OpenAI-compatible
 //! ([`AppState::assistant_loop`]) quando presente e, sem ele, registra a falha
 //! (o Node cairia no modo local "concluído"); `mcp_tool` invoca pelo supervisor
 //! MCP; `workflow` chama o mesmo núcleo da rota `POST /workflows/:id/run`
@@ -1070,7 +1071,7 @@ async fn infra_diagnostics(
         "storage": storage_diagnostics(&artifacts_dir),
         "sandbox": sandbox_diagnostics(&SandboxConfig::new(&data_dir)),
         "mcp_runtime": mcp_runtime,
-        "scheduler_daemon": scheduler_daemon_status(),
+        "scheduler_daemon": scheduler_daemon_status(&state),
         "channel_outbound": channel_outbound_readiness(),
         "pgvector_schema_ddl": POSTGRES_PGVECTOR_DDL,
     })))
@@ -3843,36 +3844,114 @@ async fn execute_sandbox(
 
 // ==================== AGENDADOR, CANAIS & BACKUPS ====================
 
-/// `getDaemonStatus()` do Node sem o daemon: o loop 24/7 continua no Express.
+/// Estado do daemon 24/7 (`getDaemonStatus()` do Node; o in-flight é o
+/// conjunto de execuções do processo).
+fn scheduler_daemon_status(state: &AppState) -> Value {
+    state
+        .scheduler_daemon
+        .status_json(lock_running_jobs().len())
+}
+
+/// Sobe o loop do daemon quando ele ainda não está rodando.
+fn start_scheduler_daemon(state: &AppState, interval_ms: u64) {
+    let daemon = state.scheduler_daemon.clone();
+    if !daemon.start(interval_ms) {
+        return;
+    }
+    let generation = daemon.generation();
+    let state = state.clone();
+    tokio::spawn(async move {
+        let mut ticker =
+            tokio::time::interval(std::time::Duration::from_millis(daemon.interval_ms()));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // O primeiro tick do `interval` é imediato; o `setInterval` do Node
+        // espera o intervalo inteiro antes do primeiro ciclo.
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            if !daemon.is_current(generation) {
+                break;
+            }
+            tick_due_jobs(&state).await;
+        }
+    });
+}
+
+/// Sobe o daemon quando o processo é o dono do agendador (escritor `brain`).
+/// O Express desliga o daemon dele no mesmo cenário (`brainRouter.ts`), então
+/// só um processo executa rotinas vencidas.
+pub fn autostart_scheduler_daemon(state: &AppState) {
+    if state.brain_writer.is_some() {
+        start_scheduler_daemon(
+            state,
+            crate::control_plane::scheduler_daemon::DEFAULT_INTERVAL_MS,
+        );
+    }
+}
+
+/// Um ciclo (`tickDueJobs`): executa as rotinas vencidas e atualiza o estado
+/// do daemon. Devolve os recibos e o último erro.
+async fn tick_due_jobs(state: &AppState) -> (Vec<Value>, Option<String>) {
+    state.scheduler_daemon.begin_tick();
+    let now_ms = state.gateway.clock().now_ms();
+    let jobs = match run_read(state, |repo| repo.list_scheduled_jobs(None)).await {
+        Ok(jobs) => jobs,
+        Err(error) => {
+            let message = route_failure_text(error, "Erro no disparo automático");
+            state.scheduler_daemon.finish_tick(0, Some(message.clone()));
+            return (Vec::new(), Some(message));
+        }
+    };
+    let due: Vec<Value> = jobs
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|job| job_is_due(job, now_ms))
+        .collect();
+    let mut executed = Vec::new();
+    let mut last_error = None;
+    for job in due {
+        match execute_scheduled_job(state, &job, "daemon_24x7").await {
+            Ok(receipt) => executed.push(receipt),
+            // `tickDueJobs` guarda o erro e segue para as demais rotinas.
+            Err(error) => {
+                last_error = Some(match error {
+                    SchedulerJobError::Message(message) => message,
+                    SchedulerJobError::Route(error) => {
+                        route_failure_text(error, "Erro no disparo automático")
+                    }
+                });
+            }
+        }
+    }
+    state
+        .scheduler_daemon
+        .finish_tick(executed.len() as u64, last_error.clone());
+    (executed, last_error)
+}
+
+/// 40. `GET /scheduler/status`: formato do Node com o estado real do daemon.
+async fn scheduler_status(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({ "daemon": scheduler_daemon_status(&state) }))
+}
+
+/// 42. `POST /scheduler/toggle`: liga/desliga o daemon 24/7.
 ///
-/// Nada do estado do daemon é persistido (`app_state_snapshots`/tabelas só
-/// guardam as rotinas de `scheduled_jobs`), então os campos ficam no padrão de
-/// um daemon recém-construído e o `note` declara a fronteira.
-fn scheduler_daemon_status() -> Value {
-    json!({
-        "running": false,
-        "interval_ms": 30_000,
-        "started_at": Value::Null,
-        "last_tick_at": Value::Null,
-        "tick_count": 0,
-        "due_executed_count": 0,
-        "in_flight_jobs": 0,
-        "last_error": Value::Null,
-        "note": "Daemon 24/7 permanece no servidor Express (Node); o Axum só executa o ciclo manual de POST /scheduler/tick.",
-    })
-}
-
-/// 40. `GET /scheduler/status`: formato do Node; sem daemon no Axum.
-async fn scheduler_status() -> Json<Value> {
-    Json(json!({ "daemon": scheduler_daemon_status() }))
-}
-
-/// 42. `POST /scheduler/toggle`: o toggle do Node só muda memória
-/// (`startDaemon`/`stopDaemon`), que não é persistida nem compartilhada com o
-/// Axum; devolve o mesmo formato sem aplicar nada. O corpo é lido para manter
-/// a validação de JSON do `express.json` (o `enabled` não tem onde ser gravado).
-async fn toggle_scheduler(_body: Option<Json<Value>>) -> Json<Value> {
-    Json(json!({ "daemon": scheduler_daemon_status() }))
+/// O intervalo é clampado em 2 s..5 min, como no Node. `enabled !== false`
+/// (só o booleano false desliga), reproduzindo o `req.body?.enabled !== false`.
+async fn toggle_scheduler(State(state): State<AppState>, body: Option<Json<Value>>) -> Json<Value> {
+    let body = body_value(body);
+    let enabled = !matches!(body.get("enabled"), Some(Value::Bool(false)));
+    if enabled {
+        start_scheduler_daemon(
+            &state,
+            crate::control_plane::scheduler_daemon::DEFAULT_INTERVAL_MS,
+        );
+    } else {
+        state.scheduler_daemon.stop();
+    }
+    Json(json!({ "daemon": scheduler_daemon_status(&state) }))
 }
 
 /// 43. `GET /scheduler/jobs`: rotinas persistidas do dono + estado declarado.
@@ -3883,7 +3962,7 @@ async fn list_scheduler_jobs(
     let user_id = session.username;
     let jobs = run_read(&state, move |repo| repo.list_scheduled_jobs(Some(&user_id))).await?;
     Ok(Json(
-        json!({ "jobs": jobs, "daemon": scheduler_daemon_status() }),
+        json!({ "jobs": jobs, "daemon": scheduler_daemon_status(&state) }),
     ))
 }
 
@@ -4547,8 +4626,7 @@ async fn execute_scheduled_job(
     }))
 }
 
-/// 41. `POST /scheduler/tick`: UM ciclo do agendador (o daemon 24/7 fica no
-/// Express). Sem `nowMs` no corpo, usa o relógio do processo.
+/// 41. `POST /scheduler/tick`: UM ciclo do agendador (o mesmo do daemon).
 async fn tick_scheduler(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     if state.brain_writer.is_none() {
         return Err(ApiError::service_unavailable(
@@ -4556,33 +4634,12 @@ async fn tick_scheduler(State(state): State<AppState>) -> Result<Json<Value>, Br
         )
         .into());
     }
-    let now_ms = state.gateway.clock().now_ms();
-    let jobs = run_read(&state, |repo| repo.list_scheduled_jobs(None)).await?;
-    let due: Vec<Value> = jobs
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|job| job_is_due(job, now_ms))
-        .collect();
-    let mut executed = Vec::new();
-    for job in due {
-        match execute_scheduled_job(&state, &job, "daemon_24x7").await {
-            Ok(receipt) => executed.push(receipt),
-            // `tickDueJobs` guarda o erro e segue para as demais rotinas.
-            Err(error) => {
-                let message = match error {
-                    SchedulerJobError::Message(message) => message,
-                    SchedulerJobError::Route(error) => {
-                        route_failure_text(error, "Erro no disparo automático")
-                    }
-                };
-                tracing::warn!(error = %message, "falha ao disparar rotina agendada");
-            }
-        }
+    let (executed, last_error) = tick_due_jobs(&state).await;
+    if let Some(message) = last_error {
+        tracing::warn!(error = %message, "falha ao disparar rotina agendada");
     }
     Ok(Json(json!({
-        "status": scheduler_daemon_status(),
+        "status": scheduler_daemon_status(&state),
         "executed": executed,
     })))
 }
@@ -8305,12 +8362,21 @@ mod tests {
         assert_eq!(status.json["daemon"]["running"], false);
         assert_eq!(status.json["daemon"]["interval_ms"], 30_000);
         assert_eq!(status.json["daemon"]["tick_count"], 0);
-        assert!(status.json["daemon"]["note"]
-            .as_str()
-            .unwrap()
-            .contains("Express"));
+        assert!(status.json["daemon"]["started_at"].is_null());
+        assert!(status.json["daemon"].get("note").is_none());
 
-        // Toggle não persiste nada: devolve o mesmo formato do Node.
+        // Toggle liga o daemon (estado real) e desliga de novo.
+        let started = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/toggle",
+            &auth,
+            Some(r#"{"enabled":true}"#),
+        )
+        .await;
+        assert_eq!(started.status, StatusCode::OK);
+        assert_eq!(started.json["daemon"]["running"], true);
+        assert!(started.json["daemon"]["started_at"].is_string());
         let toggled = send(
             state.clone(),
             Method::POST,
@@ -8697,6 +8763,9 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["executed"], json!([]));
         assert_eq!(response.json["status"]["running"], false);
+        // O ciclo manual também alimenta o estado do daemon (tickCount).
+        assert_eq!(response.json["status"]["tick_count"], 1);
+        assert!(response.json["status"]["last_tick_at"].is_string());
         let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
         assert!(runs.list_agent_runs(None, None, None).unwrap().is_empty());
     }

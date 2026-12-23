@@ -196,6 +196,9 @@ pub struct AppState {
     /// o run registra, `POST /workflows/:id/cancel` marca e o guard remove no
     /// fim.
     pub workflow_runs: Arc<crate::control_plane::workflow_runs::ActiveWorkflowRuns>,
+    /// Estado do daemon 24/7 do agendador (`PersistentSchedulerService`):
+    /// compartilhado pelas rotas `scheduler/*` e pelo loop em segundo plano.
+    pub scheduler_daemon: Arc<crate::control_plane::scheduler_daemon::SchedulerDaemon>,
     /// Barramento dos clientes WebSocket atendidos pelo servidor nativo do
     /// Axum (`CALMON_RUST_WS=1`): registro, broadcast e entrega por alvo.
     /// Substituível nos testes por `with_realtime_hub`.
@@ -258,6 +261,9 @@ impl AppState {
             python_supervisor: None,
             lane_queue: Arc::new(crate::lane_queue::SessionLaneQueue::default()),
             workflow_runs: Arc::new(crate::control_plane::workflow_runs::ActiveWorkflowRuns::new()),
+            scheduler_daemon: Arc::new(
+                crate::control_plane::scheduler_daemon::SchedulerDaemon::new(),
+            ),
             realtime: Arc::new(RealtimeHub::new()),
             native_ws: false,
             internal_event_token: None,

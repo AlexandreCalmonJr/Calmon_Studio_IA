@@ -149,7 +149,19 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
       };
     },
   });
-  schedulerService.startDaemon(30_000);
+  // O daemon 24/7 pertence ao processo que atende as rotas do agendador. Com o
+  // Axum dono das escritas do Cérebro (proxy ou frontdoor), ele sobe o daemon
+  // dele no boot e este processo não pode executar as mesmas rotinas vencidas.
+  const axumOwnsScheduler =
+    process.env.CALMON_AXUM_FRONTDOOR === '1' ||
+    String(process.env.CALMON_RUST_WRITES || '')
+      .toLowerCase()
+      .split(',')
+      .map((domain) => domain.trim())
+      .includes('brain');
+  if (!axumOwnsScheduler) {
+    schedulerService.startDaemon(30_000);
+  }
 
   const channelGateway = new ChannelGatewayService(store, {
     agentExecutor: async ({ binding, senderName, text }) => {

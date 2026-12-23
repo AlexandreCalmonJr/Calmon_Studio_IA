@@ -55,6 +55,7 @@ pub mod realtime;
 pub mod redaction;
 pub mod registry;
 pub mod sandbox;
+pub mod scheduler_daemon;
 pub mod schema;
 pub mod turn_context;
 pub mod types;

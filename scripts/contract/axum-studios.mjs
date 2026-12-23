@@ -3,29 +3,29 @@
  * Contrato do domínio `studios` (Lote L): Express (proxy off/on) × Axum.
  *
  * Cobre as 26 rotas registradas em `server/routes/studiosRouter.ts`:
- *  - 15 migradas nesta fase (leituras e funções puras): coding tools,
- *    mcp/reload, coding messages GET, mock-server endpoints GET,
- *    backend-studio (4), quality-studio (4) e design-studio (3);
+ *  - 17 migradas nesta fase (leituras e funções puras): coding tools,
+ *    mcp/reload, coding messages GET, mock-server endpoints GET, o catch-all
+ *    `ALL /mock(/*)?` (lê o snapshot `mock_endpoints` do SQLite),
+ *    backend-studio (5), quality-studio (4), design-studio (3) e apps
+ *    (GET/scaffold/download/delete, com store próprio do Axum);
  *  - 6 migradas sob flag/runtime: `POST /coding/run/stream` (IA) e as 5
  *    escritas (`CALMON_RUST_WRITES=studios`): coding messages POST/DELETE,
  *    approvals decide, mock-server endpoints POST/DELETE (comportamento
- *    completo em `contract:rust-writes:studios`);
- *  - 5 adiadas: `ALL /mock(/*)?` (latência até 2 s + resposta arbitrária),
- *    `GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download` e
- *    `DELETE /apps/:id` (memória do processo + ZIP).
+ *    completo em `contract:rust-writes:studios`).
  *
  * Para cada rota:
  *  - migrada: 401 sem credencial nos 3 backends; 403 cookie-only sem CSRF nos
- *    POST; sucesso autenticado comparado nos 3 backends;
- *  - adiada: Express autenticado mantém o contrato (ou validação 400, no
- *    stream) e Axum 404.
+ *    POST; sucesso autenticado comparado nos 3 backends (apps: mesma sequência
+ *    em cada store, comparando status e forma estável).
  *
  * Normalização declarada:
  *  - timestamps ISO-8601 (`created_at`, `updated_at`, `reloaded_at`) → `<ts>`;
  *  - ids aleatórios `mock_<hex8>` → `<mock-id>`;
- *  - nas rotas de apps (memória POR PROCESSO), off × on compara só o status e a
- *    forma estável (`deleted=true`, Content-Type do ZIP): o id do blueprint é
- *    aleatório e o store não é compartilhado entre os dois Express.
+ *  - caminhos absolutos dos diretórios de dados temporários → `<data-dir>`;
+ *  - `duration_ms` (tempo de execução de SQL) → `<ms>`;
+ *  - nas rotas de apps (memória POR PROCESSO no Node, SQLite no Axum),
+ *    compara-se só o status e a forma estável (`deleted=true`, Content-Type do
+ *    ZIP): o id do blueprint é aleatório e o store não é compartilhado.
  * Nada mais é normalizado: strings de templates, códigos de SQL/QA/WCAG e
  * shades da paleta são comparados exatos.
  *
@@ -202,16 +202,31 @@ function expectStatus(response, status, label) {
 
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const MOCK_ID = /^mock_[0-9a-f]{8}$/;
+// Diretórios temporários dos dois Express: cada processo tem o seu e o Axum lê
+// o do proxy. Caminhos absolutos de banco saem neles, então são normalizados
+// (declarado no cabeçalho do contrato).
+let volatileDataDirs = [];
 
 function normalize(value) {
   if (typeof value === 'string') {
+    for (const dir of volatileDataDirs) {
+      if (value === dir || value.startsWith(`${dir}${path.sep}`)) {
+        return `<data-dir>${value.slice(dir.length).split(path.sep).join('/')}`;
+      }
+    }
     if (ISO_TIMESTAMP.test(value)) return '<ts>';
     if (MOCK_ID.test(value)) return '<mock-id>';
     return value;
   }
   if (Array.isArray(value)) return value.map(normalize);
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalize(item)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        // Duração medida do SQL/execução varia entre processos.
+        key === 'duration_ms' ? '<ms>' : normalize(item),
+      ])
+    );
   }
   return value;
 }
@@ -245,6 +260,7 @@ function printDiagnostics() {
 async function main() {
   const dataDirOff = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-axum-studios-off-'));
   const dataDirOn = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-axum-studios-on-'));
+  volatileDataDirs = [dataDirOff, dataDirOn];
 
   try {
     const binary = ensureAxumBinary();
@@ -326,11 +342,11 @@ async function main() {
       { method: 'GET', route: '/api/v1/coding/sessions/sess-contrato/messages' },
       { method: 'GET', route: '/api/v1/mock-server/endpoints', stateHeader: 'X-Calmon-Mock-Endpoints' },
       { method: 'GET', route: '/api/v1/backend-studio/databases/proj-contrato' },
-      { method: 'POST', route: '/api/v1/backend-studio/sql/inspect', body: { db_path: 'data/x.db' } },
+      { method: 'POST', route: '/api/v1/backend-studio/sql/inspect', body: { db_path: 'brain.db' } },
       { method: 'POST', route: '/api/v1/backend-studio/sql/query', body: { query: 'SELECT * FROM tasks WHERE status = "in_progress"' } },
       { method: 'POST', route: '/api/v1/backend-studio/sql/query', body: { query: 'DROP TABLE users' } },
-      { method: 'POST', route: '/api/v1/backend-studio/sql/audit', body: { query: 'SELECT * FROM users' } },
-      { method: 'POST', route: '/api/v1/backend-studio/sql/audit', body: { query: 'SELECT id FROM users WHERE id = 1' } },
+      { method: 'POST', route: '/api/v1/backend-studio/sql/audit', body: { db_path: 'brain.db', query: 'SELECT * FROM auth_users' } },
+      { method: 'POST', route: '/api/v1/backend-studio/sql/audit', body: { db_path: 'brain.db', query: "SELECT username FROM auth_users WHERE username = 'ana'" } },
       { method: 'GET', route: '/api/v1/quality-studio/tests/proj-contrato' },
       { method: 'POST', route: '/api/v1/quality-studio/run', body: { project_id: 'proj-contrato' } },
       { method: 'POST', route: '/api/v1/quality-studio/generate-playwright', body: { target_url: 'https://exemplo.dev', scenario_name: 'Login de usuário!' } },
@@ -341,6 +357,10 @@ async function main() {
       { method: 'GET', route: '/api/v1/design-studio/components/navbar' },
       { method: 'GET', route: '/api/v1/design-studio/components/feature_card' },
       { method: 'GET', route: '/api/v1/design-studio/components/stats_grid' },
+      // Catch-all do servidor simulado: o Axum lê o MESMO snapshot
+      // `mock_endpoints` do SQLite do proxy (o seed acima persiste os defaults).
+      { method: 'GET', route: '/api/v1/mock/api/users' },
+      { method: 'GET', route: '/api/v1/mock/api/inexistente', expect: 404 },
     ];
 
     // ---------------- 401 sem credencial ----------------
@@ -388,72 +408,76 @@ async function main() {
     log('PASS 403 cookie-only sem CSRF idêntico nos 3 backends');
 
     // ---------------- sucesso autenticado das migradas ----------------
-    for (const { method, route, body, stateHeader } of MIGRATED) {
+    for (const { method, route, body, stateHeader, expect = 200 } of MIGRATED) {
       const off = await fetchJson(expressOffBase, route, { method, headers: hOff, body });
       const on = await fetchJson(expressOnBase, route, { method, headers: hOn, body });
       const axumHeaders = stateHeader
         ? { ...hOn, [stateHeader]: JSON.stringify(on.json) }
         : hOn;
       const axum = await fetchJson(axumBase, route, { method, headers: axumHeaders, body });
-      expectStatus(off, 200, `Express sem proxy ${method} ${route}`);
-      expectStatus(on, 200, `Express com proxy ${method} ${route}`);
-      expectStatus(axum, 200, `Axum ${method} ${route}`);
+      expectStatus(off, expect, `Express sem proxy ${method} ${route}`);
+      expectStatus(on, expect, `Express com proxy ${method} ${route}`);
+      expectStatus(axum, expect, `Axum ${method} ${route}`);
       same(on.json, off.json, `sucesso ${method} ${route} (off × on)`);
       same(axum.json, off.json, `sucesso ${method} ${route} (off × Axum)`);
     }
     log(`PASS sucesso das ${MIGRATED.length} chamadas migradas idêntico nos 3 backends`);
 
-    // ---------------- adiadas: Express mantém o contrato; Axum 404 ----------------
-    // O `appProjectStore` é memória POR PROCESSO (por isso a rota é adiada):
-    // cada Express recebe o próprio scaffold e a comparação off × on fica no
-    // status/forma estável, declarada aqui.
+    // ---------------- apps: store por backend (migrado com semântica própria) ----------------
+    // O Node mantém `appProjectStore` em memória (por processo); o Axum persiste
+    // em `app_state_snapshots['app_projects_rust']` sob o lease `studios`. Não há
+    // estado compartilhado, então cada backend roda a MESMA sequência no próprio
+    // store e a comparação é de status + forma estável (ids são aleatórios).
     const scaffold = (base, auth) =>
       fetchJson(base, '/api/v1/apps/scaffold', {
         method: 'POST',
         headers: auth,
         body: { presetId: 'habitos_diarios', name: 'Contrato', platform: 'both', useAi: false },
       });
-    const scaffoldOff = await scaffold(expressOffBase, hOff);
-    const scaffoldOn = await scaffold(expressOnBase, hOn);
-    expectStatus(scaffoldOff, 200, 'POST /apps/scaffold no Express sem proxy');
-    expectStatus(scaffoldOn, 200, 'POST /apps/scaffold no Express com proxy');
-    const appIdOff = scaffoldOff.json.blueprint.id;
-    const appIdOn = scaffoldOn.json.blueprint.id;
 
-    const DEFERRED = [
-      { method: 'GET', route: '/api/v1/mock/api/users', expect: 200, compare: 'full' },
-      { method: 'GET', route: '/api/v1/mock/api/inexistente', expect: 404, compare: 'full' },
-      { method: 'GET', route: '/api/v1/apps', expect: 200, compare: 'status' },
-      { method: 'GET', route: `/api/v1/apps/${appIdOff}/download`, expect: 200, download: true },
-      { method: 'GET', route: `/api/v1/apps/${appIdOn}/download`, expect: 200, download: true, onOnly: true },
-      { method: 'DELETE', route: `/api/v1/apps/${appIdOff}`, expect: 200, compare: 'deleted' },
-      { method: 'DELETE', route: `/api/v1/apps/${appIdOn}`, expect: 200, compare: 'deleted', onOnly: true },
-    ];
-    for (const entry of DEFERRED) {
-      const { method, route, body, expect, compare, download, onOnly, axum: axumStatus } = entry;
-      if (!onOnly) {
-        const off = await fetchJson(expressOffBase, route, { method, headers: hOff, body });
-        expectStatus(off, expect, `Express sem proxy ${method} ${route}`);
-        if (download) {
-          assert.equal(off.contentType, 'application/zip', 'download do Express deve ser ZIP');
-        } else if (compare === 'full') {
-          const on = await fetchJson(expressOnBase, route, { method, headers: hOn, body });
-          expectStatus(on, expect, `Express com proxy ${method} ${route}`);
-          same(on.json, off.json, `adiada ${method} ${route} (off × on)`);
-        } else if (compare === 'deleted') {
-          assert.equal(off.json.deleted, true, `delete deveria responder deleted=true (${route})`);
-        }
-      }
-      const axum = await fetchJson(axumBase, route, { method, headers: hOn, body });
-      expectStatus(axum, axumStatus ?? 404, `Axum não deveria expor ${method} ${route}`);
-      if (!onOnly) continue;
-      const on = await fetchJson(expressOnBase, route, { method, headers: hOn, body });
-      expectStatus(on, expect, `Express com proxy ${method} ${route}`);
-      if (download) {
-        assert.equal(on.contentType, 'application/zip', 'download do Express com proxy deve ser ZIP');
-      }
-    }
-    log(`PASS ${DEFERRED.length} chamadas de 5 rotas adiadas (Express atende; Axum 404)`);
+    const exerciseApps = async (base, auth, label) => {
+      const created = await scaffold(base, auth);
+      expectStatus(created, 200, `${label} POST /apps/scaffold`);
+      const id = created.json.blueprint?.id;
+      assert.ok(typeof id === 'string' && id, `${label}: scaffold sem blueprint.id`);
+      assert.equal(created.json.blueprint.platform, 'both', `${label}: plataforma`);
+      assert.ok(Array.isArray(created.json.files) && created.json.files.length > 0, `${label}: arquivos`);
+      assert.equal(typeof created.json.preview_html, 'string', `${label}: preview_html`);
+      assert.ok(created.json.zip_size_bytes > 0, `${label}: zip vazio`);
+
+      const listed = await fetchJson(base, '/api/v1/apps', { headers: auth });
+      expectStatus(listed, 200, `${label} GET /apps`);
+      assert.ok(Array.isArray(listed.json.presets), `${label}: presets`);
+      assert.ok(
+        listed.json.items.some((item) => item.blueprint?.id === id),
+        `${label}: app criado não aparece na listagem`
+      );
+
+      const download = await fetchJson(base, `/api/v1/apps/${encodeURIComponent(id)}/download`, {
+        headers: auth,
+      });
+      expectStatus(download, 200, `${label} GET /apps/:id/download`);
+      assert.match(String(download.contentType), /application\/zip/, `${label}: content-type do ZIP`);
+      assert.ok(download.text.length > 0, `${label}: ZIP vazio`);
+
+      const deleted = await fetchJson(base, `/api/v1/apps/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: auth,
+      });
+      expectStatus(deleted, 200, `${label} DELETE /apps/:id`);
+      assert.equal(deleted.json.deleted, true, `${label}: deleted`);
+      assert.equal(deleted.json.id, id, `${label}: id devolvido`);
+      const after = await fetchJson(base, '/api/v1/apps', { headers: auth });
+      assert.ok(
+        !after.json.items.some((item) => item.blueprint?.id === id),
+        `${label}: app continua listado após o delete`
+      );
+    };
+
+    await exerciseApps(expressOffBase, hOff, 'Express sem proxy');
+    await exerciseApps(expressOnBase, hOn, 'Express com proxy');
+    await exerciseApps(axumBase, hOn, 'Axum');
+    log('PASS apps (scaffold/lista/download/delete) nos 3 backends, cada um no próprio store');
 
     // ---------------- migradas sob flag/runtime: validação antes do efeito ----------------
     for (const [label, route, body] of [

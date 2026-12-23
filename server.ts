@@ -1288,6 +1288,23 @@ export async function startServer() {
       '/api/v1/brain/channels/bindings',
       proxyStateRoute('/api/v1/brain/channels/bindings', () => ({}))
     );
+    // Worker Python (status/reindex/extract-facts): o Axum fala com o worker
+    // pelo supervisor/ponte do processo. Reindex/extract exigem o escritor
+    // `brain`; sem ele o Axum responde 503 e o Express atende pelo fallback.
+    app.get(
+      '/api/v1/brain/python/status',
+      proxyStateRoute('/api/v1/brain/python/status', () => ({}))
+    );
+    app.post('/api/v1/brain/python/reindex', proxyBodyRoute('POST'));
+    app.post('/api/v1/brain/python/extract-facts', proxyBodyRoute('POST'));
+    // Teste de resposta do canal: só lê o vínculo do dono e o ambiente.
+    app.post('/api/v1/brain/channels/bindings/:id/test-reply', proxyBodyRoute('POST'));
+    // Métricas do assistente: registro em processo do Axum, alimentado pelas
+    // rotas command/command-stream que ele já atende.
+    app.get(
+      '/api/v1/assistant/metrics',
+      proxyStateRoute('/api/v1/assistant/metrics', () => ({}))
+    );
 
     // --- Domínio packs (Lote H): 1 leitura migrada ---
     // `GET /admin/packs` só lê `custom_packs` no Axum; o catálogo oficial é
@@ -4186,6 +4203,10 @@ export async function startServer() {
             ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
             ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
             ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            // Webhook público de canais: o segredo do canal é a credencial.
+            ...(req.headers['x-calmon-channel-secret']
+              ? { 'x-calmon-channel-secret': String(req.headers['x-calmon-channel-secret']) }
+              : {}),
             ...(body
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
@@ -4222,8 +4243,17 @@ export async function startServer() {
     // MCP (discover/invoke exigem admin no Axum).
     app.post('/api/v1/brain/scheduler/jobs', proxyBrainWrite);
     app.delete('/api/v1/brain/scheduler/jobs/:id', proxyBrainWrite);
+    // Ciclo do agendador e execução manual gravam runs/datas sob o lease.
+    app.post('/api/v1/brain/scheduler/tick', proxyBrainWrite);
+    app.post('/api/v1/brain/scheduler/jobs/:id/run', proxyBrainWrite);
+    // Daemon 24/7: com o escritor `brain` o Axum é o dono (o brainRouter do
+    // Express não sobe o daemon dele), então status/toggle vêm do Axum.
+    app.get('/api/v1/brain/scheduler/status', proxyBrainWrite);
+    app.post('/api/v1/brain/scheduler/toggle', proxyBrainWrite);
     app.post('/api/v1/brain/channels/bindings', proxyBrainWrite);
     app.delete('/api/v1/brain/channels/bindings/:id', proxyBrainWrite);
+    // Webhook público de entrada dos canais (autentica pelo segredo do canal).
+    app.post('/api/v1/brain/channels/webhook/:provider', proxyBrainWrite);
     app.post('/api/v1/brain/backup', proxyBrainWrite);
     app.post('/api/v1/brain/mcp/servers/:id/discover', proxyBrainWrite);
     app.post('/api/v1/brain/mcp/servers/:id/invoke', proxyBrainWrite);
@@ -4554,6 +4584,13 @@ export async function startServer() {
     app.post('/api/v1/auth/local', proxyAuthWrite);
     app.post('/api/v1/auth/logout', proxyAuthWrite);
     app.post('/api/v1/auth/change-password', proxyAuthWrite);
+    // Cadastro pessoal e o cofre local: o Axum é dono do snapshot
+    // `local_security` e do perfil gravado; challenge e unlock precisam viver
+    // no MESMO processo (o desafio é memória), então vão juntos para o Axum.
+    app.post('/api/v1/auth/register-personal', proxyAuthWrite);
+    app.get('/api/v1/auth/local-security/challenge', proxyAuthWrite);
+    app.post('/api/v1/auth/local-security/setup', proxyAuthWrite);
+    app.post('/api/v1/auth/local-security/unlock', proxyAuthWrite);
     app.post('/api/v1/auth/users', proxyAuthWrite);
     app.put('/api/v1/auth/users/:username/password', proxyAuthWrite);
     app.patch('/api/v1/auth/users/:username/status', proxyAuthWrite);
