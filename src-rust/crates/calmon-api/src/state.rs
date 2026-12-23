@@ -42,6 +42,32 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
     (Arc::new(gateway), domains)
 }
 
+/// Estado em memória das rotas de companion migradas (o mesmo que o Node
+/// guarda em `serverState`): código de pareamento, sessão de pareamento do app
+/// Android, dispositivos do heartbeat e notificações de push recentes.
+///
+/// O proxy injeta o estado do Node por header interno; o que este processo
+/// mutou vence o header (uma única fonte por campo enquanto os dois rodam).
+#[derive(Debug, Clone, Default)]
+pub struct CompanionState {
+    /// `serverState.currentPairingCode` quando gerado aqui.
+    pub pairing_code: Option<String>,
+    /// `serverState.pairingExpiresAt` correspondente.
+    pub pairing_expires_at: Option<String>,
+    /// `serverState.activePairingSession` (`/devices/pair/*`).
+    pub active_pairing: Option<serde_json::Value>,
+    /// `serverState.companionDevices` (heartbeat), do mais novo ao mais antigo.
+    pub devices: Vec<serde_json::Value>,
+    /// `serverState.pairedDevicesList` depois de uma mutação local
+    /// (`devices/pair/confirm` ou `DELETE /devices/:id`).
+    pub paired_devices: Vec<serde_json::Value>,
+    /// `true` quando `paired_devices` foi mutado aqui: a lista local passa a
+    /// ser a fonte (o header do Node fica velho para este processo).
+    pub devices_owned: bool,
+    /// `serverState.recentPushNotifications` criadas aqui, mais novas primeiro.
+    pub recent_push: Vec<serde_json::Value>,
+}
+
 /// Estado compartilhado entre os handlers do processo Axum.
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -108,6 +134,14 @@ pub struct AppState {
     /// Estado em memória de `POST/GET /skills/ponytail` (o Node também não
     /// persiste isso no SQLite).
     pub ponytail: Arc<Mutex<PonytailState>>,
+    /// Fallback em memória de `serverState.chatSessions` do `sync`: o
+    /// `POST /sync/delta` mergeia as sessões do mobile aqui (o Node também não
+    /// persiste esse merge) e o `GET /sync/delta` o prefere ao estado injetado
+    /// pelo proxy. Compartilhado entre as duas rotas do processo.
+    pub sync_chat: Arc<Mutex<std::collections::HashMap<String, serde_json::Value>>>,
+    /// Estado em memória do companion (`/push/test`, `/companion/*`,
+    /// `/devices/pair/*`): compartilhado pelas rotas do domínio `voice`.
+    pub companion: Arc<Mutex<CompanionState>>,
     /// Fase 4b: presente só com `CALMON_AXUM_FRONTDOOR=1` e um Express interno
     /// configurado. `None` mantém a topologia da Fase 4 (Express na frente).
     pub frontdoor: Option<Arc<FrontdoorConfig>>,
@@ -145,6 +179,9 @@ pub struct AppState {
     /// Configuração do cliente do worker Python (URL + token). `None` lê o
     /// ambiente a cada chamada; testes injetam uma URL local.
     pub python_worker: Option<Arc<calmon_services::python_worker::PythonWorkerConfig>>,
+    /// Servidor HTTP do Kokoro (`KOKORO_TTS_URL`). `None` lê o ambiente na
+    /// chamada (como o Node); testes injetam um servidor falso local.
+    pub kokoro_tts_url: Option<String>,
     /// Ponte stdio do worker Python (`python_worker.py`). Quando presente, o
     /// cérebro a prefere ao cliente HTTP.
     pub python_bridge: Option<Arc<crate::python_bridge::PythonWorkerBridge>>,
@@ -201,6 +238,8 @@ impl AppState {
             presentations_writer: None,
             auth_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
+            sync_chat: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            companion: Arc::new(Mutex::new(CompanionState::default())),
             frontdoor: None,
             event_bridge: None,
             rate_limiter: Arc::new(RateLimiter::new()),
@@ -214,6 +253,7 @@ impl AppState {
                 crate::control_plane::chat_guard::InMemoryChatActivityStore::new(),
             )),
             python_worker: None,
+            kokoro_tts_url: None,
             python_bridge: None,
             python_supervisor: None,
             lane_queue: Arc::new(crate::lane_queue::SessionLaneQueue::default()),
@@ -448,6 +488,12 @@ impl AppState {
         config: calmon_services::python_worker::PythonWorkerConfig,
     ) -> Self {
         self.python_worker = Some(Arc::new(config));
+        self
+    }
+
+    /// Anexa a URL do Kokoro (testes usam um servidor falso local).
+    pub fn with_kokoro_tts_url(mut self, url: impl Into<String>) -> Self {
+        self.kokoro_tts_url = Some(url.into());
         self
     }
 

@@ -13,25 +13,35 @@
 //! | 7 | `POST /voice/transcribe` | sessão + rate limit | worker local `/voice/transcribe` (nuvem adiada) + áudio base64 (10 MB) | `{audio_base64,mime_type,language}` → `{text,...}`; 400/422/429 | **migrada** |
 //! | 8 | `GET /push/config` | sessão | `pushBridgeConfig` + notificações (header) | 200 payload de `getPushConfigPayload()` | **migrada** |
 //! | 9 | `PUT /push/config` | sessão | grava `push_bridge_config` + memória | patch → mesmo payload; 400 | **migrada sob flag** |
-//! | 10 | `POST /push/test` | sessão | memória + WebSocket `push_notification` | `{channel,title,body}` → `{notification,config}` | adiada (WS + estado) |
-//! | 11 | `GET /companion/state` | sessão | pareamento/dispositivos/comandos (header) | 200 `{pairing_code,pairing_url,qr_payload,expires_at,devices,commands}` | **migrada** |
-//! | 12 | `POST /companion/pair` | sessão | código efêmero na memória do Node | `{}` → mesmo payload de 11 | adiada (estado do Node) |
-//! | 13 | `POST /companion/heartbeat` | auth própria (sessão/código/token) | memória + WebSocket | `{pairing_code,device_token,device_name,cpu_percent,...}` → `{ok,vault_locked,pending_commands}`; 401 | adiada (WS + estado) |
-//! | 14 | `POST /companion/commands` | sessão | memória + auditoria + WebSocket | `{command,device_id,source}` → `{command,state}`; 400/403 | adiada (WS + estado) |
-//! | 15 | `POST /companion/commands/:id/decide` | sessão | memória + WebSocket | `{decision}` → `{command,state}`; 404/403 | adiada (WS + estado) |
+//! | 10 | `POST /push/test` | sessão | memória (`CompanionState`) + WebSocket `push_notification` | `{channel,title,body}` → `{notification,config}` | **migrada** (evento best-effort) |
+//! | 11 | `GET /companion/state` | sessão | pareamento/dispositivos/comandos (header) + estado local | 200 `{pairing_code,pairing_url,qr_payload,expires_at,devices,commands}` | **migrada** |
+//! | 12 | `POST /companion/pair` | sessão | código efêmero em `CompanionState` | `{}` → mesmo payload de 11 | **migrada** |
+//! | 13 | `POST /companion/heartbeat` | auth própria (sessão/código/token) | `CompanionState` + WebSocket | `{pairing_code,device_token,device_name,cpu_percent,...}` → `{ok,vault_locked,pending_commands}`; 401 | **migrada** |
+//! | 14 | `POST /companion/commands` | sessão | memória + auditoria + WebSocket | `{command,device_id,source}` → `{command,state}`; 400/403 | adiada (estado do Node) |
+//! | 15 | `POST /companion/commands/:id/decide` | sessão | memória + WebSocket | `{decision}` → `{command,state}`; 404/403 | adiada (estado do Node) |
 //! | 16 | `GET /companion/script` | sessão | script gerado no Node (host + código) via header | `?device_name` → `{filename,script,pairing_code}` | **migrada** |
-//! | 17 | `GET /devices` | sessão | dispositivos + sessão de pareamento (header) | 200 `{devices,pairing}` | **migrada** |
-//! | 18 | `POST /devices/pair/init` | sessão | memória (sessão de pareamento) | `{serverUrl,brainName,assistantName}` → sessão; 400 | adiada (estado do Node) |
-//! | 19 | `POST /devices/pair/confirm` | sessão | memória + grava `paired_devices` | `{pairingCode,deviceName,model,osVersion}` → 201 `{device,devices,pairing}`; 400 | adiada (estado do Node) |
+//! | 17 | `GET /devices` | sessão | dispositivos + sessão de pareamento (header) + estado local | 200 `{devices,pairing}` | **migrada** |
+//! | 18 | `POST /devices/pair/init` | sessão | memória (sessão de pareamento) | `{serverUrl,brainName,assistantName}` → sessão; 400 | **migrada** |
+//! | 19 | `POST /devices/pair/confirm` | sessão | memória + grava `paired_devices` | `{pairingCode,deviceName,model,osVersion}` → 201 `{device,devices,pairing}`; 400 | **migrada sob flag** |
 //! | 20 | `DELETE /devices/:id` | sessão | grava `paired_devices` + memória | `{deleted,devices}` | **migrada sob flag** |
 //! | 21 | `POST /android-app/preview` | sessão | ZIP em memória + HTML de preview | config → `{config,files,preview_html,zip_size_bytes,filename}`; 400 | adiada (binário/estado) |
 //! | 22 | `POST /android-app/package.zip` | sessão | download ZIP binário | config → `application/zip`; 400 | adiada (binário) |
 //!
 //! ## Fronteira
 //!
-//! As 10 adiadas dependem de IA (`converse`), WebSocket (`push/test`,
-//! `heartbeat`, `commands`, `decide`), estado efêmero insubstituível do Node
-//! (`companion/pair`, `devices/pair/*`) ou ZIP binário (`android-app/*`).
+//! As 5 adiadas dependem de IA (`converse`), do estado de comandos remotos do
+//! Node (`commands`, `decide`) ou de ZIP binário (`android-app/*`).
+//!
+//! ## Companion migrado
+//!
+//! `push/test`, `companion/pair`, `companion/heartbeat`, `devices/pair/init` e
+//! `devices/pair/confirm` usam [`crate::state::CompanionState`] (memória do
+//! processo, como o `serverState` do Node). Os GETs do domínio continuam lendo
+//! o payload do proxy por header e sobrepõem o que este processo mutou (código
+//! de pareamento, sessão ativa, dispositivos e pushes recentes). O heartbeat
+//! autentica por sessão (opcional), código de pareamento ativo ou token de
+//! dispositivo pareado, como o Express. `devices/pair/confirm` grava a linha em
+//! `paired_devices` pelo lease do domínio `voice`, então exige a flag.
 //!
 //! ## Voz local (TTS/STT) e catálogo
 //!
@@ -62,9 +72,12 @@
 //!
 //! ## Escrita
 //!
-//! `PUT /push/config` e `DELETE /devices/:id` existem aqui só com
-//! `CALMON_RUST_WRITES` contendo `voice`: lease → epoch → conexão gravável →
-//! `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag o Express atende.
+//! `PUT /push/config`, `DELETE /devices/:id`, `POST /devices/pair/confirm` e as
+//! rotas de estado do companion (`push/test`, `companion/pair|heartbeat`,
+//! `devices/pair/init`) existem aqui só com `CALMON_RUST_WRITES` contendo
+//! `voice`: lease → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação →
+//! fecha → libera (o pair/confirm grava `paired_devices`). Sem a flag o Express
+//! atende.
 //!
 //! ## Perfis de voz e transcrições (domínio Rust, dono das próprias tabelas)
 //!
@@ -87,6 +100,8 @@
 //! descartado em silêncio). `speed` é clampado em 0.75–1.8 e o máximo de um
 //! perfil default por usuário é mantido no mesmo lease (e por índice parcial).
 
+use std::sync::MutexGuard;
+
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Extension, Json, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -101,12 +116,18 @@ use calmon_storage::{
 };
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+use sqlx::Row;
 
 use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+    csrf_origin_guard, lookup_session, require_password_change_cleared, require_session,
+    SessionUser,
+};
+use crate::control_plane::clock::{
+    base36, format_iso_ms, parse_iso_ms, system_now_ms, IdSource, OsIdSource,
 };
 use crate::error::ApiError;
-use crate::state::AppState;
+use crate::event_bridge::RealtimeEvent;
+use crate::state::{AppState, CompanionState};
 use crate::writer::DomainWriteError;
 
 const ASSISTANT_NAME_HEADER: &str = "x-calmon-assistant-name";
@@ -177,6 +198,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/devices", get(devices_get));
     if writes_enabled {
         routes = routes
+            .route("/api/v1/push/test", post(push_test))
+            .route("/api/v1/companion/pair", post(companion_pair))
+            .route("/api/v1/devices/pair/init", post(devices_pair_init))
+            .route("/api/v1/devices/pair/confirm", post(devices_pair_confirm))
             .route(
                 "/api/v1/devices/{id}",
                 axum::routing::delete(devices_delete),
@@ -193,10 +218,19 @@ pub fn router(state: AppState) -> Router<AppState> {
             );
     }
 
-    routes
+    let session_routes = routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
-        .route_layer(middleware::from_fn_with_state(state, require_session))
+        .route_layer(middleware::from_fn_with_state(state, require_session));
+
+    // O heartbeat tem autenticação própria (sessão OPCIONAL, código de
+    // pareamento ou token de dispositivo): fica fora dos guards de sessão.
+    let heartbeat = if writes_enabled {
+        Router::new().route("/api/v1/companion/heartbeat", post(companion_heartbeat))
+    } else {
+        Router::new()
+    };
+    heartbeat.merge(session_routes)
 }
 
 // ------------------------------------------------------------------- erros
@@ -211,6 +245,13 @@ enum VoiceError {
         detail: String,
         code: &'static str,
     },
+    /// Corpo `{error, code}` (handlers que respondem `res.json({error})` e
+    /// recebem o code do wrapper da API).
+    ErrorField {
+        status: StatusCode,
+        error: String,
+        code: &'static str,
+    },
 }
 
 impl VoiceError {
@@ -218,6 +259,14 @@ impl VoiceError {
         Self::Detail {
             status,
             detail: detail.into(),
+            code,
+        }
+    }
+
+    fn error_field(status: StatusCode, error: impl Into<String>, code: &'static str) -> Self {
+        Self::ErrorField {
+            status,
+            error: error.into(),
             code,
         }
     }
@@ -266,6 +315,11 @@ impl IntoResponse for VoiceError {
                 detail,
                 code,
             } => (status, Json(json!({ "detail": detail, "code": code }))).into_response(),
+            Self::ErrorField {
+                status,
+                error,
+                code,
+            } => (status, Json(json!({ "error": error, "code": code }))).into_response(),
         }
     }
 }
@@ -619,31 +673,41 @@ async fn voice_tts(
 
     let mut result: Option<Value> = None;
     if engine == "kokoro_local" || engine == "piper_local" {
-        let worker = PythonWorker::new(worker_config(&state));
-        let payload = json!({
-            "text": text,
-            "voice": voice,
-            "speed": speed,
-            "engine": engine,
-        });
-        if let Some(data) = worker.tts(&payload).await {
-            // `if (!data.audioBase64) return null`.
-            if let Some(audio) = data.get("audioBase64").filter(|audio| js_truthy(audio)) {
-                let mime_type = data
-                    .get("mimeType")
-                    .filter(|mime| js_truthy(mime))
-                    .map(js_string)
-                    .unwrap_or_else(|| "audio/mpeg".to_owned());
-                let provider = data
-                    .get("provider")
-                    .filter(|provider| js_truthy(provider))
-                    .map(js_string)
-                    .unwrap_or_else(|| "python_worker_tts".to_owned());
-                result = Some(json!({
-                    "audioBase64": js_string(audio),
-                    "mimeType": mime_type,
-                    "provider": provider,
-                }));
+        // `synthesizeSpeech`: no motor Kokoro local tenta o servidor HTTP do
+        // Kokoro antes do worker (`tryKokoro` → `tryWorkerTts`).
+        if engine == "kokoro_local" {
+            if let Ok(client) = crate::provider_probe::probe_client() {
+                let kokoro_url = state.kokoro_tts_url.clone().unwrap_or_else(kokoro_tts_url);
+                result = try_kokoro_tts(&client, &kokoro_url, &text, &voice, speed).await;
+            }
+        }
+        if result.is_none() {
+            let worker = PythonWorker::new(worker_config(&state));
+            let payload = json!({
+                "text": text,
+                "voice": voice,
+                "speed": speed,
+                "engine": engine,
+            });
+            if let Some(data) = worker.tts(&payload).await {
+                // `if (!data.audioBase64) return null`.
+                if let Some(audio) = data.get("audioBase64").filter(|audio| js_truthy(audio)) {
+                    let mime_type = data
+                        .get("mimeType")
+                        .filter(|mime| js_truthy(mime))
+                        .map(js_string)
+                        .unwrap_or_else(|| "audio/mpeg".to_owned());
+                    let provider = data
+                        .get("provider")
+                        .filter(|provider| js_truthy(provider))
+                        .map(js_string)
+                        .unwrap_or_else(|| "python_worker_tts".to_owned());
+                    result = Some(json!({
+                        "audioBase64": js_string(audio),
+                        "mimeType": mime_type,
+                        "provider": provider,
+                    }));
+                }
             }
         }
     }
@@ -658,6 +722,51 @@ async fn voice_tts(
         })
     });
     Ok(Json(normalize_tts_audio_payload(payload)))
+}
+
+/// URL do servidor HTTP do Kokoro (`KOKORO_TTS_URL`, default local).
+fn kokoro_tts_url() -> String {
+    std::env::var("KOKORO_TTS_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_KOKORO_TTS_URL.to_owned())
+}
+
+/// `tryKokoro` de `audioSynthesis.ts`: `POST {url}/v1/audio/speech` (10 s).
+///
+/// Devolve `None` em qualquer falha de rede/status, como o `catch` do Node; o
+/// corpo de áudio vira base64 com o mesmo alfabeto do `Buffer.toString`.
+async fn try_kokoro_tts(
+    client: &reqwest::Client,
+    kokoro_url: &str,
+    text: &str,
+    voice: &str,
+    speed: f64,
+) -> Option<Value> {
+    let response = client
+        .post(format!("{kokoro_url}/v1/audio/speech"))
+        .timeout(std::time::Duration::from_millis(10_000))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .json(&json!({
+            "model": "kokoro",
+            "voice": if voice.is_empty() { "pf_dora" } else { voice },
+            "speed": speed,
+            "input": text,
+            "response_format": "mp3",
+        }))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    Some(json!({
+        "audioBase64": crate::control_plane::live_transport::base64_encode(&bytes),
+        "mimeType": "audio/mpeg",
+        "provider": "kokoro-82m-local",
+    }))
 }
 
 /// 7. `POST /voice/transcribe`: transcreve pelo worker local.
@@ -750,23 +859,37 @@ async fn voice_transcribe(
 }
 
 /// 8. `GET /push/config`.
-async fn push_config_get(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    Ok(Json(object_header(
+async fn push_config_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let mut payload = object_header(
         &headers,
         PUSH_CONFIG_HEADER,
         MAX_VOICE_STATE_HEADER_BYTES,
         "invalid_push_config_header",
-    )?))
+    )?;
+    let recent = merged_recent_push(&state, &payload);
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("recent_notifications".to_owned(), Value::Array(recent));
+    }
+    Ok(Json(payload))
 }
 
 /// 11. `GET /companion/state`.
-async fn companion_state(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    Ok(Json(object_header(
+async fn companion_state(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let mut payload = object_header(
         &headers,
         COMPANION_STATE_HEADER,
         MAX_VOICE_STATE_HEADER_BYTES,
         "invalid_companion_state_header",
-    )?))
+    )?;
+    let local = lock_companion(&state).clone();
+    merge_companion_payload(&mut payload, &local, &headers);
+    Ok(Json(payload))
 }
 
 /// 16. `GET /companion/script`.
@@ -800,7 +923,10 @@ async fn companion_script(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
 }
 
 /// 17. `GET /devices`.
-async fn devices_get(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+async fn devices_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let payload = object_header(
         &headers,
         DEVICES_STATE_HEADER,
@@ -826,8 +952,18 @@ async fn devices_get(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
             ))
         }
     };
+    let local = lock_companion(&state).clone();
+    // Depois de uma mutação local a lista deste processo é a fonte; antes
+    // disso, o estado do Node manda (nada foi perdido nem duplicado).
+    let devices = if local.devices_owned {
+        local.paired_devices
+    } else {
+        let remote = devices.as_array().cloned().unwrap_or_default();
+        merge_by_key(&local.paired_devices, &remote, "id")
+    };
+    let pairing = local.active_pairing.unwrap_or(pairing);
     let mut out = Map::new();
-    out.insert("devices".to_owned(), devices);
+    out.insert("devices".to_owned(), Value::Array(devices));
     out.insert("pairing".to_owned(), pairing);
     Ok(Json(Value::Object(out)))
 }
@@ -859,6 +995,10 @@ async fn push_config_put(
         )
         .into());
     }
+    let recent = Value::Array(merged_recent_push(
+        &state,
+        &json!({ "recent_notifications": recent }),
+    ));
     let patch = parse_json_body(&headers, &body)?;
 
     let merged = merge_push_config(&current, &patch).map_err(|err| {
@@ -895,10 +1035,770 @@ async fn devices_delete(
     let revoked_id = id.clone();
     run_voice_write(&state, move |repo| repo.revoke_paired_device(&revoked_id)).await?;
 
+    {
+        // A lista mutada aqui passa a ser a fonte deste processo.
+        let mut local = lock_companion(&state);
+        local.paired_devices = remaining.clone();
+        local.devices_owned = true;
+    }
     let mut out = Map::new();
     out.insert("deleted".to_owned(), Value::Bool(remaining.len() < before));
     out.insert("devices".to_owned(), Value::Array(remaining));
     Ok(Json(Value::Object(out)))
+}
+
+// ------------------------------------------------- companion migrado
+
+/// TTL do código do companion (`30 * 60 * 1000` no Express).
+pub const COMPANION_PAIRING_TTL_MS: i64 = 30 * 60 * 1000;
+/// TTL da sessão de pareamento do app Android (`10 * 60 * 1000`).
+pub const DEVICE_PAIRING_TTL_MS: i64 = 10 * 60 * 1000;
+
+fn lock_companion(state: &AppState) -> MutexGuard<'_, CompanionState> {
+    state
+        .companion
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+}
+
+/// `String(value || fallback)`.
+fn string_or(value: Option<&Value>, fallback: &str) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// `String(x).trim().slice(0, max) || fallback`.
+fn trimmed_slice_or(raw: &str, max: usize, fallback: &str) -> String {
+    let sliced = js_slice(js_trim(raw), max);
+    if sliced.is_empty() {
+        fallback.to_owned()
+    } else {
+        sliced
+    }
+}
+
+/// `makePairingCode()`: `JRVS-` + 2 bytes em hex MAIÚSCULO.
+fn make_pairing_code() -> String {
+    format!("JRVS-{}", OsIdSource.random_hex(2).to_uppercase())
+}
+
+/// `req.protocol` + `req.get('host')` (o proxy repassa o host original).
+fn request_origin(headers: &HeaderMap) -> String {
+    let proto = match header_text(headers, "x-forwarded-proto").trim() {
+        "" => "http",
+        value => value,
+    };
+    let host = match header_text(headers, "x-forwarded-host").trim() {
+        "" => match header_text(headers, "host").trim() {
+            "" => "localhost:3000",
+            value => value,
+        },
+        value => value,
+    };
+    format!("{proto}://{host}")
+}
+
+/// Base pública já presente no payload do Node (`pairing_url`), quando há.
+fn origin_from_pairing_url(payload: &Value) -> Option<String> {
+    let url = payload.get("pairing_url")?.as_str()?;
+    let index = url.find("/companion")?;
+    Some(url[..index].to_owned())
+}
+
+/// Concatena listas removendo duplicatas do lado remoto pela chave.
+fn merge_by_key(local: &[Value], remote: &[Value], key: &str) -> Vec<Value> {
+    let mut out = local.to_vec();
+    for item in remote {
+        let identity = item.get(key);
+        if !out.iter().any(|existing| existing.get(key) == identity) {
+            out.push(item.clone());
+        }
+    }
+    out
+}
+
+/// Notificações de push: as criadas aqui vêm antes das do header (o Node não
+/// as vê enquanto os dois rodam), limitadas às 20 do `getPushConfigPayload`.
+fn merged_recent_push(state: &AppState, payload: &Value) -> Vec<Value> {
+    let mut out = lock_companion(state).recent_push.clone();
+    out.extend(
+        payload
+            .get("recent_notifications")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+    );
+    out.truncate(20);
+    out
+}
+
+/// Sobrepõe ao payload de `getCompanionStatePayload` o que este processo mutou.
+fn merge_companion_payload(payload: &mut Value, local: &CompanionState, headers: &HeaderMap) {
+    let origin = origin_from_pairing_url(payload).unwrap_or_else(|| request_origin(headers));
+    let Some(object) = payload.as_object_mut() else {
+        return;
+    };
+    if let Some(code) = &local.pairing_code {
+        object.insert("pairing_code".to_owned(), Value::String(code.clone()));
+        if let Some(expires) = &local.pairing_expires_at {
+            object.insert("expires_at".to_owned(), Value::String(expires.clone()));
+        }
+        object.insert(
+            "pairing_url".to_owned(),
+            Value::String(format!("{origin}/companion?pair={code}")),
+        );
+        object.insert(
+            "qr_payload".to_owned(),
+            Value::String(
+                json!({
+                    "hub": origin,
+                    "code": code,
+                    "protocol": "calmon-companion-v1",
+                })
+                .to_string(),
+            ),
+        );
+    }
+    if !local.devices.is_empty() {
+        let remote = object
+            .get("devices")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        object.insert(
+            "devices".to_owned(),
+            Value::Array(merge_by_key(&local.devices, remote, "name")),
+        );
+    }
+}
+
+/// 10. `POST /push/test`: monta a notificação, guarda na memória do processo e
+/// emite `push_notification` (best-effort).
+async fn push_test(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, VoiceError> {
+    let payload = object_header(
+        &headers,
+        PUSH_CONFIG_HEADER,
+        MAX_VOICE_STATE_HEADER_BYTES,
+        "invalid_push_config_header",
+    )?;
+    let body = parse_json_body(&headers, &body)?;
+    let channel_raw = js_string(body.get("channel").unwrap_or(&Value::Null));
+    let channel = if [
+        "task_completed",
+        "assistant_message",
+        "sentinel_alert",
+        "approval_required",
+    ]
+    .contains(&channel_raw.as_str())
+    {
+        channel_raw
+    } else {
+        "task_completed".to_owned()
+    };
+    let title = js_trim(&string_or(
+        body.get("title"),
+        "Calmon Studio · Teste de Push",
+    ))
+    .to_owned();
+    let message = js_trim(&string_or(
+        body.get("body"),
+        "Conexão Push ativa! Você receberá alertas de tarefas concluídas, recados e aprovações no celular.",
+    ))
+    .to_owned();
+
+    let mut delivered = Vec::new();
+    if payload
+        .get("web_push_enabled")
+        .map(js_truthy)
+        .unwrap_or(false)
+    {
+        delivered.push(Value::String("Web Push (PWA)".to_owned()));
+    }
+    if payload
+        .get("telegram_enabled")
+        .map(js_truthy)
+        .unwrap_or(false)
+        && payload
+            .get("telegram_chat_id")
+            .map(js_truthy)
+            .unwrap_or(false)
+    {
+        delivered.push(Value::String(format!(
+            "Telegram ({})",
+            js_string(payload.get("telegram_chat_id").unwrap())
+        )));
+    }
+    if payload.get("webhook_url").map(js_truthy).unwrap_or(false) {
+        delivered.push(Value::String("Webhook Externo".to_owned()));
+    }
+    if delivered.is_empty() {
+        delivered.push(Value::String("Canal Interno WS".to_owned()));
+    }
+
+    let notification = json!({
+        "id": format!("push_{}", OsIdSource.random_hex(4)),
+        "channel": channel,
+        "title": title,
+        "body": message,
+        "delivered_via": delivered,
+        "created_at": crate::routes::auth::now_iso(),
+    });
+    lock_companion(&state)
+        .recent_push
+        .insert(0, notification.clone());
+    if let Err(err) = state
+        .emit_realtime(RealtimeEvent::broadcast(
+            "push_notification",
+            notification.clone(),
+        ))
+        .await
+    {
+        tracing::warn!(error = %err, "destino de eventos indisponível em POST /push/test");
+    }
+
+    let mut config = payload;
+    let recent = merged_recent_push(&state, &config);
+    if let Some(object) = config.as_object_mut() {
+        object.insert("recent_notifications".to_owned(), Value::Array(recent));
+    }
+    Ok(Json(
+        json!({ "notification": notification, "config": config }),
+    ))
+}
+
+/// 12. `POST /companion/pair`: rotaciona o código efêmero e devolve o estado.
+async fn companion_pair(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let mut payload = object_header(
+        &headers,
+        COMPANION_STATE_HEADER,
+        MAX_VOICE_STATE_HEADER_BYTES,
+        "invalid_companion_state_header",
+    )?;
+    let code = make_pairing_code();
+    let expires = format_iso_ms(system_now_ms() + COMPANION_PAIRING_TTL_MS);
+    {
+        let mut local = lock_companion(&state);
+        local.pairing_code = Some(code);
+        local.pairing_expires_at = Some(expires);
+    }
+    let local = lock_companion(&state).clone();
+    merge_companion_payload(&mut payload, &local, &headers);
+    Ok(Json(payload))
+}
+
+/// `Number(x) || fallback`.
+fn number_or(value: Option<&Value>, fallback: f64) -> f64 {
+    // `Number(undefined)` é NaN (falsy), como o `||` do Express.
+    let number = value.map(js_number).unwrap_or(f64::NAN);
+    if number == 0.0 || number.is_nan() {
+        fallback
+    } else {
+        number
+    }
+}
+
+/// `Math.min(100, Math.max(0, value))`.
+fn clamp_percent(value: f64) -> f64 {
+    value.clamp(0.0, 100.0)
+}
+
+/// Número JSON como o `JSON.stringify` do Node: inteiro sem casa decimal e
+/// não finitos viram `null`.
+fn js_number_value(value: f64) -> Value {
+    if !value.is_finite() {
+        return Value::Null;
+    }
+    if value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_992.0 {
+        return json!(value as i64);
+    }
+    serde_json::Number::from_f64(value)
+        .map(Value::Number)
+        .unwrap_or(Value::Null)
+}
+
+/// Flag booleana vinda de header interno (`1`/`true`).
+fn flag_header(headers: &HeaderMap, name: &str) -> bool {
+    matches!(header_text(headers, name).trim(), "1" | "true")
+}
+
+/// Token aceito se for o id ou o `token_hint` de um dispositivo pareado
+/// (SQLite é a fonte durável; o header cobre o estado do Node em teste).
+async fn paired_device_token_matches(
+    state: &AppState,
+    headers: &HeaderMap,
+    token: &str,
+) -> Result<bool, VoiceError> {
+    if let Some(storage) = state.storage.as_deref() {
+        let rows = storage
+            .fetch_all(
+                "SELECT id, token_hint FROM paired_devices WHERE revoked_at IS NULL",
+                &[],
+            )
+            .await
+            .map_err(|_| ApiError::internal("Falha ao ler os dispositivos pareados."))?;
+        for row in rows {
+            let id: String = row.get("id");
+            let hint: String = row.get("token_hint");
+            if id == token || hint == token {
+                return Ok(true);
+            }
+        }
+    }
+    let devices = headers
+        .get(DEVICES_STATE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|payload| payload.get("devices").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    Ok(devices.iter().any(|device| {
+        device.get("id").and_then(Value::as_str) == Some(token)
+            || device.get("token_hint").and_then(Value::as_str) == Some(token)
+    }))
+}
+
+/// 13. `POST /companion/heartbeat`: auth própria (sessão OPCIONAL, código de
+/// pareamento ativo ou token de dispositivo pareado), atualiza a telemetria do
+/// companion e emite `companion_update`.
+async fn companion_heartbeat(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, VoiceError> {
+    let body = parse_json_body(&headers, &body)?;
+    let session = match state.storage.as_deref() {
+        Some(storage) => lookup_session(storage, &headers).await?,
+        None => None,
+    };
+
+    let code = js_trim(&js_string(
+        &body
+            .get("pairing_code")
+            .filter(|value| js_truthy(value))
+            .cloned()
+            .unwrap_or_else(|| {
+                Value::String(header_text(&headers, "x-calmon-pairing-code").to_owned())
+            }),
+    ))
+    .to_uppercase();
+    let device_token = js_trim(&js_string(
+        &body
+            .get("device_token")
+            .filter(|value| js_truthy(value))
+            .cloned()
+            .unwrap_or_else(|| {
+                Value::String(header_text(&headers, "x-calmon-device-token").to_owned())
+            }),
+    ))
+    .to_owned();
+
+    let local = lock_companion(&state).clone();
+    let node_state = headers
+        .get(COMPANION_STATE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .unwrap_or(Value::Null);
+    let pairing_code = local.pairing_code.clone().or_else(|| {
+        node_state
+            .get("pairing_code")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    let pairing_expires = local.pairing_expires_at.clone().or_else(|| {
+        node_state
+            .get("expires_at")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    let has_valid_pairing_code = !code.is_empty()
+        && pairing_code.as_deref() == Some(code.as_str())
+        && pairing_expires
+            .as_deref()
+            .and_then(parse_iso_ms)
+            .map(|expires| system_now_ms() <= expires)
+            .unwrap_or(false);
+    let has_valid_paired_device_token = !device_token.is_empty()
+        && paired_device_token_matches(&state, &headers, &device_token).await?;
+
+    if session.is_none() && !has_valid_pairing_code && !has_valid_paired_device_token {
+        return Err(VoiceError::detail(
+            StatusCode::UNAUTHORIZED,
+            "Heartbeat não autorizado. Envie uma sessão válida, código de pareamento ativo ou credencial de dispositivo pareado.",
+            "unauthorized",
+        ));
+    }
+
+    let vault_locked = flag_header(&headers, "x-calmon-vault-locked");
+    let device_name = js_trim(&string_or(body.get("device_name"), "Notebook Companion")).to_owned();
+    let now = crate::routes::auth::now_iso();
+    let remote_devices = node_state
+        .get("devices")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut devices = merge_by_key(&local.devices, remote_devices, "name");
+    let position = devices.iter().position(|device| {
+        device
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|name| name.to_lowercase() == device_name.to_lowercase())
+            .unwrap_or(false)
+    });
+    if let Some(index) = position {
+        let device = &mut devices[index];
+        let existing_cpu = device
+            .get("cpu_percent")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let existing_ram = device
+            .get("ram_percent")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let cpu = clamp_percent(number_or(body.get("cpu_percent"), existing_cpu));
+        let ram = clamp_percent(number_or(body.get("ram_percent"), existing_ram));
+        if let Some(object) = device.as_object_mut() {
+            object.insert("status".to_owned(), Value::String("online".to_owned()));
+            object.insert("cpu_percent".to_owned(), js_number_value(cpu));
+            object.insert("ram_percent".to_owned(), js_number_value(ram));
+            object.insert(
+                "ollama_online".to_owned(),
+                Value::Bool(body.get("ollama_online").map(js_truthy).unwrap_or(false)),
+            );
+            if let Some(models) = body.get("ollama_models").and_then(Value::as_array) {
+                object.insert(
+                    "ollama_models".to_owned(),
+                    Value::Array(
+                        models
+                            .iter()
+                            .take(12)
+                            .map(|model| Value::String(js_string(model)))
+                            .collect(),
+                    ),
+                );
+            }
+            object.insert("last_heartbeat".to_owned(), Value::String(now));
+        }
+    } else if has_valid_pairing_code || session.is_some() {
+        let models = body
+            .get("ollama_models")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|model| Value::String(js_string(model)))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        devices.insert(
+            0,
+            json!({
+                "id": format!("dev_{}", OsIdSource.random_hex(4)),
+                "name": device_name,
+                "owner": session
+                    .as_ref()
+                    .map(|session| session.username.clone())
+                    .unwrap_or_else(|| "Pareado via QR".to_owned()),
+                "platform": string_or(body.get("platform"), "desktop"),
+                "status": "online",
+                "cpu_percent": js_number_value(number_or(body.get("cpu_percent"), 12.0)),
+                "ram_percent": js_number_value(number_or(body.get("ram_percent"), 40.0)),
+                "ram_total_gb": js_number_value(number_or(body.get("ram_total_gb"), 16.0)),
+                "gpu_name": "Detectada via Companion",
+                "vram_gb": 8,
+                "ollama_online": body.get("ollama_online").map(js_truthy).unwrap_or(false),
+                "ollama_models": models,
+                "vault_locked": vault_locked,
+                "last_heartbeat": now,
+            }),
+        );
+    }
+    lock_companion(&state).devices = devices;
+
+    if let Err(err) = state
+        .emit_realtime(RealtimeEvent::broadcast(
+            "companion_update",
+            json!({ "device_name": device_name, "timestamp": crate::routes::auth::now_iso() }),
+        ))
+        .await
+    {
+        tracing::warn!(error = %err, "destino de eventos indisponível em POST /companion/heartbeat");
+    }
+
+    let pending_commands: u64 = header_text(&headers, "x-calmon-pending-commands")
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    Ok(Json(json!({
+        "ok": true,
+        "vault_locked": vault_locked,
+        "pending_commands": pending_commands,
+    })))
+}
+
+/// `validateBrainServerUrl` (`androidAppEngine.ts`): devolve a origem
+/// (`scheme://authority`) ou a mensagem de erro do Express.
+///
+/// Diferença declarada: sem o parser WHATWG completo, valida o scheme, a
+/// autoridade sem credenciais e as faixas locais aceitas no HTTP.
+pub fn validate_brain_server_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok("http://192.168.1.50:3000".to_owned());
+    }
+    let invalid = || {
+        "Endereço do servidor inválido. Use https://seu-calmon.ts.net ou http://192.168.x.x:3000."
+            .to_owned()
+    };
+    let (scheme, rest) = trimmed.split_once("://").ok_or_else(invalid)?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err("Somente conexões HTTP (rede local) ou HTTPS são permitidas.".to_owned());
+    }
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() {
+        return Err(invalid());
+    }
+    if authority.contains('@') {
+        return Err("Não inclua usuário ou senha na URL do servidor.".to_owned());
+    }
+    let host = if authority.starts_with('[') {
+        authority
+            .split(']')
+            .next()
+            .map(|part| format!("{part}]"))
+            .unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or("").to_owned()
+    };
+    let host = host.to_ascii_lowercase();
+    if host.is_empty() {
+        return Err(invalid());
+    }
+    if scheme == "http" && !trusted_local_host(&host) {
+        return Err(
+            "Para endereços externos fora da sua rede Wi-Fi local, use sempre HTTPS (ex.: Tailscale ou domínio com SSL)."
+                .to_owned(),
+        );
+    }
+    Ok(format!("{scheme}://{}", authority.to_ascii_lowercase()))
+}
+
+fn trusted_local_host(host: &str) -> bool {
+    host == "localhost"
+        || host == "127.0.0.1"
+        || host.ends_with(".local")
+        || dotted_prefix(host, &["192", "168"])
+        || dotted_prefix(host, &["10"])
+        || is_private_172(host)
+}
+
+fn dotted_prefix(host: &str, prefix: &[&str]) -> bool {
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4
+        && prefix
+            .iter()
+            .zip(parts.iter())
+            .all(|(expected, actual)| expected == actual)
+        && parts[prefix.len()..]
+            .iter()
+            .all(|part| (1..=3).contains(&part.len()) && part.chars().all(|ch| ch.is_ascii_digit()))
+}
+
+fn is_private_172(host: &str) -> bool {
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4
+        && parts[0] == "172"
+        && parts[1]
+            .parse::<u8>()
+            .map(|second| (16..=31).contains(&second))
+            .unwrap_or(false)
+        && parts[2..]
+            .iter()
+            .all(|part| (1..=3).contains(&part.len()) && part.chars().all(|ch| ch.is_ascii_digit()))
+}
+
+/// `createFreshPairingSession` (`serverState.ts`): código `XXXX-XXXX`, validade
+/// de 10 minutos e QR do app Android.
+pub fn create_fresh_pairing_session(
+    server_url: String,
+    brain_name: String,
+    assistant_name: String,
+) -> Value {
+    let raw = OsIdSource.random_hex(4).to_uppercase();
+    let pairing_code = format!("{}-{}", &raw[..4], &raw[4..]);
+    let expires_at = format_iso_ms(system_now_ms() + DEVICE_PAIRING_TTL_MS);
+    let qr_payload = json!({
+        "protocol": "calmon-mobile-pair/v1",
+        "brain": brain_name,
+        "assistant": assistant_name,
+        "server": server_url,
+        "code": pairing_code.clone(),
+        "expires_at": expires_at,
+    })
+    .to_string();
+    json!({
+        "pairing_code": pairing_code,
+        "expires_at": expires_at,
+        "server_url": server_url,
+        "brain_name": brain_name,
+        "qr_payload": qr_payload,
+    })
+}
+
+/// 18. `POST /devices/pair/init`: cria a sessão de pareamento do app Android.
+async fn devices_pair_init(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, VoiceError> {
+    let body = parse_json_body(&headers, &body)?;
+    let server_url = match validate_brain_server_url(&string_or(body.get("serverUrl"), "")) {
+        Ok(url) => url,
+        Err(message) => {
+            return Err(VoiceError::error_field(
+                StatusCode::BAD_REQUEST,
+                message,
+                "api_error",
+            ))
+        }
+    };
+    let brain_name = trimmed_slice_or(
+        &string_or(body.get("brainName"), "Cérebro Casa · Local"),
+        48,
+        "Cérebro Casa · Local",
+    );
+    let assistant_name = trimmed_slice_or(
+        &string_or(body.get("assistantName"), "Calmon IA"),
+        32,
+        "Calmon IA",
+    );
+    let session = create_fresh_pairing_session(server_url, brain_name, assistant_name);
+    lock_companion(&state).active_pairing = Some(session.clone());
+    Ok(Json(session))
+}
+
+/// 19. `POST /devices/pair/confirm` (sob flag: grava `paired_devices`).
+async fn devices_pair_confirm(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), VoiceError> {
+    let body = parse_json_body(&headers, &body)?;
+    let code = js_trim(&string_or(body.get("pairingCode"), "")).to_uppercase();
+    let device_name = js_slice(
+        &js_trim(&string_or(body.get("deviceName"), "Celular Android")),
+        48,
+    );
+    let model = js_slice(&js_trim(&string_or(body.get("model"), "Android")), 48);
+    let os_version = js_slice(
+        &js_trim(&string_or(body.get("osVersion"), "Android 15")),
+        28,
+    );
+
+    let local = lock_companion(&state).clone();
+    let node_pairing = headers
+        .get(DEVICES_STATE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|payload| payload.get("pairing").cloned());
+    let pairing = local
+        .active_pairing
+        .clone()
+        .or(node_pairing)
+        .unwrap_or(Value::Null);
+    let pairing_code = pairing
+        .get("pairing_code")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if code.is_empty() || pairing_code != code {
+        return Err(VoiceError::error_field(
+            StatusCode::BAD_REQUEST,
+            "Código de pareamento inválido ou já utilizado. Gere um novo QR Code.".to_owned(),
+            "api_error",
+        ));
+    }
+    // `Date.now() > Date.parse(expires_at)`: data inválida (NaN) não expira.
+    let expired = pairing
+        .get("expires_at")
+        .and_then(Value::as_str)
+        .and_then(parse_iso_ms)
+        .map(|expires| system_now_ms() > expires)
+        .unwrap_or(false);
+    if expired {
+        return Err(VoiceError::error_field(
+            StatusCode::BAD_REQUEST,
+            "Código de pareamento expirado. Gere um novo QR Code.".to_owned(),
+            "api_error",
+        ));
+    }
+
+    let token_raw = OsIdSource.random_hex(8);
+    let now = crate::routes::auth::now_iso();
+    let created = json!({
+        "id": format!("dev_android_{}", base36(system_now_ms().max(0) as u128)),
+        "name": device_name,
+        "platform": "android",
+        "model": model,
+        "os_version": os_version,
+        "status": "online",
+        "paired_at": now,
+        "last_seen": now,
+        "token_hint": format!("ks_{}••••{}", &token_raw[..4], &token_raw[token_raw.len() - 4..]),
+    });
+    let stored = created.clone();
+    run_voice_write(&state, move |repo| repo.save_paired_device(&stored)).await?;
+
+    // Rotaciona o código efêmero após uso único (o Node não reusa o
+    // assistant_name da sessão anterior: o default volta a valer).
+    let server_url = pairing
+        .get("server_url")
+        .and_then(Value::as_str)
+        .unwrap_or("http://192.168.1.50:3000")
+        .to_owned();
+    let brain_name = pairing
+        .get("brain_name")
+        .and_then(Value::as_str)
+        .unwrap_or("Cérebro Casa · Local")
+        .to_owned();
+    let fresh = create_fresh_pairing_session(server_url, brain_name, "Calmon IA".to_owned());
+
+    let mut devices = headers
+        .get(DEVICES_STATE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|payload| payload.get("devices").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    devices.insert(0, created.clone());
+    {
+        let mut local = lock_companion(&state);
+        local.paired_devices = devices.clone();
+        local.devices_owned = true;
+        local.active_pairing = Some(fresh.clone());
+    }
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "device": created,
+            "devices": devices,
+            "pairing": fresh,
+        })),
+    ))
 }
 
 async fn run_voice_write<T, F>(state: &AppState, op: F) -> Result<T, VoiceError>
@@ -1889,8 +2789,61 @@ mod tests {
         (format!("http://{address}"), task)
     }
 
+    /// JSON seguro para header HTTP: escapa não-ASCII como o proxy faz
+    /// (`headerSafeJson`), já que `HeaderValue` só aceita ASCII visível.
+    fn header_json(value: &serde_json::Value) -> String {
+        let raw = value.to_string();
+        let mut out = String::with_capacity(raw.len());
+        for character in raw.chars() {
+            let code = character as u32;
+            if code >= 0x7f {
+                assert!(code <= 0xffff, "header de teste só cobre o BMP");
+                out.push_str(&format!("\\u{code:04x}"));
+            } else {
+                out.push(character);
+            }
+        }
+        out
+    }
+
     fn worker_state(state: AppState, url: &str) -> AppState {
-        state.with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(url))
+        // Kokoro inalcançável de propósito: o teste do worker não depende de um
+        // servidor real na porta default.
+        state
+            .with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(url))
+            .with_kokoro_tts_url("http://127.0.0.1:1")
+    }
+
+    #[tokio::test]
+    async fn tts_kokoro_local_tenta_o_servidor_http_antes_do_worker() {
+        async fn speech() -> impl axum::response::IntoResponse {
+            (
+                [(axum::http::header::CONTENT_TYPE, "audio/mpeg")],
+                axum::body::Bytes::from_static(b"ABC"),
+            )
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let app = axum::Router::new().route("/v1/audio/speech", axum::routing::post(speech));
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let (state, _fixture) = voice_app().await;
+        let state = state.with_kokoro_tts_url(format!("http://{address}"));
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/tts",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"text":"Olá mundo","model":"kokoro_local","voice":"pf_dora","speed":1}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["audioBase64"], "QUJD");
+        assert_eq!(response.json["mimeType"], "audio/mpeg");
+        assert_eq!(response.json["provider"], "kokoro-82m-local");
     }
 
     #[tokio::test]
@@ -2163,7 +3116,9 @@ mod tests {
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.json, payload);
+        let mut expected = payload.clone();
+        expected["recent_notifications"] = json!([]);
+        assert_eq!(response.json, expected);
 
         let missing = request(
             state.clone(),
@@ -2267,7 +3222,7 @@ mod tests {
         assert_eq!(put.status, StatusCode::METHOD_NOT_ALLOWED);
 
         let delete = request(
-            state,
+            state.clone(),
             Method::DELETE,
             "/api/v1/devices/dev_1",
             &[("x-calmon-session", SESSION)],
@@ -2275,6 +3230,25 @@ mod tests {
         )
         .await;
         assert_eq!(delete.status, StatusCode::NOT_FOUND);
+
+        // As rotas de companion migradas também só existem sob a flag.
+        for uri in [
+            "/api/v1/push/test",
+            "/api/v1/companion/pair",
+            "/api/v1/companion/heartbeat",
+            "/api/v1/devices/pair/init",
+            "/api/v1/devices/pair/confirm",
+        ] {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                Some("{}"),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        }
     }
 
     #[tokio::test]
@@ -2282,13 +3256,8 @@ mod tests {
         let (state, _fixture) = voice_app().await;
         for (method, uri) in [
             (Method::POST, "/api/v1/voice/converse"),
-            (Method::POST, "/api/v1/push/test"),
-            (Method::POST, "/api/v1/companion/pair"),
-            (Method::POST, "/api/v1/companion/heartbeat"),
             (Method::POST, "/api/v1/companion/commands"),
             (Method::POST, "/api/v1/companion/commands/rcmd_1/decide"),
-            (Method::POST, "/api/v1/devices/pair/init"),
-            (Method::POST, "/api/v1/devices/pair/confirm"),
             (Method::POST, "/api/v1/android-app/preview"),
             (Method::POST, "/api/v1/android-app/package.zip"),
         ] {
@@ -2302,6 +3271,435 @@ mod tests {
             .await;
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
         }
+    }
+
+    /// Payload de `getCompanionStatePayload` que o proxy injeta.
+    fn companion_state_header() -> String {
+        json!({
+            "pairing_code": "JRVS-AAAA",
+            "pairing_url": "http://127.0.0.1:3000/companion?pair=JRVS-AAAA",
+            "qr_payload": "{\"hub\":\"http://127.0.0.1:3000\",\"code\":\"JRVS-AAAA\",\"protocol\":\"calmon-companion-v1\"}",
+            "expires_at": "2099-01-01T00:00:00.000Z",
+            "devices": [{
+                "id": "dev_1",
+                "name": "Notebook",
+                "status": "offline",
+                "cpu_percent": 5,
+                "ram_percent": 10,
+                "ollama_online": false,
+                "ollama_models": [],
+                "vault_locked": false,
+                "last_heartbeat": "2026-01-01T00:00:00.000Z",
+            }],
+            "commands": [{ "id": "rcmd_1", "status": "pending_approval" }],
+        })
+        .to_string()
+    }
+
+    /// Payload de `getPushConfigPayload` que o proxy injeta.
+    fn push_payload_header() -> String {
+        json!({
+            "web_push_enabled": true,
+            "telegram_enabled": true,
+            "telegram_chat_id": "42",
+            "telegram_bot_masked": "123••••",
+            "webhook_url": "https://example.test/hook",
+            "channels": { "task_completed": true },
+            "recent_notifications": [{
+                "id": "push_old",
+                "channel": "task_completed",
+                "title": "antiga",
+                "body": "b",
+                "delivered_via": ["Canal Interno WS"],
+                "created_at": "2026-01-01T00:00:00.000Z",
+            }],
+        })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn push_test_monta_a_notificacao_e_atualiza_a_config() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let state = state.with_native_ws(true);
+        state.realtime.register(None, None, tx);
+        let config = push_payload_header();
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/push/test",
+            &[
+                ("x-calmon-session", SESSION),
+                (
+                    "x-calmon-push-config",
+                    &header_json(&serde_json::from_str(&config).unwrap()),
+                ),
+            ],
+            Some(r#"{"channel":"inexistente","title":"  Olá  ","body":"  mundo  "}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+        let notification = &response.json["notification"];
+        assert_eq!(notification["channel"], "task_completed");
+        assert_eq!(notification["title"], "Olá");
+        assert_eq!(notification["body"], "mundo");
+        assert_eq!(
+            notification["delivered_via"],
+            json!(["Web Push (PWA)", "Telegram (42)", "Webhook Externo"])
+        );
+        assert!(notification["id"].as_str().unwrap().starts_with("push_"));
+        assert_eq!(
+            response.json["config"]["recent_notifications"][0]["title"],
+            "Olá"
+        );
+        assert_eq!(
+            response.json["config"]["recent_notifications"][1]["id"],
+            "push_old"
+        );
+        let frame: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(frame["type"], "push_notification");
+        assert_eq!(frame["payload"]["title"], "Olá");
+    }
+
+    #[tokio::test]
+    async fn push_test_sem_canais_configurados_usa_o_canal_interno() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let config = json!({
+            "web_push_enabled": false,
+            "telegram_enabled": false,
+            "telegram_chat_id": "",
+            "webhook_url": "",
+            "channels": {},
+            "recent_notifications": [],
+        })
+        .to_string();
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/push/test",
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-push-config", &config),
+            ],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json["notification"]["delivered_via"],
+            json!(["Canal Interno WS"])
+        );
+        assert_eq!(
+            response.json["notification"]["title"],
+            "Calmon Studio · Teste de Push"
+        );
+    }
+
+    #[tokio::test]
+    async fn companion_pair_rotaciona_o_codigo_e_o_get_reflete() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let header = companion_state_header();
+        let response = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/companion/pair",
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-companion-state", &header),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let code = response.json["pairing_code"].as_str().unwrap().to_owned();
+        assert!(code.starts_with("JRVS-"), "{code}");
+        assert_eq!(code.len(), 9);
+        assert_ne!(code, "JRVS-AAAA");
+        assert_eq!(response.json["devices"][0]["name"], "Notebook");
+        assert_eq!(response.json["commands"][0]["id"], "rcmd_1");
+        assert_eq!(
+            response.json["pairing_url"],
+            format!("http://127.0.0.1:3000/companion?pair={code}")
+        );
+        let qr: Value =
+            serde_json::from_str(response.json["qr_payload"].as_str().unwrap()).unwrap();
+        assert_eq!(qr["hub"], "http://127.0.0.1:3000");
+        assert_eq!(qr["code"], code);
+        assert_eq!(qr["protocol"], "calmon-companion-v1");
+        assert!(response.json["expires_at"].as_str().unwrap().ends_with('Z'));
+
+        // O GET com o MESMO header do Node reflete o código deste processo.
+        let get = request(
+            state,
+            Method::GET,
+            "/api/v1/companion/state",
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-companion-state", &header),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(get.json["pairing_code"], code);
+    }
+
+    #[tokio::test]
+    async fn heartbeat_sem_credencial_responde_401_do_express() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/companion/heartbeat",
+            &[],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response.json,
+            json!({
+                "detail": "Heartbeat não autorizado. Envie uma sessão válida, código de pareamento ativo ou credencial de dispositivo pareado.",
+                "code": "unauthorized",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn heartbeat_com_sessao_cria_dispositivo_e_emite_evento() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let state = state.with_native_ws(true);
+        state.realtime.register(None, None, tx);
+        let response = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/companion/heartbeat",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"device_name":"Phone","cpu_percent":42,"ram_percent":50,"ollama_online":true,"ollama_models":["a","b"],"platform":"android"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+        assert_eq!(
+            response.json,
+            json!({ "ok": true, "vault_locked": false, "pending_commands": 0 })
+        );
+        {
+            let local = super::lock_companion(&state);
+            let device = &local.devices[0];
+            assert_eq!(device["name"], "Phone");
+            assert_eq!(device["owner"], "ana");
+            assert_eq!(device["platform"], "android");
+            assert_eq!(device["cpu_percent"], 42);
+            assert_eq!(device["ram_percent"], 50);
+            assert_eq!(device["ram_total_gb"], 16);
+            assert_eq!(device["ollama_online"], true);
+            assert_eq!(device["ollama_models"], json!(["a", "b"]));
+        }
+        let frame: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(frame["type"], "companion_update");
+        assert_eq!(frame["payload"]["device_name"], "Phone");
+    }
+
+    #[tokio::test]
+    async fn heartbeat_aceita_codigo_de_pareamento_ativo_sem_sessao() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let header = companion_state_header();
+        let pair = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/companion/pair",
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-companion-state", &header),
+            ],
+            None,
+        )
+        .await;
+        let code = pair.json["pairing_code"].as_str().unwrap().to_owned();
+        let body = format!(r#"{{"pairing_code":"{code}","device_name":"QR"}}"#);
+        let response = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/companion/heartbeat",
+            &[],
+            Some(&body),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+        assert_eq!(
+            super::lock_companion(&state).devices[0]["owner"],
+            "Pareado via QR"
+        );
+
+        // Código expirado volta a 401.
+        super::lock_companion(&state).pairing_expires_at =
+            Some("2000-01-01T00:00:00.000Z".to_owned());
+        let expired = request(
+            state,
+            Method::POST,
+            "/api/v1/companion/heartbeat",
+            &[],
+            Some(&body),
+        )
+        .await;
+        assert_eq!(expired.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn heartbeat_atualiza_dispositivo_existente_com_limites_do_express() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let header = companion_state_header();
+        // `device_token` do dispositivo pareado no header.
+        let devices = json!({
+            "devices": [{ "id": "dev_1", "name": "Notebook", "token_hint": "ks_hint", "status": "offline" }],
+            "pairing": null,
+        })
+        .to_string();
+        let response = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/companion/heartbeat",
+            &[
+                ("x-calmon-device-token", "ks_hint"),
+                ("x-calmon-companion-state", &header),
+                ("x-calmon-devices-state", &devices),
+                ("x-calmon-vault-locked", "1"),
+                ("x-calmon-pending-commands", "3"),
+            ],
+            Some(r#"{"device_name":"Notebook","cpu_percent":250,"ram_percent":-5,"ollama_online":1,"ollama_models":[1,2,3,4,5,6,7,8,9,10,11,12,13]}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+        assert_eq!(
+            response.json,
+            json!({ "ok": true, "vault_locked": true, "pending_commands": 3 })
+        );
+        let local = super::lock_companion(&state);
+        let device = &local.devices[0];
+        assert_eq!(device["cpu_percent"], 100);
+        assert_eq!(device["ram_percent"], 0);
+        assert_eq!(device["ollama_online"], true);
+        assert_eq!(device["ollama_models"].as_array().unwrap().len(), 12);
+    }
+
+    #[tokio::test]
+    async fn devices_pair_init_valida_a_url_e_gera_a_sessao() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let ok = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/devices/pair/init",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"serverUrl":"http://192.168.0.10:3000/sub","brainName":"  Casa  ","assistantName":""}"#),
+        )
+        .await;
+        assert_eq!(ok.status, StatusCode::OK, "{:?}", ok.json);
+        assert_eq!(ok.json["server_url"], "http://192.168.0.10:3000");
+        assert_eq!(ok.json["brain_name"], "Casa");
+        let code = ok.json["pairing_code"].as_str().unwrap();
+        assert_eq!(code.len(), 9);
+        let qr: Value = serde_json::from_str(ok.json["qr_payload"].as_str().unwrap()).unwrap();
+        assert_eq!(qr["protocol"], "calmon-mobile-pair/v1");
+        assert_eq!(qr["server"], "http://192.168.0.10:3000");
+        assert_eq!(qr["brain"], "Casa");
+        assert_eq!(qr["assistant"], "Calmon IA");
+        assert_eq!(qr["code"], code);
+
+        let bad = request(
+            state,
+            Method::POST,
+            "/api/v1/devices/pair/init",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"serverUrl":"http://example.com:3000"}"#),
+        )
+        .await;
+        assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            bad.json,
+            json!({
+                "error": "Para endereços externos fora da sua rede Wi-Fi local, use sempre HTTPS (ex.: Tailscale ou domínio com SSL).",
+                "code": "api_error",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn devices_pair_confirm_grava_o_dispositivo_e_rotaciona_o_codigo() {
+        let (state, fixture, _lease) = writable_app().await;
+        let init = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/devices/pair/init",
+            &[("x-calmon-session", SESSION)],
+            Some("{}"),
+        )
+        .await;
+        let code = init.json["pairing_code"].as_str().unwrap().to_owned();
+        let devices = header_json(&json!({ "devices": [], "pairing": init.json }));
+        let confirm = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/devices/pair/confirm",
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-devices-state", &devices),
+            ],
+            Some(&format!(
+                r#"{{"pairingCode":"{code}","deviceName":"  Moto  ","model":"G","osVersion":"15"}}"#
+            )),
+        )
+        .await;
+        assert_eq!(confirm.status, StatusCode::CREATED, "{:?}", confirm.json);
+        assert_eq!(confirm.json["device"]["name"], "Moto");
+        assert_eq!(confirm.json["device"]["platform"], "android");
+        assert!(confirm.json["device"]["token_hint"]
+            .as_str()
+            .unwrap()
+            .starts_with("ks_"));
+        assert_ne!(confirm.json["pairing"]["pairing_code"], code.as_str());
+        assert_eq!(confirm.json["devices"].as_array().unwrap().len(), 1);
+
+        use sqlx::Row as _;
+        let row = fixture
+            .db
+            .fetch_optional("SELECT id, name FROM paired_devices", &[])
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.get::<String, _>("name"), "Moto");
+
+        // GET /devices usa a lista local depois da mutação.
+        let header = json!({ "devices": [], "pairing": null }).to_string();
+        let get = request(
+            state.clone(),
+            Method::GET,
+            "/api/v1/devices",
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-devices-state", &header),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(get.json["devices"].as_array().unwrap().len(), 1);
+        assert_eq!(get.json["devices"][0]["name"], "Moto");
+
+        let invalid = request(
+            state,
+            Method::POST,
+            "/api/v1/devices/pair/confirm",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"pairingCode":"ZZZZ-0000"}"#),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            invalid.json,
+            json!({
+                "error": "Código de pareamento inválido ou já utilizado. Gere um novo QR Code.",
+                "code": "api_error",
+            })
+        );
     }
 
     fn voice_writer(

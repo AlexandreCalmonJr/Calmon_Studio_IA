@@ -1694,6 +1694,8 @@ export async function startServer() {
       '/api/v1/sync/delta',
       proxyStateRoute('/api/v1/sync/delta', syncStateHeaders, true)
     );
+    // POST migrado: o merge em memória e os eventos WS vivem no Axum.
+    app.post('/api/v1/sync/delta', proxyBodyRoute('POST'));
 
     // --- Domínio models (Lote Q): 4 leituras migradas ---
     // `POST /models/detect-provider` é puro (só o corpo), mas é POST: reusa o
@@ -3424,6 +3426,9 @@ export async function startServer() {
     app.post('/api/v1/remote/media', proxyRemoteControlWrite);
     app.post('/api/v1/remote/input', proxyRemoteControlWrite);
     app.post('/api/v1/remote/slides', proxyRemoteControlWrite);
+    // Eventos WS sem estado persistente: o Axum emite pelo hub/ponte.
+    app.post('/api/v1/remote/ring', proxyRemoteControlWrite);
+    app.post('/api/v1/remote/battery', proxyRemoteControlWrite);
     app.get('/api/v1/remote/screen-peek', proxyRemoteControlRead);
     // Ação do host com allowlist, aprovação persistida no SQLite e auditoria
     // sob o mesmo lease; o evento WS sai pela ponte Axum → Express.
@@ -3898,6 +3903,8 @@ export async function startServer() {
     const MAX_PUSH_BRIDGE_CONFIG_HEADER_BYTES = 4_096;
     const MAX_RECENT_PUSH_NOTIFICATIONS_HEADER_BYTES = 8_192;
     const MAX_PAIRED_DEVICES_HEADER_BYTES = 8_192;
+    // Mesmo teto do estado de voz lido pelo Axum no proxy de leitura.
+    const MAX_VOICE_WRITE_STATE_HEADER_BYTES = 12_288;
 
     // JSON em ASCII puro (não-ASCII vira \uXXXX) para ser um header HTTP válido.
     const voiceAsciiJson = (value: unknown): string =>
@@ -3924,18 +3931,101 @@ export async function startServer() {
         if (recent) headers['X-Calmon-Recent-Push-Notifications'] = recent;
         return headers;
       }
+      if (req.path === '/api/v1/push/test') {
+        const payload = voiceBoundedJsonOrNull(
+          getPushConfigPayload(),
+          MAX_VOICE_WRITE_STATE_HEADER_BYTES
+        );
+        return payload ? { 'X-Calmon-Push-Config': payload } : {};
+      }
+      if (req.path === '/api/v1/companion/pair' || req.path === '/api/v1/companion/heartbeat') {
+        const headers: Record<string, string> = {};
+        const companion = voiceBoundedJsonOrNull(
+          getCompanionStatePayload(req),
+          MAX_VOICE_WRITE_STATE_HEADER_BYTES
+        );
+        if (companion) headers['X-Calmon-Companion-State'] = companion;
+        if (req.path === '/api/v1/companion/heartbeat') {
+          const devices = voiceBoundedJsonOrNull(
+            { devices: serverState.pairedDevicesList, pairing: serverState.activePairingSession },
+            MAX_PAIRED_DEVICES_HEADER_BYTES
+          );
+          if (devices) headers['X-Calmon-Devices-State'] = devices;
+          headers['X-Calmon-Vault-Locked'] = serverState.vaultLocked ? '1' : '0';
+          headers['X-Calmon-Pending-Commands'] = String(
+            serverState.remoteCommands.filter((command) => command.status === 'pending_approval')
+              .length
+          );
+        }
+        return headers;
+      }
       if (req.path.startsWith('/api/v1/devices/')) {
         const devices = voiceBoundedJsonOrNull(
           serverState.pairedDevicesList,
           MAX_PAIRED_DEVICES_HEADER_BYTES
         );
-        return devices ? { 'X-Calmon-Paired-Devices': devices } : {};
+        const pairing = voiceBoundedJsonOrNull(
+          { devices: serverState.pairedDevicesList, pairing: serverState.activePairingSession },
+          MAX_VOICE_WRITE_STATE_HEADER_BYTES
+        );
+        const headers: Record<string, string> = {};
+        if (devices) headers['X-Calmon-Paired-Devices'] = devices;
+        if (pairing) headers['X-Calmon-Devices-State'] = pairing;
+        return headers;
       }
       return {};
     };
 
     // O Axum grava no SQLite; a memória do Express é recarregada depois do 2xx.
     const refreshVoiceMemory = (req: Request, text: string) => {
+      const parse = (): Record<string, unknown> | null => {
+        try {
+          const parsed = JSON.parse(text);
+          return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch {
+          return null;
+        }
+      };
+      if (req.path === '/api/v1/push/test') {
+        const parsed = parse();
+        const notification = parsed?.notification;
+        if (notification && typeof notification === 'object') {
+          serverState.recentPushNotifications.unshift(
+            notification as (typeof serverState.recentPushNotifications)[number]
+          );
+        }
+        return;
+      }
+      if (req.path === '/api/v1/companion/pair') {
+        const parsed = parse();
+        if (typeof parsed?.pairing_code === 'string') {
+          serverState.currentPairingCode = parsed.pairing_code;
+        }
+        if (typeof parsed?.expires_at === 'string') {
+          serverState.pairingExpiresAt = parsed.expires_at;
+        }
+        return;
+      }
+      if (req.path === '/api/v1/devices/pair/init') {
+        const parsed = parse();
+        if (parsed && typeof parsed.pairing_code === 'string') {
+          serverState.activePairingSession =
+            parsed as unknown as typeof serverState.activePairingSession;
+        }
+        return;
+      }
+      if (req.path === '/api/v1/devices/pair/confirm') {
+        const parsed = parse();
+        if (Array.isArray(parsed?.devices)) {
+          serverState.pairedDevicesList =
+            parsed.devices as typeof serverState.pairedDevicesList;
+        }
+        if (parsed?.pairing && typeof parsed.pairing === 'object') {
+          serverState.activePairingSession =
+            parsed.pairing as unknown as typeof serverState.activePairingSession;
+        }
+        return;
+      }
       if (req.path === '/api/v1/push/config') {
         if (!localStore) return;
         try {
@@ -4003,6 +4093,11 @@ export async function startServer() {
     };
 
     app.put('/api/v1/push/config', proxyVoiceWrite);
+    app.post('/api/v1/push/test', proxyVoiceWrite);
+    app.post('/api/v1/companion/pair', proxyVoiceWrite);
+    app.post('/api/v1/companion/heartbeat', proxyVoiceWrite);
+    app.post('/api/v1/devices/pair/init', proxyVoiceWrite);
+    app.post('/api/v1/devices/pair/confirm', proxyVoiceWrite);
     app.delete('/api/v1/devices/:id', proxyVoiceWrite);
   }
 

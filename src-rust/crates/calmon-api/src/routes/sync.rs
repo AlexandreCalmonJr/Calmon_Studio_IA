@@ -5,7 +5,7 @@
 //! | Rota | Auth | Estado / banco | Situação |
 //! |---|---|---|---|
 //! | `GET /api/v1/sync/delta` | `requireAuth` | lê `chat_sessions`/`chat_messages` + estado em memória do Node | **migrada** |
-//! | `POST /api/v1/sync/delta` | `requireAuth` | muta só `serverState.chatSessions` (memória) e emite WS | adiada (estado do Node + WebSocket) |
+//! | `POST /api/v1/sync/delta` | `requireAuth` | muta `serverState.chatSessions` (memória do processo) e emite WS | **migrada** |
 //!
 //! ## GET (migrado)
 //!
@@ -18,30 +18,43 @@
 //! para o proxy cair no Express; inválido ou acima do teto → 400. O estado
 //! grande é OMITIDO, nunca truncado.
 //!
-//! ## POST (adiada)
+//! ## POST (migrado)
 //!
 //! O handler Express só muta `serverState.chatSessions` em memória e chama
 //! `broadcastRealtimeEvent` (`sync_delta_applied` e `voice_calibration_synced`);
-//! ele não grava no SQLite. Migrá-lo para o Axum criaria uma segunda fonte da
-//! verdade (o Node continuaria com a memória antiga) e o Axum não tem clientes
-//! WebSocket. Fica no Express até a Fase 5.
+//! ele não grava no SQLite. No Axum o merge vive em [`crate::state::AppState`]
+//! (`sync_chat`, compartilhado com o GET do processo) e os eventos saem pelo
+//! hub nativo (`CALMON_RUST_WS=1`) ou pela ponte para o Express. A semântica do
+//! Node é preservada: sessão nova recebe título/first_prompt cortados em
+//! unidades UTF-16, e uma sessão já hidratada do SQLite só é substituída quando
+//! o corpo traz MAIS mensagens (o `first_prompt` original nunca é reescrito).
+//! Sem destino de eventos o POST continua respondendo 200 (o
+//! `broadcastRealtimeEvent` do Node também não falha sem clientes).
 
 use std::collections::HashMap;
+use std::sync::MutexGuard;
 
+use axum::body::Bytes;
 use axum::extract::{Extension, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use calmon_contracts::{SyncCounts, SyncDeltaResponse, SyncDesktopAi, SyncSession};
-use calmon_storage::{js_string, js_truthy, StorageError, SyncChatSession, SyncRepository};
+use calmon_storage::{
+    js_slice, js_string, js_trim, js_truthy, Param, StorageError, SyncChatSession, SyncRepository,
+};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
+use sqlx::Row;
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
+use crate::control_plane::clock::{Clock, SystemClock};
 use crate::error::ApiError;
+use crate::event_bridge::RealtimeEvent;
 use crate::state::AppState;
 
 /// `serverState.agentsList` serializado pelo proxy.
@@ -83,14 +96,44 @@ pub const MESSAGES_LIMIT: i64 = 40;
 pub const MEDIA_LIMIT: usize = 40;
 
 pub fn router(state: AppState) -> Router<AppState> {
-    // Só o GET: o POST fica no Express (memória + WS) e o Axum responde 405.
     let session_routes = Router::new()
-        .route("/api/v1/sync/delta", get(sync_delta))
+        .route("/api/v1/sync/delta", get(sync_delta).post(sync_delta_post))
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
 
     Router::new().merge(session_routes)
+}
+
+/// Erro do POST: o parser de corpo reproduz o envelope do `express.json`
+/// (`invalid_json`); o resto é o [`ApiError`] das leituras/escritas.
+enum SyncError {
+    Api(ApiError),
+    InvalidJson,
+}
+
+impl From<ApiError> for SyncError {
+    fn from(value: ApiError) -> Self {
+        Self::Api(value)
+    }
+}
+
+impl IntoResponse for SyncError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Api(error) => error.into_response(),
+            Self::InvalidJson => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "error": "Bad Request",
+                    "detail": "JSON inválido no corpo da requisição.",
+                    "code": "invalid_json",
+                    "status": 400,
+                })),
+            )
+                .into_response(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -207,6 +250,9 @@ async fn sync_delta(
 
     let fallbacks = parse_chat_sessions(&headers)?;
     let fallback_unavailable = chat_sessions_overflow(&headers)?;
+    // O merge do POST do processo vence o estado injetado pelo proxy: para as
+    // sessões que ele já tocou a memória do Node está velha.
+    let local_chat = lock_sync_chat(&state).clone();
 
     let since_filter = since.clone();
     let owner = owner_user_id.clone();
@@ -226,7 +272,7 @@ async fn sync_delta(
     })
     .await?;
 
-    let sessions = build_sessions(raw_sessions, &fallbacks, fallback_unavailable)?;
+    let sessions = build_sessions(raw_sessions, &fallbacks, &local_chat, fallback_unavailable)?;
 
     let ollama_connected = provider
         .get("ollama_connected")
@@ -264,15 +310,226 @@ async fn sync_delta(
     }))
 }
 
+// ------------------------------------------------------------------- POST
+
+/// `express.json` do Node: só interpreta corpo JSON não vazio; qualquer outro
+/// tipo de conteúdo vira `null` (o handler usa `req.body?.sessions`).
+fn parse_json_body(headers: &HeaderMap, body: &Bytes) -> Result<Value, SyncError> {
+    let is_json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| {
+            let value = value.to_ascii_lowercase();
+            value.starts_with("application/json") || value.contains("+json")
+        })
+        .unwrap_or(false);
+    if !is_json || body.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(body).map_err(|_| SyncError::InvalidJson)
+}
+
+/// `String(value || fallback)` para campos de texto do corpo.
+fn string_or(value: Option<&Value>, fallback: &str) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// `POST /api/v1/sync/delta`: mergeia as sessões recebidas no fallback em
+/// memória e propaga `voice_calibration_synced`/`sync_delta_applied`.
+async fn sync_delta_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, SyncError> {
+    let value = parse_json_body(&headers, &body)?;
+    let incoming = value
+        .get("sessions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    // `typeof value === 'object'` do Node aceita objeto e array (null é falsy).
+    let voice_calibration = value
+        .get("voice_calibration")
+        .filter(|value| value.is_object() || value.is_array())
+        .cloned();
+    let now = SystemClock.now_iso();
+    let mut merged_sessions = 0_usize;
+
+    for session in incoming {
+        // `String(s?.session_id || '').trim()`: valores falsy viram ''.
+        let sid = js_trim(&string_or(session.get("session_id"), "")).to_owned();
+        if sid.is_empty() {
+            continue;
+        }
+        let messages = session
+            .get("messages")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        // Sessão já hidratada do SQLite conta como existente, como no boot do
+        // Node (as 120 sessões relacionais mais recentes). A trava é solta
+        // antes do await (o guard não pode atravessar o ponto assíncrono).
+        let from_store = {
+            let store = lock_sync_chat(&state);
+            store.get(&sid).cloned()
+        };
+        let existing = match from_store {
+            Some(existing) => Some(existing),
+            None => hydrate_chat_session(&state, &sid).await?,
+        };
+        let existing_messages = existing
+            .as_ref()
+            .and_then(|entry| entry.get("messages"))
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        let last_activity = string_or(session.get("last_activity"), &now);
+        let entry = match existing {
+            Some(mut entry) => {
+                if messages.len() <= existing_messages {
+                    continue;
+                }
+                entry["messages"] = Value::Array(messages);
+                entry["last_activity"] = Value::String(last_activity);
+                entry
+            }
+            None => {
+                // `String(s.first_prompt || msgs[0]?.content || '').slice(0, 200)`.
+                let first_prompt = session
+                    .get("first_prompt")
+                    .filter(|value| js_truthy(value))
+                    .map(js_string)
+                    .or_else(|| {
+                        messages
+                            .first()
+                            .and_then(|message| message.get("content"))
+                            .filter(|value| js_truthy(value))
+                            .map(js_string)
+                    })
+                    .unwrap_or_default();
+                json!({
+                    "session_id": sid,
+                    "title": js_slice(&string_or(session.get("title"), "Conversa Mobile"), 120),
+                    "first_prompt": js_slice(&first_prompt, 200),
+                    "first_intent": "mobile_sync",
+                    "last_activity": last_activity,
+                    "messages": messages,
+                    "tasks": [],
+                })
+            }
+        };
+        lock_sync_chat(&state).insert(sid, entry);
+        merged_sessions += 1;
+    }
+
+    if let Some(calibration) = voice_calibration {
+        if let Err(err) = state
+            .emit_realtime(RealtimeEvent::broadcast(
+                "voice_calibration_synced",
+                calibration,
+            ))
+            .await
+        {
+            tracing::warn!(error = %err, "destino de eventos indisponível em POST /sync/delta");
+        }
+    }
+    if let Err(err) = state
+        .emit_realtime(RealtimeEvent::broadcast(
+            "sync_delta_applied",
+            json!({ "merged_sessions": merged_sessions, "cursor": SystemClock.now_iso() }),
+        ))
+        .await
+    {
+        tracing::warn!(error = %err, "destino de eventos indisponível em POST /sync/delta");
+    }
+
+    Ok(Json(json!({
+        "ok": true,
+        "merged_sessions": merged_sessions,
+        "sync_cursor": SystemClock.now_iso(),
+    })))
+}
+
+/// Sessão do SQLite como o boot do Node a hidrata em `serverState.chatSessions`
+/// (só o necessário para o merge decidir: existência, `messages.length` e o
+/// `first_prompt` que nunca é reescrito).
+async fn hydrate_chat_session(state: &AppState, sid: &str) -> Result<Option<Value>, ApiError> {
+    let Some(storage) = state.storage.as_ref() else {
+        return Ok(None);
+    };
+    let session = storage
+        .fetch_optional(
+            "SELECT title, mode FROM chat_sessions WHERE id = ?1 \
+             AND id IN (SELECT id FROM chat_sessions ORDER BY pinned DESC, updated_at DESC LIMIT 120)",
+            &[Param::Text(sid.to_owned())],
+        )
+        .await
+        .map_err(storage_error)?;
+    let Some(session) = session else {
+        return Ok(None);
+    };
+    let title: String = session.get("title");
+    let mode: String = session.get("mode");
+    let total = storage
+        .fetch_optional(
+            "SELECT COUNT(*) AS total FROM chat_messages \
+             WHERE session_id = ?1 AND is_active_branch = 1",
+            &[Param::Text(sid.to_owned())],
+        )
+        .await
+        .map_err(storage_error)?
+        .map(|row| row.get::<i64, _>("total"))
+        .unwrap_or(0);
+    let first_user = storage
+        .fetch_optional(
+            "SELECT content FROM chat_messages WHERE session_id = ?1 \
+             AND is_active_branch = 1 AND role = 'user' ORDER BY created_at ASC LIMIT 1",
+            &[Param::Text(sid.to_owned())],
+        )
+        .await
+        .map_err(storage_error)?
+        .map(|row| row.get::<String, _>("content"))
+        .unwrap_or_default();
+    let messages: Vec<Value> =
+        std::iter::repeat_n(Value::Null, total.clamp(0, 250) as usize).collect();
+    Ok(Some(json!({
+        "session_id": sid,
+        "title": title,
+        "first_prompt": first_user,
+        "first_intent": mode,
+        "last_activity": "",
+        "messages": messages,
+        "tasks": [],
+    })))
+}
+
+/// Trava do fallback em memória do sync (um panic de outra tarefa não pode
+/// derrubar o processo).
+fn lock_sync_chat(state: &AppState) -> MutexGuard<'_, HashMap<String, Value>> {
+    state
+        .sync_chat
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Monta as sessões sincronizadas, aplicando o fallback de `chatSessions`.
+///
+/// `local_chat` (o merge do POST deste processo) vence `fallbacks` (a memória
+/// do Node injetada pelo proxy) por sessão.
 fn build_sessions(
     rows: Vec<(SyncChatSession, Vec<Value>)>,
     fallbacks: &HashMap<String, Value>,
+    local_chat: &HashMap<String, Value>,
     fallback_unavailable: bool,
 ) -> Result<Vec<SyncSession>, ApiError> {
     let mut out = Vec::with_capacity(rows.len());
     for (row, relational) in rows {
-        let cached = fallbacks.get(&row.session_id);
+        let cached = local_chat
+            .get(&row.session_id)
+            .or_else(|| fallbacks.get(&row.session_id));
         // `s.last_message_preview || fallbackCached?.first_prompt || ''`.
         let first_prompt = if !row.last_message_preview.is_empty() {
             row.last_message_preview.clone()
@@ -542,14 +799,28 @@ mod tests {
         uri: &str,
         headers: &[(&str, &str)],
     ) -> Response {
+        send_body(state, method, uri, headers, None).await
+    }
+
+    async fn send_body(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Response {
         let mut builder = Request::builder().method(method).uri(uri);
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
-        let response = build_app(state)
-            .oneshot(builder.body(Body::empty()).unwrap())
-            .await
-            .unwrap();
+        let request = match body {
+            Some(raw) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(raw.to_owned()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = build_app(state).oneshot(request).await.unwrap();
         let status = response.status();
         let content_type = response
             .headers()
@@ -740,8 +1011,9 @@ mod tests {
         assert_eq!(after.json["sessions"].as_array().unwrap().len(), 1);
     }
 
-    #[tokio::test]
-    async fn sync_usa_fallback_de_chat_sessions_quando_nao_ha_mensagens_relacionais() {
+    /// Banco de auth + sessão `s1` da `ana` SEM mensagens (exercita o fallback
+    /// de `chatSessions` e a hidratação do POST).
+    async fn empty_session_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         let pool = builder.pool();
         for statement in [
@@ -769,7 +1041,15 @@ mod tests {
         .await
         .unwrap();
         let fixture = builder.finish().await;
-        let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
+        (
+            AppState::new("4.2.1").with_storage(fixture.db.clone()),
+            fixture,
+        )
+    }
+
+    #[tokio::test]
+    async fn sync_usa_fallback_de_chat_sessions_quando_nao_ha_mensagens_relacionais() {
+        let (state, _fixture) = empty_session_app().await;
 
         let mut headers = state_headers();
         headers.retain(|(name, _)| *name != "X-Calmon-Chat-Sessions");
@@ -813,34 +1093,7 @@ mod tests {
 
         // Sessão sem mensagens relacionais e sem fallback → 503 para o proxy
         // cair no Express.
-        let builder = FixtureBuilder::new().await;
-        let pool = builder.pool();
-        for statement in [
-            "CREATE TABLE chat_sessions (
-                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
-                mode TEXT NOT NULL DEFAULT 'standard', pinned INTEGER NOT NULL DEFAULT 0,
-                folder_id TEXT, project_id TEXT, settings_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-            )",
-            "CREATE TABLE chat_messages (
-                id TEXT PRIMARY KEY, session_id TEXT NOT NULL, user_id TEXT NOT NULL,
-                role TEXT NOT NULL, content TEXT NOT NULL, agent_role TEXT,
-                branch_index INTEGER NOT NULL DEFAULT 0,
-                is_active_branch INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
-            )",
-        ] {
-            sqlx::query(statement).execute(pool).await.unwrap();
-        }
-        sqlx::query(
-            "INSERT INTO chat_sessions (id, user_id, title, created_at, updated_at)
-             VALUES ('s1', 'ana', 'Sem mensagens', ?1, ?1)",
-        )
-        .bind(T2)
-        .execute(pool)
-        .await
-        .unwrap();
-        let fixture = builder.finish().await;
-        let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
+        let (state, _fixture) = empty_session_app().await;
         let response = send(
             state,
             Method::GET,
@@ -942,20 +1195,206 @@ mod tests {
         );
     }
 
-    /// O POST fica no Express (memória + WS): o Axum só registra o GET e
-    /// responde 405 no mesmo caminho.
     #[tokio::test]
-    async fn post_sync_delta_adiado_responde_405_no_axum() {
+    async fn post_sync_delta_sem_sessao_responde_401() {
         let (state, _fixture) = sync_app().await;
+        let response = send_body(
+            state,
+            Method::POST,
+            "/api/v1/sync/delta",
+            &[],
+            Some(r#"{"sessions":[]}"#),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn post_sync_delta_cria_sessao_com_os_cortes_do_express() {
+        let (state, _fixture) = sync_app().await;
+        let long_title = "t".repeat(300);
+        let long_prompt = "p".repeat(300);
+        let body = format!(
+            r#"{{"sessions":[
+                {{"session_id":"  nova  ","title":"{long_title}","first_prompt":"{long_prompt}",
+                  "messages":[{{"id":1,"role":"user","content":"oi"}}]}},
+                {{"session_id":"   ","title":"ignorada"}},
+                {{"session_id":"sem-titulo","messages":[{{"id":2,"role":"user","content":"primeira"}}]}}
+            ]}}"#
+        );
+        let response = send_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/sync/delta",
+            &[("x-calmon-session", SESSION)],
+            Some(&body),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["ok"], true);
+        assert_eq!(response.json["merged_sessions"], 2);
+        assert_eq!(
+            response.json["sync_cursor"].as_str().unwrap().len(),
+            "2026-01-01T00:00:00.000Z".len()
+        );
+
+        let store = super::lock_sync_chat(&state);
+        let created = &store["nova"];
+        assert_eq!(created["title"].as_str().unwrap().chars().count(), 120);
+        assert_eq!(
+            created["first_prompt"].as_str().unwrap().chars().count(),
+            200
+        );
+        assert_eq!(created["first_intent"], "mobile_sync");
+        assert_eq!(created["messages"][0]["content"], "oi");
+        assert_eq!(created["tasks"], serde_json::json!([]));
+        // Sem título, o default é "Conversa Mobile"; o first_prompt cai na
+        // primeira mensagem.
+        assert_eq!(store["sem-titulo"]["title"], "Conversa Mobile");
+        assert_eq!(store["sem-titulo"]["first_prompt"], "primeira");
+        assert!(!store.contains_key(""));
+    }
+
+    #[tokio::test]
+    async fn post_sync_delta_so_substitui_quando_o_corpo_tem_mais_mensagens() {
+        let (state, _fixture) = sync_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        let first = send_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/sync/delta",
+            &auth,
+            Some(r#"{"sessions":[{"session_id":"s","messages":[1,2]}]}"#),
+        )
+        .await;
+        assert_eq!(first.json["merged_sessions"], 1);
+        let shorter = send_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/sync/delta",
+            &auth,
+            Some(r#"{"sessions":[{"session_id":"s","messages":[9],"last_activity":"2026-05-05T00:00:00.000Z"}]}"#),
+        )
+        .await;
+        assert_eq!(shorter.json["merged_sessions"], 0);
+        {
+            let store = super::lock_sync_chat(&state);
+            assert_eq!(store["s"]["messages"], serde_json::json!([1, 2]));
+        }
+        let longer = send_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/sync/delta",
+            &auth,
+            Some(r#"{"sessions":[{"session_id":"s","messages":[9,8,7],"last_activity":"2026-05-05T00:00:00.000Z"}]}"#),
+        )
+        .await;
+        assert_eq!(longer.json["merged_sessions"], 1);
+        let store = super::lock_sync_chat(&state);
+        assert_eq!(store["s"]["messages"], serde_json::json!([9, 8, 7]));
+        assert_eq!(store["s"]["last_activity"], "2026-05-05T00:00:00.000Z");
+    }
+
+    #[tokio::test]
+    async fn post_sync_delta_de_sessao_hidratada_preserva_o_first_prompt() {
+        let (state, _fixture) = sync_app().await;
+        // `s1` existe no SQLite (hidratada no boot do Node) com 2 mensagens: o
+        // corpo só substitui com MAIS mensagens e o first_prompt hidratado
+        // (primeira mensagem do usuário) nunca é reescrito.
+        let response = send_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/sync/delta",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"sessions":[{"session_id":"s1","first_prompt":"não deve entrar","messages":[{"id":1},{"id":2},{"id":3}]}]}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["merged_sessions"], 1);
+        let store = super::lock_sync_chat(&state);
+        assert_eq!(store["s1"]["first_prompt"], "primeira pergunta");
+        assert_eq!(store["s1"]["messages"].as_array().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn get_apos_post_usa_o_fallback_do_processo() {
+        let (state, _fixture) = empty_session_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        send_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/sync/delta",
+            &auth,
+            Some(r#"{"sessions":[{"session_id":"s1","messages":[{"id":9,"role":"user","content":"do mobile"}]}]}"#),
+        )
+        .await;
+        let mut headers = state_headers();
+        headers.retain(|(name, _)| *name != "X-Calmon-Chat-Sessions");
+        headers.push((
+            "X-Calmon-Chat-Sessions",
+            r#"{"s1":{"first_prompt":"velho","messages":[]}}"#,
+        ));
         let response = send(
+            state,
+            Method::GET,
+            "/api/v1/sync/delta",
+            &with_auth(headers),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        // Sem mensagens relacionais, o fallback do processo vence o header e
+        // mantém o first_prompt original ('').
+        assert_eq!(response.json["sessions"][0]["messages"][0]["id"], 9);
+        assert_eq!(response.json["sessions"][0]["first_prompt"], "");
+    }
+
+    #[tokio::test]
+    async fn post_sync_delta_emite_os_eventos_no_hub_nativo() {
+        let (state, _fixture) = sync_app().await;
+        let state = state.with_native_ws(true);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        state.realtime.register(None, None, tx);
+        let response = send_body(
             state,
             Method::POST,
             "/api/v1/sync/delta",
             &[("x-calmon-session", SESSION)],
+            Some(r#"{"sessions":[],"voice_calibration":{"gain":0.8}}"#),
         )
         .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let first: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(first["type"], "voice_calibration_synced");
+        assert_eq!(first["payload"]["gain"], 0.8);
+        let second: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(second["type"], "sync_delta_applied");
+        assert_eq!(second["payload"]["merged_sessions"], 0);
+    }
 
-        assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
+    #[tokio::test]
+    async fn post_sync_delta_com_json_invalido_responde_o_envelope_do_express() {
+        let (state, _fixture) = sync_app().await;
+        let response = send_body(
+            state,
+            Method::POST,
+            "/api/v1/sync/delta",
+            &[("x-calmon-session", SESSION)],
+            Some("{nao-json"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response.json,
+            serde_json::json!({
+                "error": "Bad Request",
+                "detail": "JSON inválido no corpo da requisição.",
+                "code": "invalid_json",
+                "status": 400,
+            })
+        );
     }
 
     #[tokio::test]

@@ -4,13 +4,13 @@
  *
  * Cobre as 13 rotas de `server/routes/remoteControlRouter.ts` (todas com
  * `requireAuth` + `requireRole('admin')`):
- *  - 11 migradas sob `CALMON_RUST_WRITES=remote-control` (status, media,
+ *  - 13 migradas sob `CALMON_RUST_WRITES=remote-control` (status, media,
  *    input, clipboard, system-action, notification, upload, screen-peek,
- *    slides e wol; comportamento completo em
+ *    slides, wol, ring e battery; comportamento completo em
  *    `contract:rust-writes:remote-control` e `contract:rust-writes:remote-control-os`);
  *    status/clipboard/notification/upload também exigem a ponte de eventos e,
- *    sem ela neste contrato, o Axum não as registra (404);
- *  - 2 adiadas: `POST /remote/ring` e `POST /remote/battery` (só WebSocket).
+ *    sem ela neste contrato, o Axum não as registra (404). ring/battery não
+ *    dependem de destino: o evento é best-effort.
  *
  * Para cada rota:
  *  - sem credencial: 401 idêntico no Express off/on; no Axum (com a flag) 401
@@ -336,7 +336,6 @@ async function main() {
       '/api/v1/remote/notification',
       '/api/v1/remote/upload',
     ]);
-    const DEFERRED_ROUTES = new Set(['/api/v1/remote/ring', '/api/v1/remote/battery']);
     for (const { method, route } of ROUTES) {
       const off = await fetchJson(expressOffBase, route, { method });
       const on = await fetchJson(expressOnBase, route, { method });
@@ -346,14 +345,14 @@ async function main() {
       assert.equal(off.json.code, 'unauthorized', `envelope 401 ${route}`);
       assert.equal(off.json.error, undefined, `401 sem error ${route}`);
       const axum = await fetchJson(axumBase, route, { method });
-      if (DEFERRED_ROUTES.has(route) || BRIDGE_ROUTES.has(route)) {
-        expectStatus(axum, 404, `Axum (adiada/sem ponte) ${method} ${route}`);
+      if (BRIDGE_ROUTES.has(route)) {
+        expectStatus(axum, 404, `Axum (sem ponte) ${method} ${route}`);
       } else {
         expectStatus(axum, 401, `Axum ${method} ${route}`);
         same(axum.json, off.json, `401 Axum ${method} ${route}`);
       }
     }
-    log('PASS 401 das 13 rotas (Express off/on idênticos; Axum 401 nas 6 sem ponte e 404 nas 7 restantes)');
+    log('PASS 401 das 13 rotas (Express off/on idênticos; Axum 401 nas 9 sem ponte e 404 nas 4 restantes)');
 
     // ---------------- 403 de papel (rota segura: GET /remote/status) ----------------
     {
@@ -451,15 +450,14 @@ async function main() {
       expectStatus(off, 200, `${route} sem proxy`);
       expectStatus(on, 200, `${route} com proxy`);
       same(on.json, off.json, `${route} off/on`);
+      // `notification` exige a ponte de eventos (404 sem ela neste contrato).
+      if (route !== '/api/v1/remote/notification') {
+        const axum = await fetchJson(axumBase, route, { method: 'POST', headers: hOn, body });
+        expectStatus(axum, 200, `${route} Axum direto`);
+        same(axum.json, off.json, `${route} Axum × Express`);
+      }
     }
-    log('PASS validações 400/403 e eventos WS seguros idênticos off/on');
-
-    // ---------------- fronteira Axum: as 2 adiadas continuam no Express ----------------
-    for (const route of DEFERRED_ROUTES) {
-      const axum = await fetchJson(axumBase, route, { method: 'POST', body: {} });
-      expectStatus(axum, 404, `Axum não deveria expor ${route}`);
-    }
-    log('PASS Axum: 11 rotas sob flag e só ring/battery 404 (adiadas)');
+    log('PASS validações 400/403 e eventos WS seguros idênticos off/on (ring/battery também no Axum)');
 
     // Nenhum fallback silencioso: nada do domínio passou pelo proxy.
     await delay(250);

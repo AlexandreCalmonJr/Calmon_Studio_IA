@@ -2,7 +2,7 @@
 /**
  * Contrato único do domínio `voice` (22 rotas, Lote R da Fase 4).
  *
- * Migradas (10 leituras + 2 escritas sob flag):
+ * Migradas (10 leituras + 7 escritas sob flag):
  *   GET  /api/v1/voice/briefing
  *   GET  /api/v1/voice/engines
  *   GET  /api/v1/voice/local-models
@@ -15,8 +15,12 @@
  *   GET  /api/v1/devices
  *   PUT  /api/v1/push/config              (escrita sob flag; provada em rust-writes-voice)
  *   DELETE /api/v1/devices/:id            (escrita sob flag; provada em rust-writes-voice)
- * Adiadas (10): IA de conversa, WebSocket/estado efêmero do Node, pareamento e
- * ZIP binário (listadas em DEFERRED).
+ *   POST /api/v1/push/test                (estado em memória; exercitada no Axum direto)
+ *   POST /api/v1/companion/pair           (estado em memória; exercitada no Axum direto)
+ *   POST /api/v1/companion/heartbeat      (auth própria; exercitada no Axum direto)
+ *   POST /api/v1/devices/pair/init        (estado em memória; exercitada no Axum direto)
+ *   POST /api/v1/devices/pair/confirm     (grava paired_devices; exercitada no Axum direto)
+ * Adiadas (5): IA de conversa, comandos remotos e ZIP binário (listadas em DEFERRED).
  *
  * Para cada leitura migrada: sucesso autenticado em Express sem proxy × Express
  * com proxy × Axum direto (com o estado do proxy em header), 401 sem credencial,
@@ -47,24 +51,24 @@ const COMPANION_STATE = '/api/v1/companion/state';
 const COMPANION_SCRIPT = '/api/v1/companion/script';
 const DEVICES = '/api/v1/devices';
 
-/** As 10 rotas adiadas (método, caminho, status esperado no Axum). */
+/** As 5 rotas adiadas (método, caminho, status esperado no Axum). */
 const DEFERRED = [
   ['POST', '/api/v1/voice/converse', 404],
-  ['POST', '/api/v1/push/test', 404],
-  ['POST', '/api/v1/companion/pair', 404],
-  ['POST', '/api/v1/companion/heartbeat', 404],
   ['POST', '/api/v1/companion/commands', 404],
   ['POST', '/api/v1/companion/commands/rcmd_1/decide', 404],
-  ['POST', '/api/v1/devices/pair/init', 404],
-  ['POST', '/api/v1/devices/pair/confirm', 404],
   ['POST', '/api/v1/android-app/preview', 404],
   ['POST', '/api/v1/android-app/package.zip', 404],
 ];
 
-/** As 2 escritas sob flag: sem credencial o Axum responde 401. */
+/** As 7 escritas sob flag: sem credencial o Axum responde 401. */
 const FLAG_WRITES = [
   ['PUT', PUSH_CONFIG],
   ['DELETE', '/api/v1/devices/dev_inexistente'],
+  ['POST', '/api/v1/push/test'],
+  ['POST', '/api/v1/companion/pair'],
+  ['POST', '/api/v1/companion/heartbeat'],
+  ['POST', '/api/v1/devices/pair/init'],
+  ['POST', '/api/v1/devices/pair/confirm'],
 ];
 
 const children = [];
@@ -536,6 +540,76 @@ async function main() {
     assert.deepEqual(pairedAxum.json, pairedOn.json, 'devices pareados divergentes (Axum × Express)');
     log(`PASS GET ${DEVICES} → lista + pareamento × 3 backends`);
 
+    // --- companion/push/devices migrados no Axum (estado em memória) ---
+    {
+      const pushTest = await fetchJson(axumBase, '/api/v1/push/test', {
+        method: 'POST',
+        headers: { ...hOn, 'X-Calmon-Push-Config': headerSafeJson(pushOn.json) },
+        body: { channel: 'sentinel_alert', title: '  Alerta  ', body: '  Corpo  ' },
+      });
+      expectStatus(pushTest, 200, 'Axum POST /push/test');
+      assert.equal(pushTest.json.notification.channel, 'sentinel_alert');
+      assert.equal(pushTest.json.notification.title, 'Alerta');
+      assert.equal(pushTest.json.notification.body, 'Corpo');
+      assert.equal(
+        pushTest.json.config.recent_notifications[0].id,
+        pushTest.json.notification.id,
+        'notificação nova entra no topo da config'
+      );
+
+      const pairAxum = await fetchJson(axumBase, '/api/v1/companion/pair', {
+        method: 'POST',
+        headers: { ...hOn, 'X-Calmon-Companion-State': headerSafeJson(companionOn.json) },
+      });
+      expectStatus(pairAxum, 200, 'Axum POST /companion/pair');
+      assert.match(pairAxum.json.pairing_code, /^JRVS-[0-9A-F]{4}$/);
+      assert.deepEqual(pairAxum.json.devices, companionOn.json.devices);
+      const qr = JSON.parse(pairAxum.json.qr_payload);
+      assert.equal(qr.code, pairAxum.json.pairing_code);
+      assert.equal(qr.protocol, 'calmon-companion-v1');
+
+      const beat = await fetchJson(axumBase, '/api/v1/companion/heartbeat', {
+        method: 'POST',
+        headers: hOn,
+        body: { device_name: 'Contrato', cpu_percent: 42 },
+      });
+      expectStatus(beat, 200, 'Axum POST /companion/heartbeat');
+      assert.deepEqual(beat.json, { ok: true, vault_locked: false, pending_commands: 0 });
+      const beatUnauth = await fetchJson(axumBase, '/api/v1/companion/heartbeat', {
+        method: 'POST',
+        body: {},
+      });
+      expectStatus(beatUnauth, 401, 'Axum heartbeat sem credencial');
+      assert.equal(beatUnauth.json.code, 'unauthorized');
+
+      const initAxum = await fetchJson(axumBase, '/api/v1/devices/pair/init', {
+        method: 'POST',
+        headers: hOn,
+        body: { serverUrl: 'http://192.168.0.10:3000' },
+      });
+      expectStatus(initAxum, 200, 'Axum POST /devices/pair/init');
+      const confirmAxum = await fetchJson(axumBase, '/api/v1/devices/pair/confirm', {
+        method: 'POST',
+        headers: hOn,
+        body: { pairingCode: initAxum.json.pairing_code, deviceName: 'Contrato Android' },
+      });
+      expectStatus(confirmAxum, 201, 'Axum POST /devices/pair/confirm');
+      assert.equal(confirmAxum.json.device.name, 'Contrato Android');
+      assert.match(confirmAxum.json.pairing.pairing_code, /^[0-9A-F]{4}-[0-9A-F]{4}$/);
+      const invalidCode = await fetchJson(axumBase, '/api/v1/devices/pair/confirm', {
+        method: 'POST',
+        headers: hOn,
+        body: { pairingCode: 'ZZZZ-0000' },
+      });
+      expectStatus(invalidCode, 400, 'Axum POST /devices/pair/confirm inválido');
+      assert.equal(invalidCode.json.code, 'api_error');
+      assert.equal(
+        invalidCode.json.error,
+        'Código de pareamento inválido ou já utilizado. Gere um novo QR Code.'
+      );
+    }
+    log('PASS companion migrado no Axum: push/test, pair, heartbeat e devices/pair/*');
+
     // --- 401 das 10 leituras migradas (off/on/Axum) ---
     for (const [method, route] of [
       ['GET', BRIEFING],
@@ -633,7 +707,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio voice completo (22 rotas: 10 leituras + 2 escritas sob flag, 10 adiadas documentadas)');
+    log('PASS domínio voice completo (22 rotas: 10 leituras + 7 escritas sob flag, 5 adiadas documentadas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

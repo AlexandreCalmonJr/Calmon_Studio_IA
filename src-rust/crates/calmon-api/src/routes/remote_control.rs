@@ -19,12 +19,14 @@
 //! | 9 | `GET /remote/screen-peek` | captura de tela + rate limit | `{ok, mime_type, image_base64}`; 500 | **migrada sob a flag** (script fixo, timeout 6 s) |
 //! | 10 | `POST /remote/slides` | `SendKeys` | `{ok, action}`; 400 | **migrada sob a flag** (Win32 nativo + allowlist) |
 //! | 11 | `POST /remote/wol` | nenhum estado do Node; socket UDP | `{ok, mac}`; 400/500 | **migrada sob a flag** |
-//! | 12 | `POST /remote/ring` | só memória (WS `ring_phone`) | `{ok, message}` | adiada (WebSocket) |
-//! | 13 | `POST /remote/battery` | só memória (WS `mobile_battery_updated`) | `{ok, level, charging}` | adiada (WebSocket) |
+//! | 12 | `POST /remote/ring` | só memória (WS `ring_phone`) | `{ok, message}` | **migrada sob a flag** (evento best-effort) |
+//! | 13 | `POST /remote/battery` | só memória (WS `mobile_battery_updated`) | `{ok, level, charging}` | **migrada sob a flag** (evento best-effort) |
 //!
 //! ## Fronteira declarada
 //!
-//! `ring`/`battery` dependem do dono do WebSocket.
+//! `ring`/`battery` não têm estado persistente: o evento sai pelo hub nativo
+//! (`CALMON_RUST_WS=1`) ou pela ponte e, sem destino, é descartado como o
+//! `broadcastRealtimeEvent` do Node sem clientes (a rota responde igual).
 //!
 //! ## `POST /remote/system-action`
 //!
@@ -137,6 +139,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/remote/input", post(remote_input))
         .route("/api/v1/remote/slides", post(remote_slides))
         .route("/api/v1/remote/screen-peek", get(screen_peek))
+        .route("/api/v1/remote/ring", post(ring_phone))
+        .route("/api/v1/remote/battery", post(mobile_battery))
         .route("/api/v1/remote/system-action", post(system_action));
     // `notification`/`upload`/`clipboard`/`status` só existem quando há destino
     // para os eventos: o hub do WebSocket nativo (`CALMON_RUST_WS=1`) ou a
@@ -1289,6 +1293,48 @@ async fn mobile_notification(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// 12. `POST /remote/ring`: sem estado persistente, só o evento `ring_phone`.
+///
+/// O `broadcastRealtimeEvent` do Node nunca falha sem clientes; aqui o evento
+/// é best-effort (hub nativo ou ponte) e a resposta é sempre a mesma.
+async fn ring_phone(State(state): State<AppState>) -> Result<Json<Value>, RemoteError> {
+    let event = RealtimeEvent::broadcast(
+        "ring_phone",
+        json!({ "triggered_at": crate::routes::auth::now_iso() }),
+    );
+    if let Err(err) = state.emit_realtime(event).await {
+        tracing::warn!(error = %err, "destino de eventos indisponível em POST /remote/ring");
+    }
+    Ok(Json(
+        json!({ "ok": true, "message": "Sinal enviado para tocar o celular." }),
+    ))
+}
+
+/// 13. `POST /remote/battery`: `level` é `Number(...)||0` arredondado e
+/// limitado a 0–100; `charging` é a truthiness do JS.
+async fn mobile_battery(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, RemoteError> {
+    let body = body_value(body);
+    let level = bounded_int(body.get("level"), 0, 100);
+    let charging = body.get("charging").map(js_truthy).unwrap_or(false);
+    let event = RealtimeEvent::broadcast(
+        "mobile_battery_updated",
+        json!({
+            "level": level,
+            "charging": charging,
+            "updated_at": crate::routes::auth::now_iso(),
+        }),
+    );
+    if let Err(err) = state.emit_realtime(event).await {
+        tracing::warn!(error = %err, "destino de eventos indisponível em POST /remote/battery");
+    }
+    Ok(Json(
+        json!({ "ok": true, "level": level, "charging": charging }),
+    ))
+}
+
 // ------------------------------------------------------ upload remoto (disco)
 
 /// Teto de `content_base64` aceito pelo handler (10 MB de caracteres).
@@ -1710,6 +1756,8 @@ mod tests {
 
     const WOL: &str = "/api/v1/remote/wol";
     const NOTIFICATION: &str = "/api/v1/remote/notification";
+    const RING: &str = "/api/v1/remote/ring";
+    const BATTERY: &str = "/api/v1/remote/battery";
 
     #[tokio::test]
     async fn wol_sem_sessao_responde_401() {
@@ -2034,6 +2082,91 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::BAD_GATEWAY);
         assert_eq!(response.json["code"], "bad_gateway");
+    }
+
+    #[tokio::test]
+    async fn ring_e_battery_entregam_no_hub_nativo() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_native_ws(true);
+        state.realtime.register(None, None, tx);
+        let auth = [("x-calmon-session", ADMIN)];
+
+        let ring = send(state.clone(), Method::POST, RING, &auth, None).await;
+        assert_eq!(ring.status, StatusCode::OK);
+        assert_eq!(
+            ring.json,
+            json!({"ok": true, "message": "Sinal enviado para tocar o celular."})
+        );
+        let frame: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(frame["type"], "ring_phone");
+        assert!(frame["payload"]["triggered_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
+
+        let battery = send(
+            state.clone(),
+            Method::POST,
+            BATTERY,
+            &auth,
+            Some(r#"{"level":150,"charging":"sim"}"#),
+        )
+        .await;
+        assert_eq!(battery.status, StatusCode::OK);
+        assert_eq!(
+            battery.json,
+            json!({"ok": true, "level": 100, "charging": true})
+        );
+        let frame: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(frame["type"], "mobile_battery_updated");
+        assert_eq!(frame["payload"]["level"], 100);
+        assert_eq!(frame["payload"]["charging"], true);
+        assert!(frame["payload"]["updated_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
+
+        // `Number(...)||0` arredonda e limita; truthiness do JS para charging.
+        let clamped = send(
+            state,
+            Method::POST,
+            BATTERY,
+            &auth,
+            Some(r#"{"level":-4,"charging":0}"#),
+        )
+        .await;
+        assert_eq!(
+            clamped.json,
+            json!({"ok": true, "level": 0, "charging": false})
+        );
+    }
+
+    #[tokio::test]
+    async fn ring_e_battery_sem_destino_de_eventos_continuam_200() {
+        // O `broadcastRealtimeEvent` do Node não falha sem clientes.
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let auth = [("x-calmon-session", ADMIN)];
+        let ring = send(state.clone(), Method::POST, RING, &auth, None).await;
+        assert_eq!(ring.status, StatusCode::OK);
+        let battery = send(
+            state,
+            Method::POST,
+            BATTERY,
+            &auth,
+            Some(r#"{"level":"55.6","charging":true}"#),
+        )
+        .await;
+        assert_eq!(battery.status, StatusCode::OK);
+        assert_eq!(
+            battery.json,
+            json!({"ok": true, "level": 56, "charging": true})
+        );
     }
 
     #[test]

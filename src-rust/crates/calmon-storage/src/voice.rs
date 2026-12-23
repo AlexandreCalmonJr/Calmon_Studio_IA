@@ -556,6 +556,38 @@ impl VoiceRepository {
         tx.commit()
     }
 
+    /// `savePairedDevice(device)`: `INSERT OR REPLACE` da linha pareada
+    /// (`revoked_at` volta a NULL, como no Node).
+    pub fn save_paired_device(&self, device: &Value) -> Result<(), StorageError> {
+        let field = |key: &str, fallback: &str| {
+            device
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or(fallback)
+                .to_owned()
+        };
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.conn
+            .prepare_cached(
+                "INSERT OR REPLACE INTO paired_devices
+                    (id, name, platform, model, os_version, status, token_hint,
+                     paired_at, last_seen, revoked_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL)",
+            )?
+            .execute(params![
+                field("id", ""),
+                field("name", ""),
+                field("platform", "android"),
+                field("model", "Android"),
+                field("os_version", "Android 15"),
+                field("status", "online"),
+                field("token_hint", ""),
+                field("paired_at", ""),
+                field("last_seen", ""),
+            ])?;
+        tx.commit()
+    }
+
     /// `revokePairedDevice(id)`: `UPDATE paired_devices SET revoked_at`.
     ///
     /// Devolve `true` quando havia uma linha ativa (mesmo `changes > 0` do Node).

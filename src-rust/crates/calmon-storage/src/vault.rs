@@ -173,6 +173,20 @@ INSERT INTO provider_vault_keys
    is_active, is_default, last_tested_at, last_test_status, last_test_message, created_at, updated_at)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, NULL, NULL, ?13, ?14)";
 
+/// `recordProviderVaultTestResult` com modelos detectados.
+const RECORD_TEST_RESULT_WITH_MODELS_SQL: &str = "\
+UPDATE provider_vault_keys
+SET last_tested_at = ?1, last_test_status = ?2, last_test_message = ?3,
+    last_latency_ms = ?4, last_status_code = ?5, detected_models_json = ?6, updated_at = ?7
+WHERE id = ?8 AND owner_user_id = ?9";
+
+/// `recordProviderVaultTestResult` sem modelos detectados.
+const RECORD_TEST_RESULT_SQL: &str = "\
+UPDATE provider_vault_keys
+SET last_tested_at = ?1, last_test_status = ?2, last_test_message = ?3,
+    last_latency_ms = ?4, last_status_code = ?5, updated_at = ?6
+WHERE id = ?7 AND owner_user_id = ?8";
+
 const DELETE_RECORD_SQL: &str =
     "DELETE FROM provider_vault_keys WHERE id = ?1 AND owner_user_id = ?2";
 
@@ -448,6 +462,70 @@ impl VaultRepository {
             ),
         )?;
         Ok(true)
+    }
+
+    /// `recordProviderVaultTestResult(owner, keyId, status, message, latency,
+    /// statusCode, detectedModels)`: atualiza o último teste da credencial.
+    ///
+    /// `latency_ms` só entra finito e não negativo; `status_code` só finito e
+    /// positivo (ambos arredondados, como o `Math.round` do Node); a mensagem é
+    /// cortada em 280 unidades UTF-16.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_provider_vault_test_result(
+        &self,
+        owner_user_id: &str,
+        key_id: &str,
+        status: &str,
+        message: &str,
+        latency_ms: Option<f64>,
+        status_code: Option<f64>,
+        detected_models: Option<&[String]>,
+    ) -> Result<(), StorageError> {
+        let clean_latency = latency_ms
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| value.round() as i64);
+        let clean_status_code = status_code
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .map(|value| value.round() as i64);
+        let now = self.now_iso()?;
+        let message = crate::workflows::js_slice(message, 280);
+
+        if let Some(models) = detected_models.filter(|models| !models.is_empty()) {
+            let values: Vec<Value> = models
+                .iter()
+                .map(|model| Value::String(model.clone()))
+                .collect();
+            let sanitized = sanitize_model_list(&values, 250);
+            let json = serde_json::to_string(&sanitized)?;
+            self.conn
+                .prepare_cached(RECORD_TEST_RESULT_WITH_MODELS_SQL)?
+                .execute(params![
+                    now,
+                    status,
+                    message,
+                    clean_latency,
+                    clean_status_code,
+                    json,
+                    now,
+                    key_id,
+                    owner_user_id,
+                ])?;
+            return Ok(());
+        }
+
+        self.conn
+            .prepare_cached(RECORD_TEST_RESULT_SQL)?
+            .execute(params![
+                now,
+                status,
+                message,
+                clean_latency,
+                clean_status_code,
+                now,
+                key_id,
+                owner_user_id,
+            ])?;
+        Ok(())
     }
 
     /// `store.appendAuditLog({action, actor, resource, detail})`.

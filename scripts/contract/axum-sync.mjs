@@ -2,17 +2,15 @@
 /**
  * Contrato único do domínio `sync` (2 rotas, Lote J da Fase 4).
  *
- * Migrada (leitura SQLite + estado do Node via headers internos):
- *   GET /api/v1/sync/delta?since=<ISO>
- * Adiada (muta só a memória do Node e emite WebSocket):
- *   POST /api/v1/sync/delta
+ * Migradas:
+ *   GET /api/v1/sync/delta?since=<ISO>  (leitura SQLite + estado do Node via headers internos)
+ *   POST /api/v1/sync/delta             (merge em memória do Axum + eventos WS)
  *
  * Para cada rota: sucesso autenticado, 401 sem credencial e 403 do guard CSRF
- * (cookie-only sem X-CSRF-Token) quando aplicável. Na migrada compara Express
- * sem proxy × Express com proxy × Axum direto, normalizando só `sync_cursor`
- * (relógio do processo). Na adiada prova que o proxy não a intercepta (Express
- * on/off idênticos), que o Axum não a expõe (405) e que o merge em memória
- * aparece no fallback do GET seguinte.
+ * (cookie-only sem X-CSRF-Token) quando aplicável. Nas duas compara Express sem
+ * proxy × Express com proxy × Axum direto, normalizando só `sync_cursor`
+ * (relógio do processo). O merge em memória aparece no fallback do GET seguinte
+ * nos dois runtimes (o POST pela proxy é atendido pelo Axum).
  *
  * Sobe 2 Express (diretórios SQLite separados, semeados igualmente; o Axum lê
  * o do proxy) + 1 Axum em portas livres e encerra todos no finally.
@@ -446,7 +444,7 @@ async function main() {
     expectStatus(axumMissing, 503, 'Axum sem headers de estado');
     assert.equal(axumMissing.json.code, 'service_unavailable');
 
-    // --- POST /sync/delta (adiada): fronteira ---
+    // --- POST /sync/delta (migrada): merge em memória + eventos WS ---
     const postBody = {
       sessions: [
         {
@@ -473,8 +471,37 @@ async function main() {
     assert.deepEqual(normalizeSync(onPost.json), normalizeSync(offPost.json), `POST ${SYNC}: corpo divergente`);
     assert.equal(offPost.json.merged_sessions, 1);
 
-    const axumPost = await fetchJson(axumBase, SYNC, { method: 'POST', headers: hOn, body: postBody });
-    expectStatus(axumPost, 405, `POST ${SYNC} no Axum (adiada)`);
+    // Sessão nova e exclusiva do Axum direto: o POST anterior pela proxy já
+    // mergeou `sess_fallback` no mesmo processo, e o merge só substitui com
+    // MAIS mensagens (o segundo POST idêntico devolveria 0 nos dois runtimes).
+    const axumPostBody = {
+      sessions: [
+        {
+          session_id: 'sess_direta',
+          title: 'Direta',
+          messages: [{ id: 1, role: 'user', content: 'oi' }],
+        },
+      ],
+    };
+    const axumPost = await fetchJson(axumBase, SYNC, {
+      method: 'POST',
+      headers: hOn,
+      body: axumPostBody,
+    });
+    expectStatus(axumPost, 200, `POST ${SYNC} no Axum`);
+    assert.equal(axumPost.json.ok, true);
+    assert.equal(axumPost.json.merged_sessions, 1, 'sessão nova mergeia');
+    assert.equal(
+      axumPost.json.sync_cursor.length,
+      offPost.json.sync_cursor.length,
+      'sync_cursor no formato ISO'
+    );
+    const axumPostAgain = await fetchJson(axumBase, SYNC, {
+      method: 'POST',
+      headers: hOn,
+      body: axumPostBody,
+    });
+    assert.equal(axumPostAgain.json.merged_sessions, 0, 'merge idempotente por tamanho');
 
     const off403 = await fetchJson(expressOffBase, SYNC, {
       method: 'POST',
@@ -488,7 +515,7 @@ async function main() {
     });
     expectStatus(off403, 403, `POST ${SYNC} cookie sem CSRF (Express)`);
     assert.deepEqual(on403.json, off403.json, `POST ${SYNC}: 403 divergente (proxy × Express)`);
-    log(`PASS POST ${SYNC} → 401/200 off/on idênticos · Axum 405 (adiada)`);
+    log(`PASS POST ${SYNC} → 401/403/200 off/on idênticos · Axum mergeia e é idempotente`);
 
     // --- Fallback de chatSessions no GET seguinte (memória × SQLite) ---
     const offFallback = await fetchJson(expressOffBase, SYNC, { headers: hOff });
@@ -504,14 +531,23 @@ async function main() {
       normalizeSync(offFallback.json),
       'fallback do chatSessions divergente (proxy × Express)'
     );
-    log(`PASS GET ${SYNC} fallback de chatSessions (memória do Node via header)`);
+    const axumFallback = await fetchJson(axumBase, SYNC, {
+      headers: { ...hOn, ...stateHeadersFrom(offFallback.json) },
+    });
+    expectStatus(axumFallback, 200, `GET ${SYNC} após POST (Axum direto)`);
+    assert.deepEqual(
+      normalizeSync(axumFallback.json),
+      normalizeSync(offFallback.json),
+      'fallback do chatSessions divergente (Axum × Express)'
+    );
+    log(`PASS GET ${SYNC} fallback de chatSessions (memória do merge no Axum)`);
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
     await delay(250);
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio sync completo (2 rotas: 1 migrada, 1 adiada documentada)');
+    log('PASS domínio sync completo (2 rotas migradas)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });
