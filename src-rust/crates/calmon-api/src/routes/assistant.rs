@@ -33,8 +33,8 @@
 //! | 26 | `GET /assistant/system/diagnostics` | sessão/companion | executa diagnóstico no SO | adiada (SO) |
 //! | 27 | `GET /assistant/system/winget-search` | sessão | executa winget no SO | adiada (SO) |
 //! | 28 | `GET /assistant/briefing/live` | sessão | Google APIs (rede) | adiada (rede) |
-//! | 29 | `POST /assistant/security/pin` | sessão | DPAPI + cofre PIN | adiada (SO + cofre) |
-//! | 30 | `POST /assistant/security/pin/verify` | sessão | cofre PIN | adiada (cofre/PIN) |
+//! | 29 | `POST /assistant/security/pin` | sessão | `assistant_pin_vault` (scrypt + DPAPI opcional) | **migrada sob flag** (`security`) |
+//! | 30 | `POST /assistant/security/pin/verify` | sessão | lê `assistant_pin_vault` | **migrada sob flag** (`security`) |
 //! | 31 | `GET /assistant/notifications` | sessão | lê `assistant_intent_notifications` | **migrada** |
 //! | 32 | `POST /assistant/notifications/ack` | sessão | grava a mesma tabela | **migrada sob flag** |
 //! | 33 | `POST /assistant/notifications/ack-all` | sessão | grava a mesma tabela | **migrada sob flag** |
@@ -54,11 +54,25 @@
 //!
 //! ## Fronteira
 //!
-//! As 14 adiadas dependem de xlsx binário (`excel-dashboard`), rede externa
-//! (`connectors/*`, `briefing/live`), execução no SO (`system/*`), cofre/PIN
-//! (`security/pin*`), estado efêmero do Node (`winget-validate`,
-//! `mobile/pair*`, `mobile/devices*`) ou auth de companion + escrita do
-//! domínio notebooks (`upload-to-folder`).
+//! As 12 adiadas dependem de xlsx binário (`excel-dashboard`), rede externa
+//! (`connectors/*`, `briefing/live`), execução no SO (`system/*`), estado
+//! efêmero do Node (`winget-validate`, `mobile/pair*`, `mobile/devices*`) ou
+//! auth de companion + escrita do domínio notebooks (`upload-to-folder`).
+//!
+//! ## Cofre PIN
+//!
+//! `security/pin` e `security/pin/verify` entram JUNTAS só com o lease
+//! `security` (`CALMON_RUST_WRITES` contendo `security`); sem a flag o Express
+//! atende as duas como hoje. O PIN é selado com scrypt nos mesmos parâmetros do
+//! `crypto.scryptSync` do Node (`N=16384`, `r=8`, `p=1`, 32 bytes; o salt é o
+//! texto UTF-8 dos 32 caracteres hex, não os bytes decodificados) e, no
+//! Windows, o blob DPAPI do PIN acompanha a linha (`dpapi_blob`); fora do
+//! Windows `dpapiProtected` é `false`, como o `{ok:false}` do Node. A escrita
+//! garante `assistant_pin_vault` (mesma DDL e o mesmo `ALTER` tolerante do
+//! Node) e faz o upsert por `user_id` em `BEGIN IMMEDIATE`; a verificação lê
+//! `hash`/`salt` do dono e responde `{unlocked}` ou 404 `PIN_NOT_SET`.
+//! As mensagens de 422 reproduzem o zod por aproximação (mesma forma
+//! `{error:{code,fields}}`), como nas demais rotas deste arquivo.
 //!
 //! O webhook de automação é público (HMAC opcional via `CALMON_WEBHOOK_SECRET`,
 //! header `x-calmon-signature`) e por isso é registrado fora das camadas de
@@ -69,7 +83,9 @@
 //!
 //! Só com `CALMON_RUST_WRITES` contendo `assistant`: lease → epoch → conexão
 //! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
-//! rotas de escrita não existem aqui e o Express atende como hoje.
+//! rotas de escrita não existem aqui e o Express atende como hoje. O cofre PIN
+//! grava uma tabela de segurança e por isso usa o lease `security`, com a
+//! mesma sequência.
 
 use std::collections::HashMap;
 
@@ -81,7 +97,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use calmon_storage::{
-    clamp_limit, maestro_playbooks, normalize_cache_text, normalize_session_id,
+    clamp_limit, js_trim, maestro_playbooks, normalize_cache_text, normalize_session_id,
     AssistantRepository, RestoreOutcome, StorageError,
 };
 use serde_json::{json, Map, Value};
@@ -95,12 +111,13 @@ use crate::control_plane::automation_executor::{
     AutomationExecutorDeps, AutomationExecutorError, AutomationRunStatus, ExecuteAutomationInput,
     OfflineEntityType, OutboxAckStatus, OutboxInsert,
 };
-use crate::control_plane::clock::{format_iso_ms, FixedClock};
+use crate::control_plane::clock::{format_iso_ms, system_now_ms, FixedClock};
 use crate::error::ApiError;
 use crate::state::AppState;
 
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.assistant_writer.is_some();
+    let security_writes_enabled = state.security_writer.is_some();
 
     let sessions_item = if writes_enabled {
         get(get_session).delete(delete_session)
@@ -166,6 +183,13 @@ pub fn router(state: AppState) -> Router<AppState> {
                 "/api/v1/assistant/automations/{id}/run",
                 post(run_automation_manual),
             );
+    }
+    // O par do cofre PIN entra junto com o lease `security` (tabela de
+    // segurança): sem a flag o Express atende as duas rotas.
+    if security_writes_enabled {
+        routes = routes
+            .route("/api/v1/assistant/security/pin", post(pin_set))
+            .route("/api/v1/assistant/security/pin/verify", post(pin_verify));
     }
     if state.assistant_loop.is_some() {
         routes = routes
@@ -1259,6 +1283,388 @@ fn chrono_millis() -> u128 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
+}
+
+// ---------------------------------------------------------------- cofre PIN
+
+// `assistant_pin_vault`: tabela de segurança criada pelo Node no boot do
+// router do assistant e gravada aqui sob o lease `security`.
+const PIN_VAULT_UPSERT_SQL: &str = "INSERT INTO assistant_pin_vault \
+     (user_id, hash, salt, dpapi_blob, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) \
+     ON CONFLICT(user_id) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, \
+     dpapi_blob = excluded.dpapi_blob, updated_at = excluded.updated_at";
+
+/// Parâmetros padrão do `crypto.scryptSync` do Node (`N=16384, r=8, p=1`).
+const PIN_SCRYPT_N: u32 = 16_384;
+const PIN_SCRYPT_R: u32 = 8;
+const PIN_SCRYPT_P: u32 = 1;
+/// `scryptSync(..., 32)`: hash do PIN em bytes.
+const PIN_HASH_LEN: usize = 32;
+
+/// `{saltHex, hashHex}` de `sealCalmonVaultPin`.
+struct SealedPinRecord {
+    salt_hex: String,
+    hash_hex: String,
+}
+
+/// `/^\d{4,12}$/`: só dígitos ASCII, 4 a 12.
+fn pin_digits_ok(text: &str) -> bool {
+    (4..=12).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// `sealCalmonVaultPin(pin)`: salt de 16 bytes em hex (32 caracteres) e
+/// `scryptSync(clean, saltHex, 32)`.
+fn seal_calmon_vault_pin(pin: &str) -> Result<SealedPinRecord, String> {
+    use crate::control_plane::password_hash::scrypt;
+
+    let clean = js_trim(pin);
+    if !pin_digits_ok(clean) {
+        return Err("O PIN deve conter de 4 a 12 dígitos numéricos.".to_owned());
+    }
+    let mut salt = [0u8; 16];
+    getrandom::getrandom(&mut salt)
+        .map_err(|err| format!("Entropia indisponível para o salt do PIN: {err}"))?;
+    let salt_hex = hex_lower(&salt);
+    let hash = scrypt(
+        clean.as_bytes(),
+        salt_hex.as_bytes(),
+        PIN_SCRYPT_N,
+        PIN_SCRYPT_R,
+        PIN_SCRYPT_P,
+        PIN_HASH_LEN,
+    )
+    .map_err(|err| err.to_string())?;
+    Ok(SealedPinRecord {
+        salt_hex,
+        hash_hex: hex_lower(&hash),
+    })
+}
+
+/// `verifyCalmonVaultPin(pin, record)`: mesmo scrypt e comparação em tempo
+/// constante; hash armazenado é lido como `Buffer.from(hex, 'hex')`.
+fn verify_calmon_vault_pin(pin: &str, salt_hex: &str, hash_hex: &str) -> bool {
+    use crate::control_plane::password_hash::scrypt;
+
+    let clean = js_trim(pin);
+    if !pin_digits_ok(clean) {
+        return false;
+    }
+    let Ok(candidate) = scrypt(
+        clean.as_bytes(),
+        salt_hex.as_bytes(),
+        PIN_SCRYPT_N,
+        PIN_SCRYPT_R,
+        PIN_SCRYPT_P,
+        PIN_HASH_LEN,
+    ) else {
+        return false;
+    };
+    let stored = hex_decode_lenient(hash_hex);
+    candidate.len() == stored.len() && constant_time_eq(&candidate, &stored)
+}
+
+/// `Buffer.from(text, 'hex')`: para no primeiro par inválido e descarta o
+/// nibble ímpar final.
+fn hex_decode_lenient(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        let (Some(high), Some(low)) = (hex_nibble(bytes[index]), hex_nibble(bytes[index + 1]))
+        else {
+            break;
+        };
+        out.push((high << 4) | low);
+        index += 2;
+    }
+    out
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// `AssistantPinSchema`: `{pin: string().trim().regex(/^\d{4,12}$/)}` estrito.
+fn validate_pin_body(value: &Value) -> Result<String, AssistantError> {
+    let empty = Map::new();
+    let object = match value {
+        // `parseBody` valida `req.body ?? {}`.
+        Value::Null => &empty,
+        Value::Object(map) => map,
+        other => {
+            let mut fields = Map::new();
+            field_error(
+                &mut fields,
+                "_root",
+                format!(
+                    "Invalid input: expected object, received {}",
+                    crate::routes::chat::json_type_name(other)
+                ),
+            );
+            return Err(AssistantError::Validation(fields));
+        }
+    };
+    let mut fields = Map::new();
+    for key in object.keys() {
+        if key != "pin" {
+            field_error(&mut fields, "_root", format!("Unrecognized key: \"{key}\""));
+        }
+    }
+    let mut pin = String::new();
+    match object.get("pin") {
+        None => field_error(
+            &mut fields,
+            "pin",
+            "Invalid input: expected string, received undefined",
+        ),
+        Some(Value::String(raw)) => {
+            let trimmed = js_trim(raw);
+            if pin_digits_ok(trimmed) {
+                pin = trimmed.to_owned();
+            } else {
+                field_error(&mut fields, "pin", "Use de 4 a 12 dígitos numéricos.");
+            }
+        }
+        Some(other) => field_error(
+            &mut fields,
+            "pin",
+            format!(
+                "Invalid input: expected string, received {}",
+                crate::routes::chat::json_type_name(other)
+            ),
+        ),
+    }
+    if !fields.is_empty() {
+        return Err(AssistantError::Validation(fields));
+    }
+    Ok(pin)
+}
+
+/// `AssistantPinVerifySchema`: aceita PIN legado, `min(4).max(32)`.
+fn validate_pin_verify_body(value: &Value) -> Result<String, AssistantError> {
+    let empty = Map::new();
+    let object = match value {
+        Value::Null => &empty,
+        Value::Object(map) => map,
+        other => {
+            let mut fields = Map::new();
+            field_error(
+                &mut fields,
+                "_root",
+                format!(
+                    "Invalid input: expected object, received {}",
+                    crate::routes::chat::json_type_name(other)
+                ),
+            );
+            return Err(AssistantError::Validation(fields));
+        }
+    };
+    let mut fields = Map::new();
+    for key in object.keys() {
+        if key != "pin" {
+            field_error(&mut fields, "_root", format!("Unrecognized key: \"{key}\""));
+        }
+    }
+    let mut pin = String::new();
+    match object.get("pin") {
+        None => field_error(
+            &mut fields,
+            "pin",
+            "Invalid input: expected string, received undefined",
+        ),
+        Some(Value::String(raw)) => {
+            let trimmed = js_trim(raw);
+            // O `.length` do zod conta unidades UTF-16.
+            let length = trimmed.encode_utf16().count();
+            if length < 4 {
+                field_error(
+                    &mut fields,
+                    "pin",
+                    "Too small: expected string to have >=4 characters",
+                );
+            } else if length > 32 {
+                field_error(
+                    &mut fields,
+                    "pin",
+                    "Too big: expected string to have <=32 characters",
+                );
+            } else {
+                pin = trimmed.to_owned();
+            }
+        }
+        Some(other) => field_error(
+            &mut fields,
+            "pin",
+            format!(
+                "Invalid input: expected string, received {}",
+                crate::routes::chat::json_type_name(other)
+            ),
+        ),
+    }
+    if !fields.is_empty() {
+        return Err(AssistantError::Validation(fields));
+    }
+    Ok(pin)
+}
+
+/// Garante `assistant_pin_vault` como o boot do Node: a DDL base e a coluna
+/// `dpapi_blob` (o `ALTER` do Node é tolerante quando a coluna já existe).
+fn ensure_pin_vault(repo: &AssistantRepository) -> Result<(), StorageError> {
+    let conn = repo.connection();
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS assistant_pin_vault (
+            user_id TEXT PRIMARY KEY,
+            hash TEXT NOT NULL,
+            salt TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )",
+    )?;
+    let _ = conn.execute("ALTER TABLE assistant_pin_vault ADD COLUMN dpapi_blob TEXT", ());
+    Ok(())
+}
+
+/// `SELECT hash AS hashHex, salt AS saltHex FROM assistant_pin_vault WHERE user_id = ?`.
+///
+/// Tabela ausente (deploy só Rust antes do primeiro PIN) equivale a linha
+/// ausente: o Node responderia 404 `PIN_NOT_SET` com a tabela vazia.
+fn read_pin_vault_record(
+    repo: &AssistantRepository,
+    user_id: &str,
+) -> Result<Option<(String, String)>, StorageError> {
+    let conn = repo.connection();
+    let table_exists: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'assistant_pin_vault'",
+        (),
+        |row| row.get(0),
+    )?;
+    if table_exists == 0 {
+        return Ok(None);
+    }
+    let mut statement = conn.prepare("SELECT hash, salt FROM assistant_pin_vault WHERE user_id = ?1")?;
+    let mut rows = statement.query([user_id])?;
+    match rows.next()? {
+        Some(row) => Ok(Some((row.get(0)?, row.get(1)?))),
+        None => Ok(None),
+    }
+}
+
+/// Executa uma escrita sob o lease `security` (tabela de segurança do PIN).
+async fn run_security_write<T, F>(state: &AppState, op: F) -> Result<T, AssistantError>
+where
+    T: Send + 'static,
+    F: FnOnce(&AssistantRepository) -> Result<T, StorageError> + Send + 'static,
+{
+    let writer = state.security_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de security não configurado (CALMON_RUST_WRITES=security).",
+        )
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease(|db_path| {
+            let repo = AssistantRepository::writable(db_path)?;
+            op(&repo)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita do security falhou: {err}")))?
+    .map_err(|err| AssistantError::Api(err.into_api_error(domain)))
+}
+
+/// 29. `POST /assistant/security/pin` (só com o lease `security`).
+async fn pin_set(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, AssistantError> {
+    let value = parse_json_body(&headers, &body)?;
+    let pin = validate_pin_body(&value)?;
+
+    // scrypt e DPAPI são síncronos e caros: fora do runtime async, como no
+    // `await protectSecretWithWindowsDpapi` do Node.
+    let sealed = tokio::task::spawn_blocking({
+        let pin = pin.clone();
+        move || seal_calmon_vault_pin(&pin)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de selagem do PIN falhou: {err}")))?
+    .map_err(|message| {
+        AssistantError::express(
+            StatusCode::BAD_REQUEST,
+            json!({ "detail": message, "code": "INVALID_PIN" }),
+        )
+    })?;
+    let dpapi = tokio::task::spawn_blocking({
+        let pin = pin.clone();
+        move || crate::control_plane::dpapi::protect_secret(pin.as_bytes()).ok()
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de DPAPI do PIN falhou: {err}")))?;
+
+    let owner = session.username;
+    let updated_at = format_iso_ms(system_now_ms());
+    let hash_hex = sealed.hash_hex;
+    let salt_hex = sealed.salt_hex;
+    let dpapi_blob = dpapi.clone();
+    run_security_write(&state, move |repo| {
+        let conn = repo.connection();
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        let outcome = (|| -> Result<(), StorageError> {
+            ensure_pin_vault(repo)?;
+            conn.execute(
+                PIN_VAULT_UPSERT_SQL,
+                (
+                    owner.as_str(),
+                    hash_hex.as_str(),
+                    salt_hex.as_str(),
+                    dpapi_blob.as_deref(),
+                    updated_at.as_str(),
+                ),
+            )?;
+            Ok(())
+        })();
+        match outcome {
+            Ok(()) => conn.execute_batch("COMMIT")?,
+            Err(err) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(err);
+            }
+        }
+        Ok(())
+    })
+    .await?;
+
+    Ok(Json(json!({
+        "configured": true,
+        "dpapiProtected": dpapi.is_some(),
+    })))
+}
+
+/// 30. `POST /assistant/security/pin/verify` (só com o lease `security`).
+async fn pin_verify(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, AssistantError> {
+    let value = parse_json_body(&headers, &body)?;
+    let pin = validate_pin_verify_body(&value)?;
+    let owner = session.username;
+    let record = run_read(&state, move |repo| read_pin_vault_record(repo, &owner)).await?;
+    let Some((hash_hex, salt_hex)) = record else {
+        return Err(AssistantError::express(
+            StatusCode::NOT_FOUND,
+            json!({ "detail": "PIN ainda não configurado.", "code": "PIN_NOT_SET" }),
+        ));
+    };
+    let unlocked = verify_calmon_vault_pin(&pin, &salt_hex, &hash_hex);
+    Ok(Json(json!({ "unlocked": unlocked })))
 }
 
 // ------------------------------------------------------- funções puras (Node)
@@ -3099,6 +3505,281 @@ mod tests {
             "/api/v1/assistant/notifications/ack-all",
             &[("x-calmon-session", SESSION)],
             Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
+    }
+
+    // ---- cofre PIN (`security/pin`, `security/pin/verify`) ----
+
+    fn security_writer(
+        db: &std::path::Path,
+        timeout_ms: u64,
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "security",
+            db,
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(timeout_ms),
+        );
+        (std::sync::Arc::new(writer), lease_dir)
+    }
+
+    #[test]
+    fn scrypt_do_pin_bate_com_o_vetor_do_node() {
+        // Node 26: crypto.scryptSync('1234', 'abcdef0123456789abcdef0123456789', 32).toString('hex')
+        let salt = "abcdef0123456789abcdef0123456789";
+        let hash = "35d5eec2fe550b9f712969686d680af2c3a1c7171b451b037f62b48e181c582f";
+        assert!(super::verify_calmon_vault_pin("1234", salt, hash));
+        assert!(!super::verify_calmon_vault_pin("1235", salt, hash));
+        // Fora do 4–12 dígitos nunca verifica, mesmo com hash válido.
+        assert!(!super::verify_calmon_vault_pin("123", salt, hash));
+
+        let sealed = super::seal_calmon_vault_pin("9876").unwrap();
+        assert_eq!(sealed.salt_hex.len(), 32, "salt de 16 bytes em hex");
+        assert_eq!(sealed.hash_hex.len(), 64, "hash de 32 bytes em hex");
+        assert!(super::verify_calmon_vault_pin(
+            "9876",
+            &sealed.salt_hex,
+            &sealed.hash_hex
+        ));
+        assert!(!super::verify_calmon_vault_pin(
+            "9877",
+            &sealed.salt_hex,
+            &sealed.hash_hex
+        ));
+    }
+
+    #[tokio::test]
+    async fn pin_sela_verifica_e_troca() {
+        let (state, fixture) = assistant_app().await;
+        let (writer, _lease_dir) = security_writer(fixture.db.path(), 500);
+        let state = state.with_security_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let configured = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/security/pin",
+            &auth,
+            Some(r#"{"pin":"1234"}"#),
+        )
+        .await;
+        assert_eq!(configured.status, StatusCode::OK, "{}", configured.body);
+        assert_eq!(configured.json["configured"], true);
+        assert!(configured.json["dpapiProtected"].is_boolean());
+
+        let unlocked = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/security/pin/verify",
+            &auth,
+            Some(r#"{"pin":"1234"}"#),
+        )
+        .await;
+        assert_eq!(unlocked.status, StatusCode::OK, "{}", unlocked.body);
+        assert_eq!(unlocked.json, json!({"unlocked": true}));
+
+        let wrong = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/security/pin/verify",
+            &auth,
+            Some(r#"{"pin":"9999"}"#),
+        )
+        .await;
+        assert_eq!(wrong.json, json!({"unlocked": false}));
+
+        // O schema apara espaços e o upsert troca o PIN do dono.
+        let changed = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/security/pin",
+            &auth,
+            Some(r#"{"pin":" 9876 "}"#),
+        )
+        .await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+        let old = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/security/pin/verify",
+            &auth,
+            Some(r#"{"pin":"1234"}"#),
+        )
+        .await;
+        assert_eq!(old.json, json!({"unlocked": false}));
+        let new = send(
+            state,
+            Method::POST,
+            "/api/v1/assistant/security/pin/verify",
+            &auth,
+            Some(r#"{"pin":"9876"}"#),
+        )
+        .await;
+        assert_eq!(new.json, json!({"unlocked": true}));
+    }
+
+    #[tokio::test]
+    async fn pin_valida_o_corpo_como_o_zod() {
+        let (state, fixture) = assistant_app().await;
+        let (writer, _lease_dir) = security_writer(fixture.db.path(), 500);
+        let state = state.with_security_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+        let pin_uri = "/api/v1/assistant/security/pin";
+        let verify_uri = "/api/v1/assistant/security/pin/verify";
+        let too_long = format!(r#"{{"pin":"{}"}}"#, "1".repeat(33));
+        for (uri, body, key, message) in [
+            (
+                pin_uri,
+                "{}".to_owned(),
+                "pin",
+                "Invalid input: expected string, received undefined",
+            ),
+            (
+                pin_uri,
+                r#"{"pin":1234}"#.to_owned(),
+                "pin",
+                "Invalid input: expected string, received number",
+            ),
+            (
+                pin_uri,
+                r#"{"pin":"123"}"#.to_owned(),
+                "pin",
+                "Use de 4 a 12 dígitos numéricos.",
+            ),
+            (
+                pin_uri,
+                r#"{"pin":"abcd"}"#.to_owned(),
+                "pin",
+                "Use de 4 a 12 dígitos numéricos.",
+            ),
+            (
+                pin_uri,
+                r#"{"pin":"1234","extra":1}"#.to_owned(),
+                "_root",
+                "Unrecognized key: \"extra\"",
+            ),
+            (
+                pin_uri,
+                "[1]".to_owned(),
+                "_root",
+                "Invalid input: expected object, received array",
+            ),
+            (
+                verify_uri,
+                r#"{"pin":"123"}"#.to_owned(),
+                "pin",
+                "Too small: expected string to have >=4 characters",
+            ),
+            (
+                verify_uri,
+                too_long,
+                "pin",
+                "Too big: expected string to have <=32 characters",
+            ),
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                uri,
+                &auth,
+                Some(body.as_str()),
+            )
+            .await;
+            assert_eq!(
+                response.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{uri} {body}"
+            );
+            assert_eq!(response.json["error"]["code"], "validation_error");
+            assert_eq!(
+                response.json["error"]["fields"][key], message,
+                "{uri} {body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn pin_sem_sessao_responde_401() {
+        let (state, fixture) = assistant_app().await;
+        let (writer, _lease_dir) = security_writer(fixture.db.path(), 500);
+        let state = state.with_security_writer(writer);
+        for uri in [
+            "/api/v1/assistant/security/pin",
+            "/api/v1/assistant/security/pin/verify",
+        ] {
+            let response = send(state.clone(), Method::POST, uri, &[], Some("{}")).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn pin_sem_o_escritor_security_nao_e_exposto() {
+        let (state, _fixture) = assistant_app().await;
+        for uri in [
+            "/api/v1/assistant/security/pin",
+            "/api/v1/assistant/security/pin/verify",
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                Some("{}"),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn pin_verify_sem_cofre_responde_404() {
+        let (state, fixture) = assistant_app().await;
+        let (writer, _lease_dir) = security_writer(fixture.db.path(), 500);
+        let state = state.with_security_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/assistant/security/pin/verify",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"pin":"1234"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            response.json,
+            json!({"detail": "PIN ainda não configurado.", "code": "PIN_NOT_SET"})
+        );
+    }
+
+    #[tokio::test]
+    async fn pin_recusa_escrita_com_o_lease_ocupado() {
+        let (state, fixture) = assistant_app().await;
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "security",
+            fixture.db.path(),
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(150),
+        );
+        let state = state.with_security_writer(std::sync::Arc::new(writer));
+        let held = calmon_storage::WriterCoordinator::new(lease_dir.path())
+            .acquire(calmon_storage::WriterMode::Rust)
+            .unwrap();
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/assistant/security/pin",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"pin":"1234"}"#),
         )
         .await;
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);

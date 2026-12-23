@@ -4,30 +4,30 @@
 //!
 //! | # | Rota | Auth | Estado / banco | Situação |
 //! |---|---|---|---|---|
-//! | 1 | `GET /agents` | sessão | `agents_list` + provisão + semeadura | adiada (provisão/semeadura escrevem) |
-//! | 2 | `GET /agents/cores` | sessão | `agent_cores` + provisão + semeadura | adiada (idem) |
-//! | 3 | `GET /agents/:role/core` | sessão | `agent_cores` (semeia se ausente) | adiada (escrita incidental) |
-//! | 4 | `PUT /agents/:role/core` | sessão | `agent_cores` + `agent_routes` + `agents_list` + disco | adiada (multi-namespace + disco) |
-//! | 5 | `POST /agents` | sessão | `agents_list` + `skills_list` + `agent_versions` | adiada (multi-namespace) |
+//! | 1 | `GET /agents` | sessão | `agents_list` | **migrada** (header interno) |
+//! | 2 | `GET /agents/cores` | sessão | `agent_cores` + provisão + semeadura | adiada (provisão/semeadura e `getAgentCore` semeia) |
+//! | 3 | `GET /agents/:role/core` | sessão | `agent_cores` (semeia se ausente) | adiada (semeadura do núcleo) |
+//! | 4 | `PUT /agents/:role/core` | sessão | `agent_cores` + `agent_routes` + `agents_list` + disco | adiada (upsert de núcleo + arquivos do workspace) |
+//! | 5 | `POST /agents` | sessão | `agents_list` + `skills_list` + `agent_versions` | **migrada** (lease `agents`; 503 sem escritor) |
 //! | 6 | `GET /agents/:role` | sessão | `agents_list` | **migrada** (header interno) |
-//! | 7 | `PUT /agents/:role/config` | sessão | `agents_list` + `agent_versions` + rotas + core | adiada (multi-namespace) |
-//! | 8 | `PUT /agents/:role/skills` | sessão | `agents_list` + `skills_list` + versões | adiada (multi-namespace) |
-//! | 9 | `DELETE /agents/:role` | sessão | `agents_list` + `agent_versions` + `skills_list` | adiada (multi-namespace) |
+//! | 7 | `PUT /agents/:role/config` | sessão | `agents_list` + `agent_versions` + rotas + core | adiada (upsert de núcleo) |
+//! | 8 | `PUT /agents/:role/skills` | sessão | `agents_list` + `skills_list` + versões | **migrada** (lease `agents`; 503 sem escritor) |
+//! | 9 | `DELETE /agents/:role` | sessão | `agents_list` + `agent_versions` + `skills_list` | **migrada** (lease `agents`; 503 sem escritor) |
 //! | 10 | `GET /agents/:role/versions` | sessão | `agent_versions` | **migrada** (header interno) |
-//! | 11 | `POST /agents/:role/rollback` | sessão | `agents_list` + `agent_versions` | adiada (multi-namespace) |
+//! | 11 | `POST /agents/:role/rollback` | sessão | `agents_list` + `agent_versions` | **migrada** (lease `agents`; 503 sem escritor) |
 //! | 12 | `GET /agent-routes` | sessão | `agent_routes` (por dono) | **migrada** (header interno) |
 //! | 13 | `PUT /agent-routes/:role` | sessão | `agent_routes` (por dono) | **migrada sob flag** |
 //! | 14 | `DELETE /agent-routes/:role` | sessão | `agent_routes` (por dono) | **migrada sob flag** |
 //! | 15 | `GET /agents/:role/memories` | sessão | `agent_memories` (por dono) | **migrada** (header interno) |
 //! | 16 | `POST /agents/:role/memories` | sessão | `agent_memories` (por dono) | **migrada sob flag** |
 //! | 17 | `DELETE /agents/:role/memories/:memoryId` | sessão | `agent_memories` (por dono) | **migrada sob flag** |
-//! | 18 | `GET /agents/:role/package` | sessão | `agent_cores` + `agent_references` + blueprint (semeia) | adiada (semeadura/blueprint) |
-//! | 19 | `PUT /agents/:role/package` | sessão | `agent_cores` + `agent_references` + disco | adiada (disco + blueprint + cota) |
-//! | 20 | `POST /agents/:role/package/restore` | sessão | idem 19 | adiada (idem) |
+//! | 18 | `GET /agents/:role/package` | sessão | `agent_cores` + `agent_references` + blueprint (semeia) | adiada (blueprint + semeadura) |
+//! | 19 | `PUT /agents/:role/package` | sessão | `agent_cores` + `agent_references` + disco | adiada (upsert de núcleo + cota) |
+//! | 20 | `POST /agents/:role/package/restore` | sessão | idem 19 | adiada (blueprint + upserts de núcleo/referências) |
 //! | 21 | `GET /agents/:role/references` | sessão | `agent_references` | **migrada** (SQLite read-only) |
 //! | 22 | `GET /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada** (SQLite read-only) |
-//! | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + arquivos + auditoria | adiada (disco + auditoria) |
-//! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | idem 23 | adiada (idem) |
+//! | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + arquivos + auditoria | adiada (upsert de referência + arquivos + auditoria) |
+//! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | idem 23 | adiada (idem 23) |
 //! | 25 | `GET /agents/:role/package/export` | sessão | núcleo + referências → ZIP | **migrada** (ZIP armazenado) |
 //! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | **migrada sob flag** (só ZIP armazenado) |
 //! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
@@ -59,6 +59,17 @@
 //!   descartado inteiro (o JS manteria o high surrogate).
 //! - `POST /agents/:role/memories` espalha apenas corpo objeto (o Express
 //!   espalharia índices de array/string; não é caso de uso da API).
+//! - `POST /agents`, `PUT /agents/:role/skills`, `DELETE /agents/:role` e
+//!   `POST /agents/:role/rollback` gravam `agents_list`, `skills_list` e
+//!   `agent_versions` sob o lease `agents`; sem lease respondem 503 (o Express
+//!   continua atendendo). O proxy recarrega a memória do Express depois do 2xx
+//!   (`agents_list`); `skills_list`/`agent_versions` ficam coerentes no boot.
+//! - `GET /agents` só espelha o header interno: a provisão de pacotes e a
+//!   semeadura de pacotes do Express não rodam nesta requisição (escrevem no
+//!   SQLite e na memória do processo).
+//! - O `(valor || 1) + 1` das versões usa a semântica do `+` do JS para número
+//!   e texto; o resumo do rollback formata números como o `Number#toString`
+//!   nos casos comuns (inteiros e decimais), sem os expoentes do JS.
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -98,6 +109,9 @@ const AGENT_ROUTES_HEADER: &str = "x-calmon-agent-routes";
 const AGENT_MEMORIES_HEADER: &str = "x-calmon-agent-memories";
 /// `serverState.hybridConfig` (só `default_model` é usado).
 const HYBRID_CONFIG_HEADER: &str = "x-calmon-hybrid-config";
+/// `serverState.skillsList` persistido por `persistAgentsAndSkills`
+/// (`app_state_snapshots`).
+const SKILLS_LIST_NAMESPACE: &str = "skills_list";
 
 /// Mesmo teto da lista de agentes do domínio `sync`.
 pub const MAX_AGENTS_HEADER_BYTES: usize = 32_768;
@@ -146,6 +160,7 @@ const MAX_SKILL_BODY_CHARS: usize = 32_000;
 
 pub fn router(state: AppState) -> Router<AppState> {
     let mut routes = Router::new()
+        .route("/api/v1/agents", get(list_agents))
         .route("/api/v1/agents/{role}/versions", get(agent_versions))
         .route("/api/v1/agent-routes", get(list_agent_routes))
         .route("/api/v1/agents/{role}/memories", get(list_agent_memories))
@@ -166,7 +181,16 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(import_agent_package),
         )
         .route("/api/v1/tools", get(tools))
-        .route("/api/v1/agents/{role}", get(get_agent));
+        .route("/api/v1/agents/{role}", get(get_agent))
+        // Escritas do catálogo: sempre registradas; sem o lease `agents` o
+        // `run_write_agents` responde 503 e o Express continua atendendo.
+        .route("/api/v1/agents", post(create_agent))
+        .route("/api/v1/agents/{role}/skills", put(update_agent_skills))
+        .route(
+            "/api/v1/agents/{role}",
+            axum::routing::delete(delete_agent),
+        )
+        .route("/api/v1/agents/{role}/rollback", post(rollback_agent));
 
     if state.agents_writer.is_some() {
         routes = routes
@@ -321,6 +345,169 @@ where
     .map_err(|err| AgentsError::Api(err.into_api_error(domain)))
 }
 
+/// Escrita sob lease que preserva o erro de domínio do handler (400/404/503
+/// literais do Express) em vez de esmagá-lo em [`ApiError`] de armazenamento.
+async fn run_write_agents<T, F>(state: &AppState, op: F) -> Result<T, AgentsError>
+where
+    T: Send + 'static,
+    F: FnOnce(&AgentsRepository) -> Result<T, AgentsError> + Send + 'static,
+{
+    use crate::writer::DomainWriteError;
+    let writer = state.agents_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de agents não configurado (CALMON_RUST_WRITES=agents).",
+        )
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            let repo = AgentsRepository::writable(db_path).map_err(storage_error)?;
+            op(&repo)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de agents falhou: {err}")))?
+    .map_err(|err| match err {
+        DomainWriteError::Write(write) => AgentsError::Api(write.into_api_error(domain)),
+        DomainWriteError::Domain(error) => error,
+    })
+}
+
+/// Lê um namespace de lista de `app_state_snapshots` como o boot do Node
+/// (`restoreArrayField` exige array): ausente ou de outro tipo → 503, porque o
+/// Node teria o estado em memória e o Axum não inventa catálogo.
+fn load_array_namespace(
+    repo: &AgentsRepository,
+    namespace: &str,
+) -> Result<Vec<Value>, AgentsError> {
+    match repo.load_namespace::<Value>(namespace) {
+        Ok(Some(Value::Array(items))) => Ok(items),
+        Ok(_) => Err(AgentsError::Api(ApiError::service_unavailable(format!(
+            "Estado indisponível: {namespace} ainda não foi semeado no SQLite."
+        )))),
+        Err(err) => Err(storage_error(err)),
+    }
+}
+
+/// Lê um namespace de mapa (`agent_versions`) com a normalização do boot do
+/// Node (`restoreMapFromNamespace`): pares `[chave, array]`, chave não vazia;
+/// duplicatas mantêm a primeira posição e o último valor (semântica de `Map`).
+fn load_map_entries(
+    repo: &AgentsRepository,
+    namespace: &str,
+) -> Result<Vec<(String, Value)>, AgentsError> {
+    let payload: Option<Value> = repo.load_namespace(namespace).map_err(storage_error)?;
+    let mut out: Vec<(String, Value)> = Vec::new();
+    if let Some(Value::Array(entries)) = payload {
+        for entry in entries {
+            let Some(pair) = entry.as_array() else {
+                continue;
+            };
+            if pair.len() < 2 {
+                continue;
+            }
+            let Some(key) = pair[0].as_str() else {
+                continue;
+            };
+            if key.is_empty() || !pair[1].is_array() {
+                continue;
+            }
+            match out.iter_mut().find(|(existing, _)| existing == key) {
+                Some((_, value)) => *value = pair[1].clone(),
+                None => out.push((key.to_owned(), pair[1].clone())),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `Array.from(serverState.agentVersions.entries())` de volta ao namespace.
+fn save_versions(
+    repo: &AgentsRepository,
+    versions: &[(String, Value)],
+) -> Result<(), AgentsError> {
+    let payload = Value::Array(
+        versions
+            .iter()
+            .map(|(key, value)| Value::Array(vec![Value::String(key.clone()), value.clone()]))
+            .collect(),
+    );
+    repo.save_namespace(calmon_storage::AGENT_VERSIONS_NAMESPACE, &payload)
+        .map_err(storage_error)
+}
+
+/// `recordAgentVersion` de `serverState.ts`: insere no topo do histórico do
+/// papel, com o snapshot dos campos do agente, e corta em 20.
+fn record_agent_version(
+    versions: &mut Vec<(String, Value)>,
+    agent: &Value,
+    summary: &str,
+    saved_at: &str,
+) {
+    let role = agent.get("role").map(js_string).unwrap_or_default();
+    let index = match versions.iter().position(|(key, _)| key == &role) {
+        Some(index) => index,
+        None => {
+            versions.push((role, Value::Array(Vec::new())));
+            versions.len() - 1
+        }
+    };
+    let mut list = match &versions[index].1 {
+        Value::Array(items) => items.clone(),
+        _ => Vec::new(),
+    };
+    let mut snapshot = Map::new();
+    for key in [
+        "name",
+        "proper_name",
+        "handle",
+        "mission",
+        "system_prompt",
+        "preferred_model",
+        "routing_policy",
+        "autonomy_level",
+        "is_read_only",
+        "strict_focus",
+        "strict_topic",
+    ] {
+        if let Some(value) = agent.get(key) {
+            snapshot.insert(key.to_owned(), value.clone());
+        }
+    }
+    // `[...agent.delegation_targets]`: o Node lança TypeError sem array; aqui
+    // um valor solto vira lista de um item (diferença declarada).
+    for key in ["delegation_targets", "allowed_tools"] {
+        match agent.get(key) {
+            Some(Value::Array(items)) => {
+                snapshot.insert(key.to_owned(), Value::Array(items.clone()));
+            }
+            Some(value) => {
+                snapshot.insert(key.to_owned(), Value::Array(vec![value.clone()]));
+            }
+            None => {}
+        }
+    }
+    if let Some(mascot) = agent.get("mascot") {
+        snapshot.insert(
+            "mascot".to_owned(),
+            match mascot {
+                Value::Object(fields) => Value::Object(fields.clone()),
+                _ => Value::Object(Map::new()),
+            },
+        );
+    }
+    let mut record = Map::new();
+    if let Some(version) = agent.get("version") {
+        record.insert("version".to_owned(), version.clone());
+    }
+    record.insert("saved_at".to_owned(), Value::String(saved_at.to_owned()));
+    record.insert("summary".to_owned(), Value::String(summary.to_owned()));
+    record.insert("snapshot".to_owned(), Value::Object(snapshot));
+    list.insert(0, Value::Object(record));
+    list.truncate(20);
+    versions[index].1 = Value::Array(list);
+}
+
 /// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
@@ -440,6 +627,26 @@ fn read_reference_path(raw: &str) -> Result<String, AgentsError> {
 }
 
 // ------------------------------------------------------------------ leituras
+
+/// 1. `GET /agents` — espelha `serverState.agentsList` do header interno.
+///
+/// Diferença declarada: a provisão de pacotes e a semeadura de pacotes do
+/// Express não rodam nesta requisição (escrevem no SQLite e na memória do
+/// processo); o corpo é exatamente a lista injetada pelo proxy.
+async fn list_agents(headers: HeaderMap) -> Result<Json<Value>, AgentsError> {
+    let agents = parse_array(
+        state_header(
+            &headers,
+            AGENTS_HEADER,
+            MAX_AGENTS_HEADER_BYTES,
+            "invalid_agents_header",
+        )?,
+        AGENTS_HEADER,
+        "invalid_agents_header",
+    )
+    .map_err(AgentsError::Api)?;
+    Ok(Json(Value::Array(agents)))
+}
 
 /// 6. `GET /agents/:role` — objeto do `agents_list` do Node.
 async fn get_agent(
@@ -789,6 +996,623 @@ async fn tools() -> Json<Value> {
 }
 
 // ------------------------------------------------------------------ escritas
+
+/// 5. `POST /agents` (201) sob o lease `agents`.
+///
+/// Reproduz a criação do Express sobre os snapshots de `agents_list`,
+/// `skills_list` e `agent_versions` (os três `persistStateNamespace` de
+/// `persistAgentsAndSkills`). Sem o lease responde 503 e o Express atende.
+async fn create_agent(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), AgentsError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let proper_name = js_trim(&body_string_or(&body, "proper_name", "")).to_owned();
+    let name = js_trim(&match body.get("name") {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => proper_name.clone(),
+    })
+    .to_owned();
+    if name.is_empty() || js_len(&name) < 2 {
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Informe um nome válido para o especialista.",
+        ));
+    }
+
+    let created = run_write_agents(&state, move |repo| {
+        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut skills = load_array_namespace(repo, SKILLS_LIST_NAMESPACE)?;
+        let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
+
+        let slug_source = match body.get("role") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => {
+                if proper_name.is_empty() {
+                    name.clone()
+                } else {
+                    proper_name.clone()
+                }
+            }
+        };
+        let raw_slug = create_agent_slug(&slug_source);
+        let now_ms = repo.now_ms().map_err(storage_error)?.max(0) as u64;
+        let role = if agents
+            .iter()
+            .any(|agent| agent.get("role").and_then(Value::as_str) == Some(raw_slug.as_str()))
+        {
+            // `Date.now().toString(36).slice(-4)` desempata papéis repetidos.
+            let suffix = last_chars(&base36_digits(now_ms), 4);
+            format!(
+                "{}_{}",
+                if raw_slug.is_empty() {
+                    "agente"
+                } else {
+                    raw_slug.as_str()
+                },
+                suffix
+            )
+        } else if raw_slug.is_empty() {
+            format!("agente_{}", base36_digits(now_ms))
+        } else {
+            raw_slug.clone()
+        };
+
+        let handle = {
+            let clean = match body.get("handle") {
+                Some(value) if js_truthy(value) => js_string(value),
+                _ => format!(
+                    "@{}",
+                    non_alnum_lower(if proper_name.is_empty() {
+                        &role
+                    } else {
+                        &proper_name
+                    })
+                ),
+            };
+            if clean.starts_with('@') {
+                clean
+            } else {
+                format!("@{clean}")
+            }
+        };
+
+        let now = repo.now_iso().map_err(storage_error)?;
+        let mut created = Map::new();
+        created.insert("role".to_owned(), Value::String(role));
+        created.insert("name".to_owned(), Value::String(name.clone()));
+        created.insert(
+            "proper_name".to_owned(),
+            Value::String(if proper_name.is_empty() {
+                first_space_word(&name)
+            } else {
+                proper_name.clone()
+            }),
+        );
+        created.insert("handle".to_owned(), Value::String(handle));
+        created.insert(
+            "category".to_owned(),
+            Value::String(body_string_or(&body, "category", "studies")),
+        );
+        created.insert(
+            "mission".to_owned(),
+            Value::String(body_string_or(
+                &body,
+                "mission",
+                "Especialista personalizado criado no seu hub.",
+            )),
+        );
+        created.insert(
+            "preferred_model".to_owned(),
+            Value::String(body_string_or(&body, "preferred_model", "auto")),
+        );
+        created.insert(
+            "routing_policy".to_owned(),
+            Value::String(match body.get("routing_policy") {
+                Some(Value::String(value)) if value == "local_only" || value == "online_only" => {
+                    value.clone()
+                }
+                _ => "auto_hybrid".to_owned(),
+            }),
+        );
+        created.insert(
+            "autonomy_level".to_owned(),
+            Value::String(match body.get("autonomy_level") {
+                Some(Value::String(value)) if value == "read_only" || value == "autonomous" => {
+                    value.clone()
+                }
+                _ => "ask_approval".to_owned(),
+            }),
+        );
+        created.insert(
+            "is_read_only".to_owned(),
+            Value::Bool(
+                matches!(body.get("autonomy_level"), Some(Value::String(value)) if value == "read_only")
+                    || body.get("is_read_only").map(js_truthy).unwrap_or(false),
+            ),
+        );
+        created.insert(
+            "strict_focus".to_owned(),
+            Value::Bool(body.get("strict_focus").map(js_truthy).unwrap_or(false)),
+        );
+        created.insert(
+            "strict_topic".to_owned(),
+            Value::String(body_string_or(&body, "strict_topic", "")),
+        );
+        created.insert(
+            "delegation_targets".to_owned(),
+            string_array_field(&body, "delegation_targets"),
+        );
+        created.insert(
+            "allowed_tools".to_owned(),
+            string_array_field(&body, "allowed_tools"),
+        );
+        created.insert(
+            "system_prompt".to_owned(),
+            Value::String(match body.get("system_prompt") {
+                Some(value) if js_truthy(value) => js_string(value),
+                _ => format!(
+                    "Você é {}, especialista dedicado à missão: {}.",
+                    if proper_name.is_empty() {
+                        &name
+                    } else {
+                        &proper_name
+                    },
+                    body_string_or(&body, "mission", "ajudar com excelência"),
+                ),
+            }),
+        );
+        let mut mascot = Map::new();
+        for (key, fallback) in [
+            ("id", "maestro_slime"),
+            ("color", "#f97316"),
+            ("accessory", "none"),
+            ("mood", "idle"),
+        ] {
+            mascot.insert(
+                key.to_owned(),
+                Value::String(match body.get("mascot").and_then(|value| value.get(key)) {
+                    Some(value) if js_truthy(value) => js_string(value),
+                    _ => fallback.to_owned(),
+                }),
+            );
+        }
+        created.insert("mascot".to_owned(), Value::Object(mascot));
+        created.insert("is_custom".to_owned(), Value::Bool(true));
+        if let Some(template_id) = body.get("template_id").filter(|value| js_truthy(value)) {
+            created.insert(
+                "template_id".to_owned(),
+                Value::String(js_string(template_id)),
+            );
+        }
+        if let Some(Value::Array(installed)) = body.get("installed_skills") {
+            created.insert(
+                "installed_skills".to_owned(),
+                Value::Array(installed.iter().map(js_string).map(Value::String).collect()),
+            );
+        }
+        created.insert("version".to_owned(), Value::from(1));
+        created.insert("updated_at".to_owned(), Value::String(now));
+
+        let created = Value::Object(created);
+        agents.insert(0, created.clone());
+
+        if let Some(Value::Array(installed)) = created.get("installed_skills") {
+            for (index, skill_name) in installed.iter().enumerate() {
+                let clean_name = js_trim(&js_string(skill_name)).to_owned();
+                if clean_name.is_empty() {
+                    continue;
+                }
+                let existing = skills.iter().position(|skill| {
+                    skill.get("name").map(|name| js_string(name).to_lowercase())
+                        == Some(clean_name.to_lowercase())
+                });
+                let created_role = created.get("role").cloned().unwrap_or(Value::Null);
+                let proper_or_name = match created.get("proper_name") {
+                    Some(value) if js_truthy(value) => js_string(value),
+                    _ => js_string(created.get("name").unwrap_or(&Value::Null)),
+                };
+                match existing {
+                    Some(index) => {
+                        let skill = &mut skills[index];
+                        let mut assigned = skill
+                            .get("assigned_agents")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        if !assigned.contains(&created_role) {
+                            assigned.push(created_role);
+                            set_field(skill, "assigned_agents", Value::Array(assigned));
+                            set_field(
+                                skill,
+                                "updated_at",
+                                Value::String(repo.now_iso().map_err(storage_error)?),
+                            );
+                        }
+                    }
+                    None => {
+                        let slug = create_agent_slug(&clean_name);
+                        let stamp = if slug.is_empty() {
+                            repo.now_ms().map_err(storage_error)?.to_string()
+                        } else {
+                            slug
+                        };
+                        let allowed_tools = match created.get("allowed_tools") {
+                            Some(Value::Array(items)) if !items.is_empty() => {
+                                let chosen = items
+                                    .get(index)
+                                    .filter(|value| js_truthy(value))
+                                    .cloned()
+                                    .unwrap_or_else(|| items[0].clone());
+                                vec![chosen]
+                            }
+                            _ => vec![Value::String("read_file".to_owned())],
+                        };
+                        let now = repo.now_iso().map_err(storage_error)?;
+                        let mut skill = Map::new();
+                        skill.insert(
+                            "id".to_owned(),
+                            Value::String(format!("skill_{stamp}_{index}")),
+                        );
+                        skill.insert("name".to_owned(), Value::String(clean_name.clone()));
+                        skill.insert("version".to_owned(), Value::String("1.0.0".to_owned()));
+                        skill.insert(
+                            "origin".to_owned(),
+                            Value::String("agent_template".to_owned()),
+                        );
+                        skill.insert("license".to_owned(), Value::String("MIT".to_owned()));
+                        skill.insert(
+                            "description".to_owned(),
+                            Value::String(format!(
+                                "Habilidade ativa instalada junto com {proper_or_name}."
+                            )),
+                        );
+                        skill.insert(
+                            "domain".to_owned(),
+                            created
+                                .get("category")
+                                .cloned()
+                                .unwrap_or_else(|| Value::String("general".to_owned())),
+                        );
+                        skill.insert("allowed_tools".to_owned(), Value::Array(allowed_tools));
+                        skill.insert(
+                            "required_permissions".to_owned(),
+                            Value::Array(vec![Value::String("skills:read".to_owned())]),
+                        );
+                        skill.insert(
+                            "assigned_agents".to_owned(),
+                            Value::Array(vec![created_role]),
+                        );
+                        skill.insert(
+                            "content_hash".to_owned(),
+                            Value::String(format!("sha256:{}", random_hex(6))),
+                        );
+                        skill.insert("is_approved".to_owned(), Value::Bool(true));
+                        skill.insert("is_revoked".to_owned(), Value::Bool(false));
+                        skill.insert(
+                            "instructions".to_owned(),
+                            Value::String(format!(
+                                "Habilidade \"{clean_name}\" vinculada ao especialista {proper_or_name}."
+                            )),
+                        );
+                        skill.insert("created_at".to_owned(), Value::String(now.clone()));
+                        skill.insert("updated_at".to_owned(), Value::String(now));
+                        skills.insert(0, Value::Object(skill));
+                    }
+                }
+            }
+        }
+
+        let summary = match body.get("change_summary") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => "Criação do especialista".to_owned(),
+        };
+        let saved_at = repo.now_iso().map_err(storage_error)?;
+        record_agent_version(&mut versions, &created, &summary, &saved_at);
+
+        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents))
+            .map_err(storage_error)?;
+        repo.save_namespace(SKILLS_LIST_NAMESPACE, &Value::Array(skills))
+            .map_err(storage_error)?;
+        save_versions(repo, &versions)?;
+        Ok(created)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+/// 8. `PUT /agents/:role/skills` sob o lease `agents`.
+///
+/// Vincula/desvincula as habilidades do papel em `skills_list`, atualiza o
+/// cartão em `agents_list` e registra a versão, como o Express.
+async fn update_agent_skills(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, AgentsError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let response = run_write_agents(&state, move |repo| {
+        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut skills = load_array_namespace(repo, SKILLS_LIST_NAMESPACE)?;
+        let index = agents
+            .iter()
+            .position(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
+            .ok_or_else(|| {
+                AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado.")
+            })?;
+        let agent = agents[index].clone();
+        let agent_role = agent.get("role").cloned().unwrap_or(Value::Null);
+
+        // `new Set(Array.isArray(skill_ids) ? skill_ids.map(String) : [])`.
+        let selected: Vec<String> = match body.get("skill_ids") {
+            Some(Value::Array(items)) => {
+                let mut out: Vec<String> = Vec::new();
+                for item in items {
+                    let value = js_string(item);
+                    if !out.contains(&value) {
+                        out.push(value);
+                    }
+                }
+                out
+            }
+            _ => Vec::new(),
+        };
+
+        let mut attached_names: Vec<Value> = Vec::new();
+        let mut attached_tools: Vec<Value> = match agent.get("allowed_tools") {
+            Some(Value::Array(items)) => {
+                let mut out: Vec<Value> = Vec::new();
+                for item in items {
+                    if !out.contains(item) {
+                        out.push(item.clone());
+                    }
+                }
+                out
+            }
+            _ => Vec::new(),
+        };
+
+        for skill in skills.iter_mut() {
+            let has_role = skill
+                .get("assigned_agents")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().any(|item| item == &agent_role))
+                .unwrap_or(false);
+            let should_have = match skill.get("id") {
+                Some(Value::String(id)) => selected.contains(id),
+                _ => false,
+            };
+            if should_have {
+                if !has_role {
+                    let mut assigned = skill
+                        .get("assigned_agents")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    assigned.push(agent_role.clone());
+                    set_field(skill, "assigned_agents", Value::Array(assigned));
+                    set_field(
+                        skill,
+                        "updated_at",
+                        Value::String(repo.now_iso().map_err(storage_error)?),
+                    );
+                }
+                attached_names.push(skill.get("name").cloned().unwrap_or(Value::Null));
+                if let Some(Value::Array(tools)) = skill.get("allowed_tools") {
+                    for tool in tools {
+                        if !attached_tools.contains(tool) {
+                            attached_tools.push(tool.clone());
+                        }
+                    }
+                }
+            } else if has_role {
+                let assigned: Vec<Value> = skill
+                    .get("assigned_agents")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|item| item != &agent_role)
+                    .collect();
+                set_field(skill, "assigned_agents", Value::Array(assigned));
+                set_field(
+                    skill,
+                    "updated_at",
+                    Value::String(repo.now_iso().map_err(storage_error)?),
+                );
+            }
+        }
+
+        let mut updated = agent.clone();
+        if let Value::Object(map) = &mut updated {
+            map.insert(
+                "installed_skills".to_owned(),
+                Value::Array(attached_names.clone()),
+            );
+            map.insert("allowed_tools".to_owned(), Value::Array(attached_tools));
+            map.insert(
+                "version".to_owned(),
+                js_version_plus_one(agent.get("version")),
+            );
+            map.insert(
+                "updated_at".to_owned(),
+                Value::String(repo.now_iso().map_err(storage_error)?),
+            );
+        }
+        agents[index] = updated.clone();
+
+        let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
+        let summary = format!("Habilidades atualizadas ({} vinculadas)", attached_names.len());
+        let saved_at = repo.now_iso().map_err(storage_error)?;
+        record_agent_version(&mut versions, &updated, &summary, &saved_at);
+
+        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents))
+            .map_err(storage_error)?;
+        repo.save_namespace(SKILLS_LIST_NAMESPACE, &Value::Array(skills))
+            .map_err(storage_error)?;
+        save_versions(repo, &versions)?;
+
+        let mut out = Map::new();
+        out.insert("agent".to_owned(), updated);
+        out.insert(
+            "attached_skill_ids".to_owned(),
+            Value::Array(selected.into_iter().map(Value::String).collect()),
+        );
+        Ok(Value::Object(out))
+    })
+    .await?;
+    Ok(Json(response))
+}
+
+/// 9. `DELETE /agents/:role` sob o lease `agents`.
+///
+/// Remove o cartão, o histórico de versões e os vínculos de habilidade do
+/// papel; `calmon_master` é protegido com o 400 do Express.
+async fn delete_agent(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+) -> Result<Json<Value>, AgentsError> {
+    let response = run_write_agents(&state, move |repo| {
+        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
+        let target = agents
+            .iter()
+            .find(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
+            .cloned()
+            .ok_or_else(|| {
+                AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado.")
+            })?;
+        if target.get("role").and_then(Value::as_str) == Some("calmon_master") {
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                "O Maestro Orquestrador principal não pode ser desinstalado, pois coordena o hub.",
+            ));
+        }
+        let target_role = target.get("role").cloned().unwrap_or(Value::Null);
+        agents.retain(|agent| agent.get("role").and_then(Value::as_str) != Some(role.as_str()));
+
+        let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
+        versions.retain(|(key, _)| key != &role);
+
+        let mut skills = load_array_namespace(repo, SKILLS_LIST_NAMESPACE)?;
+        let now = repo.now_iso().map_err(storage_error)?;
+        for skill in skills.iter_mut() {
+            let has_role = skill
+                .get("assigned_agents")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().any(|item| item == &target_role))
+                .unwrap_or(false);
+            if has_role {
+                let assigned: Vec<Value> = skill
+                    .get("assigned_agents")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|item| item != &target_role)
+                    .collect();
+                set_field(skill, "assigned_agents", Value::Array(assigned));
+                set_field(skill, "updated_at", Value::String(now.clone()));
+            }
+        }
+
+        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents))
+            .map_err(storage_error)?;
+        repo.save_namespace(SKILLS_LIST_NAMESPACE, &Value::Array(skills))
+            .map_err(storage_error)?;
+        save_versions(repo, &versions)?;
+
+        let mut out = Map::new();
+        out.insert("deleted".to_owned(), Value::Bool(true));
+        out.insert("role".to_owned(), target_role);
+        match target.get("proper_name") {
+            Some(value) if js_truthy(value) => {
+                out.insert("name".to_owned(), value.clone());
+            }
+            _ => {
+                if let Some(name) = target.get("name") {
+                    out.insert("name".to_owned(), name.clone());
+                }
+            }
+        }
+        Ok(Value::Object(out))
+    })
+    .await?;
+    Ok(Json(response))
+}
+
+/// 11. `POST /agents/:role/rollback` sob o lease `agents`.
+///
+/// Restaura o snapshot da versão pedida sobre o cartão atual, incrementa a
+/// versão e registra o rollback no histórico, como o Express.
+async fn rollback_agent(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, AgentsError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let restored = run_write_agents(&state, move |repo| {
+        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
+        let index = agents
+            .iter()
+            .position(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
+            .ok_or_else(|| {
+                AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado.")
+            })?;
+        // `Number(req.body?.version)` e `item.version === targetVersion`.
+        let target_version = body.get("version").map(js_number).unwrap_or(f64::NAN);
+        let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
+        let history = versions
+            .iter()
+            .find(|(key, _)| key == &role)
+            .and_then(|(_, value)| value.as_array().cloned())
+            .unwrap_or_default();
+        let matched = history
+            .iter()
+            .find(|item| js_strict_number_eq(item.get("version"), target_version))
+            .cloned()
+            .ok_or_else(|| {
+                AgentsError::detail(
+                    StatusCode::NOT_FOUND,
+                    "Versão solicitada não encontrada no histórico.",
+                )
+            })?;
+
+        let prev = agents[index].clone();
+        let mut restored = prev.clone();
+        if let (Value::Object(base), Some(Value::Object(snapshot))) =
+            (&mut restored, matched.get("snapshot"))
+        {
+            for (key, value) in snapshot {
+                base.insert(key.clone(), value.clone());
+            }
+        }
+        if let Value::Object(map) = &mut restored {
+            if let Some(role_value) = prev.get("role") {
+                map.insert("role".to_owned(), role_value.clone());
+            }
+            map.insert(
+                "version".to_owned(),
+                js_version_plus_one(prev.get("version")),
+            );
+            map.insert(
+                "updated_at".to_owned(),
+                Value::String(repo.now_iso().map_err(storage_error)?),
+            );
+        }
+        agents[index] = restored.clone();
+
+        let summary = format!("Rollback para v{}", js_number_to_string(target_version));
+        let saved_at = repo.now_iso().map_err(storage_error)?;
+        record_agent_version(&mut versions, &restored, &summary, &saved_at);
+
+        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents))
+            .map_err(storage_error)?;
+        save_versions(repo, &versions)?;
+        Ok(restored)
+    })
+    .await?;
+    Ok(Json(restored))
+}
 
 /// 16. `POST /agents/:role/memories` (201).
 async fn add_agent_memory(
@@ -1407,6 +2231,192 @@ fn reference_when_to_load_from_markdown(content: &str) -> String {
         ),
         None => String::new(),
     }
+}
+
+/// `String(value || fallback)` para os campos do corpo JSON.
+fn body_string_or(body: &Value, key: &str, fallback: &str) -> String {
+    match body.get(key) {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// `Array.isArray(value) ? value.map(String) : []`.
+fn string_array_field(body: &Value, key: &str) -> Value {
+    match body.get(key) {
+        Some(Value::Array(items)) => {
+            Value::Array(items.iter().map(js_string).map(Value::String).collect())
+        }
+        _ => Value::Array(Vec::new()),
+    }
+}
+
+/// `target[key] = value` num objeto JSON (no-op fora de objeto).
+fn set_field(target: &mut Value, key: &str, value: Value) {
+    if let Value::Object(map) = target {
+        map.insert(key.to_owned(), value);
+    }
+}
+
+/// `(valor || 1) + 1` com a semântica do `+` do JS para os tipos do JSON.
+fn js_version_plus_one(value: Option<&Value>) -> Value {
+    let current = match value {
+        Some(value) if js_truthy(value) => value.clone(),
+        _ => Value::from(1),
+    };
+    match current {
+        Value::Number(number) => json_number(number.as_f64().unwrap_or(0.0) + 1.0),
+        Value::String(text) => Value::String(format!("{text}1")),
+        Value::Array(items) => Value::String(format!(
+            "{}1",
+            js_string(&Value::Array(items))
+        )),
+        Value::Object(_) => Value::String("[object Object]1".to_owned()),
+        Value::Bool(_) | Value::Null => Value::from(2),
+    }
+}
+
+/// Número JSON como o `JSON.stringify` do JS: inteiros sem casa decimal.
+fn json_number(value: f64) -> Value {
+    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_992.0 {
+        return Value::from(value as i64);
+    }
+    serde_json::Number::from_f64(value)
+        .map(Value::Number)
+        .unwrap_or(Value::Null)
+}
+
+/// `String(number)` do JS para os casos comuns (o `v${versão}` do rollback).
+///
+/// Sem os expoentes do `Number#toString` (`1e-7` vira `0.0000001`), diferença
+/// declarada que não aparece em versões de histórico.
+fn js_number_to_string(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".to_owned();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 {
+            "Infinity".to_owned()
+        } else {
+            "-Infinity".to_owned()
+        };
+    }
+    if value == 0.0 {
+        return "0".to_owned();
+    }
+    if value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_992.0 {
+        return format!("{}", value as i64);
+    }
+    format!("{value}")
+}
+
+/// `item.version === targetVersion` do JS: só números, nunca `NaN`.
+fn js_strict_number_eq(value: Option<&Value>, target: f64) -> bool {
+    if target.is_nan() {
+        return false;
+    }
+    match value {
+        Some(Value::Number(number)) => number
+            .as_f64()
+            .map(|value| !value.is_nan() && value == target)
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+/// `String(raw).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+/// .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')` do `POST /agents`.
+///
+/// Diferente de [`normalize_agent_role_slug`]: só `a-z0-9_` sobrevive (hífen
+/// também vira `_`) e não há corte em 64.
+fn create_agent_slug(raw: &str) -> String {
+    let folded = fold_latin_marks(&raw.to_lowercase());
+    let mut out = String::with_capacity(folded.len());
+    let mut in_invalid_run = false;
+    for character in folded.chars() {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() {
+            out.push(character);
+            in_invalid_run = false;
+        } else if !in_invalid_run {
+            out.push('_');
+            in_invalid_run = true;
+        }
+    }
+    out.trim_matches('_').to_owned()
+}
+
+/// Aproximação local do `normalize('NFD')` + remoção de marcas combinantes
+/// (mesma tabela de letras latinas usada no domínio notebooks; o
+/// `unicode-normalization` não faz parte do workspace offline).
+fn fold_latin_marks(text: &str) -> String {
+    text.chars()
+        .filter(|character| !('\u{0300}'..='\u{036f}').contains(character))
+        .map(|character| match character {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+            'ď' => 'd',
+            'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+            'ĥ' => 'h',
+            'í' | 'ì' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' => 'i',
+            'ĵ' => 'j',
+            'ķ' => 'k',
+            'ĺ' | 'ļ' | 'ľ' => 'l',
+            'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'ō' | 'ŏ' | 'ő' => 'o',
+            'ŕ' | 'ŗ' | 'ř' => 'r',
+            'ś' | 'ŝ' | 'ş' | 'š' => 's',
+            'ţ' | 'ť' => 't',
+            'ú' | 'ù' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+            'ŵ' => 'w',
+            'ý' | 'ÿ' | 'ŷ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            other => other,
+        })
+        .collect()
+}
+
+/// `Number(value).toString(36)` (`Date.now()` em base 36).
+fn base36_digits(mut value: u64) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if value == 0 {
+        return "0".to_owned();
+    }
+    let mut out = Vec::new();
+    while value > 0 {
+        out.push(DIGITS[(value % 36) as usize]);
+        value /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// `text.slice(-count)` para o texto ASCII do base 36.
+fn last_chars(text: &str, count: usize) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    characters[characters.len().saturating_sub(count)..]
+        .iter()
+        .collect()
+}
+
+/// `crypto.randomBytes(bytes).toString('hex')`.
+fn random_hex(bytes: usize) -> String {
+    let mut buffer = vec![0u8; bytes];
+    let _ = getrandom::getrandom(&mut buffer);
+    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `text.toLowerCase().replace(/[^a-z0-9]/g, '')` (default do `handle`).
+fn non_alnum_lower(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|character| character.is_ascii_lowercase() || character.is_ascii_digit())
+        .collect()
+}
+
+/// `name.split(' ')[0]` de `properName || name.split(' ')[0]`.
+fn first_space_word(text: &str) -> String {
+    text.split(' ').next().unwrap_or("").to_owned()
 }
 
 /// `SECRET_PATTERNS` de `skillPackage.ts` (só os rótulos são devolvidos).
@@ -3956,5 +4966,473 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         let json: Value = serde_json::from_slice(&response.bytes).unwrap();
         assert_eq!(json["code"], "service_unavailable");
+    }
+
+    // ---- catálogo de agentes (novas rotas migradas) ----
+
+    /// Grava um namespace direto no SQLite da fixture (como o boot do Node).
+    fn seed_namespace(fixture: &Fixture, namespace: &str, value: &Value) {
+        let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        repo.save_namespace(namespace, value).unwrap();
+    }
+
+    /// Lê um namespace do SQLite da fixture.
+    fn read_namespace(fixture: &Fixture, namespace: &str) -> Value {
+        let repo = calmon_storage::AgentsRepository::read_only(fixture.db.path()).unwrap();
+        repo.load_namespace::<Value>(namespace)
+            .unwrap()
+            .unwrap_or(Value::Null)
+    }
+
+    /// Namespaces exigidos pelas escritas do catálogo.
+    fn seed_write_namespaces(fixture: &Fixture, skills: Value, versions: Value) {
+        seed_namespace(fixture, "skills_list", &skills);
+        seed_namespace(fixture, "agent_versions", &versions);
+    }
+
+    #[tokio::test]
+    async fn get_agents_espelha_o_header_interno() {
+        let (state, _fixture) = agents_app().await;
+        let found = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/agents",
+            &with_auth(state_headers()),
+            None,
+        )
+        .await;
+        assert_eq!(found.status, StatusCode::OK);
+        assert_eq!(found.json.as_array().unwrap().len(), 2);
+        assert_eq!(found.json[0]["role"], "tutor");
+
+        let missing = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/agents",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(missing.json["code"], "service_unavailable");
+
+        let invalid = send(
+            state,
+            Method::GET,
+            "/api/v1/agents",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Agents-List", "{nao-e-json"),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid.json["code"], "invalid_agents_header");
+    }
+
+    #[tokio::test]
+    async fn post_agents_cria_catalogo_habilidades_e_versao() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        seed_write_namespaces(&fixture, serde_json::json!([]), serde_json::json!([]));
+        let body = serde_json::json!({
+            "proper_name": "Maria Teste",
+            "name": "Maria Teste",
+            "mission": "testar o catálogo",
+            "installed_skills": ["Skill Nova"],
+        });
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents",
+            &[("x-calmon-session", SESSION)],
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        assert_eq!(response.json["role"], "maria_teste");
+        assert_eq!(response.json["handle"], "@mariateste");
+        assert_eq!(response.json["proper_name"], "Maria Teste");
+        assert_eq!(response.json["version"], 1);
+        assert_eq!(response.json["is_custom"], true);
+        assert_eq!(response.json["routing_policy"], "auto_hybrid");
+        assert_eq!(response.json["autonomy_level"], "ask_approval");
+
+        let agents = read_namespace(&fixture, "agents_list");
+        assert_eq!(agents[0]["role"], "maria_teste");
+        let skills = read_namespace(&fixture, "skills_list");
+        assert_eq!(skills[0]["name"], "Skill Nova");
+        assert_eq!(skills[0]["assigned_agents"], serde_json::json!(["maria_teste"]));
+        assert_eq!(skills[0]["allowed_tools"], serde_json::json!(["read_file"]));
+        let versions = read_namespace(&fixture, "agent_versions");
+        assert_eq!(versions[0][0], "maria_teste");
+        assert_eq!(versions[0][1][0]["version"], 1);
+        assert_eq!(versions[0][1][0]["summary"], "Criação do especialista");
+        assert_eq!(versions[0][1][0]["snapshot"]["proper_name"], "Maria Teste");
+
+        // Papel repetido ganha o sufixo de 4 caracteres do Date.now() em base 36.
+        let second = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents",
+            &[("x-calmon-session", SESSION)],
+            Some(body),
+        )
+        .await;
+        assert_eq!(second.status, StatusCode::CREATED);
+        let second_role = second.json["role"].as_str().unwrap();
+        assert!(second_role.starts_with("maria_teste_"), "{second_role}");
+        assert_eq!(second_role.len(), "maria_teste_".len() + 4);
+
+        // Campos de autonomia/roteamento e template do corpo.
+        let custom = send(
+            state,
+            Method::POST,
+            "/api/v1/agents",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({
+                "name": "Agente X",
+                "routing_policy": "local_only",
+                "autonomy_level": "read_only",
+                "is_read_only": false,
+                "template_id": "pack:1",
+                "change_summary": "Criação manual",
+            })),
+        )
+        .await;
+        assert_eq!(custom.status, StatusCode::CREATED);
+        assert_eq!(custom.json["routing_policy"], "local_only");
+        assert_eq!(custom.json["autonomy_level"], "read_only");
+        assert_eq!(custom.json["is_read_only"], true);
+        assert_eq!(custom.json["template_id"], "pack:1");
+        let versions = read_namespace(&fixture, "agent_versions");
+        assert_eq!(versions[2][1][0]["summary"], "Criação manual");
+    }
+
+    #[tokio::test]
+    async fn post_agents_valida_nome() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        seed_write_namespaces(&fixture, serde_json::json!([]), serde_json::json!([]));
+        for body in [
+            serde_json::json!({}),
+            serde_json::json!({ "name": "x" }),
+            serde_json::json!({ "proper_name": "  " }),
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/agents",
+                &[("x-calmon-session", SESSION)],
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST);
+            assert_eq!(
+                response.json,
+                serde_json::json!({
+                    "detail": "Informe um nome válido para o especialista.",
+                    "code": "api_error",
+                })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn put_agent_skills_vincula_e_desvincula() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        seed_write_namespaces(
+            &fixture,
+            serde_json::json!([
+                {"id":"sk1","name":"Habilidade 1","assigned_agents":[],"allowed_tools":["read_file"],"updated_at":"t0"},
+                {"id":"sk2","name":"Habilidade 2","assigned_agents":["tutor"],"allowed_tools":["run_tests"],"updated_at":"t0"}
+            ]),
+            serde_json::json!([]),
+        );
+        let response = send(
+            state.clone(),
+            Method::PUT,
+            "/api/v1/agents/tutor/skills",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "skill_ids": ["sk1", "sk1"] })),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json["agent"]["installed_skills"],
+            serde_json::json!(["Habilidade 1"])
+        );
+        assert_eq!(
+            response.json["agent"]["allowed_tools"],
+            serde_json::json!(["read_file"])
+        );
+        assert_eq!(response.json["agent"]["version"], 2);
+        assert_eq!(
+            response.json["attached_skill_ids"],
+            serde_json::json!(["sk1"])
+        );
+
+        let skills = read_namespace(&fixture, "skills_list");
+        assert_eq!(skills[0]["assigned_agents"], serde_json::json!(["tutor"]));
+        assert_ne!(skills[0]["updated_at"], "t0");
+        assert_eq!(skills[1]["assigned_agents"], serde_json::json!([]));
+        let versions = read_namespace(&fixture, "agent_versions");
+        assert_eq!(versions[0][0], "tutor");
+        assert_eq!(
+            versions[0][1][0]["summary"],
+            "Habilidades atualizadas (1 vinculadas)"
+        );
+
+        let missing = send(
+            state,
+            Method::PUT,
+            "/api/v1/agents/fantasma/skills",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "skill_ids": [] })),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.json["detail"], "Especialista não encontrado.");
+    }
+
+    #[tokio::test]
+    async fn delete_agent_remove_catalogo_versoes_e_vinculos() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        seed_namespace(
+            &fixture,
+            "agents_list",
+            &serde_json::json!([
+                {"role":"tutor","name":"Tutor","proper_name":"Tutor"},
+                {"role":"outro","name":"Outro"}
+            ]),
+        );
+        seed_write_namespaces(
+            &fixture,
+            serde_json::json!([
+                {"id":"sk1","name":"H1","assigned_agents":["tutor","outro"],"updated_at":"t0"}
+            ]),
+            serde_json::json!([["tutor", [{"version":1}]]]),
+        );
+        let response = send(
+            state.clone(),
+            Method::DELETE,
+            "/api/v1/agents/tutor",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json,
+            serde_json::json!({"deleted": true, "role": "tutor", "name": "Tutor"})
+        );
+        let agents = read_namespace(&fixture, "agents_list");
+        assert_eq!(agents.as_array().unwrap().len(), 1);
+        assert_eq!(agents[0]["role"], "outro");
+        let versions = read_namespace(&fixture, "agent_versions");
+        assert_eq!(versions, serde_json::json!([]));
+        let skills = read_namespace(&fixture, "skills_list");
+        assert_eq!(skills[0]["assigned_agents"], serde_json::json!(["outro"]));
+        assert_ne!(skills[0]["updated_at"], "t0");
+
+        let missing = send(
+            state.clone(),
+            Method::DELETE,
+            "/api/v1/agents/nao-existe",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.json["detail"], "Especialista não encontrado.");
+
+        seed_namespace(
+            &fixture,
+            "agents_list",
+            &serde_json::json!([{"role":"calmon_master","name":"Maestro"}]),
+        );
+        let protected = send(
+            state,
+            Method::DELETE,
+            "/api/v1/agents/calmon_master",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(protected.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            protected.json["detail"],
+            "O Maestro Orquestrador principal não pode ser desinstalado, pois coordena o hub."
+        );
+    }
+
+    #[tokio::test]
+    async fn rollback_restaura_snapshot_e_registra_versao() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        seed_namespace(
+            &fixture,
+            "agents_list",
+            &serde_json::json!([
+                {"role":"tutor","name":"Tutor","proper_name":"Tutor","version":3,
+                 "preferred_model":"m3","mascot":{"id":"x"},"delegation_targets":[],"allowed_tools":[]}
+            ]),
+        );
+        seed_write_namespaces(
+            &fixture,
+            serde_json::json!([]),
+            serde_json::json!([
+                ["tutor", [
+                    {"version":3,"saved_at":"t3","summary":"v3","snapshot":{"name":"Tutor","preferred_model":"m3"}},
+                    {"version":2,"saved_at":"t2","summary":"v2","snapshot":{"name":"Tutor antigo","preferred_model":"m2"}}
+                ]]
+            ]),
+        );
+        // `Number("2")` do body chega a 2, como no JS.
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/tutor/rollback",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "version": "2" })),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["name"], "Tutor antigo");
+        assert_eq!(response.json["preferred_model"], "m2");
+        assert_eq!(response.json["role"], "tutor");
+        assert_eq!(response.json["version"], 4);
+        assert!(response.json["updated_at"].is_string());
+
+        let agents = read_namespace(&fixture, "agents_list");
+        assert_eq!(agents[0]["name"], "Tutor antigo");
+        let versions = read_namespace(&fixture, "agent_versions");
+        assert_eq!(versions[0][1][0]["version"], 4);
+        assert_eq!(versions[0][1][0]["summary"], "Rollback para v2");
+
+        let missing_version = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/tutor/rollback",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "version": 99 })),
+        )
+        .await;
+        assert_eq!(missing_version.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing_version.json["detail"],
+            "Versão solicitada não encontrada no histórico."
+        );
+
+        let missing_agent = send(
+            state,
+            Method::POST,
+            "/api/v1/agents/fantasma/rollback",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "version": 1 })),
+        )
+        .await;
+        assert_eq!(missing_agent.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing_agent.json["detail"], "Especialista não encontrado.");
+    }
+
+    #[tokio::test]
+    async fn rotas_novas_do_catalogo_sem_sessao_respondem_401() {
+        let (state, _fixture) = agents_app().await;
+        for (method, uri) in [
+            (Method::GET, "/api/v1/agents"),
+            (Method::POST, "/api/v1/agents"),
+            (Method::PUT, "/api/v1/agents/tutor/skills"),
+            (Method::DELETE, "/api/v1/agents/tutor"),
+            (Method::POST, "/api/v1/agents/tutor/rollback"),
+        ] {
+            let response = send(state.clone(), method, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn escritas_do_catalogo_sem_writer_respondem_503() {
+        let (state, _fixture) = agents_app().await;
+        for (method, uri, body) in [
+            (
+                Method::POST,
+                "/api/v1/agents",
+                Some(serde_json::json!({ "name": "Valido" })),
+            ),
+            (
+                Method::PUT,
+                "/api/v1/agents/tutor/skills",
+                Some(serde_json::json!({ "skill_ids": [] })),
+            ),
+            (Method::DELETE, "/api/v1/agents/tutor", None),
+            (
+                Method::POST,
+                "/api/v1/agents/tutor/rollback",
+                Some(serde_json::json!({ "version": 1 })),
+            ),
+        ] {
+            let response = send(
+                state.clone(),
+                method,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                body,
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            assert_eq!(response.json["code"], "service_unavailable", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn rotas_adiadas_continuam_fora_do_axum() {
+        let (state, _fixture, _lease_dir) = agents_app_with_writer().await;
+        for (method, uri) in [
+            (Method::GET, "/api/v1/agents/tutor/core"),
+            (Method::GET, "/api/v1/agents/tutor/package"),
+            (Method::PUT, "/api/v1/agents/tutor/core"),
+            (Method::PUT, "/api/v1/agents/tutor/config"),
+            (Method::PUT, "/api/v1/agents/tutor/package"),
+            (Method::POST, "/api/v1/agents/tutor/package/restore"),
+            (
+                Method::PUT,
+                "/api/v1/agents/tutor/references/references%2Fa.md",
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/agents/tutor/references/references%2Fa.md",
+            ),
+        ] {
+            let response = send(
+                state.clone(),
+                method,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                None,
+            )
+            .await;
+            // 404 (rota ausente) ou 405 (caminho existe só com GET): os dois
+            // significam "não migrada", como no contrato do Node.
+            assert!(
+                matches!(
+                    response.status,
+                    StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+                ),
+                "{uri}: veio {}",
+                response.status
+            );
+        }
+
+        // `GET /agents/cores` casa com `:role` (adiada): 404 de agente.
+        let cores = send(
+            state,
+            Method::GET,
+            "/api/v1/agents/cores",
+            &with_auth(state_headers()),
+            None,
+        )
+        .await;
+        assert_eq!(cores.status, StatusCode::NOT_FOUND);
+        assert_eq!(cores.json["detail"], "Especialista não encontrado.");
     }
 }

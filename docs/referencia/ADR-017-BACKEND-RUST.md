@@ -458,7 +458,14 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1166 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1300 testes verdes, 0 falhas.
+
+Onda final de domínios: `agents` ganhou 5 rotas (`GET`/`POST /agents`, `PUT
+/agents/:role/skills`, `DELETE /agents/:role` e `rollback`), `assistant` ganhou o
+PIN (`security/pin` e `/pin/verify`, scrypt + DPAPI sob o lease `security`),
+`voice` ganhou `android-app/preview|package.zip` com o ZIP portado e `system`
+teve as 6 restantes documentadas como dependentes do processo Node (com teste de
+fronteira 404).
 
 `GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download` e `DELETE /apps/:id`
 migraram em `routes/studios.rs`: projetos persistidos em

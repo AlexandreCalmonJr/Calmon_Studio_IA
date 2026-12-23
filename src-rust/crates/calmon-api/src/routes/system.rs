@@ -5,8 +5,8 @@
 //! | # | Rota | Auth | Estado / dependência | Situação |
 //! |---|---|---|---|---|
 //! | 1 | `GET /system/health` | pública | kill-switch via header | **migrada** |
-//! | 2 | `GET /system/health/details` | sessão | `BOOT_TIME`/versão do Node, métricas do worker Python, telemetria de rotas em memória | adiada (estado do processo Node) |
-//! | 3 | `GET /system/metrics` | sessão | fila/métricas do worker Python (HTTP), telemetria de rotas em memória, benchmark do store | adiada (worker Python + estado do Node) |
+//! | 2 | `GET /system/health/details` | sessão | auto-relato do processo Node: `BOOT_TIME`, `process.version`, métricas em memória do cliente do worker e `route_metrics` (só `platform`/`arch` e os headers de flags têm equivalente) | adiada (estado do processo Node) |
+//! | 3 | `GET /system/metrics` | sessão | o mesmo auto-relato + fila do worker (HTTP) e benchmark de leitura do SQLite | adiada (estado do processo Node; fila e benchmark isolados não fecham a rota) |
 //! | 4 | `GET /system/sidecar` | sessão | supervisor Rust quando injetado; senão estado via header | **migrada** |
 //! | 5 | `POST /system/sidecar/start` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
 //! | 6 | `POST /system/sidecar/stop` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
@@ -16,8 +16,8 @@
 //! | 10 | `GET /system/discovery` | sessão | `Host`/`X-Forwarded-Proto` + `PORT` | **migrada** |
 //! | 11 | `GET /system/inference-telemetry` | sessão | `app_state_snapshots['telemetry_records']` | **migrada** |
 //! | 12 | `POST /system/inference-feedback` | sessão | grava `telemetry_records` | **migrada sob flag** (`chat`) |
-//! | 13 | `GET /system/server-logs` | sessão | buffer `serverState.serverLogs` em memória | adiada (buffer em memória) |
-//! | 14 | `POST /system/server-logs/clear` | sessão + admin | buffer `serverState.serverLogs` em memória | adiada (buffer em memória) |
+//! | 13 | `GET /system/server-logs` | sessão | buffer `serverState.serverLogs` em memória (máx. 250, mutado por todo o Express) | adiada (buffer em memória do Node) |
+//! | 14 | `POST /system/server-logs/clear` | sessão + admin | limpa o mesmo buffer `serverState.serverLogs` | adiada (buffer em memória do Node) |
 //! | 15 | `GET /system/server-logs/stream` | sessão | SSE de keepalive | **migrada** |
 //! | 16 | `POST /system/backup` | sessão + admin/developer | `VACUUM INTO` sob lease | **migrada sob flag** (`brain`) |
 //! | 17 | `POST /system/kill-switch` | sessão + admin | flags via header + grava `security_flags` | **migrada sob flag** (`security`) |
@@ -31,8 +31,8 @@
 //! | 25 | `GET /approvals` | sessão | `app_state_snapshots['approvals']` + paginação | **migrada** |
 //! | 26 | `POST /approvals/:id/decide` | sessão + admin | grava `approvals` | **migrada sob flag** (`studios`) |
 //! | 27 | `GET /audit/logs` | sessão | `audit_logs` (SQLite) | **migrada** (sem logs de memória) |
-//! | 28 | `GET /system/diagnostics-bundle` | sessão | logs em memória, conectividade de provedores, hardware detectado | adiada (estado do Node) |
-//! | 29 | `GET /system/check-release` | sessão | consulta ao GitHub | adiada (rede externa) |
+//! | 28 | `GET /system/diagnostics-bundle` | sessão | logs em memória, conectividade de provedores, perfil de hardware detectado e saúde do SQLite | adiada (estado do Node; só `database` seria portável) |
+//! | 29 | `GET /system/check-release` | sessão | `fetch` HTTPS a `api.github.com` com timeout de 4,5 s | adiada (rede externa) |
 //! | 30 | `GET /system/update-check` | pública | constante | **migrada** |
 //! | 31 | `POST /system/client-errors` | sessão | valida, redige e registra o erro | **migrada** (log via `tracing`, declarado) |
 //!
@@ -54,16 +54,21 @@
 //!
 //! ## Fronteira declarada
 //!
-//! As 6 rotas adiadas dependem do estado insubstituível do processo Node:
-//! `BOOT_TIME`, versão do Node, métricas/fila do worker Python e telemetria de
-//! rotas vivem só na memória (`health/details`, `metrics`);
-//! `serverLogs` é um buffer em memória mutado por todas as rotas (`server-logs`,
-//! `server-logs/clear`); o bundle de diagnóstico mistura logs em memória,
-//! conectividade de provedores e o perfil de hardware detectado no Node
-//! (`diagnostics-bundle`); e `check-release` faz uma chamada HTTPS ao GitHub
-//! (`check-release`). O Axum não tem fonte equivalente para esse estado e o
-//! `calmon-api` não expõe um cliente HTTP próprio de saída (a sonda do sidecar
-//! usa o cliente do worker em `calmon-services`).
+//! As 6 rotas restantes são auto-relatos do processo Node e continuam lá:
+//!
+//! - `health/details` e `metrics`: `BOOT_TIME`, `process.version`, as métricas
+//!   em memória do cliente HTTP do worker e o `route_metrics` do Express não
+//!   têm fonte no processo Axum. `platform`/`arch` (`platform.rs`), a fila do
+//!   worker (cliente HTTP portado) e o benchmark de leitura do SQLite são
+//!   portáveis isoladamente, mas nenhum deles fecha o corpo da rota.
+//! - `server-logs` e `server-logs/clear`: `serverState.serverLogs` é um buffer
+//!   em memória mutado por todas as rotas do Express; o Axum não o possui (o
+//!   `stream` migrado só faz keepalive).
+//! - `diagnostics-bundle`: mistura esse buffer, a conectividade de provedores,
+//!   o perfil de hardware detectado no Node e a saúde do SQLite; só a última
+//!   tem equivalente (o `database_health` do `BrainRepository`).
+//! - `check-release`: consulta `api.github.com` com timeout de 4,5 s; é rede
+//!   externa e fica fora desta fatia.
 //!
 //! ## Leituras
 //!
@@ -2734,6 +2739,33 @@ mod tests {
             (Method::GET, "/api/v1/system/metrics"),
             (Method::POST, "/api/v1/system/sidecar/start"),
             (Method::POST, "/api/v1/system/sidecar/stop"),
+            (Method::GET, "/api/v1/system/server-logs"),
+            (Method::POST, "/api/v1/system/server-logs/clear"),
+            (Method::GET, "/api/v1/system/diagnostics-bundle"),
+            (Method::GET, "/api/v1/system/check-release"),
+        ] {
+            let response = send(
+                state.clone(),
+                method.clone(),
+                uri,
+                &[("x-calmon-session", SESSION)],
+                None,
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(response.json["code"], "not_found", "{method} {uri}");
+        }
+    }
+
+    /// As 6 rotas restantes são auto-relatos do processo Node: nem a sessão
+    /// admin nem os escritores de todos os domínios as registram no Axum.
+    #[tokio::test]
+    async fn rotas_adiadas_continuam_404_com_sessao_admin_e_escritores() {
+        let (state, _fixture, _leases) =
+            app_with_writers(&["brain", "security", "chat", "studios"]).await;
+        for (method, uri) in [
+            (Method::GET, "/api/v1/system/health/details"),
+            (Method::GET, "/api/v1/system/metrics"),
             (Method::GET, "/api/v1/system/server-logs"),
             (Method::POST, "/api/v1/system/server-logs/clear"),
             (Method::GET, "/api/v1/system/diagnostics-bundle"),

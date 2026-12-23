@@ -24,13 +24,28 @@
 //! | 18 | `POST /devices/pair/init` | sessão | memória (sessão de pareamento) | `{serverUrl,brainName,assistantName}` → sessão; 400 | **migrada** |
 //! | 19 | `POST /devices/pair/confirm` | sessão | memória + grava `paired_devices` | `{pairingCode,deviceName,model,osVersion}` → 201 `{device,devices,pairing}`; 400 | **migrada sob flag** |
 //! | 20 | `DELETE /devices/:id` | sessão | grava `paired_devices` + memória | `{deleted,devices}` | **migrada sob flag** |
-//! | 21 | `POST /android-app/preview` | sessão | ZIP em memória + HTML de preview | config → `{config,files,preview_html,zip_size_bytes,filename}`; 400 | adiada (binário/estado) |
-//! | 22 | `POST /android-app/package.zip` | sessão | download ZIP binário | config → `application/zip`; 400 | adiada (binário) |
+//! | 21 | `POST /android-app/preview` | sessão | ZIP em memória + HTML de preview | config → `{config,files,preview_html,zip_size_bytes,filename}`; 400 | **migrada** |
+//! | 22 | `POST /android-app/package.zip` | sessão | download ZIP binário | config → `application/zip`; 400 | **migrada** |
 //!
 //! ## Fronteira
 //!
-//! As 5 adiadas dependem de IA (`converse`), do estado de comandos remotos do
-//! Node (`commands`, `decide`) ou de ZIP binário (`android-app/*`).
+//! As 3 adiadas dependem de IA (`converse`, `runHybridInference` + credenciais e
+//! estado do Node) ou do estado de comandos remotos do Node (`commands`,
+//! `decide`), que vive em `serverState.remoteCommands` (memória efêmera) e não
+//! tem equivalente no `CompanionState` deste processo.
+//!
+//! ## App mobile Android
+//!
+//! `POST /android-app/preview` e `POST /android-app/package.zip` portam
+//! `resolveAndroidMobileConfig`, `buildAndroidMobileProjectFiles`,
+//! `buildAndroidMobilePreviewHtml` e `packageAndroidProjectToZip` de
+//! `androidAppEngine.ts`/`androidAppServer.ts`: mesmos 10 arquivos, na mesma
+//! ordem, com o `www/index.html` igual ao preview. A URL do Cérebro passa pela
+//! [`validate_brain_server_url`] portada (mesma diferença declarada do parser
+//! WHATWG) e o erro 400 sai `{error, code:"api_error"}`. O ZIP usa o
+//! [`ZipWriter`] do control plane: entradas armazenadas (método 0) em vez do
+//! DEFLATE do jszip, com os mesmos nomes, ordem (diretórios implícitos como no
+//! jszip) e conteúdos.
 //!
 //! ## Companion migrado
 //!
@@ -102,9 +117,9 @@
 
 use std::sync::MutexGuard;
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Extension, Json, Path, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -125,6 +140,7 @@ use crate::auth::{
 use crate::control_plane::clock::{
     base36, format_iso_ms, parse_iso_ms, system_now_ms, IdSource, OsIdSource,
 };
+use crate::control_plane::zip::ZipWriter;
 use crate::error::ApiError;
 use crate::event_bridge::RealtimeEvent;
 use crate::state::{AppState, CompanionState};
@@ -195,7 +211,12 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/push/config", push_config)
         .route("/api/v1/companion/state", get(companion_state))
         .route("/api/v1/companion/script", get(companion_script))
-        .route("/api/v1/devices", get(devices_get));
+        .route("/api/v1/devices", get(devices_get))
+        .route("/api/v1/android-app/preview", post(android_app_preview))
+        .route(
+            "/api/v1/android-app/package.zip",
+            post(android_app_package_zip),
+        );
     if writes_enabled {
         routes = routes
             .route("/api/v1/push/test", post(push_test))
@@ -1801,6 +1822,1106 @@ async fn devices_pair_confirm(
     ))
 }
 
+// ------------------------------------------------ app mobile Android (Fase 7)
+
+/// `DEFAULT_ANDROID_CAPABILITIES` de `androidAppEngine.ts`.
+const DEFAULT_ANDROID_CAPABILITIES: [(&str, bool); 7] = [
+    ("voiceWakeWord", true),
+    ("homeScreenWidget", true),
+    ("cameraAndQr", true),
+    ("shareIntent", true),
+    ("pushNotifications", true),
+    ("biometricLock", true),
+    ("offlineQueue", true),
+];
+
+/// `normalizeAndroidAppId`: minúsculas, só `[a-z0-9.]`, pontos colapsados e
+/// sem bordas; cada parte começa com letra (`app` na frente se não) e no
+/// máximo 4 partes. Sem 2 partes válidas, o default é `br.calmon.mobile`.
+pub fn normalize_android_app_id(raw: &str) -> String {
+    let mut cleaned = String::new();
+    for character in raw.to_lowercase().chars() {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() || character == '.' {
+            cleaned.push(character);
+        }
+    }
+    // `replace(/\.{2,}/g, '.')`: runs de pontos viram um ponto.
+    let mut collapsed = String::new();
+    let mut pending_dots = 0;
+    for character in cleaned.chars() {
+        if character == '.' {
+            pending_dots += 1;
+        } else {
+            if pending_dots > 0 {
+                collapsed.push('.');
+            }
+            pending_dots = 0;
+            collapsed.push(character);
+        }
+    }
+    if pending_dots > 0 {
+        collapsed.push('.');
+    }
+    // `replace(/^\.+|\.+$/g, '')`.
+    let trimmed = collapsed.trim_matches('.');
+    let parts: Vec<String> = trimmed
+        .split('.')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            if part.starts_with(|character: char| character.is_ascii_lowercase()) {
+                part.to_owned()
+            } else {
+                format!("app{part}")
+            }
+        })
+        .collect();
+    if parts.len() < 2 {
+        return "br.calmon.mobile".to_owned();
+    }
+    parts.into_iter().take(4).collect::<Vec<_>>().join(".")
+}
+
+/// `/^#[0-9a-fA-F]{6}$/` com o fallback laranja do `sanitizeColor`.
+fn sanitize_android_color(hex: &str) -> String {
+    let bytes = hex.as_bytes();
+    if bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit) {
+        return hex.to_owned();
+    }
+    "#f97316".to_owned()
+}
+
+/// `escapeXml` de `androidAppEngine.ts`.
+fn escape_xml(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// `escapeHtml` de `androidAppEngine.ts` (sem o `'`).
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// `value.slice(0, 1).toUpperCase()`: como [`js_slice`], um par substituto
+/// cortado ao meio é descartado inteiro (o JS manteria o high surrogate).
+fn js_first_upper(value: &str) -> String {
+    js_slice(value, 1).to_uppercase()
+}
+
+/// `JSON.stringify(string)`.
+fn json_string(value: &str) -> String {
+    Value::String(value.to_owned()).to_string()
+}
+
+/// `{...DEFAULT_ANDROID_CAPABILITIES, ...(raw || {})}`: objeto, array e string
+/// espalham como no JS (chaves existentes mantêm a posição).
+fn android_capabilities(raw: Option<&Value>) -> Value {
+    let mut map = Map::new();
+    for (key, value) in DEFAULT_ANDROID_CAPABILITIES {
+        map.insert(key.to_owned(), Value::Bool(value));
+    }
+    let spread = match raw {
+        Some(value) if js_truthy(value) => value,
+        _ => return Value::Object(map),
+    };
+    match spread {
+        Value::Object(object) => {
+            for (key, value) in object {
+                map.insert(key.clone(), value.clone());
+            }
+        }
+        Value::Array(items) => {
+            for (index, value) in items.iter().enumerate() {
+                map.insert(index.to_string(), value.clone());
+            }
+        }
+        Value::String(text) => {
+            for (index, character) in text.chars().enumerate() {
+                map.insert(index.to_string(), Value::String(character.to_string()));
+            }
+        }
+        _ => {}
+    }
+    Value::Object(map)
+}
+
+/// `resolveAndroidMobileConfig` de `androidAppServer.ts`: normaliza nome,
+/// pacote, cérebro, cor e capacidades; URL inválida devolve a mensagem do
+/// Express (400).
+fn resolve_android_mobile_config(raw: &Value) -> Result<Value, String> {
+    let assistant_name = {
+        let owned = string_or(raw.get("assistantName"), "Calmon IA");
+        let sliced = js_slice(js_trim(&owned), 32);
+        if sliced.is_empty() {
+            "Calmon IA".to_owned()
+        } else {
+            sliced
+        }
+    };
+    let app_default = format!("{assistant_name} Mobile");
+    let app_name = {
+        let owned = string_or(raw.get("appName"), &app_default);
+        let sliced = js_slice(js_trim(&owned), 48);
+        if sliced.is_empty() {
+            app_default
+        } else {
+            sliced
+        }
+    };
+    let package_id =
+        normalize_android_app_id(&string_or(raw.get("packageId"), "br.calmon.mobile"));
+    let server_url = validate_brain_server_url(&string_or(raw.get("serverUrl"), ""))?;
+    let brain_name = {
+        let owned = string_or(raw.get("brainName"), "Cérebro Casa · Local");
+        let sliced = js_slice(js_trim(&owned), 48);
+        if sliced.is_empty() {
+            "Cérebro Casa · Local".to_owned()
+        } else {
+            sliced
+        }
+    };
+    let accent_color = sanitize_android_color(&string_or(raw.get("accentColor"), ""));
+    let capabilities = android_capabilities(raw.get("capabilities"));
+
+    let mut out = Map::new();
+    out.insert("appName".to_owned(), Value::String(app_name));
+    out.insert("assistantName".to_owned(), Value::String(assistant_name));
+    out.insert("packageId".to_owned(), Value::String(package_id));
+    out.insert("serverUrl".to_owned(), Value::String(server_url));
+    out.insert("brainName".to_owned(), Value::String(brain_name));
+    out.insert("accentColor".to_owned(), Value::String(accent_color));
+    out.insert("capabilities".to_owned(), capabilities);
+    Ok(Value::Object(out))
+}
+
+/// `buildAndroidMobilePreviewHtml` de `androidAppEngine.ts`.
+fn build_android_mobile_preview_html(config: &Value) -> String {
+    let accent = sanitize_android_color(&string_or(config.get("accentColor"), ""));
+    let assistant = string_or(config.get("assistantName"), "Calmon IA");
+    let app = string_or(config.get("appName"), &format!("{assistant} Mobile"));
+    let brain = string_or(config.get("brainName"), "Cérebro Casa · Local");
+    let url = string_or(config.get("serverUrl"), "http://192.168.1.50:3000");
+    let safe_app = escape_html(&app);
+    let safe_assistant = escape_html(&assistant);
+    let safe_brain = escape_html(&brain);
+    let safe_url = escape_html(&url);
+    let safe_initial = js_first_upper(&safe_assistant);
+
+    let template = r###"<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d12" />
+  <title>__SAFE_APP__</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --card: #131824;
+      --card-2: #1a2132;
+      --border: rgba(255,255,255,0.09);
+      --text: #f3f4f6;
+      --muted: #94a3b8;
+      --accent: __ACCENT__;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 14px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 9px; }
+    .logo {
+      width: 30px; height: 30px; border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent), #c2410c);
+      display: grid; place-items: center; font-weight: 800; font-size: 0.9rem; color: #fff;
+    }
+    .brain-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 0.72rem; color: #6ee7b7; background: rgba(16,185,129,0.12);
+      border: 1px solid rgba(16,185,129,0.3); padding: 4px 8px; border-radius: 999px;
+      cursor: pointer;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+    .voice-hero {
+      padding: 16px; border-radius: 16px;
+      background: linear-gradient(135deg, rgba(249,115,22,0.16), rgba(19,24,36,0.96));
+      border: 1px solid rgba(249,115,22,0.35);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .voice-btn {
+      width: 100%; border: none; border-radius: 12px; padding: 12px 14px;
+      background: var(--accent); color: #fff; font-weight: 700; font-size: 0.9rem;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .voice-btn.listening { background: #10b981; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .action-card {
+      padding: 11px; border-radius: 12px; background: var(--card);
+      border: 1px solid var(--border); color: var(--text); text-align: left;
+      cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+    }
+    .action-card strong { font-size: 0.8rem; }
+    .action-card span { font-size: 0.7rem; color: var(--muted); }
+    .log-box {
+      flex: 1; padding: 12px; border-radius: 14px; background: var(--card);
+      border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;
+    }
+    .msg {
+      padding: 9px 11px; border-radius: 10px; background: var(--card-2);
+      font-size: 0.78rem; line-height: 1.45;
+    }
+    .msg.user { border-left: 3px solid var(--accent); }
+    .msg.bot { border-left: 3px solid var(--ok); }
+    .footer-nav {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      padding: 8px; border-radius: 14px; background: var(--card); border: 1px solid var(--border);
+    }
+    .nav-item {
+      border: none; background: transparent; color: var(--muted); font-size: 0.68rem;
+      padding: 6px 4px; border-radius: 8px; cursor: pointer; font-weight: 600;
+    }
+    .nav-item.active { background: rgba(249,115,22,0.16); color: #fdba74; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">__SAFE_ASSISTANT_INITIAL__</div>
+      <div>
+        <div style="font-weight:700;font-size:0.86rem;">__SAFE_APP__</div>
+        <div id="brainSub" style="font-size:0.68rem;color:var(--muted);">__SAFE_URL__</div>
+      </div>
+    </div>
+    <button type="button" class="brain-pill" id="brainSwitchBtn" title="Alternar Cérebro conectado">
+      <span class="dot"></span>
+      <span id="brainLabel">__SAFE_BRAIN__</span>
+    </button>
+  </header>
+
+  <section class="voice-hero">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:0.88rem;">Voz Mãos-Livres · "Ei __SAFE_ASSISTANT_NAME__"</strong>
+      <span style="font-size:0.68rem;color:#fdba74;">Android Nativo</span>
+    </div>
+    <div id="voiceStatus" style="font-size:0.76rem;color:var(--muted);">
+      Toque para falar direto com __SAFE_ASSISTANT_NAME__ ou use o Widget na tela inicial do Android.
+    </div>
+    <button type="button" class="voice-btn" id="micBtn">Falar agora com __SAFE_ASSISTANT_NAME__</button>
+  </section>
+
+  <section class="grid">
+    <button type="button" class="action-card" id="shareTestBtn">
+      <strong>Enviar Link à Kira</strong>
+      <span>Simular Compartilhar do WhatsApp</span>
+    </button>
+    <button type="button" class="action-card" id="qrPairBtn">
+      <strong>Parear por QR Code</strong>
+      <span>Conectar a outro Cérebro</span>
+    </button>
+    <button type="button" class="action-card" id="approvalBtn">
+      <strong>Aprovação 1-Toque</strong>
+      <span>Confirmar ação pendente</span>
+    </button>
+    <button type="button" class="action-card" id="offlineBtn">
+      <strong>Fila Offline</strong>
+      <span id="offlineCounter">0 pendente(s)</span>
+    </button>
+  </section>
+
+  <section class="log-box" id="feed">
+    <div style="font-size:0.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;">Atividade Recente</div>
+    <div class="msg bot"><strong>__SAFE_ASSISTANT_NAME__:</strong> Conectado ao Cérebro com segurança via Android Keystore. Pronto para comandos de voz, câmera ou links compartilhados.</div>
+  </section>
+
+  <nav class="footer-nav">
+    <button type="button" class="nav-item active">Início</button>
+    <button type="button" class="nav-item">Chat</button>
+    <button type="button" class="nav-item">Kira</button>
+    <button type="button" class="nav-item">Cérebros</button>
+  </nav>
+
+  <script>
+    const brains = [
+      { label: __JSON_BRAIN__, url: __JSON_SERVER__ },
+      { label: 'Cérebro Docker · Servidor', url: 'https://calmon-casa.ts.net' },
+      { label: 'Modo Offline (Fila Local)', url: 'sqlite://local-cache' }
+    ];
+    let brainIdx = 0;
+    let offlineCount = 0;
+    const feed = document.getElementById('feed');
+
+    function addMsg(kind, author, text) {
+      const el = document.createElement('div');
+      el.className = 'msg ' + kind;
+      const strong = document.createElement('strong');
+      strong.textContent = author + ': ';
+      el.appendChild(strong);
+      el.appendChild(document.createTextNode(text));
+      feed.appendChild(el);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    document.getElementById('brainSwitchBtn').addEventListener('click', () => {
+      brainIdx = (brainIdx + 1) % brains.length;
+      document.getElementById('brainLabel').textContent = brains[brainIdx].label;
+      document.getElementById('brainSub').textContent = brains[brainIdx].url;
+      addMsg('bot', __JSON_ASSISTANT__, 'Cérebro alternado para ' + brains[brainIdx].label + '.');
+    });
+
+    const micBtn = document.getElementById('micBtn');
+    const voiceStatus = document.getElementById('voiceStatus');
+    let listening = false;
+    micBtn.addEventListener('click', () => {
+      listening = !listening;
+      micBtn.classList.toggle('listening', listening);
+      micBtn.textContent = listening ? 'Ouvindo... toque para enviar' : 'Falar agora com ' + __JSON_ASSISTANT__;
+      voiceStatus.textContent = listening ? 'Microfone Android ativo — diga seu comando.' : 'Comando recebido e processado!';
+      if (!listening) {
+        addMsg('user', 'Você (Voz)', 'Resuma minhas tarefas e avisos de hoje.');
+        addMsg('bot', __JSON_ASSISTANT__, 'Você tem 3 tarefas prioritárias e 1 fluxo pronto. Tudo sincronizado com seu Cérebro.');
+      }
+    });
+
+    document.getElementById('shareTestBtn').addEventListener('click', () => {
+      addMsg('user', 'Compartilhado (WhatsApp)', 'https://promo-suspeita-exemplo.xyz/resgate');
+      addMsg('bot', 'Kira Sentinela', 'Alerta: link de domínio recém-criado detectado. Recomendado não informar senhas nem Pix.');
+    });
+
+    document.getElementById('qrPairBtn').addEventListener('click', () => {
+      addMsg('bot', 'Scanner QR', 'Câmera pronta para ler o QR Code do seu PC ou container Docker sem digitar IPs.');
+    });
+
+    document.getElementById('approvalBtn').addEventListener('click', () => {
+      addMsg('bot', 'Notificação Push', 'Aprovação confirmada em 1 toque com biometria Android.');
+    });
+
+    document.getElementById('offlineBtn').addEventListener('click', () => {
+      offlineCount += 1;
+      document.getElementById('offlineCounter').textContent = offlineCount + ' pendente(s)';
+      addMsg('user', 'Fila Offline', 'Comando salvo localmente para sincronizar assim que o Wi-Fi voltar.');
+    });
+  </script>
+</body>
+</html>"###;
+
+    template
+        .replace("__ACCENT__", &accent)
+        .replace("__SAFE_APP__", &safe_app)
+        .replace("__SAFE_ASSISTANT_INITIAL__", &safe_initial)
+        .replace("__SAFE_URL__", &safe_url)
+        .replace("__SAFE_BRAIN__", &safe_brain)
+        .replace("__SAFE_ASSISTANT_NAME__", &safe_assistant)
+        .replace("__JSON_BRAIN__", &json_string(&brain))
+        .replace("__JSON_SERVER__", &json_string(&url))
+        .replace("__JSON_ASSISTANT__", &json_string(&assistant))
+}
+
+/// `buildAndroidMobileProjectFiles` de `androidAppEngine.ts`: os 10 arquivos do
+/// projeto Capacitor 6 na mesma ordem (o `www/index.html` é o preview).
+fn build_android_mobile_project_files(config: &Value) -> Result<Vec<Value>, String> {
+    let package_id = normalize_android_app_id(&string_or(config.get("packageId"), ""));
+    let server_url = validate_brain_server_url(&string_or(config.get("serverUrl"), ""))?;
+    let raw_assistant = string_or(config.get("assistantName"), "Calmon IA");
+    let assistant_name = js_trim(&raw_assistant).to_owned();
+    let app_default = format!("{raw_assistant} Mobile");
+    let app_name = js_trim(&string_or(config.get("appName"), &app_default)).to_owned();
+    let accent_color = sanitize_android_color(&string_or(config.get("accentColor"), ""));
+    let capabilities = config
+        .get("capabilities")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let cap = |name: &str| capabilities.get(name).map(js_truthy).unwrap_or(false);
+    let package_path = package_id.replace('.', "/");
+
+    // `const config = {...rawConfig, appName, assistantName, packageId, serverUrl, accentColor}`.
+    let mut normalized = config.clone();
+    if let Some(object) = normalized.as_object_mut() {
+        object.insert("appName".to_owned(), Value::String(app_name.clone()));
+        object.insert(
+            "assistantName".to_owned(),
+            Value::String(assistant_name.clone()),
+        );
+        object.insert("packageId".to_owned(), Value::String(package_id.clone()));
+        object.insert("serverUrl".to_owned(), Value::String(server_url.clone()));
+        object.insert(
+            "accentColor".to_owned(),
+            Value::String(accent_color.clone()),
+        );
+    }
+
+    // package.json (JSON.stringify com 2 espaços, mesma ordem de chaves).
+    let mut package_json = Map::new();
+    package_json.insert(
+        "name".to_owned(),
+        Value::String(package_id.replace('.', "-")),
+    );
+    package_json.insert("version".to_owned(), Value::String("1.0.0".to_owned()));
+    package_json.insert(
+        "description".to_owned(),
+        Value::String(format!(
+            "{app_name} — Aplicativo Android oficial conectado ao Cérebro Calmon Studio"
+        )),
+    );
+    package_json.insert("private".to_owned(), Value::Bool(true));
+    package_json.insert(
+        "scripts".to_owned(),
+        json!({
+            "android:init": "npx cap add android && node scripts/apply-android-overlay.mjs",
+            "android:sync": "npx cap sync android && node scripts/apply-android-overlay.mjs",
+            "android:open": "npx cap open android",
+            "android:apk": "cd android && ./gradlew assembleRelease",
+            "android:aab": "cd android && ./gradlew bundleRelease",
+        }),
+    );
+    let mut dependencies = Map::new();
+    dependencies.insert(
+        "@capacitor/core".to_owned(),
+        Value::String("^6.2.0".to_owned()),
+    );
+    dependencies.insert(
+        "@capacitor/android".to_owned(),
+        Value::String("^6.2.0".to_owned()),
+    );
+    dependencies.insert(
+        "@capacitor/app".to_owned(),
+        Value::String("^6.0.2".to_owned()),
+    );
+    dependencies.insert(
+        "@capacitor/network".to_owned(),
+        Value::String("^6.0.3".to_owned()),
+    );
+    dependencies.insert(
+        "@capacitor/preferences".to_owned(),
+        Value::String("^6.0.3".to_owned()),
+    );
+    if cap("cameraAndQr") {
+        dependencies.insert(
+            "@capacitor/camera".to_owned(),
+            Value::String("^6.1.0".to_owned()),
+        );
+    }
+    if cap("pushNotifications") {
+        dependencies.insert(
+            "@capacitor/push-notifications".to_owned(),
+            Value::String("^6.0.4".to_owned()),
+        );
+    }
+    if cap("voiceWakeWord") {
+        dependencies.insert(
+            "@capacitor-community/speech-recognition".to_owned(),
+            Value::String("^6.0.0".to_owned()),
+        );
+    }
+    if cap("biometricLock") {
+        dependencies.insert(
+            "capacitor-native-biometric".to_owned(),
+            Value::String("^4.2.2".to_owned()),
+        );
+    }
+    package_json.insert("dependencies".to_owned(), Value::Object(dependencies));
+    package_json.insert(
+        "devDependencies".to_owned(),
+        json!({ "@capacitor/cli": "^6.2.0" }),
+    );
+    let package_json_text = serde_json::to_string_pretty(&Value::Object(package_json))
+        .map_err(|error| error.to_string())?;
+
+    // capacitor.config.ts (`'` do nome escapado como no Node).
+    let capacitor_config = r#"import type { CapacitorConfig } from '@capacitor/cli';
+
+const config: CapacitorConfig = {
+  appId: '__PACKAGE_ID__',
+  appName: '__APP_NAME__',
+  webDir: 'www',
+  server: {
+    androidScheme: 'https',
+    // Para apontar direto ao seu Cérebro em desenvolvimento, descomente a linha abaixo:
+    // url: '__SERVER_URL__',
+    cleartext: false,
+  },
+  android: {
+    backgroundColor: '#0b0d12',
+    allowMixedContent: false,
+    captureInput: true,
+  },
+  plugins: {
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
+    },
+  },
+};
+
+export default config;
+"#
+    .replace("__PACKAGE_ID__", &package_id)
+    .replace("__APP_NAME__", &app_name.replace('\'', "\\'"))
+    .replace("__SERVER_URL__", &server_url);
+
+    // AndroidManifest.xml.
+    let mut permissions = vec![
+        "    <uses-permission android:name=\"android.permission.INTERNET\" />".to_owned(),
+        "    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />"
+            .to_owned(),
+    ];
+    if cap("voiceWakeWord") {
+        permissions.push(
+            "    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />".to_owned(),
+        );
+        permissions.push(
+            "    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />"
+                .to_owned(),
+        );
+        permissions.push(
+            "    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MICROPHONE\" />"
+                .to_owned(),
+        );
+    }
+    if cap("cameraAndQr") {
+        permissions.push(
+            "    <uses-permission android:name=\"android.permission.CAMERA\" />".to_owned(),
+        );
+    }
+    if cap("pushNotifications") {
+        permissions.push(
+            "    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />"
+                .to_owned(),
+        );
+    }
+    if cap("biometricLock") {
+        permissions.push(
+            "    <uses-permission android:name=\"android.permission.USE_BIOMETRIC\" />".to_owned(),
+        );
+    }
+
+    let share_intent = if cap("shareIntent") {
+        r#"
+            <!-- Compartilhar links do WhatsApp, PDFs e imagens direto para a Kira / Maestro -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>"#
+    } else {
+        ""
+    };
+
+    let widget_receiver = if cap("homeScreenWidget") {
+        format!(
+            r#"
+        <!-- Widget na tela inicial do Android: 1 toque para falar com {} -->
+        <receiver
+            android:name=".calmonVoiceWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/calmon_voice_widget_info" />
+        </receiver>"#,
+            escape_xml(&assistant_name)
+        )
+    } else {
+        String::new()
+    };
+
+    let android_manifest = r#"<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+__PERMISSIONS__
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="__APP_NAME__"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme.NoActionBarLaunch">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>__SHARE_INTENT__
+        </activity>__WIDGET_RECEIVER__
+    </application>
+</manifest>
+"#
+    .replace("__PERMISSIONS__", &permissions.join("\n"))
+    .replace("__APP_NAME__", &escape_xml(&app_name))
+    .replace("__SHARE_INTENT__", share_intent)
+    .replace("__WIDGET_RECEIVER__", &widget_receiver);
+
+    // network_security_config.xml: host do Cérebro (o `new URL().hostname`).
+    let parsed_host = android_url_hostname(&server_url)
+        .unwrap_or_else(|| "192.168.1.50".to_owned());
+    let network_security = r#"<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- HTTPS estrito por padrão para qualquer acesso remoto pela internet -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Tráfego HTTP permitido apenas para o Cérebro confiável na sua rede local -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">__PARSED_HOST__</domain>
+    </domain-config>
+</network-security-config>
+"#
+    .replace("__PARSED_HOST__", &escape_xml(&parsed_host));
+
+    let voice_widget_kt = r#"package __PACKAGE_ID__
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.RemoteViews
+
+/**
+ * Widget oficial de tela inicial: abre o __ASSISTANT_NAME__ Mobile já ouvindo voz imediatamente.
+ */
+class calmonVoiceWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        for (appWidgetId in appWidgetIds) {
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("calmon://voice/listen")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val views = RemoteViews(context.packageName, R.layout.calmon_voice_widget).apply {
+                setOnClickPendingIntent(R.id.calmon_widget_root, pendingIntent)
+            }
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+    }
+}
+"#
+    .replace("__PACKAGE_ID__", &package_id)
+    .replace("__ASSISTANT_NAME__", &assistant_name);
+
+    let voice_widget_layout = r##"<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/calmon_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121622"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="14dp">
+
+    <TextView
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:background="__ACCENT__"
+        android:gravity="center"
+        android:text="__ASSISTANT_INITIAL__"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Ei __ASSISTANT_NAME__"
+            android:textColor="#F8FAFC"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Toque para falar com seu Cérebro"
+            android:textColor="#94A3B8"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>
+"##
+    .replace("__ACCENT__", &accent_color)
+    .replace("__ASSISTANT_INITIAL__", &js_first_upper(&escape_xml(&assistant_name)))
+    .replace("__ASSISTANT_NAME__", &escape_xml(&assistant_name));
+
+    let github_actions = r#"name: Build calmon Mobile Android (APK & AAB)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  android-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies and sync Capacitor
+        run: |
+          npm ci
+          npm run android:sync
+
+      - name: Decode upload keystore (from GitHub Secrets)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+
+      - name: Build APK and Play Store AAB
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          ./gradlew assembleRelease bundleRelease
+
+      - name: Upload APK & AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: calmon-mobile-android
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+"#;
+
+    let apply_overlay = r#"import fs from 'node:fs';
+import path from 'node:path';
+
+const srcBase = path.resolve('android-overlay');
+const dstBase = path.resolve('android');
+
+function copyRecursive(src, dst) {
+  if (!fs.existsSync(src)) return;
+  const stat = fs.statSync(src);
+  if (stat.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const entry of fs.readdirSync(src)) {
+      copyRecursive(path.join(src, entry), path.join(dst, entry));
+    }
+  } else {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+  }
+}
+
+if (!fs.existsSync(dstBase)) {
+  console.log('Pasta android/ ainda não existe. Rode primeiro: npx cap add android');
+  process.exit(0);
+}
+
+copyRecursive(srcBase, dstBase);
+console.log('Overlay nativo do __APP_NAME__ aplicado com sucesso em android/!');
+"#
+    .replace("__APP_NAME__", &app_name);
+
+    let readme = r#"# __APP_NAME__ — Projeto Android Oficial (.apk e .aab)
+
+Este pacote foi gerado pelo **Calmon Studio (Fase 7)** com Capacitor 6, permissões Android configuradas, segurança de rede estrita, compartilhamento nativo (Share Intent) e Widget de voz na tela inicial.
+
+## Dados do Projeto
+- **Nome do App**: __APP_NAME__
+- **Application ID**: `__PACKAGE_ID__`
+- **Cérebro padrão**: __BRAIN_NAME__ (`__SERVER_URL__`)
+- **Assistente de voz**: "Ei __ASSISTANT_NAME__"
+
+## Pré-requisitos
+1. **Node.js 20+**
+2. **JDK 17+** (Temurin)
+3. **Android Studio** com **Android SDK 34/35**
+
+## Passo a Passo para Gerar o APK (Instalação Direta) ou AAB (Play Store)
+
+```bash
+# 1. Instalar dependências do Capacitor e plugins nativos
+npm install
+
+# 2. Criar o projeto nativo Android e aplicar permissões, Widget e Share Intent
+npm run android:init
+
+# 3. Abrir no Android Studio
+npm run android:open
+```
+
+No Android Studio:
+- Para testar no celular via USB: clique em **Run (▶)**.
+- Para gerar **APK instalável**: menu `Build > Build Bundle(s) / APK(s) > Build APK(s)` ou rode `npm run android:apk`.
+- Para publicar na **Google Play Store (.aab)**: menu `Build > Generate Signed Bundle / APK > Android App Bundle` ou rode `npm run android:aab`.
+
+## Criando sua chave de assinatura (fora do Git)
+```bash
+keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias calmon-release
+```
+Nunca salve a senha ou o arquivo `.jks` dentro de repositórios públicos — use GitHub Secrets no workflow `.github/workflows/android-release.yml`.
+"#
+    .replace("__APP_NAME__", &app_name)
+    .replace("__PACKAGE_ID__", &package_id)
+    .replace("__BRAIN_NAME__", &string_or(config.get("brainName"), "Cérebro Casa · Local"))
+    .replace("__SERVER_URL__", &server_url)
+    .replace("__ASSISTANT_NAME__", &assistant_name);
+
+    Ok(vec![
+        android_file(
+            "package.json",
+            "json",
+            "Dependências Capacitor 6, plugins nativos Android e scripts de build APK/AAB",
+            package_json_text,
+        ),
+        android_file(
+            "capacitor.config.ts",
+            "typescript",
+            "Configuração principal do app Android, esquema HTTPS e tema Obsidian",
+            capacitor_config,
+        ),
+        android_file(
+            "android-overlay/app/src/main/AndroidManifest.xml",
+            "xml",
+            "Permissões nativas (Microfone, Câmera, Push, Biometria), Share Intent e Widget",
+            android_manifest,
+        ),
+        android_file(
+            "android-overlay/app/src/main/res/xml/network_security_config.xml",
+            "xml",
+            "HTTPS estrito remoto + permissão controlada para o seu Cérebro na rede local",
+            network_security,
+        ),
+        android_file(
+            &format!("android-overlay/app/src/main/java/{package_path}/calmonVoiceWidgetProvider.kt"),
+            "kotlin",
+            "Widget Kotlin na tela inicial do Android para abrir ouvindo voz em 1 toque",
+            voice_widget_kt,
+        ),
+        android_file(
+            "android-overlay/app/src/main/res/layout/calmon_voice_widget.xml",
+            "xml",
+            "Layout visual Obsidian & Laranja do Widget de voz na tela inicial",
+            voice_widget_layout,
+        ),
+        android_file(
+            "scripts/apply-android-overlay.mjs",
+            "typescript",
+            "Script automático que aplica permissões, manifest e widget dentro da pasta android/",
+            apply_overlay,
+        ),
+        android_file(
+            ".github/workflows/android-release.yml",
+            "yaml",
+            "Pipeline automático (GitHub Actions) para compilar APK e AAB assinados",
+            github_actions.to_owned(),
+        ),
+        android_file(
+            "www/index.html",
+            "html",
+            "Interface mobile empacotada no APK com voz, seletor Multi-Cérebros e modo offline",
+            build_android_mobile_preview_html(&normalized),
+        ),
+        android_file(
+            "README_ANDROID_APK_AAB.md",
+            "markdown",
+            "Guia passo a passo em português para gerar APK, AAB e assinatura Play Store",
+            readme,
+        ),
+    ])
+}
+
+/// Entrada de `GeneratedAndroidFile` (ordem path, language, description, content).
+fn android_file(path: &str, language: &str, description: &str, content: String) -> Value {
+    json!({
+        "path": path,
+        "language": language,
+        "description": description,
+        "content": content,
+    })
+}
+
+/// `new URL(origin).hostname` para a origem já validada (sem credenciais).
+fn android_url_hostname(origin: &str) -> Option<String> {
+    let authority = origin.split_once("://")?.1;
+    let authority = authority
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or(authority);
+    if authority.is_empty() {
+        return None;
+    }
+    if let Some(stripped) = authority.strip_prefix('[') {
+        let end = stripped.find(']')?;
+        return Some(format!("[{}]", &stripped[..end]));
+    }
+    let host = authority
+        .split('@')
+        .next_back()
+        .unwrap_or(authority)
+        .split(':')
+        .next()
+        .unwrap_or("");
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_ascii_lowercase())
+    }
+}
+
+/// `packageAndroidProjectToZip` de `androidAppServer.ts`: arquivos gerados,
+/// ZIP `folder/<path>` (entradas de diretório como o jszip) e nome do arquivo.
+fn package_android_project_to_zip(
+    config: &Value,
+) -> Result<(Vec<Value>, Vec<u8>, String), String> {
+    let files = build_android_mobile_project_files(config)?;
+    let folder_name = format!(
+        "{}-android",
+        string_or(config.get("packageId"), "").replace('.', "-")
+    );
+    let filename = format!("{folder_name}.zip");
+    let modified_ms = system_now_ms();
+    let mut writer = ZipWriter::new();
+    writer
+        .add_directory(&folder_name, modified_ms)
+        .map_err(|error| error.to_string())?;
+    let mut created = std::collections::HashSet::new();
+    for file in &files {
+        let path = file.get("path").and_then(Value::as_str).unwrap_or("");
+        let content = file.get("content").and_then(Value::as_str).unwrap_or("");
+        let segments: Vec<&str> = path.split('/').collect();
+        let mut prefix = folder_name.clone();
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            prefix.push('/');
+            prefix.push_str(segment);
+            if created.insert(prefix.clone()) {
+                writer
+                    .add_directory(&prefix, modified_ms)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        writer
+            .add_entry(
+                &format!("{folder_name}/{path}"),
+                content.as_bytes(),
+                modified_ms,
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    let bytes = writer.finish().map_err(|error| error.to_string())?;
+    Ok((files, bytes, filename))
+}
+
+/// 21. `POST /android-app/preview`: config resolvida, arquivos, HTML e tamanho
+/// do ZIP (sem devolver o binário).
+async fn android_app_preview(
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, VoiceError> {
+    let raw = parse_json_body(&headers, &body)?;
+    let config = resolve_android_mobile_config(&raw)
+        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
+    let (files, zip, filename) = package_android_project_to_zip(&config)
+        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
+    let preview_html = build_android_mobile_preview_html(&config);
+    let mut out = Map::new();
+    out.insert("config".to_owned(), config);
+    out.insert("files".to_owned(), Value::Array(files));
+    out.insert("preview_html".to_owned(), Value::String(preview_html));
+    out.insert("zip_size_bytes".to_owned(), json!(zip.len()));
+    out.insert("filename".to_owned(), Value::String(filename));
+    Ok(Json(Value::Object(out)))
+}
+
+/// 22. `POST /android-app/package.zip`: o ZIP binário com os cabeçalhos do
+/// Node (`application/zip` + `attachment; filename=...`).
+async fn android_app_package_zip(
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, VoiceError> {
+    let raw = parse_json_body(&headers, &body)?;
+    let config = resolve_android_mobile_config(&raw)
+        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
+    let (_files, zip, filename) = package_android_project_to_zip(&config)
+        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
+    let mut response = Response::new(Body::from(zip));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_DISPOSITION, disposition);
+    Ok(response)
+}
+
 async fn run_voice_write<T, F>(state: &AppState, op: F) -> Result<T, VoiceError>
 where
     T: Send + 'static,
@@ -2560,6 +3681,8 @@ mod tests {
             (Method::GET, "/api/v1/companion/state"),
             (Method::GET, "/api/v1/companion/script"),
             (Method::GET, "/api/v1/devices"),
+            (Method::POST, "/api/v1/android-app/preview"),
+            (Method::POST, "/api/v1/android-app/package.zip"),
         ] {
             let response = request(state.clone(), method.clone(), uri, &[], None).await;
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
@@ -3258,8 +4381,6 @@ mod tests {
             (Method::POST, "/api/v1/voice/converse"),
             (Method::POST, "/api/v1/companion/commands"),
             (Method::POST, "/api/v1/companion/commands/rcmd_1/decide"),
-            (Method::POST, "/api/v1/android-app/preview"),
-            (Method::POST, "/api/v1/android-app/package.zip"),
         ] {
             let response = request(
                 state.clone(),
@@ -4508,5 +5629,275 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    // ------------------------------------------------ app mobile Android
+
+    /// Requisição que devolve status, cabeçalhos e bytes (ZIP binário).
+    async fn request_raw(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = match body {
+            Some(raw) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(raw.to_owned()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = build_app(state).oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, body.to_vec())
+    }
+
+    /// Corpo compartilhado dos testes do app Android (config não default).
+    const ANDROID_BODY: &str = r##"{
+        "appName": "  Meu App  ",
+        "assistantName": "Kira",
+        "packageId": "Br.Calmon.Meu App!",
+        "serverUrl": "http://192.168.0.10:3000/sub",
+        "brainName": "Casa",
+        "accentColor": "#abcdef",
+        "capabilities": { "cameraAndQr": false, "offlineQueue": false, "extra": true }
+    }"##;
+
+    #[test]
+    fn normalize_android_app_id_segue_o_node() {
+        use super::normalize_android_app_id;
+        for (raw, expected) in [
+            ("br.calmon.mobile", "br.calmon.mobile"),
+            ("...A..B.", "a.b"),
+            ("123", "br.calmon.mobile"),
+            ("a.b.c.d.e", "a.b.c.d"),
+            ("9x.y", "app9x.y"),
+            ("", "br.calmon.mobile"),
+            ("a", "br.calmon.mobile"),
+        ] {
+            assert_eq!(normalize_android_app_id(raw), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn escape_html_e_escape_xml_seguem_o_node() {
+        use super::{escape_html, escape_xml};
+        assert_eq!(escape_html("<b>&\"'"), "&lt;b&gt;&amp;&quot;'");
+        assert_eq!(escape_xml("<b>&\"'"), "&lt;b&gt;&amp;&quot;&apos;");
+        assert_eq!(escape_html(""), "");
+    }
+
+    #[tokio::test]
+    async fn android_preview_gera_config_arquivos_html_e_zip() {
+        let (state, _fixture) = voice_app().await;
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/android-app/preview",
+            &[("x-calmon-session", SESSION)],
+            Some(ANDROID_BODY),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+        let keys: Vec<&str> = response
+            .json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            vec!["config", "files", "preview_html", "zip_size_bytes", "filename"]
+        );
+
+        let config = &response.json["config"];
+        assert_eq!(
+            config,
+            &json!({
+                "appName": "Meu App",
+                "assistantName": "Kira",
+                "packageId": "br.calmon.meuapp",
+                "serverUrl": "http://192.168.0.10:3000",
+                "brainName": "Casa",
+                "accentColor": "#abcdef",
+                "capabilities": {
+                    "voiceWakeWord": true,
+                    "homeScreenWidget": true,
+                    "cameraAndQr": false,
+                    "shareIntent": true,
+                    "pushNotifications": true,
+                    "biometricLock": true,
+                    "offlineQueue": false,
+                    "extra": true
+                }
+            })
+        );
+
+        let files = response.json["files"].as_array().unwrap();
+        assert_eq!(files.len(), 10);
+        assert_eq!(files[0]["path"], "package.json");
+        assert_eq!(files[0]["language"], "json");
+        assert_eq!(
+            files[4]["path"],
+            "android-overlay/app/src/main/java/br/calmon/meuapp/calmonVoiceWidgetProvider.kt"
+        );
+        assert_eq!(
+            files[5]["path"],
+            "android-overlay/app/src/main/res/layout/calmon_voice_widget.xml"
+        );
+        assert_eq!(files[9]["path"], "README_ANDROID_APK_AAB.md");
+        let package_json: Value =
+            serde_json::from_str(files[0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(package_json["name"], "br-calmon-meuapp");
+        assert!(package_json["dependencies"].get("@capacitor/camera").is_none());
+        assert!(package_json["dependencies"]
+            .get("@capacitor-community/speech-recognition")
+            .is_some());
+        assert!(files[1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("appId: 'br.calmon.meuapp'"));
+        assert!(!files[2]["content"]
+            .as_str()
+            .unwrap()
+            .contains("android.permission.CAMERA"));
+        assert!(files[5]["content"].as_str().unwrap().contains("#abcdef"));
+
+        let preview = response.json["preview_html"].as_str().unwrap();
+        assert!(preview.starts_with("<!DOCTYPE html>"));
+        assert!(preview.contains("<title>Meu App</title>"));
+        assert!(preview.contains("--accent: #abcdef;"));
+        assert!(preview.contains("Falar agora com Kira"));
+        assert!(preview.contains(r#"{ label: "Casa", url: "http://192.168.0.10:3000" }"#));
+        assert!(response.json["zip_size_bytes"].as_u64().unwrap() > 0);
+        assert_eq!(response.json["filename"], "br-calmon-meuapp-android.zip");
+    }
+
+    #[tokio::test]
+    async fn android_preview_usa_os_defaults_do_express() {
+        let (state, _fixture) = voice_app().await;
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/android-app/preview",
+            &[("x-calmon-session", SESSION)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let config = &response.json["config"];
+        assert_eq!(config["appName"], "Calmon IA Mobile");
+        assert_eq!(config["assistantName"], "Calmon IA");
+        assert_eq!(config["packageId"], "br.calmon.mobile");
+        assert_eq!(config["serverUrl"], "http://192.168.1.50:3000");
+        assert_eq!(config["brainName"], "Cérebro Casa · Local");
+        assert_eq!(config["accentColor"], "#f97316");
+        assert_eq!(
+            config["capabilities"],
+            json!({
+                "voiceWakeWord": true,
+                "homeScreenWidget": true,
+                "cameraAndQr": true,
+                "shareIntent": true,
+                "pushNotifications": true,
+                "biometricLock": true,
+                "offlineQueue": true
+            })
+        );
+        assert_eq!(response.json["filename"], "br-calmon-mobile-android.zip");
+    }
+
+    #[tokio::test]
+    async fn android_preview_e_zip_respondem_400_de_validacao() {
+        let (state, _fixture) = voice_app().await;
+        for uri in [
+            "/api/v1/android-app/preview",
+            "/api/v1/android-app/package.zip",
+        ] {
+            let scheme = request(
+                state.clone(),
+                Method::POST,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                Some(r#"{"serverUrl":"ftp://x"}"#),
+            )
+            .await;
+            assert_eq!(scheme.status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(
+                scheme.json,
+                json!({
+                    "error": "Somente conexões HTTP (rede local) ou HTTPS são permitidas.",
+                    "code": "api_error",
+                }),
+                "{uri}"
+            );
+
+            let external = request(
+                state.clone(),
+                Method::POST,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                Some(r#"{"serverUrl":"http://example.com:3000"}"#),
+            )
+            .await;
+            assert_eq!(external.status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(
+                external.json["error"],
+                "Para endereços externos fora da sua rede Wi-Fi local, use sempre HTTPS (ex.: Tailscale ou domínio com SSL)."
+            );
+
+            let invalid_json = request(
+                state.clone(),
+                Method::POST,
+                uri,
+                &[("x-calmon-session", SESSION)],
+                Some("{nao-e-json"),
+            )
+            .await;
+            assert_eq!(invalid_json.status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(invalid_json.json["code"], "invalid_json", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn android_package_zip_devolve_o_binario_com_os_cabecalhos_do_node() {
+        let (state, _fixture) = voice_app().await;
+        let (status, headers, body) = request_raw(
+            state,
+            Method::POST,
+            "/api/v1/android-app/package.zip",
+            &[("x-calmon-session", SESSION)],
+            Some(ANDROID_BODY),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE].to_str().unwrap(), "application/zip");
+        assert_eq!(
+            headers[header::CONTENT_DISPOSITION].to_str().unwrap(),
+            "attachment; filename=\"br-calmon-meuapp-android.zip\""
+        );
+        let entries = crate::control_plane::zip::read_zip(&body).expect("ZIP legível");
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names[0], "br-calmon-meuapp-android/");
+        assert!(names.contains(&"br-calmon-meuapp-android/package.json"));
+        assert!(names.contains(&"br-calmon-meuapp-android/www/index.html"));
+        assert!(names.contains(
+            &"br-calmon-meuapp-android/android-overlay/app/src/main/java/br/calmon/meuapp/calmonVoiceWidgetProvider.kt"
+        ));
+        let index = entries
+            .iter()
+            .find(|entry| entry.name.ends_with("www/index.html"))
+            .unwrap();
+        assert!(String::from_utf8(index.data.clone())
+            .unwrap()
+            .contains("<title>Meu App</title>"));
     }
 }
