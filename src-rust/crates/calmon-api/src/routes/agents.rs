@@ -186,10 +186,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         // `run_write_agents` responde 503 e o Express continua atendendo.
         .route("/api/v1/agents", post(create_agent))
         .route("/api/v1/agents/{role}/skills", put(update_agent_skills))
-        .route(
-            "/api/v1/agents/{role}",
-            axum::routing::delete(delete_agent),
-        )
+        .route("/api/v1/agents/{role}", axum::routing::delete(delete_agent))
         .route("/api/v1/agents/{role}/rollback", post(rollback_agent));
 
     if state.agents_writer.is_some() {
@@ -228,7 +225,7 @@ pub fn router(state: AppState) -> Router<AppState> {
 /// Erros de rota do `agentsRouter`: o wrapper do Express acrescenta `code` a
 /// `{detail}` (`api_error`, `not_found`, ...); auth/lease/SQLite continuam no
 /// envelope padrão de [`ApiError`].
-enum AgentsError {
+pub(crate) enum AgentsError {
     Api(ApiError),
     Detail {
         status: StatusCode,
@@ -257,6 +254,20 @@ impl AgentsError {
 
     fn body(status: StatusCode, body: Value) -> Self {
         Self::Body { status, body }
+    }
+
+    /// Mensagem de erro para consumidores que não devolvem HTTP (handlers do
+    /// control plane): o `detail` do envelope ou o próprio corpo serializado.
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::Api(err) => err.detail,
+            Self::Detail { detail, .. } => detail,
+            Self::Body { body, .. } => body
+                .get("detail")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| body.to_string()),
+        }
     }
 }
 
@@ -376,7 +387,7 @@ where
 /// Lê um namespace de lista de `app_state_snapshots` como o boot do Node
 /// (`restoreArrayField` exige array): ausente ou de outro tipo → 503, porque o
 /// Node teria o estado em memória e o Axum não inventa catálogo.
-fn load_array_namespace(
+pub(crate) fn load_list_entries(
     repo: &AgentsRepository,
     namespace: &str,
 ) -> Result<Vec<Value>, AgentsError> {
@@ -392,7 +403,7 @@ fn load_array_namespace(
 /// Lê um namespace de mapa (`agent_versions`) com a normalização do boot do
 /// Node (`restoreMapFromNamespace`): pares `[chave, array]`, chave não vazia;
 /// duplicatas mantêm a primeira posição e o último valor (semântica de `Map`).
-fn load_map_entries(
+pub(crate) fn load_map_entries(
     repo: &AgentsRepository,
     namespace: &str,
 ) -> Result<Vec<(String, Value)>, AgentsError> {
@@ -422,7 +433,7 @@ fn load_map_entries(
 }
 
 /// `Array.from(serverState.agentVersions.entries())` de volta ao namespace.
-fn save_versions(
+pub(crate) fn save_versions(
     repo: &AgentsRepository,
     versions: &[(String, Value)],
 ) -> Result<(), AgentsError> {
@@ -438,7 +449,7 @@ fn save_versions(
 
 /// `recordAgentVersion` de `serverState.ts`: insere no topo do histórico do
 /// papel, com o snapshot dos campos do agente, e corta em 20.
-fn record_agent_version(
+pub(crate) fn record_agent_version(
     versions: &mut Vec<(String, Value)>,
     agent: &Value,
     summary: &str,
@@ -1021,8 +1032,8 @@ async fn create_agent(
     }
 
     let created = run_write_agents(&state, move |repo| {
-        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
-        let mut skills = load_array_namespace(repo, SKILLS_LIST_NAMESPACE)?;
+        let mut agents = load_list_entries(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut skills = load_list_entries(repo, SKILLS_LIST_NAMESPACE)?;
         let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
 
         let slug_source = match body.get("role") {
@@ -1332,8 +1343,8 @@ async fn update_agent_skills(
 ) -> Result<Json<Value>, AgentsError> {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let response = run_write_agents(&state, move |repo| {
-        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
-        let mut skills = load_array_namespace(repo, SKILLS_LIST_NAMESPACE)?;
+        let mut agents = load_list_entries(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut skills = load_list_entries(repo, SKILLS_LIST_NAMESPACE)?;
         let index = agents
             .iter()
             .position(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
@@ -1442,7 +1453,10 @@ async fn update_agent_skills(
         agents[index] = updated.clone();
 
         let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
-        let summary = format!("Habilidades atualizadas ({} vinculadas)", attached_names.len());
+        let summary = format!(
+            "Habilidades atualizadas ({} vinculadas)",
+            attached_names.len()
+        );
         let saved_at = repo.now_iso().map_err(storage_error)?;
         record_agent_version(&mut versions, &updated, &summary, &saved_at);
 
@@ -1473,7 +1487,7 @@ async fn delete_agent(
     Path(role): Path<String>,
 ) -> Result<Json<Value>, AgentsError> {
     let response = run_write_agents(&state, move |repo| {
-        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut agents = load_list_entries(repo, AGENTS_LIST_NAMESPACE)?;
         let target = agents
             .iter()
             .find(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
@@ -1493,7 +1507,7 @@ async fn delete_agent(
         let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
         versions.retain(|(key, _)| key != &role);
 
-        let mut skills = load_array_namespace(repo, SKILLS_LIST_NAMESPACE)?;
+        let mut skills = load_list_entries(repo, SKILLS_LIST_NAMESPACE)?;
         let now = repo.now_iso().map_err(storage_error)?;
         for skill in skills.iter_mut() {
             let has_role = skill
@@ -1551,7 +1565,7 @@ async fn rollback_agent(
 ) -> Result<Json<Value>, AgentsError> {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let restored = run_write_agents(&state, move |repo| {
-        let mut agents = load_array_namespace(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut agents = load_list_entries(repo, AGENTS_LIST_NAMESPACE)?;
         let index = agents
             .iter()
             .position(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
@@ -2252,14 +2266,14 @@ fn string_array_field(body: &Value, key: &str) -> Value {
 }
 
 /// `target[key] = value` num objeto JSON (no-op fora de objeto).
-fn set_field(target: &mut Value, key: &str, value: Value) {
+pub(crate) fn set_field(target: &mut Value, key: &str, value: Value) {
     if let Value::Object(map) = target {
         map.insert(key.to_owned(), value);
     }
 }
 
 /// `(valor || 1) + 1` com a semântica do `+` do JS para os tipos do JSON.
-fn js_version_plus_one(value: Option<&Value>) -> Value {
+pub(crate) fn js_version_plus_one(value: Option<&Value>) -> Value {
     let current = match value {
         Some(value) if js_truthy(value) => value.clone(),
         _ => Value::from(1),
@@ -2267,10 +2281,7 @@ fn js_version_plus_one(value: Option<&Value>) -> Value {
     match current {
         Value::Number(number) => json_number(number.as_f64().unwrap_or(0.0) + 1.0),
         Value::String(text) => Value::String(format!("{text}1")),
-        Value::Array(items) => Value::String(format!(
-            "{}1",
-            js_string(&Value::Array(items))
-        )),
+        Value::Array(items) => Value::String(format!("{}1", js_string(&Value::Array(items)))),
         Value::Object(_) => Value::String("[object Object]1".to_owned()),
         Value::Bool(_) | Value::Null => Value::from(2),
     }
@@ -2311,7 +2322,7 @@ fn js_number_to_string(value: f64) -> String {
 }
 
 /// `item.version === targetVersion` do JS: só números, nunca `NaN`.
-fn js_strict_number_eq(value: Option<&Value>, target: f64) -> bool {
+pub(crate) fn js_strict_number_eq(value: Option<&Value>, target: f64) -> bool {
     if target.is_nan() {
         return false;
     }
@@ -2956,11 +2967,10 @@ async fn agent_stream(
                 return;
             }
         };
-        let model = if requested_model.trim().is_empty() {
-            runtime.model.clone()
-        } else {
-            requested_model.trim().to_owned()
-        };
+        let model = crate::control_plane::assistant_loop::runtime_model_for(
+            &requested_model,
+            &runtime.model,
+        );
 
         send(serde_json::json!({
             "type": "start",
@@ -3304,11 +3314,8 @@ async fn load_agent_turn(
             )
         }
     };
-    let model = if requested_model.trim().is_empty() {
-        runtime.model.clone()
-    } else {
-        requested_model.trim().to_owned()
-    };
+    let model =
+        crate::control_plane::assistant_loop::runtime_model_for(&requested_model, &runtime.model);
     Ok(AgentTurn {
         agent,
         turn,
@@ -4025,10 +4032,8 @@ mod tests {
         assert_eq!(playground.json["response"], "Resposta do playground.");
         assert_eq!(playground.json["agent_role"], "tutor");
         assert_eq!(playground.json["agent_name"], "Tutor · Tutor");
-        assert_eq!(
-            playground.json["model_used"],
-            playground.json["requested_model"]
-        );
+        assert_eq!(playground.json["requested_model"], "auto");
+        assert_eq!(playground.json["model_used"], "test-model");
         assert!(playground.json["tokens_prompt"].as_i64().unwrap() >= 24);
 
         let task = send(
@@ -5062,7 +5067,10 @@ mod tests {
         assert_eq!(agents[0]["role"], "maria_teste");
         let skills = read_namespace(&fixture, "skills_list");
         assert_eq!(skills[0]["name"], "Skill Nova");
-        assert_eq!(skills[0]["assigned_agents"], serde_json::json!(["maria_teste"]));
+        assert_eq!(
+            skills[0]["assigned_agents"],
+            serde_json::json!(["maria_teste"])
+        );
         assert_eq!(skills[0]["allowed_tools"], serde_json::json!(["read_file"]));
         let versions = read_namespace(&fixture, "agent_versions");
         assert_eq!(versions[0][0], "maria_teste");

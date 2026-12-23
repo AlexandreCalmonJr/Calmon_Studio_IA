@@ -205,11 +205,13 @@ pub struct ToolGateway {
     approvals: Arc<Mutex<ApprovalStore>>,
     undo: Arc<tokio::sync::Mutex<UndoLedger>>,
     audit: Mutex<AuditLog>,
-    metrics: Mutex<Vec<MetricRecord>>,
+    /// Buffer das métricas (mais nova primeiro, teto de 2.000), compartilhado
+    /// com o domínio de observabilidade (`metrics.read`/`trace.read`).
+    metrics: Arc<Mutex<Vec<MetricRecord>>>,
     kill_switch: Arc<AtomicBool>,
     /// Overrides de autonomia por capacidade, na ordem de inserção (como o
-    /// `Map` do Node).
-    autonomy_overrides: Mutex<Vec<(String, AutonomyLevel)>>,
+    /// `Map` do Node), compartilhados com o domínio de governança.
+    autonomy_overrides: Arc<Mutex<Vec<(String, AutonomyLevel)>>>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdSource>,
     audit_sink: Option<Arc<dyn AuditSink>>,
@@ -240,9 +242,9 @@ impl ToolGateway {
             approvals: Arc::new(Mutex::new(ApprovalStore::new())),
             undo: Arc::new(tokio::sync::Mutex::new(UndoLedger::new())),
             audit: Mutex::new(AuditLog::new()),
-            metrics: Mutex::new(Vec::new()),
+            metrics: Arc::new(Mutex::new(Vec::new())),
             kill_switch: Arc::new(AtomicBool::new(false)),
-            autonomy_overrides: Mutex::new(Vec::new()),
+            autonomy_overrides: Arc::new(Mutex::new(Vec::new())),
             clock,
             ids,
             audit_sink: None,
@@ -307,17 +309,26 @@ impl ToolGateway {
         capability_id: &str,
         override_level: Option<AutonomyLevel>,
     ) {
-        let mut overrides = lock(&self.autonomy_overrides);
-        match override_level {
-            Some(level) => match overrides
-                .iter_mut()
-                .find(|(known, _)| known == capability_id)
-            {
-                Some((_, current)) => *current = level,
-                None => overrides.push((capability_id.to_owned(), level)),
-            },
-            None => overrides.retain(|(known, _)| known != capability_id),
-        }
+        set_autonomy_override_value(
+            &mut lock(&self.autonomy_overrides),
+            capability_id,
+            override_level,
+        );
+    }
+
+    /// Cópia compartilhada do buffer de métricas (mesmo limite/ordem).
+    pub fn metrics_handle(&self) -> Arc<Mutex<Vec<MetricRecord>>> {
+        self.metrics.clone()
+    }
+
+    /// Cópia compartilhada dos overrides de autonomia.
+    pub fn autonomy_overrides_handle(&self) -> Arc<Mutex<Vec<(String, AutonomyLevel)>>> {
+        self.autonomy_overrides.clone()
+    }
+
+    /// Cópia compartilhada do store de aprovações.
+    pub fn approvals_handle(&self) -> Arc<Mutex<ApprovalStore>> {
+        self.approvals.clone()
     }
 
     /// Override de autonomia atual de uma capacidade.
@@ -943,6 +954,25 @@ impl ToolGateway {
             result: Some(result),
             error: None,
         }
+    }
+}
+
+/// Aplica um override de autonomia preservando a ordem de inserção do `Map`.
+/// Atualiza no lugar quando já existe; `None` remove.
+pub(crate) fn set_autonomy_override_value(
+    overrides: &mut Vec<(String, AutonomyLevel)>,
+    capability_id: &str,
+    override_level: Option<AutonomyLevel>,
+) {
+    match override_level {
+        Some(level) => match overrides
+            .iter_mut()
+            .find(|(known, _)| known == capability_id)
+        {
+            Some((_, current)) => *current = level,
+            None => overrides.push((capability_id.to_owned(), level)),
+        },
+        None => overrides.retain(|(known, _)| known != capability_id),
     }
 }
 

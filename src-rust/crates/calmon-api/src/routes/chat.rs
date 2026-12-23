@@ -1491,11 +1491,10 @@ async fn resume_run(
                     &preparation.prior_steps,
                 );
                 let system = runs_engine::continuation_system_instruction(&preparation.run);
-                let model = if preparation.run.model_used.trim().is_empty() {
-                    runtime.model.clone()
-                } else {
-                    preparation.run.model_used.clone()
-                };
+                let model = crate::control_plane::assistant_loop::runtime_model_for(
+                    &preparation.run.model_used,
+                    &runtime.model,
+                );
                 let exclude: Vec<String> = task_state
                     .gateway
                     .registry()
@@ -1950,11 +1949,8 @@ async fn prepare_chat_stream(
         .clone()
         .ok_or_else(|| ApiError::service_unavailable("Runtime do assistente não configurado."))?;
     let requested_model = turn.runtime.resolved_model.requested_model.clone();
-    let model = if requested_model.trim().is_empty() {
-        runtime.model.clone()
-    } else {
-        requested_model.trim().to_owned()
-    };
+    let model =
+        crate::control_plane::assistant_loop::runtime_model_for(&requested_model, &runtime.model);
 
     Ok(PreparedChatStream {
         input: input.clone(),
@@ -2896,7 +2892,9 @@ async fn run_chat_stream_task(
                     continue;
                 }
                 budget.consume(1);
-                let step_status = if status == "completed" {
+                // O gateway do control plane devolve `executed` para sucesso; o
+                // Node registra o passo como `completed` (paridade).
+                let step_status = if status == "completed" || status == "executed" {
                     "completed"
                 } else {
                     "failed"
@@ -5107,7 +5105,9 @@ mod tests {
         assert_eq!(done["session_id"], "s1");
         assert_eq!(done["task_id"], meta["task_id"]);
         assert_eq!(done["run_id"], meta["run_id"]);
-        assert_eq!(done["model_used"], done["requested_model"]);
+        // O pedido segue `auto`, mas o modelo efetivo é o do runtime injetado.
+        assert_eq!(done["requested_model"], "auto");
+        assert_eq!(done["model_used"], "test-model");
         assert!(done["user_message_id"]
             .as_str()
             .unwrap()

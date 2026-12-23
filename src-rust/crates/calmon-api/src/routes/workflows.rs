@@ -421,9 +421,7 @@ async fn sync_workflow_scheduled_job(
             let schedule_enabled = workflow
                 .as_ref()
                 .map(|item| {
-                    calmon_storage::js_truthy(
-                        item.get("schedule_enabled").unwrap_or(&Value::Null),
-                    )
+                    calmon_storage::js_truthy(item.get("schedule_enabled").unwrap_or(&Value::Null))
                 })
                 .unwrap_or(false);
 
@@ -548,7 +546,10 @@ async fn delete_workflow(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WorkflowRouteError> {
     let id_for_write = id.clone();
-    run_workflow_write(&state, move |repo, now| repo.delete_workflow(&id_for_write, now)).await?;
+    run_workflow_write(&state, move |repo, now| {
+        repo.delete_workflow(&id_for_write, now)
+    })
+    .await?;
     sync_workflow_scheduled_job(&state, &session.username, &id, None).await;
     Ok(Json(serde_json::json!({ "deleted": true })))
 }

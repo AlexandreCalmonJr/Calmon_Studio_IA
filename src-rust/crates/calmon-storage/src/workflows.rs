@@ -168,6 +168,39 @@ impl WorkflowsRepository {
         self.load_namespace(WORKFLOW_RUNS_NAMESPACE)
     }
 
+    /// Grava somente o snapshot `saved_workflows` (sem espelho nem execuções).
+    pub fn save_workflows_snapshot(
+        &self,
+        workflows: &[Value],
+        now: &str,
+    ) -> Result<(), StorageError> {
+        self.save_namespace(
+            SAVED_WORKFLOWS_NAMESPACE,
+            &Value::Array(workflows.to_vec()),
+            now,
+        )
+    }
+
+    /// Grava os snapshots `saved_workflows` e `workflow_runs` numa única
+    /// transação (execuções cortadas em [`MAX_PERSISTED_RUNS`]), sem espelho.
+    pub fn save_state_snapshots(
+        &self,
+        workflows: &[Value],
+        runs: &[Value],
+        now: &str,
+    ) -> Result<(), StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.save_namespace(
+            SAVED_WORKFLOWS_NAMESPACE,
+            &Value::Array(workflows.to_vec()),
+            now,
+        )?;
+        let trimmed: Vec<Value> = runs.iter().take(MAX_PERSISTED_RUNS).cloned().collect();
+        self.save_namespace(WORKFLOW_RUNS_NAMESPACE, &Value::Array(trimmed), now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     fn load_namespace(&self, namespace: &str) -> Result<Vec<Value>, StorageError> {
         let raw: Option<String> = self
             .conn

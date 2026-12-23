@@ -38,6 +38,28 @@ use crate::control_plane::types::{ApprovalRequest, ToolContext};
 /// Limite padrão de rodadas do loop quando `max_steps` é zero.
 pub const DEFAULT_MAX_STEPS: usize = 8;
 
+/// Modelo efetivo enviado ao runtime OpenAI-compatible injetado.
+///
+/// Mantém o modelo concreto pedido, mas usa `runtime.model` quando o valor é
+/// vazio, `auto`, `auto_hybrid`, um modelo Gemini (`gemini-*`, `online`) ou uma
+/// tag local do Ollama (`modelo:tag`, sem `/`): o provedor injetado substitui a
+/// escolha Gemini/Ollama do Node e não conhece esses identificadores.
+pub(crate) fn runtime_model_for(requested: &str, runtime_model: &str) -> String {
+    let trimmed = requested.trim();
+    let lower = trimmed.to_lowercase();
+    let is_local_tag = trimmed.contains(':') && !trimmed.contains('/');
+    if trimmed.is_empty()
+        || lower == "auto"
+        || lower == "auto_hybrid"
+        || calmon_storage::is_gemini_model_id(trimmed)
+        || is_local_tag
+    {
+        runtime_model.trim().to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 /// Máximo de turnos de histórico enviados ao provedor.
 pub const MAX_HISTORY_TURNS: usize = 12;
 
@@ -680,6 +702,22 @@ mod tests {
         assert_eq!(history[0].role, "user");
         assert_eq!(history[1].content.encode_utf16().count(), MAX_HISTORY_CHARS);
         assert!(normalize_history(&json!("não é array"), 12).is_empty());
+    }
+
+    #[test]
+    fn runtime_model_for_substitui_auto_gemini_e_tag_local() {
+        let runtime = "nvidia/nemotron-3.5-lightning-30b-a3b";
+        assert_eq!(runtime_model_for("", runtime), runtime);
+        assert_eq!(runtime_model_for("auto", runtime), runtime);
+        assert_eq!(runtime_model_for("auto_hybrid", runtime), runtime);
+        assert_eq!(runtime_model_for("gemini-2.5-flash", runtime), runtime);
+        assert_eq!(runtime_model_for("online", runtime), runtime);
+        assert_eq!(runtime_model_for("llama3.1:8b", runtime), runtime);
+        assert_eq!(
+            runtime_model_for("qwen/qwen4-35b-a3b", runtime),
+            "qwen/qwen4-35b-a3b"
+        );
+        assert_eq!(runtime_model_for("gpt-4o-mini", runtime), "gpt-4o-mini");
     }
 
     #[test]

@@ -1774,7 +1774,7 @@ async fn mock_endpoint(
 /// Namespace do snapshot dos projetos de apps criados pelo Axum. O Node usa
 /// `app_projects` (metadados) + ZIPs em `dataDir/apps`: os dois lados não se
 /// veem durante a convivência.
-const APP_PROJECTS_NAMESPACE: &str = "app_projects_rust";
+pub(crate) const APP_PROJECTS_NAMESPACE: &str = "app_projects_rust";
 /// Teto de projetos mantidos: acima disso o mais antigo sai (igual ao Node).
 const APP_PROJECTS_LIMIT: usize = 15;
 /// Alfabeto base64 padrão (RFC 4648) do `zip_base64` persistido.
@@ -1857,14 +1857,14 @@ impl AppFieldSpec {
 
 /// Blueprint do app (`AppBlueprintSpec`).
 #[derive(Debug, Clone)]
-struct AppBlueprintSpec {
-    id: String,
-    name: String,
-    slug: String,
-    package_id: String,
+pub(crate) struct AppBlueprintSpec {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) slug: String,
+    pub(crate) package_id: String,
     tagline: String,
     description: String,
-    platform: String,
+    pub(crate) platform: String,
     accent_color: String,
     entity_name: String,
     entity_plural: String,
@@ -1881,7 +1881,7 @@ struct AppBlueprintSpec {
 
 impl AppBlueprintSpec {
     /// Objeto na ordem da interface do Node; `valueFieldKey` só quando existe.
-    fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         let mut map = Map::new();
         map.insert("id".to_owned(), Value::from(self.id.clone()));
         map.insert("name".to_owned(), Value::from(self.name.clone()));
@@ -1946,14 +1946,14 @@ impl AppBlueprintSpec {
 
 /// Arquivo gerado do projeto (`GeneratedProjectFile`).
 #[derive(Debug, Clone)]
-struct GeneratedProjectFile {
-    path: String,
-    language: &'static str,
-    content: String,
+pub(crate) struct GeneratedProjectFile {
+    pub(crate) path: String,
+    pub(crate) language: &'static str,
+    pub(crate) content: String,
 }
 
 impl GeneratedProjectFile {
-    fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         json!({
             "path": self.path,
             "language": self.language,
@@ -2062,7 +2062,7 @@ fn build_package_id(name: &str) -> String {
 }
 
 /// `android | windows | both`; qualquer outro valor vira `both`.
-fn normalize_app_platform(raw: &str) -> &'static str {
+pub(crate) fn normalize_app_platform(raw: &str) -> &'static str {
     match raw {
         "android" => "android",
         "windows" => "windows",
@@ -2098,7 +2098,7 @@ fn shopping_preset_regex() -> &'static regex::Regex {
 
 /// `detectAppPresetFromPrompt`: heurística por palavra-chave no texto em
 /// minúsculas (default `vendas_loja`).
-fn detect_app_preset_from_prompt(prompt: &str) -> String {
+pub(crate) fn detect_app_preset_from_prompt(prompt: &str) -> String {
     let query = prompt.to_lowercase();
     if habit_preset_regex().is_match(&query) {
         return "habitos_diarios".to_owned();
@@ -2186,7 +2186,7 @@ fn make_blueprint(
 
 /// `buildPresetAppBlueprint`: os quatro modelos prontos, campo a campo como no
 /// `appBuilderEngine.ts` (preset desconhecido → `vendas_loja`).
-fn build_preset_app_blueprint(
+pub(crate) fn build_preset_app_blueprint(
     preset_id: &str,
     platform: &str,
     custom_name: Option<&str>,
@@ -2842,7 +2842,7 @@ contextBridge.exposeInMainWorld('calmonDesktopApp', {
 "#;
 
 /// `buildAppProjectFiles`: arquivos do projeto gerado, na mesma ordem do Node.
-fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedProjectFile> {
+pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedProjectFile> {
     let include_android = matches!(spec.platform.as_str(), "android" | "both");
     let include_windows = matches!(spec.platform.as_str(), "windows" | "both");
 
@@ -3043,7 +3043,10 @@ fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedProjectFile>
 /// O jszip do Node inclui entradas de diretório para cada pasta criada (na
 /// ordem em que aparecem); aqui a mesma sequência é reproduzida. Diferença
 /// declarada: entradas armazenadas (método 0) em vez de DEFLATE.
-fn package_app_zip(slug: &str, files: &[GeneratedProjectFile]) -> Result<Vec<u8>, ZipError> {
+pub(crate) fn package_app_zip(
+    slug: &str,
+    files: &[GeneratedProjectFile],
+) -> Result<Vec<u8>, ZipError> {
     let modified_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as i64)
@@ -3422,7 +3425,7 @@ async fn generate_app_blueprint_with_ai(
 }
 
 /// Projetos gravados no namespace `app_projects_rust` (vazio quando ausente).
-fn load_app_projects(repo: &StudiosRepository) -> Result<Vec<Value>, StorageError> {
+pub(crate) fn load_app_projects(repo: &StudiosRepository) -> Result<Vec<Value>, StorageError> {
     match repo.load_snapshot(APP_PROJECTS_NAMESPACE)? {
         Some(Value::Array(items)) => Ok(items),
         _ => Ok(Vec::new()),
@@ -3687,7 +3690,7 @@ async fn delete_app(
 // --------------------------------------------------------------- base64
 
 /// Codifica em base64 padrão com padding (`Buffer#toString('base64')`).
-fn base64_encode(data: &[u8]) -> String {
+pub(crate) fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let first = chunk[0];

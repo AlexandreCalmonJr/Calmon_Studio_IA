@@ -5,18 +5,42 @@
 //! módulos globais (`controlPlaneState`, `serverState`) é devolvido como valor
 //! compartilhado, sem variável estática.
 
+pub mod agents;
+pub mod app_builder;
+pub mod backend;
 pub mod context;
+pub mod creative;
+pub mod design;
+pub mod governance;
+pub mod knowledge;
 pub mod live;
+pub mod media;
 pub mod memory;
 pub mod navigation;
+pub mod observability;
+pub mod persistence;
 pub mod proactivity;
+pub mod qa;
 pub mod studio_modules;
 pub mod system;
+#[cfg(test)]
+pub(crate) mod test_utils;
 pub mod text;
+pub mod workflows;
 
 use std::sync::{Arc, Mutex};
 
 use crate::control_plane::gateway::ToolGateway;
+use crate::writer::DomainWriter;
+
+/// Escritores sob lease injetados nos domínios que persistem no SQLite.
+#[derive(Debug, Clone, Default)]
+pub struct DomainWriters {
+    /// Escritor do domínio `studios` (`app_builder` e `backend`).
+    pub studios: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `workflows`.
+    pub workflows: Option<Arc<DomainWriter>>,
+}
 
 /// Estado em memória dos primeiros domínios migrados.
 #[derive(Debug, Clone)]
@@ -34,18 +58,75 @@ pub struct FirstDomainState {
     pub live: Arc<Mutex<live::LiveState>>,
     /// Preferências e fila de sugestões proativas.
     pub proactivity: Arc<Mutex<proactivity::ProactivityState>>,
+    /// Catálogo de agentes (`agents_list` + `agent_versions`).
+    pub agents: agents::AgentsDomainState,
+    /// Jobs criativos e artefatos (`controlPlaneState.creativeJobs`/`artifacts`).
+    pub creative: Arc<Mutex<creative::CreativeState>>,
+    /// Token sets de design (`controlPlaneState.designTokens`).
+    pub design: Arc<Mutex<design::DesignState>>,
+    /// Conhecimento salvo (`controlPlaneState.knowledge`).
+    pub knowledge: Arc<Mutex<knowledge::KnowledgeState>>,
+    /// Estado de mídia (`controlPlaneState.media`).
+    pub media: Arc<Mutex<media::MediaState>>,
+    /// Execuções de QA (`controlPlaneState.qaRuns`).
+    pub qa: Arc<Mutex<qa::QaState>>,
+    /// Builds de apps (`controlPlaneState.appBuilds` em memória) e estado do
+    /// construtor de apps.
+    pub app_builder: app_builder::AppBuilderDomainState,
 }
 
-/// Registra `studio.navigation`, `studio.system`, `context`, `memory`, `live`
-/// e `proactivity` no gateway.
-pub fn register(gateway: &mut ToolGateway) -> FirstDomainState {
+/// Registra todos os domínios de capacidades migrados no gateway.
+///
+/// A ordem de registro não altera o registro de capabilities (o manifesto
+/// embutido é a fonte), mas garante que `studio.design` escreva os artefatos
+/// no mesmo estado de `studio.creative` e que `metrics.read`/`regression.read`
+/// leiam os mesmos handles de métricas, aprovações e execuções de QA.
+pub fn register(
+    gateway: &mut ToolGateway,
+    agents: agents::AgentsDomainState,
+    writers: DomainWriters,
+) -> FirstDomainState {
+    let db_path = agents.db_path.clone();
+    let navigation_state = navigation::register(gateway);
+    let system_state = system::register(gateway);
+    let context_state = context::register(gateway);
+    let memory_state = memory::register(gateway);
+    let live_state = live::register(gateway);
+    let proactivity_state = proactivity::register(gateway);
+    let creative_state = creative::register(gateway);
+    let design_state = design::register(gateway, Some(creative_state.clone()));
+    let knowledge_state = knowledge::register(gateway);
+    let media_state = media::register(gateway);
+    let qa_state = qa::register(gateway, db_path.clone());
+    governance::register(gateway, db_path.clone());
+    observability::register(gateway, db_path.clone(), qa_state.clone());
+    let app_builder_state = app_builder::register(
+        gateway,
+        app_builder::AppBuilderDomainState::new(db_path.clone(), writers.studios.clone()),
+    );
+    backend::register(
+        gateway,
+        backend::BackendDomainState::new(db_path.clone(), writers.studios),
+    );
+    workflows::register(
+        gateway,
+        workflows::WorkflowsDomainState::new(db_path.clone(), writers.workflows),
+    );
+    let agents_state = agents::register(gateway, agents);
     FirstDomainState {
-        navigation: navigation::register(gateway),
-        system: system::register(gateway),
-        context: context::register(gateway),
-        memory: memory::register(gateway),
-        live: live::register(gateway),
-        proactivity: proactivity::register(gateway),
+        navigation: navigation_state,
+        system: system_state,
+        context: context_state,
+        memory: memory_state,
+        live: live_state,
+        proactivity: proactivity_state,
+        agents: agents_state,
+        creative: creative_state,
+        design: design_state,
+        knowledge: knowledge_state,
+        media: media_state,
+        qa: qa_state,
+        app_builder: app_builder_state,
     }
 }
 
@@ -298,7 +379,14 @@ mod tests {
         let clock = Arc::new(FixedClock::new(T0));
         let ids = Arc::new(SequentialIdSource::new(0));
         let mut gateway = ToolGateway::new(registry, clock, ids);
-        let domains = register(&mut gateway);
+        let domains = register(
+            &mut gateway,
+            agents::AgentsDomainState {
+                db_path: std::path::PathBuf::from("./.calmon-brain/brain.db"),
+                writer: None,
+            },
+            DomainWriters::default(),
+        );
         (Arc::new(gateway), domains)
     }
 

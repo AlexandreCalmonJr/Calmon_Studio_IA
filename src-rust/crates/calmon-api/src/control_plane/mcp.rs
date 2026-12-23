@@ -162,7 +162,14 @@ mod tests {
             Arc::new(FixedClock::new(T0)),
             Arc::new(SequentialIdSource::new(0)),
         );
-        crate::control_plane::domains::register(&mut gateway);
+        crate::control_plane::domains::register(
+            &mut gateway,
+            crate::control_plane::domains::agents::AgentsDomainState {
+                db_path: std::path::PathBuf::from("./.calmon-brain/brain.db"),
+                writer: None,
+            },
+            crate::control_plane::domains::DomainWriters::default(),
+        );
         gateway
     }
 

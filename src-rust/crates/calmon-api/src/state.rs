@@ -30,15 +30,31 @@ pub fn default_ponytail() -> PonytailState {
 ///
 /// É o executor padrão do processo: `POST /control-plane/invoke` e as rotas de
 /// aprovação/undo usam este gateway, e o loop de ferramentas do assistente o
-/// recebe quando a ligação no runtime for portada. O estado dos domínios é
-/// devolvido junto para as rotas que leem contexto, memória e autonomia.
+/// recebe quando a ligação no runtime for portada. O estado dos domínios
+/// (navegação, sistema, contexto, memória, Live, proatividade, agentes,
+/// criativo, design, conhecimento, mídia e QA) é devolvido junto para as rotas
+/// e para os handlers que compartilham estado.
+///
+/// As leituras de governança e observabilidade (aprovações, auditoria,
+/// telemetria e catálogo de agentes) usam o mesmo banco resolvido em
+/// `calmon_storage::database_path_from_env()` para o domínio `agents`.
 fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
     let mut gateway = ToolGateway::new(
         Arc::new(CapabilityRegistry::embedded().clone()),
         Arc::new(SystemClock),
         Arc::new(OsIdSource),
     );
-    let domains = crate::control_plane::domains::register(&mut gateway);
+    let coordinator = DomainWriter::coordinator_from_env();
+    let db_path = calmon_storage::database_path_from_env();
+    let agents = crate::control_plane::domains::agents::AgentsDomainState {
+        db_path: db_path.clone(),
+        writer: DomainWriter::from_env("agents", coordinator.clone()).map(Arc::new),
+    };
+    let writers = crate::control_plane::domains::DomainWriters {
+        studios: DomainWriter::from_env("studios", coordinator.clone()).map(Arc::new),
+        workflows: DomainWriter::from_env("workflows", coordinator).map(Arc::new),
+    };
+    let domains = crate::control_plane::domains::register(&mut gateway, agents, writers);
     (Arc::new(gateway), domains)
 }
 
