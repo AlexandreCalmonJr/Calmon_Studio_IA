@@ -11,8 +11,9 @@
  *   GET /chat/runs/:runId/artifacts/:artifactId/download
  * Migradas sob `CALMON_RUST_WRITES=chat`:
  *   PATCH/DELETE /chat/sessions/:id · POST /chat/sessions/:id/fork|branch
- * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor injetado; neste
- * contrato o runtime não é configurado, então o Axum responde 404):
+ * Migradas sob runtime (`CALMON_RUST_ASSISTANT_LOOP` + provedor injetado; a
+ * instância principal deste contrato não configura o runtime, então nela o
+ * Axum responde 404; uma instância dedicada com provedor falso prova as duas):
  *   POST /chat · POST /chat/stream
  * Adiadas (memória do Node é a fonte de `deleted`/`purged_count`):
  *   DELETE /tasks/:id · POST /tasks/purge
@@ -27,6 +28,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -165,6 +167,49 @@ async function fetchJson(baseUrl, route, { method = 'GET', headers = {}, body } 
 const ADMIN_PASSWORD = 'Contract@Admin#2026';
 const ADMIN_PASSWORD_NEW = 'Contract@Admin#2026-Novo';
 
+/**
+ * Provedor OpenAI-compatible falso em porta efêmera (nada sai da máquina):
+ * devolve uma rodada de texto em SSE e registra os corpos recebidos.
+ */
+function startFakeProvider() {
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      requests.push(body);
+      response.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      });
+      response.write(
+        `data: ${JSON.stringify({
+          choices: [{ index: 0, delta: { content: 'Resposta do provedor falso.' } }],
+        })}\n\n`
+      );
+      response.write(
+        `data: ${JSON.stringify({
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+        })}\n\n`
+      );
+      response.write('data: [DONE]\n\n');
+      response.end();
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        server,
+        requests,
+        url: `http://127.0.0.1:${server.address().port}/v1`,
+      });
+    });
+  });
+}
+
 async function localSession(baseUrl) {
   const response = await fetch(`${baseUrl}/api/v1/auth/local`, {
     method: 'POST',
@@ -220,6 +265,9 @@ function expressEnv(port, dataDir, extra) {
     STATIC_DIST_DIR: path.join(dataDir, 'static'),
     CALMON_ENABLE_PYTHON_WORKER: '0',
     ADMIN_PASSWORD,
+    // Preflight determinístico: sem chave, o Node e o Axum concordam em
+    // `gemini_configured: false`.
+    GEMINI_API_KEY: '',
     ...extra,
   };
 }
@@ -480,6 +528,60 @@ async function main() {
     assert.deepEqual(tasksAxum.json, tasksOff.json);
     log('PASS GET /tasks (tasksList da memória via header)');
 
+    // --- leituras e execuções migradas sem estado: respostas idênticas ---
+    const preflightOff = await fetchJson(expressOffBase, '/api/v1/chat/preflight', { headers: hOff });
+    const preflightOn = await fetchJson(expressOnBase, '/api/v1/chat/preflight', { headers: hOn });
+    const preflightAxum = await fetchJson(axumBase, '/api/v1/chat/preflight', { headers: hOn });
+    for (const [label, response] of [
+      ['Express sem proxy', preflightOff],
+      ['Express com proxy', preflightOn],
+      ['Axum', preflightAxum],
+    ]) {
+      expectStatus(response, 200, `${label} /chat/preflight`);
+    }
+    assert.deepEqual(preflightOn.json, preflightOff.json, 'preflight divergente (proxy × Express)');
+    // Diferença declarada: o Axum só conhece o runtime OpenAI-compatible e não
+    // enxerga conectividade viva de Gemini/Ollama; o cofre é o mesmo SQLite.
+    assert.equal(preflightAxum.json.gemini_configured, false);
+    assert.equal(preflightAxum.json.ollama_connected, false);
+    assert.equal(preflightAxum.json.external_providers_count, preflightOff.json.external_providers_count);
+    assert.equal(preflightAxum.json.default_model, preflightOff.json.default_model);
+    log('PASS GET /chat/preflight 200 × 3 backends (diferença declarada de provedores nativos)');
+
+    for (const route of ['/api/v1/chat/runs', '/api/v1/chat/runs/stats']) {
+      const off = await fetchJson(expressOffBase, route, { headers: hOff });
+      const on = await fetchJson(expressOnBase, route, { headers: hOn });
+      const axum = await fetchJson(axumBase, route, { headers: hOn });
+      for (const [label, response] of [
+        ['Express sem proxy', off],
+        ['Express com proxy', on],
+        ['Axum', axum],
+      ]) {
+        expectStatus(response, 200, `${label} ${route}`);
+      }
+      assert.deepEqual(on.json, off.json, `${route} divergente (proxy × Express)`);
+      assert.deepEqual(axum.json, off.json, `${route} divergente (Axum × Express)`);
+    }
+    log('PASS runs e runs/stats 200 × 3 backends');
+
+    for (const [method, route] of [
+      ['GET', '/api/v1/chat/runs/run_x'],
+      ['GET', '/api/v1/chat/runs/run_x/artifacts/art_x/download'],
+      ['POST', '/api/v1/chat/runs/run_x/resume'],
+    ]) {
+      const options = method === 'POST' ? { method, headers: hOff, body: {} } : { headers: hOff };
+      const off = await fetchJson(expressOffBase, route, options);
+      const on = await fetchJson(expressOnBase, route, {
+        ...options,
+        headers: hOn,
+      });
+      const axum = await fetchJson(axumBase, route, { ...options, headers: hOn });
+      expectStatus(off, 404, `Express sem proxy ${method} ${route}`);
+      assert.deepEqual(on.json, off.json, `${method} ${route} divergente (proxy × Express)`);
+      assert.deepEqual(axum.json, off.json, `${method} ${route} divergente (Axum × Express)`);
+    }
+    log('PASS 404 de run/artefato/retomada idêntico nos 3 backends');
+
     // --- 401 nas 21 rotas (Express off/on; Axum nas registradas) ---
     const readRoutes = [
       '/api/v1/chat/sessions',
@@ -582,6 +684,79 @@ async function main() {
     expectStatus(sandboxAxum, 404, 'Axum sandbox de run inexistente');
     assert.deepEqual(sandboxAxum.json, sandboxOff.json);
     log('PASS fronteira POST /chat/runs/:runId/sandbox (404 idêntico Express × Axum)');
+
+    // --- instância Axum com runtime: POST /chat e POST /chat/stream ---
+    // O chat.rs só registra as duas rotas com `CALMON_RUST_ASSISTANT_LOOP=1` e
+    // provedor configurado; a instância principal acima (sem runtime) responde
+    // 404 e esta prova que, com runtime, elas existem e respondem.
+    {
+      const provider = await startFakeProvider();
+      const [runtimePort] = await freePorts(1);
+      const runtimeBase = `http://127.0.0.1:${runtimePort}`;
+      const runtimeEntry = spawnTracked('axum-runtime', binary, [], {
+        cwd: RUST_ROOT,
+        env: {
+          ...process.env,
+          CALMON_AXUM_PORT: String(runtimePort),
+          SQLITE_DATA_DIR: dataDirOn,
+          CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+          CALMON_RUST_WRITES: 'chat',
+          CALMON_RUST_ASSISTANT_LOOP: '1',
+          CALMON_ASSISTANT_BASE_URL: provider.url,
+          CALMON_ASSISTANT_API_KEY: 'contract',
+          CALMON_ASSISTANT_MODEL: 'contract-model',
+          CALMON_ASSISTANT_MAX_STEPS: '2',
+        },
+      });
+      try {
+        await waitForHttp(`${runtimeBase}/api/v1/system/update-check`, 30_000, runtimeEntry);
+
+        for (const route of ['/api/v1/chat', '/api/v1/chat/stream']) {
+          const response = await fetchJson(runtimeBase, route, { method: 'POST' });
+          expectStatus(response, 401, `Axum runtime POST ${route}`);
+          const offAuth = await fetchJson(expressOffBase, route, { method: 'POST' });
+          assert.deepEqual(response.json, offAuth.json, `401 runtime divergente em ${route}`);
+        }
+        log('PASS POST /chat e /chat/stream com runtime → 401 (não 404)');
+
+        const sync = await fetchJson(runtimeBase, '/api/v1/chat', {
+          method: 'POST',
+          headers: hOn,
+          body: { prompt: 'olá do contrato' },
+        });
+        expectStatus(sync, 200, 'Axum runtime POST /chat');
+        assert.equal(sync.json.final_summary, 'Resposta do provedor falso.');
+        assert.ok(sync.json.task_id, 'task_id do /chat');
+        assert.ok(sync.json.session_id, 'session_id do /chat');
+        assert.ok(sync.json.telemetry, 'telemetria do /chat');
+        log('PASS POST /chat 200 → final_summary do provedor + telemetria');
+
+        const stream = await fetchJson(runtimeBase, '/api/v1/chat/stream', {
+          method: 'POST',
+          headers: hOn,
+          body: { prompt: 'stream do contrato' },
+        });
+        expectStatus(stream, 200, 'Axum runtime POST /chat/stream');
+        assert.match(stream.contentType || '', /^text\/event-stream/, 'content-type do SSE');
+        assert.ok(stream.text.includes('"type":"token"'), `SSE sem token: ${stream.text}`);
+        assert.ok(stream.text.includes('Resposta do provedor falso.'), 'texto do provedor no SSE');
+        assert.ok(stream.text.includes('"type":"done"'), `SSE sem done: ${stream.text}`);
+        assert.ok(provider.requests.length >= 2, 'o runtime deveria ter chamado o provedor falso');
+        log('PASS POST /chat/stream 200 → SSE com token, texto e done');
+
+        const contained = await fetchJson(runtimeBase, '/api/v1/chat', {
+          method: 'POST',
+          headers: { ...hOn, 'X-Calmon-Kill-Switch': '1' },
+          body: { prompt: 'contido' },
+        });
+        expectStatus(contained, 423, 'Axum runtime POST /chat com Kill Switch');
+        assert.equal(contained.json.code, 'kill_switch_active');
+        log('PASS POST /chat com Kill Switch → 423 {detail, code}');
+      } finally {
+        await stopTracked(runtimeEntry);
+        provider.server.close();
+      }
+    }
 
     // Prova de que as chamadas proxied foram atendidas pelo Axum.
     await delay(250);

@@ -1093,7 +1093,15 @@ export async function startServer() {
         route: string | ((req: Request) => string),
         stateHeaders: (req: Request) => Record<string, string> = () => ({}),
         forwardQuery = false,
-        timeoutMs = AXUM_PROXY_TIMEOUT_MS
+        timeoutMs = AXUM_PROXY_TIMEOUT_MS,
+        options: {
+          method?: 'GET' | 'POST';
+          forwardBody?: boolean;
+          // Rotas que só existem no Axum não têm handler Express equivalente:
+          // repassar o 5xx do Axum (ex.: 501 do export PNG) é melhor que cair
+          // no 404 do Express.
+          passThrough5xx?: boolean;
+        } = {}
       ) =>
       async (req: Request, res: Response, next: NextFunction) => {
         const routePath = typeof route === 'string' ? route : route(req);
@@ -1102,8 +1110,10 @@ export async function startServer() {
           forwardQuery && queryIndex >= 0
             ? `${routePath}${req.originalUrl.slice(queryIndex)}`
             : routePath;
+        const body = options.forwardBody ? await readRawBody(req) : undefined;
         try {
           const upstream = await fetch(`${axumBaseUrl}${target}`, {
+            method: options.method ?? 'GET',
             headers: {
               ...sessionForwardHeaders(req),
               ...(req.headers['x-csrf-token']
@@ -1113,10 +1123,15 @@ export async function startServer() {
               ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
               ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
               ...stateHeaders(req),
+              ...(body
+                ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+                : {}),
             },
+            body,
             signal: AbortSignal.timeout(timeoutMs),
           });
-          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          if (upstream.status >= 500 && !options.passThrough5xx)
+            throw new Error(`axum_http_${upstream.status}`);
           // Sem conversão de texto: o Buffer mantém os bytes do ZIP/arquivo.
           const buffer = Buffer.from(await upstream.arrayBuffer());
           res.status(upstream.status);
@@ -1355,6 +1370,21 @@ export async function startServer() {
       )
     );
     app.post('/api/v1/presentations/:id/export', proxyBodyRoute('POST'));
+    // Export binário (PPTX/PDF): rota só do Axum, sem contraparte no Express.
+    // O proxy repassa o corpo `{kind}` e o arquivo binário (Content-Type e
+    // Content-Disposition preservados); sem o Axum o Express responde o 404
+    // padrão da API e o frontend trata como indisponível.
+    app.post(
+      '/api/v1/presentations/:id/export/file',
+      proxyBinaryRoute(
+        (req) =>
+          `/api/v1/presentations/${encodeURIComponent(String(req.params.id))}/export/file`,
+        () => ({}),
+        false,
+        AXUM_PROXY_TIMEOUT_MS,
+        { method: 'POST', forwardBody: true, passThrough5xx: true }
+      )
+    );
 
     // --- Domínio maestro (Lote I): 4 leituras migradas ---
     // Playbooks são estáticos no Axum (maestro_playbooks.json) e a fila offline

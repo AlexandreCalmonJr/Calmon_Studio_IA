@@ -27,8 +27,9 @@
 //! [`calmon_storage::PresentationsRepository`]. Os limites são os do router:
 //! 40 decks, 60 slides por deck, título de deck ≤ 120, de slide ≤ 140, 12
 //! bullets de 280, tema ≤ 80, notas ≤ 600 e layout restrito à lista fechada.
-//! Os erros de handler respondem só `{detail}`, exatamente como os
-//! `res.status(...).json({detail})` do Express.
+//! Os erros de handler respondem `{detail, code}` como o Express: o handler
+//! devolve `{detail}` e o wrapper do `/api` acrescenta o `code` (404 →
+//! `not_found`, 5xx → `internal_error`, o restante → `api_error`).
 //!
 //! ## IA
 //!
@@ -145,7 +146,17 @@ impl IntoResponse for PresentationsError {
         match self {
             Self::Api(error) => error.into_response(),
             Self::Detail { status, detail } => {
-                (status, Json(json!({ "detail": detail }))).into_response()
+                // O wrapper do `/api` do Express acrescenta o `code` ao
+                // `{detail}` do handler: 404 → not_found, 5xx → internal_error,
+                // o restante → api_error.
+                let code = if status == StatusCode::NOT_FOUND {
+                    "not_found"
+                } else if status.is_server_error() {
+                    "internal_error"
+                } else {
+                    "api_error"
+                };
+                (status, Json(json!({ "detail": detail, "code": code }))).into_response()
             }
         }
     }
@@ -925,10 +936,11 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
-        // O 404 de handler do Express responde só {detail}.
+        // O 404 de handler do Express sai `{detail, code: not_found}` (o
+        // wrapper do `/api` acrescenta o code).
         assert_eq!(
             missing.json,
-            json!({"detail": "Apresentação não encontrada."})
+            json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
     }
 
@@ -1141,7 +1153,7 @@ mod tests {
         assert_eq!(limited.status, StatusCode::BAD_REQUEST);
         assert_eq!(
             limited.json,
-            json!({"detail": "Limite de 60 slides por apresentação."})
+            json!({"detail": "Limite de 60 slides por apresentação.", "code": "api_error"})
         );
 
         // ai-edit: deck 404 vem antes; instrução vazia é 400.
@@ -1156,7 +1168,7 @@ mod tests {
         assert_eq!(no_instruction.status, StatusCode::BAD_REQUEST);
         assert_eq!(
             no_instruction.json,
-            json!({"detail": "Descreva o ajuste desejado para a IA."})
+            json!({"detail": "Descreva o ajuste desejado para a IA.", "code": "api_error"})
         );
         let missing_deck = send(
             state.clone(),
@@ -1169,7 +1181,7 @@ mod tests {
         assert_eq!(missing_deck.status, StatusCode::NOT_FOUND);
         assert_eq!(
             missing_deck.json,
-            json!({"detail": "Apresentação não encontrada."})
+            json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
 
         // PATCH de slide inexistente: 404 de slide (mesmo com deck ausente).
@@ -1182,7 +1194,10 @@ mod tests {
         )
         .await;
         assert_eq!(no_slide.status, StatusCode::NOT_FOUND);
-        assert_eq!(no_slide.json, json!({"detail": "Slide não encontrado."}));
+        assert_eq!(
+            no_slide.json,
+            json!({"detail": "Slide não encontrado.", "code": "not_found"})
+        );
         let no_deck_slide = send(
             state.clone(),
             Method::PATCH,
@@ -1194,7 +1209,7 @@ mod tests {
         assert_eq!(no_deck_slide.status, StatusCode::NOT_FOUND);
         assert_eq!(
             no_deck_slide.json,
-            json!({"detail": "Slide não encontrado."})
+            json!({"detail": "Slide não encontrado.", "code": "not_found"})
         );
 
         // DELETE de slide: deck ausente → 404 de apresentação; slide ausente
@@ -1209,7 +1224,7 @@ mod tests {
         .await;
         assert_eq!(
             delete_deck_missing.json,
-            json!({"detail": "Apresentação não encontrada."})
+            json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
         let delete_slide_missing = send(
             state.clone(),
@@ -1221,7 +1236,7 @@ mod tests {
         .await;
         assert_eq!(
             delete_slide_missing.json,
-            json!({"detail": "Slide não encontrado."})
+            json!({"detail": "Slide não encontrado.", "code": "not_found"})
         );
 
         // PUT/DELETE de deck ausente.
@@ -1295,7 +1310,7 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(
             invalid.json,
-            json!({"detail": "Formato inválido. Escolha pptx, pdf ou png."})
+            json!({"detail": "Formato inválido. Escolha pptx, pdf ou png.", "code": "api_error"})
         );
 
         let missing = send(
@@ -1309,7 +1324,7 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(
             missing.json,
-            json!({"detail": "Apresentação não encontrada."})
+            json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
     }
 
@@ -1394,7 +1409,7 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(
             invalid.json,
-            json!({"detail": "Formato inválido. Escolha pptx ou pdf."})
+            json!({"detail": "Formato inválido. Escolha pptx ou pdf.", "code": "api_error"})
         );
 
         // PNG não é rasterizado aqui: 501 com o caminho do artefato SVG.
@@ -1423,7 +1438,7 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(
             missing.json,
-            json!({"detail": "Apresentação não encontrada."})
+            json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
     }
 
@@ -1569,7 +1584,7 @@ mod tests {
         assert_eq!(no_runtime.status, StatusCode::BAD_GATEWAY);
         assert_eq!(
             no_runtime.json,
-            json!({"detail": "Não foi possível ajustar a apresentação com IA."})
+            json!({"detail": "Não foi possível ajustar a apresentação com IA.", "code": "internal_error"})
         );
 
         let (base_url, server, _captured) = spawn_fake(vec![text_round("sem json")]).await;
@@ -1585,7 +1600,7 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_GATEWAY);
         assert_eq!(
             invalid.json,
-            json!({"detail": "A IA não retornou JSON válido."})
+            json!({"detail": "A IA não retornou JSON válido.", "code": "internal_error"})
         );
 
         // JSON válido sem ids reconhecíveis: 502 com a mensagem do Node.
@@ -1603,7 +1618,7 @@ mod tests {
         assert_eq!(none.status, StatusCode::BAD_GATEWAY);
         assert_eq!(
             none.json,
-            json!({"detail": "A IA não retornou slides reconhecíveis."})
+            json!({"detail": "A IA não retornou slides reconhecíveis.", "code": "internal_error"})
         );
 
         server.abort();
