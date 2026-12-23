@@ -6882,10 +6882,11 @@ mod tests {
         assert_eq!(response.json["infrastructure"]["channel_bindings_count"], 0);
         assert_eq!(response.json["counts"]["agents"], 2);
         assert_eq!(response.json["counts"]["sessions"], 0);
-        assert!(response.json["hybrid_index"]["db_path"]
+        let hybrid_db_path = response.json["hybrid_index"]["db_path"]
             .as_str()
             .unwrap()
-            .ends_with("workspaces/default/state.db"));
+            .replace('\\', "/");
+        assert!(hybrid_db_path.ends_with("workspaces/default/state.db"));
     }
 
     #[tokio::test]
