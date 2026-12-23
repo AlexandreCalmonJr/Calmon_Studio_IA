@@ -10,6 +10,7 @@ pub mod event_bridge;
 pub mod frontdoor;
 pub mod lane_queue;
 pub mod platform;
+pub mod provider_probe;
 pub mod python_bridge;
 pub mod rate_limit;
 pub mod routes;

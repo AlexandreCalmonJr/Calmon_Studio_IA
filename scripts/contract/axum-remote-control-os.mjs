@@ -13,7 +13,8 @@
  *
  * Também migrada sob a flag: `POST /remote/system-action` (allowlist,
  * aprovação persistida sob lease e evento pela ponte; aqui só o 401 é
- * comparado). Seguem no Express: `POST /remote/ring|battery` (dono do WS).
+ * comparado). `POST /remote/ring|battery` também migraram (evento best-effort,
+ * cobertos no contrato `axum-remote-control`).
  *
  * O que é provado, com Express real (proxy off/on) e Axum real:
  *  1. 401 idêntico nas 8 rotas (Express off/on e Axum direto sem sessão);
