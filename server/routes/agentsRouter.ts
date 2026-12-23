@@ -57,6 +57,7 @@ import {
 import { capabilityManifest } from '../control-plane/capabilities.ts';
 import { containmentForAgent, respondIfContained } from '../agents/killSwitchGuard.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
+import { normalizePersistedAgentMemoryEntries } from '../agents/agentOwnerScope.ts';
 
 export interface AgentsRouterDeps {
   store: LocalSqliteBrainStore;
@@ -86,6 +87,46 @@ type AgentPackageSection = 'soul' | 'memory' | 'skill' | 'references';
 export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   const router = express.Router();
   const { store } = deps;
+
+  // O Axum pode ser o escritor deste domínio (CALMON_RUST_WRITES=agents):
+  // relê os namespaces compartilhados a cada requisição para não responder
+  // com a memória do boot.
+  router.use((_req: Request, _res: Response, next) => {
+    if (store) {
+      try {
+        const agentsList = store.loadStateNamespace<AgentServerRecord[]>('agents_list');
+        if (Array.isArray(agentsList) && agentsList.length > 0) {
+          serverState.agentsList = agentsList;
+        }
+        const agentRoutes = store.loadStateNamespace<typeof serverState.agentRoutes>('agent_routes');
+        if (Array.isArray(agentRoutes)) serverState.agentRoutes = agentRoutes;
+        type AgentVersionEntry = {
+          version: number;
+          saved_at: string;
+          summary: string;
+          snapshot: Record<string, unknown>;
+        };
+        const agentVersions =
+          store.loadStateNamespace<Array<[string, AgentVersionEntry[]]>>('agent_versions');
+        if (Array.isArray(agentVersions)) {
+          serverState.agentVersions.clear();
+          for (const [key, value] of agentVersions) {
+            if (key && Array.isArray(value)) serverState.agentVersions.set(key, value);
+          }
+        }
+        const persistedMemories = store.loadStateNamespace<unknown>('agent_memories');
+        if (Array.isArray(persistedMemories)) {
+          serverState.agentMemories.clear();
+          for (const [key, value] of normalizePersistedAgentMemoryEntries(persistedMemories)) {
+            serverState.agentMemories.set(key, value);
+          }
+        }
+      } catch {
+        // Banco indisponível: mantém a memória atual.
+      }
+    }
+    next();
+  });
 
   // Guard comum das rotas que executam inferência: Kill Switch Global,
   // quarentena e pausa do agente. Nunca usado em leitura de status/config.

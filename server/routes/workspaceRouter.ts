@@ -147,6 +147,32 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
   const router = express.Router();
   const store = deps?.store;
 
+  // O Axum pode ser o escritor deste domínio (CALMON_RUST_WRITES=workspace):
+  // relê os namespaces compartilhados a cada requisição para não responder
+  // com a memória do boot.
+  router.use((_req: Request, _res: Response, next) => {
+    if (store) {
+      try {
+        const projects = store.loadStateNamespace<typeof serverState.workspaceProjects>('workspace_projects');
+        if (Array.isArray(projects)) serverState.workspaceProjects = projects;
+        const ideFiles = store.loadStateNamespace<typeof serverState.ideFiles>('ide_files');
+        if (Array.isArray(ideFiles)) serverState.ideFiles = ideFiles;
+        const checkpoints = store.loadStateNamespace<typeof serverState.ideCheckpoints>('ide_checkpoints');
+        if (Array.isArray(checkpoints)) serverState.ideCheckpoints = checkpoints;
+        const memories = store.loadStateNamespace<Array<[string, Array<Record<string, unknown>>]>>('project_memories');
+        if (Array.isArray(memories)) {
+          serverState.projectMemories.clear();
+          for (const [key, value] of memories) {
+            if (key && Array.isArray(value)) serverState.projectMemories.set(key, value);
+          }
+        }
+      } catch {
+        // Banco indisponível: mantém a memória atual.
+      }
+    }
+    next();
+  });
+
   const persistWorkspace = () => {
     persistStateNamespace(store, 'workspace_projects', serverState.workspaceProjects);
     persistStateNamespace(store, 'ide_files', serverState.ideFiles);

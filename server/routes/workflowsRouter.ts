@@ -82,6 +82,23 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
   const router = express.Router();
   const schedulerService = store ? new PersistentSchedulerService(store) : null;
 
+  // O Axum pode ser o escritor deste domínio (CALMON_RUST_WRITES=workflows):
+  // relê os namespaces compartilhados a cada requisição para não responder
+  // com a memória do boot.
+  router.use((_req: Request, _res: Response, next) => {
+    if (store) {
+      try {
+        const saved = store.loadStateNamespace<typeof serverState.savedWorkflows>('saved_workflows');
+        if (Array.isArray(saved)) serverState.savedWorkflows = saved;
+        const runs = store.loadStateNamespace<typeof serverState.workflowRuns>('workflow_runs');
+        if (Array.isArray(runs)) serverState.workflowRuns = runs;
+      } catch {
+        // Banco indisponível: mantém a memória atual.
+      }
+    }
+    next();
+  });
+
   const persistWorkflows = () => {
     persistStateNamespace(store, 'saved_workflows', serverState.savedWorkflows);
     persistStateNamespace(store, 'workflow_runs', serverState.workflowRuns.slice(0, 60));

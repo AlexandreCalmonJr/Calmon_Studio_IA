@@ -48,7 +48,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use calmon_contracts::{DetailCodeError, OfficeStateResponse, WorkflowsResponse};
-use calmon_storage::{WorkflowError, WorkflowsRepository};
+use calmon_storage::{BrainRepository, WorkflowError, WorkflowsRepository};
 use serde_json::Value;
 
 use crate::auth::{
@@ -387,9 +387,103 @@ where
     }
 }
 
+/// Espelha `syncScheduledJob`/`removeScheduledJobs` do `workflowsRouter.ts`:
+/// cria/atualiza a rotina em `scheduled_jobs` (target_type `workflow`) quando o
+/// fluxo está agendado e remove quando desligado ou excluído. Usa o lease
+/// `brain` (dono da tabela `scheduled_jobs`); sem ele, ignora silenciosamente
+/// como o `try/catch` do Node.
+async fn sync_workflow_scheduled_job(
+    state: &AppState,
+    owner: &str,
+    workflow_id: &str,
+    workflow: Option<&Value>,
+) {
+    let Some(writer) = state.brain_writer.clone() else {
+        return;
+    };
+    let owner = owner.to_owned();
+    let workflow_id = workflow_id.to_owned();
+    let workflow = workflow.cloned();
+    let _ = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(move |db_path| -> Result<(), calmon_storage::StorageError> {
+            let repo = BrainRepository::writable(db_path)?;
+            let jobs = repo.list_scheduled_jobs(None)?;
+            let existing = jobs.as_array().and_then(|items| {
+                items
+                    .iter()
+                    .find(|job| {
+                        job.get("target_type").and_then(Value::as_str) == Some("workflow")
+                            && job.get("target_ref").and_then(Value::as_str)
+                                == Some(workflow_id.as_str())
+                    })
+                    .cloned()
+            });
+            let schedule_enabled = workflow
+                .as_ref()
+                .map(|item| {
+                    calmon_storage::js_truthy(
+                        item.get("schedule_enabled").unwrap_or(&Value::Null),
+                    )
+                })
+                .unwrap_or(false);
+
+            if !schedule_enabled {
+                if let Some(job) = existing {
+                    let id = job.get("id").and_then(Value::as_str).unwrap_or("");
+                    let user_id = job.get("user_id").and_then(Value::as_str);
+                    if !id.is_empty() {
+                        let _ = repo.delete_scheduled_job(id, user_id);
+                    }
+                }
+                return Ok(());
+            }
+
+            let title = workflow
+                .as_ref()
+                .and_then(|item| item.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("Novo Fluxo");
+            let cron = workflow
+                .as_ref()
+                .and_then(|item| item.get("schedule_cron"))
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or("0 8 * * *");
+            let name = slice_utf16(&format!("Fluxo: {title}"), 120);
+            let mut input = serde_json::json!({
+                "name": name,
+                "cron_expr": cron,
+                "target_type": "workflow",
+                "target_ref": workflow_id,
+                "payload": { "workflow_id": workflow_id },
+                "enabled": true,
+            });
+            match existing {
+                Some(job) => {
+                    if let Some(id) = job.get("id") {
+                        input["id"] = id.clone();
+                    }
+                    if let Some(user_id) = job.get("user_id") {
+                        input["user_id"] = user_id.clone();
+                    } else {
+                        input["user_id"] = Value::String(owner);
+                    }
+                }
+                None => {
+                    input["user_id"] = Value::String(owner);
+                }
+            }
+            let _ = repo.upsert_scheduled_job(&input);
+            Ok(())
+        })
+    })
+    .await;
+}
+
 /// `POST /workflows` sob lease (201).
 async fn create_workflow(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), WorkflowRouteError> {
     let body = body_value(body);
@@ -397,12 +491,19 @@ async fn create_workflow(
         repo.create_workflow(&body, now, None)
     })
     .await?;
+    let workflow_id = created
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    sync_workflow_scheduled_job(&state, &session.username, &workflow_id, Some(&created)).await;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
 /// `POST /workflows/generate` sob lease (parser determinístico, 201).
 async fn generate_workflow(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), WorkflowRouteError> {
     let body = body_value(body);
@@ -410,12 +511,19 @@ async fn generate_workflow(
         repo.generate_workflow(&body, now, None)
     })
     .await?;
+    let workflow_id = created
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    sync_workflow_scheduled_job(&state, &session.username, &workflow_id, Some(&created)).await;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
 /// `PUT /workflows/:id` sob lease (200/400/404).
 async fn update_workflow(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     Path(id): Path<String>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, WorkflowRouteError> {
@@ -424,15 +532,24 @@ async fn update_workflow(
         repo.update_workflow(&id, &body, now)
     })
     .await?;
+    let workflow_id = updated
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    sync_workflow_scheduled_job(&state, &session.username, &workflow_id, Some(&updated)).await;
     Ok(Json(updated))
 }
 
 /// `DELETE /workflows/:id` sob lease (sempre 200, como o Express).
 async fn delete_workflow(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WorkflowRouteError> {
-    run_workflow_write(&state, move |repo, now| repo.delete_workflow(&id, now)).await?;
+    let id_for_write = id.clone();
+    run_workflow_write(&state, move |repo, now| repo.delete_workflow(&id_for_write, now)).await?;
+    sync_workflow_scheduled_job(&state, &session.username, &id, None).await;
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
 

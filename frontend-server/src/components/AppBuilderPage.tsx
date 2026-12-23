@@ -150,7 +150,9 @@ export function AppBuilderPage() {
         project = await scaffoldApp({ ...input, useAi: true });
       } catch (reason) {
         const message = errorMessage(reason, '');
-        if (!/GEMINI_API_KEY|Chave GEMINI|chave de API/i.test(message)) throw reason;
+        if (!/GEMINI_API_KEY|Chave GEMINI|chave de API|runtime de ia n[ãa]o configurado/i.test(message)) {
+          throw reason;
+        }
         project = await scaffoldApp({ ...input, useAi: false });
         setNotice('IA indisponível no momento; aplicativo montado a partir do modelo pronto.');
       }

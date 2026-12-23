@@ -119,68 +119,51 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
   const router = express.Router();
   const store = deps?.store;
 
-  // --- Persistência dos projetos de aplicativos (metadados no SQLite, ZIP em disco) ---
-  const appsDir = store ? path.join(store.dataDir, 'apps') : null;
-  try {
-    if (appsDir) fs.mkdirSync(appsDir, { recursive: true });
-  } catch {
-    // Best-effort: sem diretório, os projetos seguem só em memória.
-  }
+  // --- Persistência dos projetos de aplicativos (mesmo namespace/formato do Rust:
+  // `app_projects_rust` com o ZIP em base64 dentro do snapshot SQLite) ---
+  const APP_PROJECTS_NAMESPACE = 'app_projects_rust';
 
   interface PersistedAppProject {
     blueprint: AppBlueprintSpec;
     files: GeneratedProjectFile[];
     zip_size_bytes: number;
-    zip_file: string;
+    zip_base64: string;
   }
 
   const persistAppProjects = (): void => {
-    if (!store || !appsDir) return;
+    if (!store) return;
     try {
       const items: PersistedAppProject[] = Array.from(serverState.appProjectStore.entries()).map(
-        ([id, entry]) => {
-          const zipFile = `${id}.zip`;
-          const target = path.join(appsDir, zipFile);
-          if (!fs.existsSync(target)) fs.writeFileSync(target, entry.zipBuffer);
-          return {
-            blueprint: entry.blueprint,
-            files: entry.files,
-            zip_size_bytes: entry.zipBuffer.length,
-            zip_file: zipFile,
-          };
-        }
+        ([, entry]) => ({
+          blueprint: entry.blueprint,
+          files: entry.files,
+          zip_size_bytes: entry.zipBuffer.length,
+          zip_base64: entry.zipBuffer.toString('base64'),
+        })
       );
-      persistStateNamespace(store, 'app_projects', items);
+      persistStateNamespace(store, APP_PROJECTS_NAMESPACE, items);
     } catch {
-      // Falha de disco não desfaz o projeto já entregue ao cliente.
-    }
-  };
-
-  const removeAppZip = (id: string): void => {
-    if (!appsDir) return;
-    try {
-      fs.rmSync(path.join(appsDir, `${id}.zip`), { force: true });
-    } catch {
-      // ZIP já ausente: o metadado é o que importa.
+      // Falha de escrita não desfaz o projeto já entregue ao cliente.
     }
   };
 
   const restoreAppProjects = (): void => {
-    if (!store || !appsDir) return;
+    if (!store) return;
     try {
-      const items = store.loadStateNamespace<PersistedAppProject[]>('app_projects');
+      const items = store.loadStateNamespace<PersistedAppProject[]>(APP_PROJECTS_NAMESPACE);
       if (!Array.isArray(items)) return;
+      serverState.appProjectStore.clear();
       for (const item of items) {
         if (!item?.blueprint?.id) continue;
         try {
-          const zipBuffer = fs.readFileSync(path.join(appsDir, item.zip_file));
+          const zipBuffer = Buffer.from(String(item.zip_base64 || ''), 'base64');
           serverState.appProjectStore.set(item.blueprint.id, {
             blueprint: item.blueprint,
             files: Array.isArray(item.files) ? item.files : [],
             zipBuffer,
           });
         } catch {
-          // ZIP ausente: ignora o item.
+          // Item inválido: ignora.
         }
       }
     } catch {
@@ -189,6 +172,24 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
   };
 
   restoreAppProjects();
+
+  // O Axum pode ser o escritor deste domínio (CALMON_RUST_WRITES=studios):
+  // relê os namespaces compartilhados a cada requisição para não responder com
+  // memória velha do boot.
+  router.use((_req: Request, _res: Response, next) => {
+    if (store) {
+      try {
+        const endpoints = store.loadStateNamespace<MockEndpointRecord[]>('mock_endpoints');
+        if (Array.isArray(endpoints)) serverState.mockEndpoints = endpoints;
+        const approvals = store.loadStateNamespace<typeof serverState.approvals>('approvals');
+        if (Array.isArray(approvals)) serverState.approvals = approvals;
+      } catch {
+        // Mantém a memória atual se o banco estiver indisponível.
+      }
+      restoreAppProjects();
+    }
+    next();
+  });
 
   // --- CODING & STUDIOS ---
   router.get('/coding/tools', requireAuth, (_req: Request, res: Response) => {
@@ -856,7 +857,6 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
         const oldestKey = serverState.appProjectStore.keys().next().value;
         if (oldestKey) {
           serverState.appProjectStore.delete(oldestKey);
-          removeAppZip(oldestKey);
         }
       }
 
@@ -891,7 +891,6 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
   router.delete('/apps/:id', requireAuth, (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const deleted = serverState.appProjectStore.delete(id);
-    removeAppZip(id);
     persistAppProjects();
     res.json({ deleted, id });
   });

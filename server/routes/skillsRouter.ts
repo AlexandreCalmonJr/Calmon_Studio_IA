@@ -23,6 +23,21 @@ export function newSkillId(): string {
 export function createSkillsRouter(deps?: SkillsRouterDeps): Router {
   const router = express.Router();
   const store = deps?.store;
+
+  // O Axum pode ser o escritor deste domínio (CALMON_RUST_WRITES=skills):
+  // relê o catálogo persistido a cada requisição para não responder com a
+  // memória do boot.
+  router.use((_req, _res, next) => {
+    if (store) {
+      try {
+        const saved = store.loadStateNamespace<typeof serverState.skillsList>('skills_list');
+        if (Array.isArray(saved) && saved.length > 0) serverState.skillsList = saved;
+      } catch {
+        // Banco indisponível: mantém a memória atual.
+      }
+    }
+    next();
+  });
   const persistSkills = () => {
     persistStateNamespace(store, 'skills_list', serverState.skillsList);
     store?.syncWorkspaceSnapshot({
