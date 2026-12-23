@@ -1515,6 +1515,39 @@ impl AuthSessionManager {
         }
     }
 
+    // ---------------- registro pessoal ----------------
+
+    /// `POST /auth/register-personal`: cria a conta pessoal do onboarding
+    /// (papel `developer`, sem troca de senha obrigatória) e persiste.
+    ///
+    /// As validações de formato ficam na rota, como no Node; o gerenciador
+    /// garante a unicidade e o hash scrypt. A ordem de checagem também é a do
+    /// Express: os erros de campo vencem o conflito de usuário existente.
+    pub async fn register_personal_user(
+        &self,
+        username: &str,
+        display_name: &str,
+        password: &str,
+    ) -> Result<UserAccount, AuthSessionError> {
+        if self.user(username).is_some() {
+            return Err(AuthSessionError::UserExists(username.to_owned()));
+        }
+        let user = make_account(
+            username,
+            display_name,
+            password,
+            Role::Developer,
+            false,
+            self.clock.as_ref(),
+        )?;
+        {
+            let mut users = lock(&self.users);
+            upsert_user(&mut users, user.clone());
+        }
+        self.persist_all_users().await;
+        Ok(user)
+    }
+
     // ---------------- contas admin ----------------
 
     fn require_admin(principal: &SessionUser, action: AdminAction) -> Result<(), AuthSessionError> {
@@ -2363,6 +2396,36 @@ mod tests {
                 .await
                 .unwrap_err(),
             AuthSessionError::PasswordTooShort
+        ));
+    }
+
+    #[tokio::test]
+    async fn registro_pessoal_cria_conta_developer_e_persiste() {
+        let fixture = fixture().await;
+        let clock = fixed_clock();
+        let manager = manager(&fixture.pool, &clock);
+
+        let user = manager
+            .register_personal_user("nova", "Nova Pessoa", "Senha@2026")
+            .await
+            .unwrap();
+        assert_eq!(user.username, "nova");
+        assert_eq!(user.display_name, "Nova Pessoa");
+        assert_eq!(user.role, Role::Developer);
+        assert!(user.is_active);
+        assert!(!user.must_change_password);
+
+        // Persistido: um gerenciador novo hidrata a conta do SQLite.
+        let outro = manager_with(&fixture.pool, &clock, configured());
+        outro.hydrate_from_store().await.unwrap();
+        assert!(outro.user("nova").is_some());
+
+        assert!(matches!(
+            manager
+                .register_personal_user("nova", "Outra", "Senha@2026")
+                .await
+                .unwrap_err(),
+            AuthSessionError::UserExists(name) if name == "nova"
         ));
     }
 

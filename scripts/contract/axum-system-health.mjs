@@ -7,6 +7,9 @@
  *    ativo, header X-Calmon-Kill-Switch=0 injetado) × Axum sem header.
  * 2. Chamada direta ao Axum com X-Calmon-Kill-Switch: 1 → JSON degradado/true.
  *
+ * Dono no mapa de módulos: 9b Observabilidade & Uso (health/readiness). O
+ * kill-switch em si é do 9a; aqui ele entra só como estado refletido.
+ *
  * Sobe os dois backends em portas livres, compara status + JSON e garante a
  * limpeza dos processos no finally.
  */

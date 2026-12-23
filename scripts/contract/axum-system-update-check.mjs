@@ -5,6 +5,9 @@
  * Sobe os dois backends em portas livres (Express via `tsx server.ts`, Axum via
  * binário do workspace src-rust), chama cada origem e compara status + JSON sem
  * normalização (a resposta é determinística). Encerra ambos no finally.
+ *
+ * Dono no mapa de módulos: 9c Automação & Manutenção (atualização/versão). A
+ * rota é pública e o Axum responde a mesma constante do Express, sem estado.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

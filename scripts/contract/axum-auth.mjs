@@ -2,31 +2,31 @@
 /**
  * Contrato único do domínio `auth` (24 rotas declaradas, Lote W da Fase 4).
  *
- * Migradas (6 leituras):
- *   GET /api/v1/auth/mode             (pública; loopback via header do proxy)
- *   GET /api/v1/auth/me               (lê a sessão do SQLite)
- *   GET /api/v1/auth/profiles         (pública; users/profiles via headers)
- *   GET /api/v1/auth/users            (requireAuth + admin; users via header)
- *   GET /api/v1/user/profile          (requireAuth; perfil via header)
- *   GET /api/v1/learning/progress     (requireAuth; progresso via header)
+ * Migradas sem escritor (9):
+ *   GET  /api/v1/auth/mode             (pública; loopback via header do proxy)
+ *   GET  /api/v1/auth/me               (lê a sessão do SQLite)
+ *   GET  /api/v1/auth/profiles         (pública; users/profiles via headers)
+ *   GET  /api/v1/auth/users            (requireAuth + admin; users via header)
+ *   GET  /api/v1/user/profile          (requireAuth; perfil via header)
+ *   GET  /api/v1/learning/progress     (requireAuth; progresso via header)
+ *   GET  /api/v1/auth/local-security   (pública + loopback; snapshot SQLite)
+ *   POST /api/v1/auth/firebase-session (501 estático, sem estado)
+ *   POST /api/v1/mobile/pair           (requireAuth; token efêmero, sem banco)
  * Migradas sob `CALMON_RUST_WRITES=auth` (o contrato mantém a flag desligada no
  * Axum para não mutar o SQLite compartilhado; o comportamento autenticado é
  * coberto pelos testes Rust):
  *   POST /auth/password-login · POST /auth/login · POST /auth/bootstrap/exchange
- *   POST /auth/local · POST /auth/firebase-session · POST /auth/logout ·
+ *   POST /auth/local · POST /auth/register-personal · POST /auth/logout ·
  *   POST /auth/change-password · POST /auth/users ·
  *   PUT /auth/users/:username/password · PATCH /auth/users/:username/status ·
- *   POST /mobile/pair · GET /auth/local-security ·
  *   GET /auth/local-security/challenge · POST /auth/local-security/setup ·
  *   POST /auth/local-security/unlock · POST /user/profile ·
  *   POST /learning/progress
- * Adiada (perfil em memória do Node):
- *   POST /auth/register-personal
  *
  * Para cada migrada compara Express sem proxy × Express com proxy × Axum
  * direto (200, 401, 403 de papel e 400/503 de header). Nas sob flag (sem a flag
- * no Axum) prova que o proxy não as intercepta (Express on/off idênticos), que
- * o Axum não as expõe (404/405) e mantém o Axum fora de qualquer caminho de
+ * no Axum) prova que o proxy não as intercepta (Express on/off idênticos) e que
+ * o Axum não as expõe (404/405), mantendo o Axum fora de qualquer caminho de
  * credencial.
  *
  * Sobe 2 Express (diretórios SQLite separados, o Axum lê o do proxy) + 1 Axum
@@ -275,6 +275,28 @@ function normalizeChallenge(value) {
     return { ...value, challenge: '<challenge>' };
   }
   return value;
+}
+
+/** `POST /mobile/pair`: token e origem variam por processo/porta. */
+function normalizePair(value) {
+  if (!value || typeof value !== 'object') return value;
+  let payload = value.pairing_payload;
+  if (typeof payload === 'string') {
+    try {
+      payload = JSON.parse(payload);
+    } catch {
+      // mantém a string original
+    }
+  }
+  return {
+    ...value,
+    device_token: '<token>',
+    server_url: '<url>',
+    pairing_payload:
+      payload && typeof payload === 'object'
+        ? { ...payload, url: '<url>', token: '<token>' }
+        : payload,
+  };
 }
 
 /** Estado em memória do Node lido do SQLite da instância de referência. */
@@ -584,22 +606,75 @@ async function main() {
     assert.equal(missingState.json.code, 'service_unavailable');
     log('PASS headers internos: inválido → 400 · ausente → 503 (Axum)');
 
+    // --- Rotas migradas sem escritor (não passam pelo lease) ---
+    {
+      // POST /auth/firebase-session: 501 estático, idêntico ao Express. O proxy
+      // trata 501 como indisponível e cai no Express (mesmo corpo); a prova
+      // útil é Express × Axum direto.
+      const off = await fetchJson(expressOffBase, '/api/v1/auth/firebase-session', {
+        method: 'POST',
+      });
+      const axum = await fetchJson(axumBase, '/api/v1/auth/firebase-session', {
+        method: 'POST',
+      });
+      expectStatus(off, 501, 'Express sem proxy POST /auth/firebase-session');
+      expectStatus(axum, 501, 'Axum POST /auth/firebase-session');
+      assert.deepEqual(axum.json, off.json, 'firebase-session divergente (Axum × Express)');
+      log('PASS POST /auth/firebase-session 501 estático × 2 backends');
+    }
+
+    {
+      // GET /auth/local-security: pública em loopback; sem estado configurado
+      // os três backends devolvem o default.
+      const off = await fetchJson(expressOffBase, '/api/v1/auth/local-security');
+      const on = await fetchJson(expressOnBase, '/api/v1/auth/local-security');
+      const axum = await fetchJson(axumBase, '/api/v1/auth/local-security');
+      expectStatus(off, 200, 'Express sem proxy GET /auth/local-security');
+      expectStatus(on, 200, 'Express com proxy GET /auth/local-security');
+      expectStatus(axum, 200, 'Axum GET /auth/local-security');
+      assert.deepEqual(on.json, off.json, 'local-security divergente (proxy × Express)');
+      assert.deepEqual(axum.json, off.json, 'local-security divergente (Axum × Express)');
+      assert.equal(off.json.enabled, false);
+      assert.equal(off.json.method, 'none');
+      log(`PASS GET /auth/local-security 200 → ${JSON.stringify(off.json)} × 3 backends`);
+    }
+
+    {
+      // POST /mobile/pair: exige sessão; token, URL e payload são voláteis.
+      const off = await fetchJson(expressOffBase, '/api/v1/mobile/pair', {
+        method: 'POST',
+        headers: hAdminOff,
+      });
+      const on = await fetchJson(expressOnBase, '/api/v1/mobile/pair', {
+        method: 'POST',
+        headers: hAdminOn,
+      });
+      const axum = await fetchJson(axumBase, '/api/v1/mobile/pair', {
+        method: 'POST',
+        headers: hAdminOn,
+      });
+      expectStatus(off, 200, 'Express sem proxy POST /mobile/pair');
+      expectStatus(on, 200, 'Express com proxy POST /mobile/pair');
+      expectStatus(axum, 200, 'Axum POST /mobile/pair');
+      assert.deepEqual(normalizePair(on.json), normalizePair(off.json), 'mobile/pair divergente (proxy × Express)');
+      assert.deepEqual(normalizePair(axum.json), normalizePair(off.json), 'mobile/pair divergente (Axum × Express)');
+      log(`PASS POST /mobile/pair 200 → ${JSON.stringify(normalizePair(off.json))} × 3 backends`);
+    }
+
     // --- Rotas sob flag: fronteira 401/erro no Express e 404/405 no Axum ---
-    // (register-personal é a única adiada; as demais migraram sob auth.)
+    // (a flag CALMON_RUST_WRITES=auth fica desligada no Axum; register-personal
+    // e as escritas são cobertas pelos testes Rust e pelo contrato do proxy.)
     const deferred = [
       { label: 'POST /auth/password-login', method: 'POST', route: '/api/v1/auth/password-login', body: {} },
       { label: 'POST /auth/login', method: 'POST', route: '/api/v1/auth/login', body: {} },
       { label: 'POST /auth/bootstrap/exchange', method: 'POST', route: '/api/v1/auth/bootstrap/exchange', body: {} },
       { label: 'POST /auth/local', method: 'POST', route: '/api/v1/auth/local', normalize: (json) => ({ ...json, session_token: '<token>' }) },
       { label: 'POST /auth/register-personal', method: 'POST', route: '/api/v1/auth/register-personal', body: {} },
-      { label: 'POST /auth/firebase-session', method: 'POST', route: '/api/v1/auth/firebase-session' },
       { label: 'POST /auth/logout', method: 'POST', route: '/api/v1/auth/logout' },
       { label: 'POST /auth/change-password', method: 'POST', route: '/api/v1/auth/change-password', body: {} },
       { label: 'POST /auth/users (criar conta)', method: 'POST', route: USERS, body: {}, axumStatus: 405 },
       { label: 'PUT /auth/users/:username/password', method: 'PUT', route: '/api/v1/auth/users/x/password', body: {} },
       { label: 'PATCH /auth/users/:username/status', method: 'PATCH', route: '/api/v1/auth/users/x/status', body: {} },
-      { label: 'POST /mobile/pair', method: 'POST', route: '/api/v1/mobile/pair' },
-      { label: 'GET /auth/local-security', method: 'GET', route: '/api/v1/auth/local-security' },
       { label: 'GET /auth/local-security/challenge', method: 'GET', route: '/api/v1/auth/local-security/challenge', normalize: normalizeChallenge },
       { label: 'POST /auth/local-security/setup', method: 'POST', route: '/api/v1/auth/local-security/setup', body: {} },
       { label: 'POST /auth/local-security/unlock', method: 'POST', route: '/api/v1/auth/local-security/unlock', body: {} },
@@ -633,7 +708,7 @@ async function main() {
         `${entry.label}: Axum deveria responder ${entry.axumStatus ?? 404}, veio ${axum.status}: ${axum.text}`
       );
 
-      log(`PASS ${entry.label} → Express ${off.status} (proxy on/off idênticos) · Axum ${axum.status} (sob flag/adiada)`);
+      log(`PASS ${entry.label} → Express ${off.status} (proxy on/off idênticos) · Axum ${axum.status} (sob flag)`);
     }
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
@@ -641,7 +716,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio auth completo (24 rotas: 6 leituras migradas, 17 sob flag, 1 adiada documentada)');
+    log('PASS domínio auth completo (24 rotas: 9 sem escritor, 15 sob CALMON_RUST_WRITES=auth)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

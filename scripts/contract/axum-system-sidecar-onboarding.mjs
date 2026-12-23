@@ -3,6 +3,8 @@
  * Contrato Express × Axum das rotas com sessão:
  *   GET /api/v1/system/sidecar
  *   GET /api/v1/system/onboarding
+ *   GET /api/v1/system/webhooks
+ *   POST /api/v1/system/webhooks/test
  *
  * Cenários por rota:
  * 1. 200 autenticado: Express sem proxy (CALMON_USE_AXUM=0), Express com proxy
@@ -10,10 +12,19 @@
  *    POST /api/v1/auth/local (loopback). Só campos voláteis do sidecar (url/pid)
  *    são normalizados; o JSON do onboarding é comparado integralmente.
  * 2. 401 sem credencial: os três backends precisam devolver o mesmo corpo.
- * 3. Axum direto com header de estado inválido → 400 (validação explícita).
+ * 3. Axum direto com header de estado inválido: o sidecar tem supervisor Rust
+ *    no binário, então o header do Node é ignorado (200); a validação do
+ *    header é coberta pelos testes de unidade de system.rs.
  *
- * O Node é a fonte da verdade nesta fase: o proxy injeta o estado atual em
- * X-Calmon-Sidecar-Status/X-Calmon-Onboarding e o Axum apenas o reflete.
+ * O onboarding continua em memória do Node: o proxy injeta o estado em
+ * X-Calmon-Onboarding e o Axum apenas o reflete. O sidecar já tem supervisor
+ * Rust: com ele injetado (sempre no binário), o X-Calmon-Sidecar-Status do Node
+ * é ignorado; os dois processos partem do mesmo ambiente (autostart desligado
+ * neste contrato) e respondem o mesmo estado `disabled`.
+ *
+ * Dono no mapa de módulos: 1 Núcleo (settings/auth básicos do kernel). O restante
+ * de /system/* é coberto pelos scripts do 9a/9b/9c (health, update-check).
+ *
  * Sobe 2 Express (diretórios SQLite separados, o Axum lê o do proxy) + 1 Axum
  * em portas livres e encerra todos os processos no finally.
  */
@@ -135,8 +146,9 @@ function ensureAxumBinary() {
   return binary;
 }
 
-async function fetchJson(baseUrl, route, headers = {}) {
+async function fetchJson(baseUrl, route, headers = {}, method = 'GET') {
   const response = await fetch(`${baseUrl}${route}`, {
+    method,
     headers,
     signal: AbortSignal.timeout(10_000),
   });
@@ -253,7 +265,10 @@ async function main() {
     ]);
 
     // Axum depois do Express com proxy: ele lê o mesmo SQLite (já criado) e
-    // valida as mesmas sessões gravadas pelo Node.
+    // valida as mesmas sessões gravadas pelo Node. O mesmo ambiente do Express
+    // é passado ao Axum: com o autostart do worker desligado, o supervisor fica
+    // `disabled` como o `getRegisteredSidecarStatus()` do Node, e a rota
+    // `GET /system/sidecar` responde do supervisor (não do header injetado).
     const axumEntry = spawnTracked('axum', binary, [], {
       cwd: RUST_ROOT,
       env: {
@@ -261,6 +276,7 @@ async function main() {
         CALMON_AXUM_PORT: String(axumPort),
         SQLITE_DATA_DIR: dataDirOn,
         CALMON_SQLITE_PATH: path.join(dataDirOn, 'brain.db'),
+        CALMON_ENABLE_PYTHON_WORKER: '0',
       },
     });
     await waitForHttp(`${axumBase}/api/v1/system/update-check`, 30_000, axumEntry);
@@ -313,8 +329,48 @@ async function main() {
     assert.equal(axumOnboarding.status, offOnboarding.status, `Axum respondeu ${axumOnboarding.status}: ${axumOnboarding.text}`);
     assert.deepEqual(axumOnboarding.json, offOnboarding.json, 'JSON do onboarding divergente (Axum × Express)');
 
+    // --- GET /system/webhooks (settings do Núcleo, defaults sem snapshot) ---
+    const offWebhooks = await fetchJson(expressOffBase, '/api/v1/system/webhooks', {
+      'X-calmon-Session': sessionOff,
+    });
+    const onWebhooks = await fetchJson(expressOnBase, '/api/v1/system/webhooks', {
+      'X-calmon-Session': sessionOn,
+    });
+    const axumWebhooks = await fetchJson(axumBase, '/api/v1/system/webhooks', {
+      'X-calmon-Session': sessionOn,
+    });
+    assert.equal(offWebhooks.status, 200, `Express sem proxy respondeu ${offWebhooks.status}: ${offWebhooks.text}`);
+    assert.deepEqual(onWebhooks.json, offWebhooks.json, 'JSON de webhooks divergente (proxy × Express)');
+    assert.deepEqual(axumWebhooks.json, offWebhooks.json, 'JSON de webhooks divergente (Axum × Express)');
+    assert.equal(offWebhooks.json.enabled, false);
+    log(`PASS /api/v1/system/webhooks 200 → ${JSON.stringify(offWebhooks.json)} (proxy e Axum idênticos)`);
+
+    // --- POST /system/webhooks/test (constante) ---
+    const offWebhookTest = await fetchJson(
+      expressOffBase,
+      '/api/v1/system/webhooks/test',
+      { 'X-calmon-Session': sessionOff },
+      'POST'
+    );
+    const onWebhookTest = await fetchJson(
+      expressOnBase,
+      '/api/v1/system/webhooks/test',
+      { 'X-calmon-Session': sessionOn },
+      'POST'
+    );
+    const axumWebhookTest = await fetchJson(
+      axumBase,
+      '/api/v1/system/webhooks/test',
+      { 'X-calmon-Session': sessionOn },
+      'POST'
+    );
+    assert.equal(offWebhookTest.status, 200, `Express sem proxy respondeu ${offWebhookTest.status}: ${offWebhookTest.text}`);
+    assert.deepEqual(onWebhookTest.json, offWebhookTest.json, 'teste de webhooks divergente (proxy × Express)');
+    assert.deepEqual(axumWebhookTest.json, offWebhookTest.json, 'teste de webhooks divergente (Axum × Express)');
+    log(`PASS POST /api/v1/system/webhooks/test 200 → ${JSON.stringify(offWebhookTest.json)} (proxy e Axum idênticos)`);
+
     // --- 401 sem credencial: mesmo status e mesmo corpo nos três backends ---
-    for (const route of [SIDECAR_ROUTE, ONBOARDING_ROUTE]) {
+    for (const route of [SIDECAR_ROUTE, ONBOARDING_ROUTE, '/api/v1/system/webhooks']) {
       const off401 = await fetchJson(expressOffBase, route);
       const on401 = await fetchJson(expressOnBase, route);
       const axum401 = await fetchJson(axumBase, route);
@@ -328,13 +384,15 @@ async function main() {
       log(`PASS ${route} 401 → ${JSON.stringify(off401.json)}`);
     }
 
-    // --- Axum valida o header de estado injetado ---
+    // --- Axum: com supervisor injetado, o header de estado do Node é ignorado ---
+    // O header inválido não é lido quando há supervisor (o caminho do header é
+    // coberto por `sidecar_com_header_json_invalido_responde_400` no Rust).
     const axumInvalidHeader = await fetchJson(axumBase, SIDECAR_ROUTE, {
       'X-calmon-Session': sessionOn,
       'X-Calmon-Sidecar-Status': '{nao-e-json',
     });
-    assert.equal(axumInvalidHeader.status, 400, `Axum aceitou header inválido: ${axumInvalidHeader.text}`);
-    assert.equal(axumInvalidHeader.json.code, 'invalid_sidecar_status_header');
+    assert.equal(axumInvalidHeader.status, 200, `Axum respondeu ${axumInvalidHeader.status}: ${axumInvalidHeader.text}`);
+    assert.equal(axumInvalidHeader.json.state, 'disabled', 'o supervisor deveria estar desligado neste contrato');
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
     await delay(250);

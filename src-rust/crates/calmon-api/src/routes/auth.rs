@@ -11,7 +11,7 @@
 //! | 5 | `POST /auth/bootstrap/exchange` | rate limit bootstrap | token inicial de env + emite sessão | **migrada sob flag** (`auth`; token gerado no boot não é compartilhado) |
 //! | 6 | `POST /auth/local` | rate limit + loopback | emite sessão; snapshot `local_security` | **migrada sob flag** (`auth`) |
 //! | 7 | `GET /auth/profiles` | pública | `users`/`userProfiles` (memória) | **migrada** |
-//! | 8 | `POST /auth/register-personal` | rate limit registro | cria conta (scrypt) + `userProfiles` + persistência | adiada (perfil em memória do Node) |
+//! | 8 | `POST /auth/register-personal` | rate limit registro | cria conta (scrypt) + `user_profiles`/`learning_progress` + sessão | **migrada sob flag** (`auth`) |
 //! | 9 | `POST /auth/firebase-session` | pública | 501 estático (verificação Firebase) | **migrada** |
 //! | 10 | `POST /auth/logout` | lê a sessão | apaga sessão + `Set-Cookie` | **migrada sob flag** (`auth`) |
 //! | 11 | `POST /auth/change-password` | `requireAuth` | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
@@ -62,9 +62,10 @@
 //!
 //! ## Fronteira
 //!
-//! `POST /auth/register-personal` continua no Express porque depende do estado
-//! em memória do Node (`userProfiles`) e da persistência por
-//! `persistAllUsersAndProfiles`. O token de bootstrap
+//! As 24 rotas declaradas existem no Axum: 9 sem escritor (leituras, `firebase-session`
+//! estático e `mobile/pair`) e 15 sob `CALMON_RUST_WRITES=auth` (login/bootstrap/
+//! registro/logout/troca de senha, segurança local e as escritas de perfil e
+//! progresso). O token de bootstrap
 //! gerado no boot do Node (`console.log` em `authSessionManager.ts`) também
 //! permanece lá: o processo Axum não o recebe, então `/auth/bootstrap/exchange`
 //! no Axum aceita apenas os tokens de `calmon_BOOTSTRAP_TOKEN` (com a lista de
@@ -157,6 +158,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/auth/login", post(admin_token_login))
             .route("/api/v1/auth/bootstrap/exchange", post(bootstrap_exchange))
             .route("/api/v1/auth/local", post(local_login))
+            .route("/api/v1/auth/register-personal", post(register_personal))
             // Challenge e unlock ficam no MESMO processo: o desafio é
             // memória do processo, então os dois só existem juntos.
             .route(
@@ -1551,6 +1553,150 @@ fn lease_pool(manager: &AuthSessionManager) -> Result<&SqlitePool, AuthRouteErro
         })
 }
 
+/// `/^[a-z0-9._-]{3,32}$/` do Express (o alfabeto é ASCII, então o comprimento
+/// em bytes é o mesmo em unidades UTF-16).
+fn valid_personal_username(username: &str) -> bool {
+    (3..=32).contains(&username.len())
+        && username.chars().all(|ch| {
+            ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-')
+        })
+}
+
+/// Perfil inicial de `POST /auth/register-personal`, campo a campo como o Node.
+fn personal_profile(display_name: &str, assistant_name: &str, experience_mode: &str) -> Value {
+    // `Array.from(display_name)[0]?.toUpperCase() || 'U'`: primeiro ponto de
+    // código, não a primeira unidade UTF-16.
+    let avatar_icon = display_name
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().collect::<String>())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "U".to_owned());
+    let simple = experience_mode == "simple";
+    json!({
+        "displayName": display_name,
+        "avatarIcon": avatar_icon,
+        "developerRole": if simple { "Uso Pessoal & Estudos" } else { "Engenharia & IA" },
+        "seniorityLevel": if simple { "junior" } else { "senior" },
+        "responseStyle": if simple { "educational" } else { "detailed" },
+        "customInstructions": if simple {
+            "Responda em português claro, acolhedor e sem jargões técnicos desnecessários."
+        } else {
+            "Priorize respostas técnicas claras e organizadas."
+        },
+        "assistantName": assistant_name,
+        "assistantGreeting": "",
+        "experienceMode": experience_mode,
+    })
+}
+
+/// 8. `POST /auth/register-personal`: registro doméstico do onboarding.
+///
+/// Público, limitado a 5 registros por hora por IP. Cria a conta (scrypt),
+/// grava o perfil inicial e o progresso atual, emite a sessão e persiste tudo
+/// como o `persistAllUsersAndProfiles` do Node, sob o lease `auth`.
+async fn register_personal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Result<AuthResponse, AuthRouteError> {
+    let decision =
+        state
+            .rate_limiter
+            .check("auth/register", &client_ip(&headers), 5, 60 * 60 * 1_000);
+    if !decision.allowed {
+        return Err(rate_limited(format!(
+            "Limite de registros atingido. Tente novamente em {} minuto(s).",
+            decision.retry_after_ms.div_ceil(60_000)
+        )));
+    }
+    let body = body_value(body);
+    let username = js_trim(&body_string(&body, "username")).to_lowercase();
+    let display_name = js_trim(&body_string(&body, "display_name")).to_owned();
+    let password = body_string(&body, "password");
+    let assistant_raw = body_string(&body, "assistant_name");
+    let assistant_raw = if assistant_raw.is_empty() {
+        "Calmon IA".to_owned()
+    } else {
+        assistant_raw
+    };
+    let assistant_name = js_slice(js_trim(&assistant_raw), 40);
+    let assistant_name = if assistant_name.is_empty() {
+        "Calmon IA".to_owned()
+    } else {
+        assistant_name
+    };
+    let experience_mode = if body.get("experience_mode") == Some(&Value::from("engineering")) {
+        "engineering"
+    } else {
+        "simple"
+    };
+
+    if !valid_personal_username(&username) {
+        return Err(plain_error(
+            StatusCode::BAD_REQUEST,
+            "Use entre 3 e 32 caracteres no utilizador (letras, números, ponto ou traço).",
+        ));
+    }
+    if !(2..=80).contains(&js_len(&display_name)) {
+        return Err(plain_error(
+            StatusCode::BAD_REQUEST,
+            "Informe o seu nome (entre 2 e 80 caracteres).",
+        ));
+    }
+    if js_len(&password) < 8 {
+        return Err(plain_error(
+            StatusCode::BAD_REQUEST,
+            "Escolha uma senha com pelo menos 8 caracteres.",
+        ));
+    }
+
+    let is_https = is_https(&headers);
+    run_auth_write(&state, move |manager| async move {
+        let pool = lease_pool(&manager)?;
+        let account = manager
+            .register_personal_user(&username, &display_name, &password)
+            .await
+            .map_err(|err| match err {
+                AuthSessionError::UserExists(_) => plain_error(
+                    StatusCode::CONFLICT,
+                    format!("O utilizador @{username} já existe. Escolha outro ou faça login."),
+                ),
+                other => unexpected_auth_error(other),
+            })?;
+        let created = manager.create_session_for_user(&account, is_https).await;
+
+        // persistAllUsersAndProfiles: Map de perfis + Map de progresso (mesmo
+        // que vazias, como `Array.from(map.entries())`).
+        let mut profiles = map_entries(&load_namespace(pool, USER_PROFILES_NAMESPACE).await?);
+        upsert_entry(
+            &mut profiles,
+            &username,
+            personal_profile(&display_name, &assistant_name, experience_mode),
+        );
+        save_namespace(pool, USER_PROFILES_NAMESPACE, &map_entries_value(&profiles)).await?;
+        let learning = map_entries(&load_namespace(pool, LEARNING_PROGRESS_NAMESPACE).await?);
+        save_namespace(
+            pool,
+            LEARNING_PROGRESS_NAMESPACE,
+            &map_entries_value(&learning),
+        )
+        .await?;
+
+        Ok(AuthResponse::created(json!({
+            "status": "authenticated",
+            "user_id": account.username,
+            "role": account.role.as_str(),
+            "display_name": account.display_name,
+            "assistant_name": assistant_name,
+            "experience_mode": experience_mode,
+            "session_token": created.session.session_id,
+        }))
+        .with_cookies(created.set_cookie))
+    })
+    .await
+}
+
 /// 19. `POST /auth/local-security/setup` (admin): configura/desliga o PIN ou a
 /// credencial biométrica/facial.
 ///
@@ -2572,6 +2718,143 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn register_personal_cria_conta_perfil_progresso_e_sessao() {
+        let (state, fixture, _lease) = writable_app().await;
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/register-personal",
+            &json_body_headers(None),
+            Some(
+                r#"{"username":"  Nova.User ","display_name":"  Nova Pessoa  ","password":"Senha@2026","assistant_name":"  Nina  ","experience_mode":"engineering"}"#,
+            ),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::CREATED);
+        assert_eq!(reply.json["status"], "authenticated");
+        assert_eq!(reply.json["user_id"], "nova.user");
+        assert_eq!(reply.json["role"], "developer");
+        assert_eq!(reply.json["display_name"], "Nova Pessoa");
+        assert_eq!(reply.json["assistant_name"], "Nina");
+        assert_eq!(reply.json["experience_mode"], "engineering");
+        let token = reply.json["session_token"].as_str().unwrap();
+        assert_eq!(reply.set_cookie.len(), 2);
+        assert!(reply.set_cookie[0].starts_with(&format!("calmon_session={token};")));
+
+        let rows = fixture
+            .db
+            .fetch_all(
+                "SELECT display_name, role, is_active, must_change_password \
+                 FROM auth_users WHERE username = 'nova.user'",
+                &[],
+            )
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get::<String, _>("display_name"), "Nova Pessoa");
+        assert_eq!(rows[0].get::<String, _>("role"), "developer");
+        assert_eq!(rows[0].get::<i64, _>("is_active"), 1);
+        assert_eq!(rows[0].get::<i64, _>("must_change_password"), 0);
+
+        let sessions = fixture
+            .db
+            .fetch_all(
+                "SELECT username FROM auth_sessions WHERE session_id = ?1",
+                &[calmon_storage::Param::Text(token.to_owned())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(sessions.len(), 1);
+
+        let profiles = snapshot_json(&fixture, "user_profiles").await;
+        assert_eq!(profiles[0][0], "nova.user");
+        assert_eq!(profiles[0][1]["avatarIcon"], "N");
+        assert_eq!(profiles[0][1]["developerRole"], "Engenharia & IA");
+        assert_eq!(profiles[0][1]["seniorityLevel"], "senior");
+        assert_eq!(profiles[0][1]["assistantName"], "Nina");
+        assert_eq!(profiles[0][1]["experienceMode"], "engineering");
+
+        // persistAllUsersAndProfiles grava o namespace, mesmo vazio.
+        assert_eq!(
+            snapshot_json(&fixture, "learning_progress").await,
+            json!([])
+        );
+    }
+
+    #[tokio::test]
+    async fn register_personal_valida_campos_na_ordem_do_express() {
+        let (state, _fixture, _lease) = writable_app().await;
+        for (body, detail) in [
+            (
+                r#"{"username":"ab","display_name":"x","password":"curta"}"#,
+                "Use entre 3 e 32 caracteres no utilizador (letras, números, ponto ou traço).",
+            ),
+            (
+                r#"{"username":"valido","display_name":" x ","password":"Senha@2026"}"#,
+                "Informe o seu nome (entre 2 e 80 caracteres).",
+            ),
+            (
+                r#"{"username":"valido","display_name":"Valido","password":"curta"}"#,
+                "Escolha uma senha com pelo menos 8 caracteres.",
+            ),
+        ] {
+            let reply = send_full(
+                state.clone(),
+                Method::POST,
+                "/api/v1/auth/register-personal",
+                &json_body_headers(None),
+                Some(body),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(reply.json, json!({"detail": detail, "code": "api_error"}));
+        }
+
+        // Usuário existente no SQLite: conflito só depois dos campos válidos.
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/register-personal",
+            &json_body_headers(None),
+            Some(r#"{"username":"ANA","display_name":"Ana","password":"Senha@2026"}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::CONFLICT);
+        assert_eq!(
+            reply.json,
+            json!({
+                "detail": "O utilizador @ana já existe. Escolha outro ou faça login.",
+                "code": "api_error",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn register_personal_acima_do_limite_responde_429() {
+        let (state, _fixture, _lease) = writable_app().await;
+        for _ in 0..5 {
+            state
+                .rate_limiter
+                .check("auth/register", "127.0.0.1", 5, 60 * 60_000);
+        }
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/register-personal",
+            &json_body_headers(None),
+            Some(r#"{"username":"valido","display_name":"Valido","password":"Senha@2026"}"#),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(reply.json["code"], "rate_limited");
+        assert!(reply.json["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Limite de registros atingido."));
+    }
+
+    #[tokio::test]
     async fn logout_apaga_a_sessao_e_limpa_os_cookies() {
         let (state, fixture, _lease) = writable_app().await;
         let reply = send_full(
@@ -2876,7 +3159,23 @@ mod tests {
     #[tokio::test]
     async fn sem_escritor_as_rotas_de_escrita_nao_sao_expostas() {
         let (state, _fixture) = app().await;
-        let reply = send_full(state, Method::POST, "/api/v1/auth/logout", &[], None).await;
+        let reply = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/logout",
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND);
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/register-personal",
+            &json_body_headers(None),
+            Some("{}"),
+        )
+        .await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND);
     }
 

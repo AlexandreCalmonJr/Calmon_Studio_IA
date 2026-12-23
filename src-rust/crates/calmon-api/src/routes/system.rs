@@ -36,6 +36,22 @@
 //! | 30 | `GET /system/update-check` | pública | constante | **migrada** |
 //! | 31 | `POST /system/client-errors` | sessão | valida, redige e registra o erro | **migrada** (log via `tracing`, declarado) |
 //!
+//! ## Corte por dono (item aberto do Núcleo)
+//!
+//! O `systemRouter` mistura donos. O corte abaixo é só de propriedade: nenhuma
+//! rota mudou de lugar, e cada linha só aparece aqui porque tem prova (teste
+//! Rust e/ou contrato indicado). Onde o dono ainda não está decidido nos docs, a
+//! rota fica declarada como base do Núcleo.
+//!
+//! | Dono | Rotas | Prova |
+//! |---|---|---|
+//! | **1 Núcleo** (settings/auth básicos) | `sidecar` GET/start/stop, `onboarding` GET/complete, `discovery`, `webhooks` GET/POST/test | testes deste arquivo; `contract:axum:system:session` |
+//! | **9a** Segurança & Aprovações | `approvals` GET/decide, `audit/logs`, `system/kill-switch` | testes deste arquivo (os contratos de security cobrem `/security/*`, ainda não estas rotas) |
+//! | **9b** Observabilidade & Uso | `system/health` (+`health/details` adiada), `system/metrics` (adiada), `system/server-logs` (+`clear` adiadas, `stream` migrado), `system/inference-telemetry`, `system/inference-feedback`, `system/diagnostics-bundle` (adiada), `system/client-errors` | testes deste arquivo; `contract:axum:system:health` (só health) |
+//! | **9c** Automação & Manutenção | `system/backup`, `system/update-check`, `system/check-release` (adiada) | testes deste arquivo; `contract:axum:system` (só update-check) |
+//! | **5** Modelos & Voz (hardware) | `system/hardware-profile`, `system/apply-hardware-optimizations`, `hardware/performance-mode` GET/POST | testes deste arquivo |
+//! | Núcleo (base, dono não decidido) | `system/resources` | teste deste arquivo |
+//!
 //! ## Fronteira declarada
 //!
 //! As 6 rotas adiadas dependem do estado insubstituível do processo Node:
