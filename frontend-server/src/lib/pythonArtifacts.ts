@@ -68,6 +68,46 @@ export interface AnimationRenderInput {
   text_color?: string;
 }
 
+export interface NotebookCellInput {
+  type?: 'markdown' | 'code';
+  source: string;
+}
+
+export interface NotebookArtifactInput {
+  title: string;
+  cells?: NotebookCellInput[];
+}
+
+export interface ChartRenderInput {
+  title?: string;
+  labels: string[];
+  values: number[];
+  kind?: 'bar' | 'line';
+  width?: number;
+  height?: number;
+  accent?: string;
+  background?: string;
+  text_color?: string;
+}
+
+export interface DashboardArtifactInput {
+  title: string;
+  kpis?: Array<{ label: string; value: string }>;
+  columns?: string[];
+  rows?: unknown[][];
+}
+
+export interface DocumentSectionInput {
+  title?: string;
+  body?: string;
+  bullets?: string[];
+}
+
+export interface DocumentArtifactInput {
+  title: string;
+  sections?: DocumentSectionInput[];
+}
+
 export const fetchPythonArtifactsStatus = (): Promise<PythonArtifactsStatus> =>
   apiJson<PythonArtifactsStatus>('/python/artifacts/status');
 
@@ -91,6 +131,22 @@ export const generatePythonImage = (input: ImageRenderInput): Promise<PythonArti
 export const generatePythonAnimation = (
   input: AnimationRenderInput
 ): Promise<PythonArtifactFile> => postArtifact('/python/artifacts/animation', input);
+
+export const generatePythonNotebook = (
+  input: NotebookArtifactInput
+): Promise<PythonArtifactFile> => postArtifact('/python/artifacts/notebook', input);
+
+export const generatePythonChart = (
+  input: ChartRenderInput
+): Promise<PythonArtifactFile> => postArtifact('/python/artifacts/chart', input);
+
+export const generatePythonDashboard = (
+  input: DashboardArtifactInput
+): Promise<PythonArtifactFile> => postArtifact('/python/artifacts/dashboard', input);
+
+export const generatePythonDocument = (
+  input: DocumentArtifactInput
+): Promise<PythonArtifactFile> => postArtifact('/python/artifacts/document', input);
 
 export const artifactDataUrl = (file: PythonArtifactFile): string =>
   `data:${file.mime_type};base64,${file.data_base64}`;

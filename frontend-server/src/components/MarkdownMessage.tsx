@@ -28,7 +28,8 @@ function familyForLanguage(language: string): LanguageFamily {
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_|\[[^\]]+\]\([^)]+\))/g;
+  const pattern =
+    /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\))/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let index = 0;
@@ -47,19 +48,60 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       );
     } else if (token.startsWith('**')) {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('![')) {
+      // Mídia inline: ![alt](src) vira imagem, vídeo ou áudio conforme a extensão.
+      const media = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
+      const src = media?.[2] ?? '';
+      const alt = media?.[1] || 'mídia gerada';
+      if (/\.(mp4|webm|mov|mkv|ogv)(\?|#|$)/i.test(src)) {
+        nodes.push(
+          <video
+            key={key}
+            controls
+            src={src}
+            className="my-1 max-h-[320px] w-full rounded-xl border border-[#EAE6DF] bg-black"
+          />
+        );
+      } else if (/\.(mp3|wav|ogg|m4a|oga)(\?|#|$)/i.test(src)) {
+        nodes.push(<audio key={key} controls src={src} className="my-1 w-full" />);
+      } else {
+        nodes.push(
+          <img
+            key={key}
+            src={src}
+            alt={alt}
+            loading="lazy"
+            className="my-1 max-h-[320px] w-full rounded-xl border border-[#EAE6DF] bg-white object-contain"
+          />
+        );
+      }
     } else if (token.startsWith('[')) {
       const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-      nodes.push(
-        <a
-          key={key}
-          href={link?.[2]}
-          target="_blank"
-          rel="noreferrer"
-          className="text-[#B4765A] underline underline-offset-2"
-        >
-          {link?.[1]}
-        </a>
-      );
+      const href = link?.[2] ?? '';
+      if (/\.(mp4|webm|mov|mkv|ogv)(\?|#|$)/i.test(href)) {
+        nodes.push(
+          <video
+            key={key}
+            controls
+            src={href}
+            className="my-1 max-h-[320px] w-full rounded-xl border border-[#EAE6DF] bg-black"
+          />
+        );
+      } else if (/\.(mp3|wav|ogg|m4a|oga)(\?|#|$)/i.test(href)) {
+        nodes.push(<audio key={key} controls src={href} className="my-1 w-full" />);
+      } else {
+        nodes.push(
+          <a
+            key={key}
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[#B4765A] underline underline-offset-2"
+          >
+            {link?.[1]}
+          </a>
+        );
+      }
     } else {
       nodes.push(<em key={key}>{token.slice(1, -1)}</em>);
     }

@@ -25,7 +25,11 @@ import {
   downloadPythonArtifact,
   fetchPythonArtifactsStatus,
   generatePythonAnimation,
+  generatePythonChart,
+  generatePythonDashboard,
+  generatePythonDocument,
   generatePythonImage,
+  generatePythonNotebook,
   generatePythonPdf,
   generatePythonSlides,
   generatePythonSpreadsheet,
@@ -306,6 +310,86 @@ export function MediaStudioPage() {
         sections: [
           { title: 'Resumo', bullets: pythonItems.length > 0 ? pythonItems : [pythonTitle] },
         ],
+      })
+    );
+  };
+
+  const generateLocalNotebook = () => {
+    const cells = [
+      {
+        type: 'markdown' as const,
+        source: `# ${pythonTitle}\n\n${prompt.trim() || 'Análise gerada pelo Calmon Studio.'}`,
+      },
+      {
+        type: 'code' as const,
+        source:
+          "import pandas as pd\nimport matplotlib.pyplot as plt\n\n# Carregue seus dados (CSV/Excel)\ndf = pd.read_csv('dados.csv')\ndf.head()",
+      },
+      { type: 'code' as const, source: "df.describe(include='all')" },
+      {
+        type: 'code' as const,
+        source: "df.plot(figsize=(10, 5))\nplt.title('Visão geral')\nplt.show()",
+      },
+    ];
+    void runPython('notebook', () =>
+      generatePythonNotebook({ title: pythonTitle, cells })
+    );
+  };
+
+  // Série do gráfico extraída dos pares "rótulo valor" do prompt/itens reais.
+  const chartSeries = () => {
+    const series: Array<{ label: string; value: number }> = [];
+    for (const raw of [prompt, ...pythonItems].join('\n').split('\n')) {
+      const match = /([A-Za-zÀ-ÿ]{2,})\D{0,6}(\d+(?:[.,]\d+)?)/.exec(raw);
+      if (!match) continue;
+      const value = Number(match[2].replace(',', '.'));
+      if (Number.isFinite(value)) series.push({ label: match[1], value });
+    }
+    return series.slice(0, 8);
+  };
+
+  const generateLocalChart = () => {
+    const series = chartSeries();
+    if (series.length === 0) {
+      setPythonError(
+        'Inclua pares “rótulo valor” no prompt (ex.: “Jan 120, Fev 80”) para gerar o gráfico.'
+      );
+      return;
+    }
+    void runPython('chart', () =>
+      generatePythonChart({
+        title: pythonTitle,
+        labels: series.map((item) => item.label),
+        values: series.map((item) => item.value),
+        kind: 'bar',
+      })
+    );
+  };
+
+  const generateLocalDashboard = () => {
+    const items = pythonItems.length > 0 ? pythonItems : [pythonTitle];
+    void runPython('dashboard', () =>
+      generatePythonDashboard({
+        title: pythonTitle,
+        kpis: [
+          { label: 'Itens', value: String(items.length) },
+          { label: 'Caracteres', value: String(items.join(' ').length) },
+        ],
+        columns: ['#', 'Descrição'],
+        rows: items.map((item, index) => [index + 1, item]),
+      })
+    );
+  };
+
+  const generateLocalDocument = () => {
+    const items = pythonItems.length > 0 ? pythonItems : [pythonTitle];
+    void runPython('document', () =>
+      generatePythonDocument({
+        title: pythonTitle,
+        sections: items.map((item, index) => ({
+          title: `Tópico ${index + 1}`,
+          bullets: [item],
+        })),
       })
     );
   };
@@ -1068,6 +1152,10 @@ export function MediaStudioPage() {
                 { id: 'spreadsheet', label: 'Planilha XLSX', run: generateLocalSpreadsheet },
                 { id: 'slides', label: 'Slides PPTX', run: generateLocalSlides },
                 { id: 'pdf', label: 'PDF', run: generateLocalPdf },
+                { id: 'notebook', label: 'Notebook Jupyter', run: generateLocalNotebook },
+                { id: 'chart', label: 'Gráfico PNG', run: generateLocalChart },
+                { id: 'dashboard', label: 'Dashboard HTML', run: generateLocalDashboard },
+                { id: 'document', label: 'Documento', run: generateLocalDocument },
               ] as const
             ).map((action) => (
               <button

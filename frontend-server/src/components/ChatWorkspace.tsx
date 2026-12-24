@@ -38,7 +38,10 @@ export interface ChatTab {
     role: 'user' | 'assistant';
     content: string;
     /** Nomes dos anexos enviados junto da mensagem do usuário. */
+    /** Anexos do usuário no turno (nomes). */
     attachments?: string[];
+    /** Prévia visual dos anexos de imagem enviados. */
+    attachmentPreviews?: Array<{ name: string; dataUrl: string }>;
     /** Agente que respondeu (evento `meta` do stream). */
     agent?: string;
     /** Artefatos persistidos no turno (evento `run_artifact`). */
@@ -677,6 +680,18 @@ export function ChatWorkspace({
                       </>
                     ) : (
                       <>
+                        {msg.attachmentPreviews && msg.attachmentPreviews.length > 0 && (
+                          <div className="mb-1.5 flex flex-wrap gap-1.5">
+                            {msg.attachmentPreviews.map((preview) => (
+                              <img
+                                key={preview.name}
+                                src={preview.dataUrl}
+                                alt={preview.name}
+                                className="max-h-[160px] rounded-lg border border-[#E5E0D6] bg-white object-contain"
+                              />
+                            ))}
+                          </div>
+                        )}
                         {msg.attachments && msg.attachments.length > 0 && (
                           <div className="mb-1.5 flex flex-wrap gap-1">
                             {msg.attachments.map((name) => (

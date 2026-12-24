@@ -278,6 +278,16 @@ export function App() {
                   role: 'user',
                   content: prompt,
                   attachments: attachments.map((attachment) => attachment.name),
+                  attachmentPreviews: attachments
+                    .filter(
+                      (attachment) =>
+                        attachment.dataBase64 &&
+                        String(attachment.mimeType || '').startsWith('image/')
+                    )
+                    .map((attachment) => ({
+                      name: attachment.name,
+                      dataUrl: `data:${attachment.mimeType};base64,${attachment.dataBase64}`,
+                    })),
                 },
                 { id: assistantId, role: 'assistant', content: '' },
               ],

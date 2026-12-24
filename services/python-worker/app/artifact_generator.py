@@ -33,6 +33,10 @@ def capabilities() -> dict[str, bool]:
         "pdf": has("reportlab"),
         "image": has("PIL"),
         "animation": has("PIL"),
+        "notebook": True,
+        "chart": has("PIL"),
+        "dashboard": True,
+        "document": has("docx"),
     }
 
 

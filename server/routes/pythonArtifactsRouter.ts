@@ -1,6 +1,7 @@
 /**
  * Artefatos determinísticos do worker Python (sem modelo de IA):
- * planilhas XLSX/CSV, slides PPTX, PDF, imagem PNG e animação GIF.
+ * planilhas XLSX/CSV, slides PPTX, PDF, imagem PNG, animação GIF, notebook
+ * Jupyter, gráfico PNG, dashboard HTML e documento DOCX/Markdown.
  *
  * O worker responde `{filename, mime_type, size_bytes, data_base64}`; o
  * servidor devolve esse payload e o frontend monta o download. Sem o worker
@@ -21,7 +22,11 @@ type ArtifactRoute =
   | '/artifacts/slides'
   | '/artifacts/pdf'
   | '/render/image'
-  | '/render/animation';
+  | '/render/animation'
+  | '/artifacts/notebook'
+  | '/render/chart'
+  | '/artifacts/dashboard'
+  | '/artifacts/document';
 
 const errorText = (reason: unknown, fallback: string): string =>
   reason instanceof Error && reason.message ? reason.message : fallback;
@@ -197,8 +202,7 @@ export function createPythonArtifactsRouter(): Router {
     });
   });
 
-  router.post('/python/artifacts/animation', requireAuth, async (req: Request, res: Response) => {
-    const { frames, fps, width, height, background, accent, text_color } = req.body ?? {};
+  router.post('/python/artifacts/animation', requireAuth, async (req: Request, res: Response) => {    const { frames, fps, width, height, background, accent, text_color } = req.body ?? {};
     if (!Array.isArray(frames) || frames.length === 0) {
       res.status(400).json({ detail: 'Informe ao menos um quadro.', code: 'api_error' });
       return;
@@ -222,6 +226,102 @@ export function createPythonArtifactsRouter(): Router {
       ...(isNonEmptyString(background) ? { background } : {}),
       ...(isNonEmptyString(accent) ? { accent } : {}),
       ...(isNonEmptyString(text_color) ? { text_color } : {}),
+    });
+  });
+
+  router.post('/python/artifacts/notebook', requireAuth, async (req: Request, res: Response) => {
+    const { title, cells } = req.body ?? {};
+    if (!isNonEmptyString(title)) {
+      res.status(400).json({ detail: 'Informe o título do notebook.', code: 'api_error' });
+      return;
+    }
+    if (cells !== undefined && !Array.isArray(cells)) {
+      res.status(400).json({ detail: 'cells deve ser uma lista.', code: 'api_error' });
+      return;
+    }
+    await forwardArtifact(res, '/artifacts/notebook', {
+      title: title.trim(),
+      cells: cells ?? [],
+    });
+  });
+
+  router.post('/python/artifacts/chart', requireAuth, async (req: Request, res: Response) => {
+    const { title, labels, values, kind, width, height, accent, background, text_color } =
+      req.body ?? {};
+    if (!Array.isArray(labels) || !Array.isArray(values) || labels.length !== values.length) {
+      res.status(400).json({
+        detail: 'labels e values devem ser listas de mesmo tamanho.',
+        code: 'api_error',
+      });
+      return;
+    }
+    if (values.some((value: unknown) => typeof value !== 'number' || !Number.isFinite(value))) {
+      res.status(400).json({ detail: 'values deve conter números.', code: 'api_error' });
+      return;
+    }
+    if (kind !== undefined && kind !== 'bar' && kind !== 'line') {
+      res.status(400).json({ detail: 'kind deve ser bar ou line.', code: 'api_error' });
+      return;
+    }
+    if (!isClampedDimension(width) || !isClampedDimension(height)) {
+      res.status(400).json({
+        detail: 'width/height devem ser inteiros entre 64 e 2048.',
+        code: 'api_error',
+      });
+      return;
+    }
+    await forwardArtifact(res, '/render/chart', {
+      title: isNonEmptyString(title) ? title.trim() : 'Gráfico',
+      labels: labels.map((label: unknown) => String(label)),
+      values,
+      ...(kind ? { kind } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(isNonEmptyString(accent) ? { accent } : {}),
+      ...(isNonEmptyString(background) ? { background } : {}),
+      ...(isNonEmptyString(text_color) ? { text_color } : {}),
+    });
+  });
+
+  router.post('/python/artifacts/dashboard', requireAuth, async (req: Request, res: Response) => {
+    const { title, kpis, columns, rows } = req.body ?? {};
+    if (!isNonEmptyString(title)) {
+      res.status(400).json({ detail: 'Informe o título do dashboard.', code: 'api_error' });
+      return;
+    }
+    if (kpis !== undefined && !Array.isArray(kpis)) {
+      res.status(400).json({ detail: 'kpis deve ser uma lista.', code: 'api_error' });
+      return;
+    }
+    if (columns !== undefined && !Array.isArray(columns)) {
+      res.status(400).json({ detail: 'columns deve ser uma lista.', code: 'api_error' });
+      return;
+    }
+    if (rows !== undefined && !Array.isArray(rows)) {
+      res.status(400).json({ detail: 'rows deve ser uma lista de linhas.', code: 'api_error' });
+      return;
+    }
+    await forwardArtifact(res, '/artifacts/dashboard', {
+      title: title.trim(),
+      kpis: kpis ?? [],
+      ...(columns ? { columns: columns.map((column: unknown) => String(column)) } : {}),
+      ...(rows ? { rows } : {}),
+    });
+  });
+
+  router.post('/python/artifacts/document', requireAuth, async (req: Request, res: Response) => {
+    const { title, sections } = req.body ?? {};
+    if (!isNonEmptyString(title)) {
+      res.status(400).json({ detail: 'Informe o título do documento.', code: 'api_error' });
+      return;
+    }
+    if (sections !== undefined && !Array.isArray(sections)) {
+      res.status(400).json({ detail: 'sections deve ser uma lista.', code: 'api_error' });
+      return;
+    }
+    await forwardArtifact(res, '/artifacts/document', {
+      title: title.trim(),
+      sections: sections ?? [],
     });
   });
 
