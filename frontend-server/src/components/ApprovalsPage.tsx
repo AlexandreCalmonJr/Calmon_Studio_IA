@@ -8,6 +8,7 @@ import {
   approvalResources,
   approvalSummary,
   decideApproval,
+  executeApprovedSystemAction,
   fetchApprovals,
   type ApprovalRequestItem,
 } from '../lib/approvals';
@@ -45,6 +46,9 @@ function ResourceChips({ resources }: { resources: string[] }) {
  * um administrador aprovar/recusar. A identidade da decisão vem da sessão,
  * nunca do navegador.
  */
+/** Ações de sistema que podem ser reexecutadas com segurança após aprovação. */
+const SAFE_POST_APPROVAL_ACTIONS = new Set(['winget_list']);
+
 export function ApprovalsPage() {
   const [approvals, setApprovals] = useState<ApprovalRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,6 +57,9 @@ export function ApprovalsPage() {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [canDecide, setCanDecide] = useState(false);
+  const [executable, setExecutable] = useState<{ id: string; action: string } | null>(null);
+  const [executing, setExecuting] = useState(false);
+  const [executionNotice, setExecutionNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -81,8 +88,11 @@ export function ApprovalsPage() {
     if (!canDecide || busyId) return;
     setActionError(null);
     setActionNotice(null);
+    setExecutionNotice(null);
+    setExecutable(null);
     setBusyId(id);
     try {
+      const target = approvals.find((item) => item.id === id);
       await decideApproval(id, action);
       setApprovals((current) => current.filter((item) => item.id !== id));
       setActionNotice(
@@ -90,10 +100,32 @@ export function ApprovalsPage() {
           ? 'Operação aprovada e registrada na sessão autenticada.'
           : 'Operação recusada e registrada na sessão autenticada.'
       );
+      const actionType = String(target?.action_type || '');
+      if (action === 'approve' && SAFE_POST_APPROVAL_ACTIONS.has(actionType)) {
+        // A aprovação é a autorização: a execução é um segundo passo explícito.
+        setExecutable({ id, action: actionType });
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Falha ao registrar a decisão.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleExecuteApproved = async () => {
+    if (!executable || executing) return;
+    setExecuting(true);
+    setActionError(null);
+    try {
+      const result = await executeApprovedSystemAction(executable.action, executable.id);
+      setExecutionNotice(
+        `Ação "${executable.action}" executada: ${JSON.stringify(result).slice(0, 200)}`
+      );
+      setExecutable(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Falha ao executar a ação aprovada.');
+    } finally {
+      setExecuting(false);
     }
   };
 
@@ -151,6 +183,26 @@ export function ApprovalsPage() {
             {actionError}
           </Alert>
         ) : null}
+
+        {executable ? (
+          <Alert tone="info" title="Ação aprovada">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Aprovação registrada para <code>{executable.action}</code>.
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={executing}
+                onClick={() => void handleExecuteApproved()}
+              >
+                {executing ? 'Executando…' : `Executar ${executable.action}`}
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+
+        {executionNotice ? <Alert tone="success">{executionNotice}</Alert> : null}
 
         {error ? (
           <Alert tone="danger" title="Não foi possível consultar as aprovações">

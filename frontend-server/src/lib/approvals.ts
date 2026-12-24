@@ -92,6 +92,20 @@ export function decideControlPlaneApproval(
   );
 }
 
+/**
+ * Executa uma ação de sistema já aprovada: o backend consome a aprovação
+ * (uso único), audita e roda o comando allowlistado.
+ */
+export function executeApprovedSystemAction(
+  action: string,
+  approvalId: string
+): Promise<Record<string, unknown>> {
+  return apiJson<Record<string, unknown>>('/remote/system-action', {
+    method: 'POST',
+    body: JSON.stringify({ action, approval_id: approvalId }),
+  });
+}
+
 const filled = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0;
 

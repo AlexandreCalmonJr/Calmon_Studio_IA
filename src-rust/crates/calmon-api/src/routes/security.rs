@@ -2015,6 +2015,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cofre_bloqueia_apos_cinco_tentativas_invalidas() {
+        let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        for attempt in 0..5 {
+            let response = request_app(
+                &app,
+                Method::POST,
+                VAULT_URI,
+                &auth,
+                Some(r#"{"action":"unlock_vault","pin":"pin-errado"}"#),
+            )
+            .await;
+            assert!(
+                response.status == StatusCode::FORBIDDEN
+                    || response.status == StatusCode::TOO_MANY_REQUESTS,
+                "tentativa {attempt}: {}",
+                response.status
+            );
+        }
+
+        // Mesmo com o PIN correto, o ator segue bloqueado (janela de 15 min).
+        let locked = request_app(
+            &app,
+            Method::POST,
+            VAULT_URI,
+            &auth,
+            Some(r#"{"action":"unlock_vault","pin":"pin-de-teste-1234"}"#),
+        )
+        .await;
+        assert_eq!(locked.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(locked.json["code"], "rate_limited");
+    }
+
+    #[tokio::test]
     async fn cofre_release_quarantine_atualiza_flags_e_matriz() {
         let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
         let flags = r#"{"networkIsolated":false,"killSwitchActive":false,"vaultLocked":true,"piiShieldEnabled":true,"quarantinedAgents":["coding_agent","other_agent"],"onboardingCompleted":false,"brainAutoDistill":true}"#;

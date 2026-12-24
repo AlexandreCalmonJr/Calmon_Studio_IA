@@ -137,7 +137,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use calmon_storage::{
     js_len, js_number, js_truthy, json_number, validate_safe_external_url, AgentsRepository,
     BrainError, BrainRepository, Param, ReadOnlyDb, StorageError, StudiosRepository,
@@ -1470,12 +1470,110 @@ async fn apply_hardware_optimizations() -> Json<Value> {
     }))
 }
 
-/// `POST /system/webhooks/test` (constante do Express).
-async fn test_webhooks() -> Json<Value> {
+/// `POST /system/webhooks/test`: envia de verdade para os destinos
+/// configurados (Discord/Telegram/Slack/custom) e devolve o resultado por
+/// provedor. Sem destino configurado, mantém a resposta constante do Express.
+async fn test_webhooks(State(state): State<AppState>) -> Json<Value> {
+    let config = match storage(&state) {
+        Ok(storage) => read_namespace(storage, WEBHOOKS_CONFIG_NAMESPACE)
+            .await
+            .ok()
+            .flatten()
+            .map(|saved| merge_object(default_webhooks_config(), Some(&saved)))
+            .unwrap_or_else(default_webhooks_config),
+        Err(_) => default_webhooks_config(),
+    };
+    let deliveries = webhook_deliveries(&config, "Teste de notificação do Calmon Studio.");
+    if deliveries.is_empty() {
+        return Json(json!({
+            "status": "sent",
+            "message": "Notificação de teste registrada com sucesso.",
+        }));
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .build()
+        .ok();
+    let mut results: Vec<Value> = Vec::new();
+    for (provider, url, body) in deliveries {
+        let outcome = match &client {
+            Some(client) => match client.post(&url).json(&body).send().await {
+                Ok(response) => json!({
+                    "provider": provider,
+                    "ok": response.status().is_success(),
+                    "status": response.status().as_u16(),
+                }),
+                Err(error) => json!({
+                    "provider": provider,
+                    "ok": false,
+                    "detail": error.to_string().chars().take(140).collect::<String>(),
+                }),
+            },
+            None => json!({ "provider": provider, "ok": false, "detail": "cliente HTTP indisponível" }),
+        };
+        results.push(outcome);
+    }
+    let sent = results
+        .iter()
+        .filter(|result| result.get("ok") == Some(&Value::Bool(true)))
+        .count();
+    let status = if sent == results.len() {
+        "sent"
+    } else if sent > 0 {
+        "partial"
+    } else {
+        "failed"
+    };
     Json(json!({
-        "status": "sent",
-        "message": "Notificação de teste registrada com sucesso.",
+        "status": status,
+        "message": format!("Teste enviado para {sent} de {} destino(s).", results.len()),
+        "results": results,
     }))
+}
+
+/// Destinos configurados para o teste de webhooks: `(provedor, url, corpo)`.
+/// O token do Telegram entra só na URL chamada; nunca é devolvido.
+fn webhook_deliveries(config: &Value, message: &str) -> Vec<(String, String, Value)> {
+    let text = |key: &str| {
+        config
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_owned()
+    };
+    let mut deliveries: Vec<(String, String, Value)> = Vec::new();
+    let discord = text("discord_url");
+    if !discord.is_empty() {
+        deliveries.push((
+            "discord".to_owned(),
+            discord,
+            json!({ "content": message }),
+        ));
+    }
+    let slack = text("slack_url");
+    if !slack.is_empty() {
+        deliveries.push(("slack".to_owned(), slack, json!({ "text": message })));
+    }
+    let custom = text("custom_url");
+    if !custom.is_empty() {
+        deliveries.push((
+            "custom".to_owned(),
+            custom,
+            json!({ "event": "system.test", "text": message }),
+        ));
+    }
+    let telegram_token = text("telegram_bot_token");
+    let telegram_chat = text("telegram_chat_id");
+    if !telegram_token.is_empty() && !telegram_chat.is_empty() {
+        deliveries.push((
+            "telegram".to_owned(),
+            format!("https://api.telegram.org/bot{telegram_token}/sendMessage"),
+            json!({ "chat_id": telegram_chat, "text": message }),
+        ));
+    }
+    deliveries
 }
 
 /// `GET /system/webhooks`: `{...serverState.webhooksConfig, ...snapshot}`.
@@ -1995,6 +2093,7 @@ async fn inference_feedback(
 /// `POST /approvals/:id/decide` (admin) sob o lease `studios`.
 async fn decide_approval(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     Path(id): Path<String>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, SystemRouteError> {
@@ -2004,27 +2103,61 @@ async fn decide_approval(
     } else {
         "rejected"
     };
-    let writer = state.studios_writer.clone().ok_or_else(|| {
-        ApiError::service_unavailable(
-            "Escritor Rust de studios não configurado (CALMON_RUST_WRITES=studios).",
+
+    // Pedido do gateway do control plane: aprovar reexecuta a capability com o
+    // contexto original do solicitante (antes só o status era alterado).
+    let gateway_outcome = if state.gateway.find_approval(&id).is_some() {
+        let decision = if action == "approve" {
+            crate::control_plane::approvals::DecisionAction::Approve
+        } else {
+            crate::control_plane::approvals::DecisionAction::Reject
+        };
+        Some(
+            state
+                .gateway
+                .decide_approval(&id, decision, &session.username, None)
+                .await,
         )
-    })?;
+    } else {
+        None
+    };
+
+    // Mantém o snapshot `approvals` coerente com a decisão (a central lê dele).
+    let snapshot_status = status.to_owned();
     let id_for_write = id.clone();
-    let status_for_write = status.to_owned();
-    let found = run_lease(writer, move |db_path| {
-        let repo = StudiosRepository::writable(db_path)?;
-        let now = repo.now_iso()?;
-        Ok(repo.decide_approval(&id_for_write, &status_for_write, &now)?)
-    })
-    .await?;
-    if !found {
-        return Err(SystemRouteError::Fail {
-            status: StatusCode::NOT_FOUND,
-            code: "approval_not_found",
-            message: "Solicitação de aprovação não encontrada.".to_owned(),
-        });
+    match state.studios_writer.clone() {
+        Some(writer) => {
+            let found = run_lease(writer, move |db_path| {
+                let repo = StudiosRepository::writable(db_path)?;
+                let now = repo.now_iso()?;
+                Ok(repo.decide_approval(&id_for_write, &snapshot_status, &now)?)
+            })
+            .await?;
+            if !found && gateway_outcome.is_none() {
+                return Err(SystemRouteError::Fail {
+                    status: StatusCode::NOT_FOUND,
+                    code: "approval_not_found",
+                    message: "Solicitação de aprovação não encontrada.".to_owned(),
+                });
+            }
+        }
+        None if gateway_outcome.is_none() => {
+            return Err(ApiError::service_unavailable(
+                "Escritor Rust de studios não configurado (CALMON_RUST_WRITES=studios).",
+            )
+            .into())
+        }
+        None => {}
     }
-    Ok(Json(json!({ "status": status, "id": id })))
+
+    let executed = gateway_outcome.as_ref().map(|outcome| outcome.ok);
+    let mut payload = serde_json::Map::new();
+    payload.insert("status".to_owned(), Value::String(status.to_owned()));
+    payload.insert("id".to_owned(), Value::String(id));
+    if let Some(ok) = executed {
+        payload.insert("executed".to_owned(), Value::Bool(ok));
+    }
+    Ok(Json(Value::Object(payload)))
 }
 
 /// `POST /system/client-errors`: valida, redige e registra o erro do cliente.
@@ -2942,6 +3075,65 @@ mod tests {
             response.json["recommendations"]["recommended_models"][0],
             "qwen2.5-coder:7b"
         );
+    }
+
+    #[test]
+    fn entregas_de_webhook_incluem_so_destinos_configurados() {
+        let config = json!({
+            "discord_url": "https://discord.com/api/webhooks/1",
+            "slack_url": "   ",
+            "custom_url": "",
+            "telegram_bot_token": "123:abc",
+            "telegram_chat_id": "42",
+        });
+        let deliveries = super::webhook_deliveries(&config, "teste");
+        let providers: Vec<&str> = deliveries.iter().map(|(p, _, _)| p.as_str()).collect();
+        assert_eq!(providers, vec!["discord", "telegram"]);
+        assert_eq!(deliveries[0].2, json!({ "content": "teste" }));
+        assert_eq!(deliveries[1].2, json!({ "chat_id": "42", "text": "teste" }));
+        // Nenhum destino configurado.
+        assert!(super::webhook_deliveries(&json!({}), "teste").is_empty());
+        // Telegram exige token E chat.
+        assert!(
+            super::webhook_deliveries(&json!({ "telegram_bot_token": "x" }), "teste").is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn aprovacao_do_gateway_e_executada_pela_central() {
+        let (state, _fixture, _leases) = app_with_writers(&["studios"]).await;
+        let mut ctx = crate::control_plane::types::ToolContext::new(
+            crate::control_plane::types::ActorRole::Admin,
+            crate::control_plane::types::AutonomyLevel::Autonomous,
+            vec!["*".to_owned()],
+        );
+        // Mesmo dono da sessão do teste (`SESSION` = ana no fixture).
+        ctx.actor = "ana".to_owned();
+        ctx.user_id = "ana".to_owned();
+        let result = state
+            .gateway
+            .invoke_capability(
+                "studio.app_builder.build_apk",
+                Some(json!({ "app_id": "inexistente" })),
+                &ctx,
+                None,
+            )
+            .await;
+        let approval_id = result.approval.expect("build_apk exige aprovação").id;
+        assert!(state.gateway.find_approval(&approval_id).is_some());
+
+        let response = send(
+            state.clone(),
+            Method::POST,
+            &format!("/api/v1/approvals/{approval_id}/decide"),
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"action":"approve"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["status"], "approved");
+        // A central delegou ao gateway (campo `executed` só existe nesse caminho).
+        assert!(response.json.get("executed").is_some());
     }
 
     #[tokio::test]
