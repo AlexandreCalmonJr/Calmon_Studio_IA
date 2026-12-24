@@ -1188,26 +1188,40 @@ async fn update_settings(
     headers: HeaderMap,
     body: Option<Json<Value>>,
 ) -> Result<Json<BrainSettingsResponse>, KnowledgeError> {
-    let raw = required_header(
-        &headers,
-        SECURITY_FLAGS_HEADER,
-        MAX_SECURITY_FLAGS_HEADER_BYTES,
-        "invalid_security_flags_header",
-    )?;
-    let incoming: Value = serde_json::from_str(raw).map_err(|_| {
-        ApiError::bad_request(
-            "invalid_security_flags_header",
-            format!("Header {SECURITY_FLAGS_HEADER} deve ser o JSON das flags de segurança."),
-        )
-    })?;
+    // O header interno do proxy traz as flags atuais na topologia Fase 4. No
+    // frontdoor ele não vem: as flags existentes são lidas do próprio SQLite
+    // para não zerar/divergir o restante do objeto.
+    let incoming: Option<Value> = match headers.get(SECURITY_FLAGS_HEADER) {
+        Some(_) => {
+            let raw = required_header(
+                &headers,
+                SECURITY_FLAGS_HEADER,
+                MAX_SECURITY_FLAGS_HEADER_BYTES,
+                "invalid_security_flags_header",
+            )?;
+            Some(serde_json::from_str(raw).map_err(|_| {
+                ApiError::bad_request(
+                    "invalid_security_flags_header",
+                    format!(
+                        "Header {SECURITY_FLAGS_HEADER} deve ser o JSON das flags de segurança."
+                    ),
+                )
+            })?)
+        }
+        None => None,
+    };
     let auto_distill_enabled = body_value(body)
         .get("auto_distill_enabled")
         .map(js_truthy)
         .unwrap_or(false);
-    let flags = security_flags_payload(&incoming, auto_distill_enabled);
 
     run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
+        let current = match incoming {
+            Some(flags) => flags,
+            None => repo.load_security_flags()?,
+        };
+        let flags = security_flags_payload(&current, auto_distill_enabled);
         repo.save_settings(&flags, &now)
     })
     .await?;

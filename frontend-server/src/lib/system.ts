@@ -173,7 +173,7 @@ export interface PythonWorkerStatus {
     estimated_tokens?: number;
     entries_memory?: number;
     entries_user?: number;
-  };
+  } | null;
   lanes: {
     active_lanes?: number;
     pending_jobs?: number;

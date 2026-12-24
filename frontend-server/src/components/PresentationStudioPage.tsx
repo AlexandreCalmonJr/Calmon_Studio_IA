@@ -40,6 +40,12 @@ import {
   type PresentationSlide,
   type StructuredArtifact,
 } from '../lib/presentations';
+import {
+  artifactSizeLabel,
+  downloadPythonArtifact,
+  generatePythonPdf,
+  generatePythonSlides,
+} from '../lib/pythonArtifacts';
 
 type PanelTab = 'roteiro' | 'layout' | 'estilos';
 type ViewMode = 'grid' | 'columns' | 'list';
@@ -330,6 +336,41 @@ export function PresentationStudioPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
+  const runPythonExport = async (kind: 'pptx' | 'pdf', prefix = ''): Promise<boolean> => {
+    if (!deck) return false;
+    setBusy(`python-export:${kind}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const file =
+        kind === 'pptx'
+          ? await generatePythonSlides({
+              title: deck.title,
+              subtitle: deck.subtitle,
+              slides: deck.slides.map((item) => ({
+                title: item.title,
+                bullets: item.bullets,
+                notes: item.notes ?? '',
+              })),
+            })
+          : await generatePythonPdf({
+              title: deck.title,
+              sections: deck.slides.map((item) => ({
+                title: item.title,
+                bullets: item.bullets,
+              })),
+            });
+      downloadPythonArtifact(file);
+      setNotice(`${prefix}${file.filename} gerado pelo Python (${artifactSizeLabel(file.size_bytes)}).`);
+      return true;
+    } catch (reason) {
+      setError(errorMessage(reason, 'Não foi possível gerar o arquivo pelo Python.'));
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleBinaryExport = async (kind: 'pptx' | 'pdf') => {
     if (!deck) return;
     setBusy(`export-file:${kind}`);
@@ -353,9 +394,13 @@ export function PresentationStudioPage() {
       setNotice(`Arquivo ${kind.toUpperCase()} gerado e baixado.`);
     } catch (reason) {
       if (isBinaryExportUnavailable(reason)) {
-        setNotice(
-          'Export binário indisponível neste runtime; gere a estrutura JSON abaixo.'
-        );
+        setBusy(null);
+        const generated = await runPythonExport(kind, 'Export Rust indisponível; ');
+        if (!generated) {
+          setNotice(
+            'Export binário indisponível neste runtime; gere a estrutura JSON abaixo.'
+          );
+        }
       } else {
         setError(errorMessage(reason, 'Não foi possível gerar o arquivo binário.'));
       }
@@ -1036,7 +1081,28 @@ export function PresentationStudioPage() {
                 </button>
               ))}
               <span className="text-[10px] text-[#8C877E]">
-                Arquivo binário real quando o backend Rust está ativo.
+                PPTX/PDF binário: Rust no Axum, com fallback automático para o worker Python.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {(['pptx', 'pdf'] as const).map((kind) => (
+                <button
+                  key={`python-${kind}`}
+                  type="button"
+                  onClick={() => void runPythonExport(kind)}
+                  disabled={!deck || busy !== null}
+                  className="flex items-center gap-1.5 rounded-xl border border-[#E5E0D6] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busy === `python-export:${kind}` ? (
+                    <Spinner label={`Gerando ${kind} com Python`} className="h-3 w-3" />
+                  ) : (
+                    <Download className="h-3 w-3" />
+                  )}
+                  Python {kind.toUpperCase()}
+                </button>
+              ))}
+              <span className="text-[10px] text-[#8C877E]">
+                Gerado localmente pelo worker Python (python-pptx / reportlab).
               </span>
             </div>
             {artifact ? (

@@ -698,12 +698,19 @@ fn validate_webhooks_config(body: &Value) -> Result<Map<String, Value>, SystemRo
             "telegram_bot_token",
             "telegram_chat_id",
             "events",
+            "notify_on_approval",
+            "notify_on_failure",
         ],
         &mut errors,
     );
     let mut parsed = Map::new();
     if let Some(value) = check_optional_bool(&object, "enabled", &mut errors) {
         parsed.insert("enabled".to_owned(), Value::Bool(value));
+    }
+    for key in ["notify_on_approval", "notify_on_failure"] {
+        if let Some(value) = check_optional_bool(&object, key, &mut errors) {
+            parsed.insert(key.to_owned(), Value::Bool(value));
+        }
     }
     for key in ["discord_url", "slack_url", "custom_url", "webhook_url"] {
         if let Some(value) = check_optional_string(&object, key, 1024, false, &mut errors) {

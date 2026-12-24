@@ -1,6 +1,117 @@
 {
   "components": {
     "schemas": {
+      "AnimationFrame": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Items",
+            "type": "array"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "AnimationFrame",
+        "type": "object"
+      },
+      "AnimationRenderRequest": {
+        "properties": {
+          "accent": {
+            "default": "#D98A6C",
+            "maxLength": 20,
+            "title": "Accent",
+            "type": "string"
+          },
+          "background": {
+            "default": "#F7F5F0",
+            "maxLength": 20,
+            "title": "Background",
+            "type": "string"
+          },
+          "fps": {
+            "default": 2,
+            "maximum": 30,
+            "minimum": 1,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/AnimationFrame"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Frames",
+            "type": "array"
+          },
+          "height": {
+            "default": 360,
+            "maximum": 2048,
+            "minimum": 64,
+            "title": "Height",
+            "type": "integer"
+          },
+          "text_color": {
+            "default": "#1E1D1B",
+            "maxLength": 20,
+            "title": "Text Color",
+            "type": "string"
+          },
+          "width": {
+            "default": 640,
+            "maximum": 2048,
+            "minimum": 64,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "frames"
+        ],
+        "title": "AnimationRenderRequest",
+        "type": "object"
+      },
+      "ArtifactFileResponse": {
+        "properties": {
+          "data_base64": {
+            "title": "Data Base64",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filename",
+          "mime_type",
+          "size_bytes",
+          "data_base64"
+        ],
+        "title": "ArtifactFileResponse",
+        "type": "object"
+      },
       "EmbeddingRequest": {
         "properties": {
           "texts": {
@@ -74,6 +185,64 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImageRenderRequest": {
+        "properties": {
+          "accent": {
+            "default": "#D98A6C",
+            "maxLength": 20,
+            "title": "Accent",
+            "type": "string"
+          },
+          "background": {
+            "default": "#F7F5F0",
+            "maxLength": 20,
+            "title": "Background",
+            "type": "string"
+          },
+          "height": {
+            "default": 576,
+            "maximum": 2048,
+            "minimum": 64,
+            "title": "Height",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Items",
+            "type": "array"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "text_color": {
+            "default": "#1E1D1B",
+            "maxLength": 20,
+            "title": "Text Color",
+            "type": "string"
+          },
+          "title": {
+            "default": "Calmon Studio",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          },
+          "width": {
+            "default": 1024,
+            "maximum": 2048,
+            "minimum": 64,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "title": "ImageRenderRequest",
         "type": "object"
       },
       "IngestRequest": {
@@ -266,6 +435,52 @@
         "title": "OpenClawSyncRequest",
         "type": "object"
       },
+      "PdfArtifactRequest": {
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/PdfSection"
+            },
+            "maxItems": 60,
+            "title": "Sections",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "PdfArtifactRequest",
+        "type": "object"
+      },
+      "PdfSection": {
+        "properties": {
+          "bullets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "title": "Bullets",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "PdfSection",
+        "type": "object"
+      },
       "QueryRequest": {
         "properties": {
           "query": {
@@ -293,6 +508,113 @@
           "query"
         ],
         "title": "QueryRequest",
+        "type": "object"
+      },
+      "SlideInput": {
+        "properties": {
+          "bullets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Bullets",
+            "type": "array"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SlideInput",
+        "type": "object"
+      },
+      "SlidesArtifactRequest": {
+        "properties": {
+          "slides": {
+            "items": {
+              "$ref": "#/components/schemas/SlideInput"
+            },
+            "maxItems": 60,
+            "title": "Slides",
+            "type": "array"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SlidesArtifactRequest",
+        "type": "object"
+      },
+      "SpreadsheetArtifactRequest": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "format": {
+            "default": "xlsx",
+            "enum": [
+              "xlsx",
+              "csv"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "maxItems": 5000,
+            "title": "Rows",
+            "type": "array"
+          },
+          "sheet_name": {
+            "default": "Planilha",
+            "maxLength": 60,
+            "title": "Sheet Name",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "columns"
+        ],
+        "title": "SpreadsheetArtifactRequest",
         "type": "object"
       },
       "SymbolIndexRequest": {
@@ -508,6 +830,228 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/artifacts/capabilities": {
+      "get": {
+        "description": "Quais geradores determinísticos estão disponíveis no worker.",
+        "operationId": "artifact_capabilities_artifacts_capabilities_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Artifact Capabilities Artifacts Capabilities Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifact Capabilities"
+      }
+    },
+    "/artifacts/pdf": {
+      "post": {
+        "description": "Gera relatório PDF real (reportlab), sem modelo de IA.",
+        "operationId": "artifacts_pdf_artifacts_pdf_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PdfArtifactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifacts Pdf"
+      }
+    },
+    "/artifacts/slides": {
+      "post": {
+        "description": "Gera apresentação PPTX real (python-pptx), sem modelo de IA.",
+        "operationId": "artifacts_slides_artifacts_slides_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlidesArtifactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifacts Slides"
+      }
+    },
+    "/artifacts/spreadsheet": {
+      "post": {
+        "description": "Gera planilha XLSX (openpyxl) ou CSV real, sem modelo de IA.",
+        "operationId": "artifacts_spreadsheet_artifacts_spreadsheet_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpreadsheetArtifactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifacts Spreadsheet"
+      }
+    },
     "/code/symbols": {
       "post": {
         "operationId": "code_symbols_code_symbols_post",
@@ -1073,6 +1617,120 @@
           }
         },
         "summary": "Rag Query"
+      }
+    },
+    "/render/animation": {
+      "post": {
+        "description": "Renderiza uma animação GIF determinística (Pillow), sem modelo de IA.",
+        "operationId": "render_animation_render_animation_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnimationRenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Animation"
+      }
+    },
+    "/render/image": {
+      "post": {
+        "description": "Renderiza uma imagem PNG determinística (Pillow), sem modelo de IA.",
+        "operationId": "render_image_render_image_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageRenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Image"
       }
     },
     "/tts": {

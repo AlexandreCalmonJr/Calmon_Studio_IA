@@ -512,8 +512,28 @@ pub fn resolve_sidecar_command(app_root: &Path, url: &str) -> (Vec<String>, Path
         // como o Node quando o sidecar não existe no projeto.
         return (Vec::new(), app_root.to_path_buf());
     };
+    let venv_candidates: Vec<std::path::PathBuf> = if cfg!(windows) {
+        vec![
+            app_root.join(".venv").join("Scripts").join("python.exe"),
+            app_root.join(".venv").join("python.exe"),
+        ]
+    } else {
+        vec![
+            app_root.join(".venv").join("bin").join("python3"),
+            app_root.join(".venv").join("bin").join("python"),
+        ]
+    };
     let program = env_non_empty("CALMON_PYTHON_BIN")
         .or_else(|| env_non_empty("PYTHON_BIN"))
+        .or_else(|| {
+            // Mesmo fallback de desenvolvimento do supervisor Node e do
+            // instalador (`npm run sidecar:install`): usa o `.venv` do app
+            // quando existir, antes do Python do PATH.
+            venv_candidates
+                .into_iter()
+                .find(|candidate| candidate.is_file())
+                .map(|candidate| candidate.to_string_lossy().into_owned())
+        })
         .unwrap_or_else(|| {
             if cfg!(windows) {
                 "python".to_owned()
@@ -1216,7 +1236,10 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::testing::{test_config, FakeProbe, FakeSpawner};
-    use super::{next_restart_delay, parse_sidecar_port, PythonSupervisor, PythonSupervisorConfig};
+    use super::{
+        next_restart_delay, parse_sidecar_port, resolve_sidecar_command, PythonSupervisor,
+        PythonSupervisorConfig,
+    };
 
     fn supervisor(
         config: PythonSupervisorConfig,
@@ -1236,6 +1259,31 @@ mod tests {
             );
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+    }
+
+    #[test]
+    fn resolve_sidecar_command_prefere_o_venv_do_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker_dir = dir
+            .path()
+            .join("services")
+            .join("python-worker")
+            .join("app");
+        std::fs::create_dir_all(&worker_dir).unwrap();
+        std::fs::write(worker_dir.join("main.py"), "").unwrap();
+        let venv_bin = if cfg!(windows) {
+            dir.path().join(".venv").join("Scripts")
+        } else {
+            dir.path().join(".venv").join("bin")
+        };
+        std::fs::create_dir_all(&venv_bin).unwrap();
+        let exe = venv_bin.join(if cfg!(windows) { "python.exe" } else { "python3" });
+        std::fs::write(&exe, "").unwrap();
+
+        let (command, cwd) = resolve_sidecar_command(dir.path(), "http://127.0.0.1:8001");
+        assert_eq!(command[0], exe.to_string_lossy());
+        assert_eq!(&command[1..4], ["-m", "uvicorn", "app.main:app"]);
+        assert!(cwd.ends_with("python-worker"));
     }
 
     #[test]

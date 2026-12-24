@@ -83,6 +83,12 @@ class LocalSTTAdapter:
                 else 0.0
             )
             detected_lang = info.language or language
+        except Exception as exc:  # áudio inválido ou decodificação indisponível
+            return {
+                "ok": False,
+                "available": True,
+                "error": f"Falha ao transcrever o áudio: {exc}",
+            }
         finally:
             audio_path.unlink(missing_ok=True)
 

@@ -25,13 +25,19 @@ export function createSkillsRouter(deps?: SkillsRouterDeps): Router {
   const store = deps?.store;
 
   // O Axum pode ser o escritor deste domínio (CALMON_RUST_WRITES=skills):
-  // relê o catálogo persistido a cada requisição para não responder com a
-  // memória do boot.
+  // relê o catálogo e o estado do Ponytail persistidos a cada requisição para
+  // não responder com a memória do boot.
   router.use((_req, _res, next) => {
     if (store) {
       try {
         const saved = store.loadStateNamespace<typeof serverState.skillsList>('skills_list');
         if (Array.isArray(saved) && saved.length > 0) serverState.skillsList = saved;
+        const savedPonytail = store.loadStateNamespace<typeof serverState.ponytailState>(
+          'ponytail_state'
+        );
+        if (savedPonytail && typeof savedPonytail === 'object') {
+          serverState.ponytailState = { ...serverState.ponytailState, ...savedPonytail };
+        }
       } catch {
         // Banco indisponível: mantém a memória atual.
       }
@@ -95,6 +101,11 @@ export function createSkillsRouter(deps?: SkillsRouterDeps): Router {
 
   router.post('/skills/ponytail', requireAuth, (req: Request, res: Response) => {
     serverState.ponytailState = { ...serverState.ponytailState, level: String(req.body?.level || 'senior') };
+    try {
+      store?.saveStateNamespace?.('ponytail_state', serverState.ponytailState);
+    } catch {
+      // persistência best-effort, como o restante do estado local
+    }
     res.json(serverState.ponytailState);
   });
 

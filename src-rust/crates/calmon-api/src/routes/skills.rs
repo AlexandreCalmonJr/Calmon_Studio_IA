@@ -317,24 +317,45 @@ async fn delete_skill(
     Ok(Json(json!({ "deleted": true, "status": "deleted" })))
 }
 
-/// `POST /api/v1/skills/ponytail`: estado em memória do Axum, sem escrita no
-/// SQLite (o Node também não persiste). O proxy atualiza a memória do Express
-/// com a resposta para as leituras seguintes continuarem coerentes.
+/// `POST /api/v1/skills/ponytail`: estado do Axum persistido em
+/// `app_state_snapshots['ponytail_state']` sob o lease `skills`, para o
+/// supervisor/Express (que lê o mesmo namespace) ficar coerente entre leituras.
 async fn set_ponytail(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
-) -> Json<PonytailState> {
+) -> Result<Json<PonytailState>, SkillsError> {
     let body = body_value(body);
-    let mut current = state
-        .ponytail
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // `String(req.body?.level || 'senior')`.
-    current.level = match body.get("level") {
-        Some(level) if js_truthy(level) => js_to_string(level),
-        _ => "senior".to_owned(),
+    let updated = {
+        let mut current = state
+            .ponytail
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // `String(req.body?.level || 'senior')`.
+        current.level = match body.get("level") {
+            Some(level) if js_truthy(level) => js_to_string(level),
+            _ => "senior".to_owned(),
+        };
+        current.clone()
     };
-    Json(current.clone())
+    if let Some(writer) = state.skills_writer.clone() {
+        let payload = serde_json::to_value(&updated).unwrap_or(Value::Null);
+        let outcome = tokio::task::spawn_blocking(move || {
+            writer.with_lease(move |db_path| {
+                let repo = calmon_storage::AgentsRepository::writable(db_path)?;
+                repo.save_namespace("ponytail_state", &payload)
+            })
+        })
+        .await;
+        match outcome {
+            Ok(Ok(())) => {}
+            _ => {
+                tracing::warn!(
+                    "não foi possível persistir o estado do Ponytail em app_state_snapshots"
+                );
+            }
+        }
+    }
+    Ok(Json(updated))
 }
 
 /// `POST /api/v1/skills/import-ecc` sob lease.

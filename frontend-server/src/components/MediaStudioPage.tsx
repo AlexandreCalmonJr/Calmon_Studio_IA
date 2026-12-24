@@ -20,6 +20,19 @@ import {
 import { Alert, Badge, EmptyState, Field, Modal, SelectInput, Spinner } from './ui';
 import { fetchModelsInventory } from '../lib/models';
 import {
+  artifactDataUrl,
+  artifactSizeLabel,
+  downloadPythonArtifact,
+  fetchPythonArtifactsStatus,
+  generatePythonAnimation,
+  generatePythonImage,
+  generatePythonPdf,
+  generatePythonSlides,
+  generatePythonSpreadsheet,
+  type PythonArtifactFile,
+  type PythonArtifactsStatus,
+} from '../lib/pythonArtifacts';
+import {
   dataUrlToImageReference,
   deleteMediaAsset,
   fetchMediaGallery,
@@ -75,6 +88,14 @@ interface ReferenceImage {
 
 const IMAGE_GRADIENT = 'linear-gradient(135deg, #d8d2c7 0%, #9fa89c 55%, #6b736c 100%)';
 
+const ASPECT_DIMENSIONS: Record<ImageAspectRatio, { width: number; height: number }> = {
+  '16:9': { width: 1024, height: 576 },
+  '4:3': { width: 1024, height: 768 },
+  '1:1': { width: 768, height: 768 },
+  '3:4': { width: 768, height: 1024 },
+  '9:16': { width: 576, height: 1024 },
+};
+
 const errorMessage = (reason: unknown, fallback: string): string =>
   reason instanceof Error && reason.message ? reason.message : fallback;
 
@@ -123,6 +144,11 @@ export function MediaStudioPage() {
     Array<{ name: string; provider: string }>
   >([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [pythonStatus, setPythonStatus] = useState<PythonArtifactsStatus | null>(null);
+  const [pythonBusy, setPythonBusy] = useState<string | null>(null);
+  const [pythonError, setPythonError] = useState<string | null>(null);
+  const [pythonNotice, setPythonNotice] = useState<string | null>(null);
+  const [pythonArtifact, setPythonArtifact] = useState<PythonArtifactFile | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const visible = usePageVisibility();
@@ -166,8 +192,123 @@ export function MediaStudioPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    fetchPythonArtifactsStatus()
+      .then((status) => {
+        if (active) setPythonStatus(status);
+      })
+      .catch(() => {
+        if (active) setPythonStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const assets = useMemo(() => toMediaAssetList(gallery), [gallery]);
   const selected = assets.find((asset) => asset.id === selectedId) ?? assets[0] ?? null;
+
+  // Conteúdo dos artefatos locais (Python) derivado do prompt/ativo selecionado.
+  const pythonAvailable = Boolean(pythonStatus?.available);
+  const pythonTitle = (
+    prompt.trim().split('\n')[0] ||
+    (selected ? mediaAssetTitle(selected) : '') ||
+    'Calmon Studio'
+  ).slice(0, 80);
+  const pythonItems = useMemo(() => {
+    const pieces = prompt
+      .split(/[\n.;!?]+/)
+      .map((piece) => piece.trim())
+      .filter(Boolean);
+    if (pieces.length > 0) return pieces.slice(0, 5).map((piece) => piece.slice(0, 140));
+    return selected ? [mediaAssetTitle(selected).slice(0, 140)] : [];
+  }, [prompt, selected]);
+
+  const runPython = async (kind: string, action: () => Promise<PythonArtifactFile>) => {
+    setPythonBusy(kind);
+    setPythonError(null);
+    setPythonNotice(null);
+    try {
+      const file = await action();
+      setPythonArtifact(file);
+      setPythonNotice(`${file.filename} gerado pelo Python (${artifactSizeLabel(file.size_bytes)}).`);
+    } catch (reason) {
+      setPythonError(errorMessage(reason, 'Não foi possível gerar o artefato no Python.'));
+    } finally {
+      setPythonBusy(null);
+    }
+  };
+
+  const generateLocalImage = () => {
+    const dimensions = ASPECT_DIMENSIONS[aspect];
+    void runPython('image', () =>
+      generatePythonImage({
+        title: pythonTitle,
+        subtitle: `Python local · ${aspect}`,
+        items: pythonItems,
+        width: dimensions.width,
+        height: dimensions.height,
+      })
+    );
+  };
+
+  const generateLocalAnimation = () => {
+    const frames =
+      pythonItems.length > 1
+        ? pythonItems.slice(0, 3).map((item, index) => ({
+            title: pythonTitle,
+            subtitle: item,
+            items: pythonItems.slice(0, index + 1),
+          }))
+        : [
+            { title: pythonTitle, subtitle: pythonItems[0] || 'Quadro 1' },
+            { title: pythonTitle, subtitle: 'Quadro 2' },
+          ];
+    void runPython('animation', () =>
+      generatePythonAnimation({ frames, fps: 2, width: 640, height: 360 })
+    );
+  };
+
+  const generateLocalSpreadsheet = () => {
+    const rows = (pythonItems.length > 0 ? pythonItems : [pythonTitle]).map((item, index) => [
+      index + 1,
+      item,
+    ]);
+    void runPython('spreadsheet', () =>
+      generatePythonSpreadsheet({
+        title: pythonTitle,
+        columns: ['#', 'Descrição'],
+        rows,
+        format: 'xlsx',
+      })
+    );
+  };
+
+  const generateLocalSlides = () => {
+    const slides =
+      pythonItems.length > 0
+        ? pythonItems.map((item, index) => ({ title: `Tópico ${index + 1}`, bullets: [item] }))
+        : [{ title: pythonTitle, bullets: ['Gerado localmente com Python'] }];
+    void runPython('slides', () =>
+      generatePythonSlides({
+        title: pythonTitle,
+        subtitle: 'Gerado localmente com Python',
+        slides,
+      })
+    );
+  };
+
+  const generateLocalPdf = () => {
+    void runPython('pdf', () =>
+      generatePythonPdf({
+        title: pythonTitle,
+        sections: [
+          { title: 'Resumo', bullets: pythonItems.length > 0 ? pythonItems : [pythonTitle] },
+        ],
+      })
+    );
+  };
 
   const modelOptions = useMemo(() => {
     const options = [...GEMINI_IMAGE_MODELS];
@@ -896,6 +1037,92 @@ export function MediaStudioPage() {
               })}
             </div>
           )}
+        </section>
+
+        {/* Artefatos locais (Python) */}
+        <section className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-4 shadow-[0_1px_3px_rgba(30,29,27,0.02)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="m-0 text-[12.5px] font-semibold text-[#1E1D1B]">
+                Artefatos locais (Python)
+              </h2>
+              <p className="m-0 mt-0.5 text-[11px] text-[#8C877E]">
+                Gera imagem PNG, animação GIF, planilha XLSX, slides PPTX e PDF localmente com o
+                worker Python, sem modelo de IA.
+              </p>
+            </div>
+            <Badge tone={pythonAvailable ? 'success' : 'warning'}>
+              {pythonStatus
+                ? pythonAvailable
+                  ? 'Python online'
+                  : 'Python offline'
+                : 'Verificando…'}
+            </Badge>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'image', label: 'Imagem PNG', run: generateLocalImage },
+                { id: 'animation', label: 'Animação GIF', run: generateLocalAnimation },
+                { id: 'spreadsheet', label: 'Planilha XLSX', run: generateLocalSpreadsheet },
+                { id: 'slides', label: 'Slides PPTX', run: generateLocalSlides },
+                { id: 'pdf', label: 'PDF', run: generateLocalPdf },
+              ] as const
+            ).map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                onClick={action.run}
+                disabled={!pythonAvailable || pythonBusy !== null}
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {pythonBusy === action.id ? (
+                  <Spinner label={`Gerando ${action.label}`} className="h-3.5 w-3.5" />
+                ) : (
+                  <Download className="h-3.5 w-3.5 text-[#57534E]" />
+                )}
+                {pythonBusy === action.id ? 'Gerando…' : action.label}
+              </button>
+            ))}
+          </div>
+
+          {pythonError ? <Alert tone="danger">{pythonError}</Alert> : null}
+          {pythonNotice ? <Alert tone="info">{pythonNotice}</Alert> : null}
+
+          {pythonArtifact ? (
+            <div className="flex items-start gap-3 rounded-xl border border-[#EAE6DF] bg-white p-3">
+              {pythonArtifact.mime_type.startsWith('image/') ? (
+                <img
+                  src={artifactDataUrl(pythonArtifact)}
+                  alt={pythonArtifact.filename}
+                  className="w-[160px] shrink-0 rounded-lg border border-[#E5E0D6] object-cover"
+                />
+              ) : null}
+              <div className="min-w-0 flex-1">
+                <p className="m-0 truncate text-[11.5px] font-medium text-[#1E1D1B]">
+                  {pythonArtifact.filename}
+                </p>
+                <p className="m-0 text-[10.5px] text-[#8C877E]">
+                  {pythonArtifact.mime_type} · {artifactSizeLabel(pythonArtifact.size_bytes)}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => downloadPythonArtifact(pythonArtifact)}
+                  className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-2.5 py-1 text-[11px] text-[#1E1D1B] hover:border-[#CFC9BD]"
+                >
+                  <Download className="h-3 w-3" /> Baixar
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {pythonStatus && !pythonAvailable ? (
+            <p className="m-0 text-[10.5px] text-[#8C877E]">
+              Worker Python indisponível em {pythonStatus.url}. Inicie o sidecar para gerar
+              artefatos locais.
+            </p>
+          ) : null}
         </section>
       </div>
 

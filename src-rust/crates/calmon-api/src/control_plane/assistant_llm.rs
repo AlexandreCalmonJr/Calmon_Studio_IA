@@ -78,8 +78,8 @@ use serde_json::Value;
 
 use crate::control_plane::assistant_bridge::describe_output;
 use crate::control_plane::assistant_loop::{
-    build_system_instruction, normalize_history, tool_specs, AssistantInstructionInput,
-    AssistantRuntime, OrchestrationSummary, MAX_HISTORY_TURNS,
+    build_system_instruction, normalize_history, runtime_model_for, tool_specs,
+    AssistantInstructionInput, AssistantRuntime, OrchestrationSummary, MAX_HISTORY_TURNS,
 };
 use crate::control_plane::domains::text::{is_js_whitespace, slice_utf16};
 use crate::control_plane::executor::GatewayExecutor;
@@ -393,11 +393,10 @@ pub async fn generate_assistant_reply(
         None => system_instruction,
     };
 
-    let requested_model = turn_context
+    let model_used = turn_context
         .as_ref()
-        .map(|built| js_trim(&built.runtime.resolved_model.requested_model).to_owned())
-        .filter(|model| !model.is_empty());
-    let model_used = requested_model.unwrap_or_else(|| runtime.model.clone());
+        .map(|built| runtime_model_for(&built.runtime.resolved_model.requested_model, &runtime.model))
+        .unwrap_or_else(|| runtime.model.clone());
 
     let messages = {
         let mut messages = Vec::with_capacity(history.len() + 2);

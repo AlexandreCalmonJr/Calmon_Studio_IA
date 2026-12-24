@@ -77,11 +77,11 @@ export const updateAgentPermissionRule = (
     }
   );
 
-/** Alterna o isolamento de rede (admin). */
-export const setNetworkIsolation = (enabled: boolean): Promise<unknown> =>
+/** Alterna o isolamento de rede (admin). O backend lê o campo `isolated`. */
+export const setNetworkIsolation = (isolated: boolean): Promise<unknown> =>
   apiJson('/security/network-isolation', {
     method: 'POST',
-    body: JSON.stringify({ enabled }),
+    body: JSON.stringify({ isolated }),
   });
 
 /** Define a senha/PIN da segurança local (admin). */

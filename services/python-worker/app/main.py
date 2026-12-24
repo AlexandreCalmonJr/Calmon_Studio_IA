@@ -7,13 +7,14 @@ import hmac
 import sys
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from . import __version__
+from . import artifact_generator
 from .config import settings
 from .hardware_scanner import scan_hardware
 from .jobs import JobQueueManager
@@ -126,6 +127,7 @@ def health() -> dict[str, Any]:
         "max_body_bytes": settings.max_request_bytes,
         "storage": store.diagnostics(),
         "sidecar": voice_sidecar.capabilities(),
+        "artifacts": artifact_generator.capabilities(),
         "uptime_seconds": int(time.time() - STARTED_AT),
     }
 
@@ -220,6 +222,73 @@ class VoiceTranscribeResponse(BaseModel):
     error: str | None = None
 
 
+# --- Artefatos determinísticos (sem modelo de IA) ---
+
+
+class ArtifactFileResponse(BaseModel):
+    filename: str
+    mime_type: str
+    size_bytes: int
+    data_base64: str
+
+
+class SpreadsheetArtifactRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    columns: list[str] = Field(min_length=1, max_length=40)
+    rows: list[list[Any]] = Field(default_factory=list, max_length=5000)
+    format: Literal["xlsx", "csv"] = "xlsx"
+    sheet_name: str = Field(default="Planilha", max_length=60)
+
+
+class SlideInput(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    bullets: list[str] = Field(default_factory=list, max_length=12)
+    notes: str = Field(default="", max_length=2000)
+
+
+class SlidesArtifactRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    subtitle: str = Field(default="", max_length=240)
+    slides: list[SlideInput] = Field(default_factory=list, max_length=60)
+
+
+class PdfSection(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    bullets: list[str] = Field(default_factory=list, max_length=40)
+
+
+class PdfArtifactRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    sections: list[PdfSection] = Field(default_factory=list, max_length=60)
+
+
+class ImageRenderRequest(BaseModel):
+    title: str = Field(default="Calmon Studio", max_length=120)
+    subtitle: str = Field(default="", max_length=240)
+    items: list[str] = Field(default_factory=list, max_length=20)
+    width: int = Field(default=1024, ge=64, le=2048)
+    height: int = Field(default=576, ge=64, le=2048)
+    background: str = Field(default="#F7F5F0", max_length=20)
+    accent: str = Field(default="#D98A6C", max_length=20)
+    text_color: str = Field(default="#1E1D1B", max_length=20)
+
+
+class AnimationFrame(BaseModel):
+    title: str = Field(default="", max_length=120)
+    subtitle: str = Field(default="", max_length=240)
+    items: list[str] = Field(default_factory=list, max_length=20)
+
+
+class AnimationRenderRequest(BaseModel):
+    frames: list[AnimationFrame] = Field(min_length=1, max_length=20)
+    fps: int = Field(default=2, ge=1, le=30)
+    width: int = Field(default=640, ge=64, le=2048)
+    height: int = Field(default=360, ge=64, le=2048)
+    background: str = Field(default="#F7F5F0", max_length=20)
+    accent: str = Field(default="#D98A6C", max_length=20)
+    text_color: str = Field(default="#1E1D1B", max_length=20)
+
+
 @app.post(
     "/embeddings",
     dependencies=[Depends(verify_internal_token)],
@@ -286,6 +355,90 @@ def voice_transcribe(payload: VoiceTranscribeRequest) -> VoiceTranscribeResponse
 @app.post("/code/symbols", dependencies=[Depends(verify_internal_token)])
 def code_symbols(payload: SymbolIndexRequest) -> dict[str, Any]:
     return index_workspace_symbols(payload.project_path, max_files=payload.max_files)
+
+
+def _require_artifact_library(kind: str) -> None:
+    if not artifact_generator.capabilities().get(kind, False):
+        raise HTTPException(
+            status_code=503,
+            detail=f"Biblioteca local de geração de {kind} não instalada no worker Python.",
+        )
+
+
+@app.get("/artifacts/capabilities", dependencies=[Depends(verify_internal_token)])
+def artifact_capabilities() -> dict[str, bool]:
+    """Quais geradores determinísticos estão disponíveis no worker."""
+    return artifact_generator.capabilities()
+
+
+@app.post("/artifacts/spreadsheet", dependencies=[Depends(verify_internal_token)])
+def artifacts_spreadsheet(payload: SpreadsheetArtifactRequest) -> ArtifactFileResponse:
+    """Gera planilha XLSX (openpyxl) ou CSV real, sem modelo de IA."""
+    _require_artifact_library("spreadsheet")
+    result = artifact_generator.generate_spreadsheet(
+        title=payload.title,
+        columns=payload.columns,
+        rows=payload.rows,
+        fmt=payload.format,
+        sheet_name=payload.sheet_name,
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/artifacts/slides", dependencies=[Depends(verify_internal_token)])
+def artifacts_slides(payload: SlidesArtifactRequest) -> ArtifactFileResponse:
+    """Gera apresentação PPTX real (python-pptx), sem modelo de IA."""
+    _require_artifact_library("slides")
+    result = artifact_generator.generate_slides(
+        title=payload.title,
+        subtitle=payload.subtitle,
+        slides=[slide.model_dump() for slide in payload.slides],
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/artifacts/pdf", dependencies=[Depends(verify_internal_token)])
+def artifacts_pdf(payload: PdfArtifactRequest) -> ArtifactFileResponse:
+    """Gera relatório PDF real (reportlab), sem modelo de IA."""
+    _require_artifact_library("pdf")
+    result = artifact_generator.generate_pdf(
+        title=payload.title,
+        sections=[section.model_dump() for section in payload.sections],
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/render/image", dependencies=[Depends(verify_internal_token)])
+def render_image(payload: ImageRenderRequest) -> ArtifactFileResponse:
+    """Renderiza uma imagem PNG determinística (Pillow), sem modelo de IA."""
+    _require_artifact_library("image")
+    result = artifact_generator.render_image(
+        title=payload.title,
+        subtitle=payload.subtitle,
+        items=payload.items,
+        width=payload.width,
+        height=payload.height,
+        background=payload.background,
+        accent=payload.accent,
+        text_color=payload.text_color,
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/render/animation", dependencies=[Depends(verify_internal_token)])
+def render_animation(payload: AnimationRenderRequest) -> ArtifactFileResponse:
+    """Renderiza uma animação GIF determinística (Pillow), sem modelo de IA."""
+    _require_artifact_library("animation")
+    result = artifact_generator.render_animation(
+        frames=[frame.model_dump() for frame in payload.frames],
+        fps=payload.fps,
+        width=payload.width,
+        height=payload.height,
+        background=payload.background,
+        accent=payload.accent,
+        text_color=payload.text_color,
+    )
+    return ArtifactFileResponse(**result)
 
 
 class JobCreateRequest(BaseModel):

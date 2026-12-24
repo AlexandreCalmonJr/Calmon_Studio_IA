@@ -271,18 +271,43 @@ async fn open_root() -> Json<Value> {
     }))
 }
 
-async fn open_folder(Path(id): Path<String>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let raw = state_header(
-        &headers,
-        WORKSPACE_PROJECTS_HEADER,
-        MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
-        "invalid_workspace_projects_header",
-    )?;
-    let projects = parse_array(
-        raw,
-        WORKSPACE_PROJECTS_HEADER,
-        "invalid_workspace_projects_header",
-    )?;
+/// Lê `workspace_projects` do snapshot SQLite (usado quando o header interno do
+/// proxy não está presente, ex.: topologia frontdoor).
+async fn load_workspace_projects_from_storage(state: &AppState) -> Result<Vec<Value>, ApiError> {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para workspace.")
+    })?;
+    let path = storage.path().to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+        let repo = WorkspaceRepository::read_only(path)?;
+        repo.load_projects()
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de workspace falhou: {err}")))?
+    .map_err(|err| ApiError::internal(format!("Falha ao ler os projetos do workspace: {err}")))
+}
+
+async fn open_folder(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let projects = match headers.get(WORKSPACE_PROJECTS_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                WORKSPACE_PROJECTS_HEADER,
+                MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
+                "invalid_workspace_projects_header",
+            )?;
+            parse_array(
+                raw,
+                WORKSPACE_PROJECTS_HEADER,
+                "invalid_workspace_projects_header",
+            )?
+        }
+        None => load_workspace_projects_from_storage(&state).await?,
+    };
     let project_path = projects
         .iter()
         .find(|project| matches!(project.get("id"), Some(Value::String(value)) if value == &id))
@@ -306,7 +331,10 @@ async fn open_code(Path(id): Path<String>) -> Json<Value> {
     }))
 }
 
-async fn ide_workspace(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+async fn ide_workspace(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let files_raw = state_header(
         &headers,
         IDE_FILES_HEADER,
@@ -319,7 +347,7 @@ async fn ide_workspace(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
         MAX_IDE_CHECKPOINTS_HEADER_BYTES,
         "invalid_ide_checkpoints_header",
     )?;
-    let vault_locked = vault_locked_header(&headers)?;
+    let vault_locked = vault_locked_value(&state, &headers).await?;
 
     let files = parse_array(files_raw, IDE_FILES_HEADER, "invalid_ide_files_header")?;
     let checkpoints = parse_array(
@@ -338,6 +366,7 @@ async fn ide_workspace(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
 /// sem correspondência, resolve o caminho dentro da pasta do projeto e lê o
 /// arquivo cortado em 200 000 unidades UTF-16 (`slice(0, 200_000)` do Node).
 async fn project_file(
+    State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
@@ -415,7 +444,9 @@ async fn project_file(
         calmon_storage::resolve_safe_project_path(&base_dir, &target).map_err(|message| {
             fail_error(StatusCode::BAD_REQUEST, "path_outside_workspace", message)
         })?;
-    if calmon_storage::is_protected_secret_path(&file_path) && vault_locked_header(&headers)? {
+    if calmon_storage::is_protected_secret_path(&file_path)
+        && vault_locked_value(&state, &headers).await?
+    {
         return Err(fail_error(
             StatusCode::FORBIDDEN,
             "vault_locked",
@@ -703,7 +734,7 @@ async fn write_project_file(
     headers: HeaderMap,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, WorkspaceRouteError> {
-    let vault_locked = vault_locked_header(&headers)?;
+    let vault_locked = vault_locked_value(&state, &headers).await?;
     let body = body_value(body);
     let raw_path = body
         .get("path")
@@ -1132,7 +1163,9 @@ async fn ide_apply(
             "Edição de segredos e bancos de dados é bloqueada nesta rota.",
         ));
     }
-    if calmon_storage::is_protected_secret_path(&file_path) && vault_locked_header(&headers)? {
+    if calmon_storage::is_protected_secret_path(&file_path)
+        && vault_locked_value(&state, &headers).await?
+    {
         return Err(fail_error(
             StatusCode::FORBIDDEN,
             "vault_locked",
@@ -1393,6 +1426,32 @@ fn vault_locked_header(headers: &HeaderMap) -> Result<bool, ApiError> {
             format!("Header {VAULT_LOCKED_HEADER} deve ser \"0\" ou \"1\"."),
         )),
     }
+}
+
+/// Estado do Vault Lock: usa o header interno quando presente e cai para
+/// `security_flags.vaultLocked` do SQLite (topologia frontdoor, na qual o
+/// Express não injeta os headers de estado no Axum).
+async fn vault_locked_value(state: &AppState, headers: &HeaderMap) -> Result<bool, ApiError> {
+    if headers.contains_key(VAULT_LOCKED_HEADER) {
+        return vault_locked_header(headers);
+    }
+    let Some(storage) = state.storage.as_deref() else {
+        return Ok(false);
+    };
+    let path = storage.path().to_path_buf();
+    let flags = tokio::task::spawn_blocking(
+        move || -> Result<Option<Value>, calmon_storage::StorageError> {
+            let repo = calmon_storage::AgentsRepository::read_only(path)?;
+            repo.load_namespace::<Value>("security_flags")
+        },
+    )
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de security_flags falhou: {err}")))?
+    .map_err(|err| ApiError::internal(format!("Falha ao ler security_flags: {err}")))?;
+    Ok(flags
+        .and_then(|value| value.get("vaultLocked").cloned())
+        .map(|value| js_truthy(&value))
+        .unwrap_or(false))
 }
 
 fn js_truthy(value: &Value) -> bool {

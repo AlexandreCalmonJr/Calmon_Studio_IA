@@ -12,3 +12,9 @@ httpx==0.28.1
 # Persistência SQL (SQLite WAL local). PostgreSQL é opcional no perfil full.
 sqlalchemy==2.0.36
 aiosqlite==0.20.0
+
+# Geração determinística de artefatos (sem modelo de IA): planilhas XLSX,
+# slides PPTX e PDF. Imagem PNG/GIF usa Pillow (dependência de kokoro-onnx).
+openpyxl==3.1.5
+python-pptx==1.0.2
+reportlab==5.2.0

@@ -61,6 +61,23 @@ test.describe('Frontend novo → backend: Estúdio de Mídias', () => {
     await advancedDialog.getByRole('button', { name: 'Fechar', exact: true }).last().click();
     await expect(advancedDialog).toHaveCount(0);
 
+    // Artefatos locais (Python): com o worker online, gera um PNG real sem IA.
+    await expect(
+      page.getByRole('heading', { name: 'Artefatos locais (Python)', exact: true })
+    ).toBeVisible();
+    const pythonOnline = await page
+      .getByText('Python online', { exact: true })
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (pythonOnline) {
+      const imageResponse = waitForApi(page, 'POST', '/api/v1/python/artifacts/image');
+      await page.getByRole('button', { name: 'Imagem PNG', exact: true }).click();
+      expect((await imageResponse).status(), 'POST /python/artifacts/image').toBe(200);
+      await expect(page.getByText(/gerado pelo Python/).first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('button', { name: 'Baixar', exact: true })).toBeVisible();
+    }
+
     expect(pageErrors, 'erros JS na página de mídias').toEqual([]);
   });
 });

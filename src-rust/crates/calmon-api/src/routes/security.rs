@@ -288,6 +288,72 @@ fn security_flags_header(headers: &HeaderMap) -> Result<Value, ApiError> {
     }
 }
 
+/// Flags de segurança do SQLite (usadas quando o header interno do proxy não
+/// está presente, ex.: topologia frontdoor).
+async fn read_security_flags(state: &AppState) -> Result<Value, ApiError> {
+    use sqlx::Row;
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para security.")
+    })?;
+    let row = storage
+        .fetch_optional(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'security_flags'",
+            &[],
+        )
+        .await
+        .map_err(|_| ApiError::internal("Falha ao ler security_flags do SQLite."))?;
+    let parsed = row
+        .and_then(|row| row.get::<Option<String>, _>("payload_json"))
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+    Ok(parsed)
+}
+
+/// Usa o header interno quando presente (Fase 4) e cai para o SQLite no
+/// frontdoor, onde o Express não injeta os headers de estado.
+async fn resolve_security_flags(state: &AppState, headers: &HeaderMap) -> Result<Value, ApiError> {
+    if headers.contains_key(SECURITY_FLAGS_HEADER) {
+        security_flags_header(headers)
+    } else {
+        read_security_flags(state).await
+    }
+}
+
+/// Matriz de permissões: header interno quando presente, senão o snapshot do
+/// SQLite (`permissions_matrix`).
+async fn resolve_permissions_matrix(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Vec<Value>, ApiError> {
+    if headers.contains_key(PERMISSIONS_MATRIX_HEADER) {
+        return json_array_header(
+            headers,
+            PERMISSIONS_MATRIX_HEADER,
+            MAX_PERMISSIONS_MATRIX_HEADER_BYTES,
+            "invalid_permissions_matrix_header",
+        );
+    }
+    use sqlx::Row;
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para security.")
+    })?;
+    let row = storage
+        .fetch_optional(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'permissions_matrix'",
+            &[],
+        )
+        .await
+        .map_err(|_| ApiError::internal("Falha ao ler permissions_matrix do SQLite."))?;
+    match row
+        .and_then(|row| row.get::<Option<String>, _>("payload_json"))
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+    {
+        Some(Value::Array(items)) => Ok(items),
+        _ => Ok(Vec::new()),
+    }
+}
+
 // ----------------------------------------------------------------- leituras
 
 /// 1. `GET /security/cyber-shield-status`.
@@ -597,7 +663,7 @@ async fn network_isolation(
     headers: HeaderMap,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, SecurityRouteError> {
-    let flags = security_flags_header(&headers)?;
+    let flags = resolve_security_flags(&state, &headers).await?;
     let body = body_value(body);
     let isolated = body.get("isolated").map(js_truthy).unwrap_or(false);
 
@@ -616,7 +682,7 @@ async fn apply_policy(
     headers: HeaderMap,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, SecurityRouteError> {
-    let flags = security_flags_header(&headers)?;
+    let flags = resolve_security_flags(&state, &headers).await?;
     let body = body_value(body);
     let project_id = body_string_or(&body, "project_id", "workspace")
         .trim()
@@ -647,19 +713,7 @@ async fn update_permission_matrix(
     headers: HeaderMap,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, SecurityRouteError> {
-    let matrix = json_header(
-        &headers,
-        PERMISSIONS_MATRIX_HEADER,
-        MAX_PERMISSIONS_MATRIX_HEADER_BYTES,
-        "invalid_permissions_matrix_header",
-    )?;
-    if !matrix.is_array() {
-        return Err(ApiError::bad_request(
-            "invalid_permissions_matrix_header",
-            format!("Header {PERMISSIONS_MATRIX_HEADER} deve ser um array JSON."),
-        )
-        .into());
-    }
+    let matrix = Value::Array(resolve_permissions_matrix(&state, &headers).await?);
     let body = body_value(body);
     let actor = session.username;
 
@@ -1070,7 +1124,7 @@ async fn sentinel_vault(
     let actor = session.username;
     match action.as_str() {
         "lock_vault" => {
-            let mut flags = security_flags_header(&headers)?;
+            let mut flags = resolve_security_flags(&state, &headers).await?;
             set_flag(&mut flags, "vaultLocked", Value::Bool(true));
             Ok(Json(
                 persist_vault_state(&state, &headers, flags, None).await?,
@@ -1096,7 +1150,7 @@ async fn sentinel_vault(
                     "forbidden",
                 )),
                 UnlockOutcome::Unlocked => {
-                    let mut flags = security_flags_header(&headers)?;
+                    let mut flags = resolve_security_flags(&state, &headers).await?;
                     set_flag(&mut flags, "vaultLocked", Value::Bool(false));
                     Ok(Json(
                         persist_vault_state(&state, &headers, flags, None).await?,
@@ -1105,7 +1159,7 @@ async fn sentinel_vault(
             }
         }
         "toggle_kill_switch" => {
-            let mut flags = security_flags_header(&headers)?;
+            let mut flags = resolve_security_flags(&state, &headers).await?;
             let enabled = match body.get("enabled") {
                 Some(Value::Bool(enabled)) => *enabled,
                 _ => !flag_of(&flags, "killSwitchActive"),
@@ -1119,7 +1173,7 @@ async fn sentinel_vault(
             ))
         }
         "toggle_pii_shield" => {
-            let mut flags = security_flags_header(&headers)?;
+            let mut flags = resolve_security_flags(&state, &headers).await?;
             let enabled = match body.get("enabled") {
                 Some(Value::Bool(enabled)) => *enabled,
                 _ => !flag_of(&flags, "piiShieldEnabled"),
@@ -1130,7 +1184,7 @@ async fn sentinel_vault(
             ))
         }
         "release_quarantine" => {
-            let mut flags = security_flags_header(&headers)?;
+            let mut flags = resolve_security_flags(&state, &headers).await?;
             let role = body_string_or(&body, "agent_role", "");
             let quarantined = if role.is_empty() {
                 Vec::new()
@@ -1150,12 +1204,7 @@ async fn sentinel_vault(
             let matrix = if role.is_empty() {
                 None
             } else {
-                let rules = json_array_header(
-                    &headers,
-                    PERMISSIONS_MATRIX_HEADER,
-                    MAX_PERMISSIONS_MATRIX_HEADER_BYTES,
-                    "invalid_permissions_matrix_header",
-                )?;
+                let rules = resolve_permissions_matrix(&state, &headers).await?;
                 Some((rules, role))
             };
             Ok(Json(

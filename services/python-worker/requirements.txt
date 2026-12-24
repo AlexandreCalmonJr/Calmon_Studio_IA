@@ -38,3 +38,12 @@ soundfile>=0.12.1
 # O worker NÃO baixa modelos em runtime: baixe o modelo uma vez (ou aponte
 # calmon_MODEL_DIR) e mantenha calmon_STT_OFFLINE=1.
 faster-whisper>=1.0.0
+# faster-whisper 1.2.1 chama av.open(metadata_errors="ignore"), removido no av 19;
+# o pin abaixo mantém a API compatível.
+av==16.1.0
+
+# Geração determinística de artefatos (sem modelo de IA): planilhas XLSX,
+# slides PPTX e PDF. Imagem PNG/GIF usa Pillow (dependência de kokoro-onnx).
+openpyxl==3.1.5
+python-pptx==1.0.2
+reportlab==5.2.0

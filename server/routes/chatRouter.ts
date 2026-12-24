@@ -50,6 +50,23 @@ export interface ChatRouterDeps {
 export function createChatRouter(deps: ChatRouterDeps): Router {
   const router = express.Router();
   const { store } = deps;
+
+  // O Axum pode ser o escritor das tarefas (`POST /agents/:role/task`, `/chat`):
+  // relê `app_tasks` a cada requisição da aba Tarefas para não responder com a
+  // memória do boot.
+  router.use((req: Request, _res: Response, next) => {
+    if (store && (req.path === '/tasks' || req.path.startsWith('/tasks/'))) {
+      try {
+        const savedTasks = store.listTaskRecords(250);
+        if (Array.isArray(savedTasks) && savedTasks.length > 0) {
+          serverState.tasksList = savedTasks;
+        }
+      } catch {
+        // Mantém a memória atual.
+      }
+    }
+    next();
+  });
   const infra = deps.infra || createHubInfraRegistry(store);
   const durableRuns = new DurableRunEngine({
     store,

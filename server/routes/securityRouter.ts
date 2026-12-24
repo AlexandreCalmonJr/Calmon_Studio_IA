@@ -48,6 +48,53 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
   const router = express.Router();
   const store = deps?.store;
 
+  // O Axum pode ser o escritor deste domínio no frontdoor: relê os
+  // namespaces persistidos a cada requisição para não responder com a
+  // memória do boot.
+  router.use((_req: Request, _res: Response, next) => {
+    if (store) {
+      try {
+        const matrix = store.loadStateNamespace<typeof serverState.permissionsMatrix>(
+          'permissions_matrix'
+        );
+        if (Array.isArray(matrix) && matrix.length > 0) {
+          serverState.permissionsMatrix = matrix;
+        }
+        const incidents = store.loadStateNamespace<typeof serverState.sentinelIncidents>(
+          'sentinel_incidents'
+        );
+        if (Array.isArray(incidents)) serverState.sentinelIncidents = incidents;
+        const flags = store.loadStateNamespace<Record<string, unknown>>('security_flags');
+        if (flags && typeof flags === 'object') {
+          if (typeof flags.networkIsolated === 'boolean') {
+            serverState.networkIsolated = flags.networkIsolated;
+          }
+          if (typeof flags.killSwitchActive === 'boolean') {
+            serverState.killSwitchActive = flags.killSwitchActive;
+          }
+          if (typeof flags.vaultLocked === 'boolean') {
+            serverState.vaultLocked = flags.vaultLocked;
+          }
+          if (typeof flags.piiShieldEnabled === 'boolean') {
+            serverState.piiShieldEnabled = flags.piiShieldEnabled;
+          }
+          if (Array.isArray(flags.quarantinedAgents)) {
+            serverState.quarantinedAgents = flags.quarantinedAgents as string[];
+          }
+          if (typeof flags.onboardingCompleted === 'boolean') {
+            serverState.onboardingCompleted = flags.onboardingCompleted;
+          }
+          if (typeof flags.brainAutoDistill === 'boolean') {
+            serverState.brainAutoDistill = flags.brainAutoDistill;
+          }
+        }
+      } catch {
+        // Mantém a memória atual.
+      }
+    }
+    next();
+  });
+
   const persistSecurity = () => {
     persistStateNamespace(store, 'permissions_matrix', serverState.permissionsMatrix);
     persistStateNamespace(store, 'sentinel_incidents', serverState.sentinelIncidents.slice(0, 100));

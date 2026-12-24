@@ -66,6 +66,7 @@ export function PythonRuntimeCard() {
 
   const worker = status?.worker;
   const online = worker?.status === 'online';
+  const analysis = status?.analysis;
 
   return (
     <Card
@@ -118,9 +119,9 @@ export function PythonRuntimeCard() {
           </div>
 
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <Kpi label="Chunks indexados" value={String(status.analysis.chunks ?? 0)} />
-            <Kpi label="Embeddings" value={String(status.analysis.embeddings ?? 0)} />
-            <Kpi label="Tokens estimados" value={String(status.analysis.estimated_tokens ?? 0)} />
+            <Kpi label="Chunks indexados" value={String(analysis?.chunks ?? 0)} />
+            <Kpi label="Embeddings" value={String(analysis?.embeddings ?? 0)} />
+            <Kpi label="Tokens estimados" value={String(analysis?.estimated_tokens ?? 0)} />
             <Kpi
               label="Tarefas na fila serial"
               value={String(status.lanes.total_executed ?? jobs.length)}

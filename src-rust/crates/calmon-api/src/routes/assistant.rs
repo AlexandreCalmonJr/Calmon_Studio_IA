@@ -2007,21 +2007,10 @@ pub(crate) async fn run_assistant_command(
         now_iso,
         ..BuildTurnContextInput::default()
     });
-    let model = if turn
-        .runtime
-        .resolved_model
-        .requested_model
-        .trim()
-        .is_empty()
-    {
-        runtime.model.clone()
-    } else {
-        turn.runtime
-            .resolved_model
-            .requested_model
-            .trim()
-            .to_owned()
-    };
+    let model = crate::control_plane::assistant_loop::runtime_model_for(
+        &turn.runtime.resolved_model.requested_model,
+        &runtime.model,
+    );
 
     let ctx = crate::routes::control_plane::tool_context(
         state.gateway.as_ref(),

@@ -1961,17 +1961,10 @@ async fn assistant_stream(
         .iter()
         .map(|item| ChatMessage::new(item.role.as_str(), item.content.as_str()))
         .collect::<Vec<_>>();
-    let requested_model = turn
-        .runtime
-        .resolved_model
-        .requested_model
-        .trim()
-        .to_owned();
-    let model = if requested_model.is_empty() {
-        runtime.model.clone()
-    } else {
-        requested_model
-    };
+    let model = crate::control_plane::assistant_loop::runtime_model_for(
+        &turn.runtime.resolved_model.requested_model,
+        &runtime.model,
+    );
     let system_extra = turn.runtime.system_instruction.trim().to_owned();
     let session_key = parsed
         .session_id

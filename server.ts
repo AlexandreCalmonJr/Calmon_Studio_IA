@@ -82,6 +82,7 @@ import {
   createSkillsRouter,
   createKnowledgeRouter,
   createOntologyRouter,
+  createPythonArtifactsRouter,
   createIntegrationsRouter,
   createWorkflowsRouter,
   createSecurityRouter,
@@ -222,12 +223,18 @@ export function buildApiRouter(options?: {
   hydrateServerStateFromSqlite(localBrainStore);
 
   const rustWriteDomains = parseRustWriteDomains(process.env.CALMON_RUST_WRITES);
+  // No modo frontdoor o processo Express recebe `CALMON_RUST_WRITES` vazio (as
+  // escritas pertencem ao Axum), mas os snapshots iniciais ainda precisam
+  // existir no SQLite para o primeiro write Rust. Semear também no frontdoor.
+  const rustWriteSeedMode = process.env.CALMON_AXUM_FRONTDOOR === '1';
+  const shouldSeedRustState = (domain: string): boolean =>
+    rustWriteDomains.has(domain) || rustWriteSeedMode;
 
   // Fase 5 (porta G9): com a escrita de skills no Axum, o snapshot
   // `skills_list` é a fonte do estado que o Rust recarrega sob lease. Se ele
   // ainda não existe (primeiro boot), o Node o cria UMA vez aqui, antes de
   // aceitar qualquer escrita proxied. Sem a flag, nada muda.
-  if (rustWriteDomains.has('skills')) {
+  if (shouldSeedRustState('skills')) {
     try {
       if (localBrainStore.loadStateNamespace('skills_list') == null) {
         localBrainStore.saveStateNamespace('skills_list', serverState.skillsList);
@@ -239,7 +246,7 @@ export function buildApiRouter(options?: {
   // Mesma ideia para notebooks: o schema do domínio é criado (idempotente) no
   // boot pelo Node, antes de qualquer escrita proxied; os INSERT/UPDATE/DELETE
   // são do Axum sob lease.
-  if (rustWriteDomains.has('notebooks')) {
+  if (shouldSeedRustState('notebooks')) {
     try {
       ensureNotebookSchema(localBrainStore.getDatabaseHandle());
     } catch {
@@ -249,7 +256,7 @@ export function buildApiRouter(options?: {
   // Mesma ideia para workflows: o snapshot em `app_state_snapshots` precisa
   // existir antes da primeira escrita Rust (o Axum não tem o estado em memória
   // do Node para semear). Só cria quando ainda não há nada gravado.
-  if (rustWriteDomains.has('workflows')) {
+  if (shouldSeedRustState('workflows')) {
     try {
       if (localBrainStore.loadStateNamespace('saved_workflows') == null) {
         localBrainStore.saveStateNamespace('saved_workflows', serverState.savedWorkflows);
@@ -263,7 +270,7 @@ export function buildApiRouter(options?: {
   }
   // Workspace: `persistWorkspace` regrava quatro namespaces; o Axum não tem a
   // memória do Node para semear o primeiro boot. Só grava o que ainda não existe.
-  if (rustWriteDomains.has('workspace')) {
+  if (shouldSeedRustState('workspace')) {
     try {
       if (localBrainStore.loadStateNamespace('workspace_projects') == null) {
         localBrainStore.saveStateNamespace('workspace_projects', serverState.workspaceProjects);
@@ -292,7 +299,7 @@ export function buildApiRouter(options?: {
   // `approvals`, que o Axum não tem como semear a partir da memória do Node.
   // Só grava o que ainda não existe (o mock server tem 2 endpoints semeados em
   // memória que nunca foram persistidos no primeiro boot).
-  if (rustWriteDomains.has('studios')) {
+  if (shouldSeedRustState('studios')) {
     try {
       if (localBrainStore.loadStateNamespace('mock_endpoints') == null) {
         localBrainStore.saveStateNamespace('mock_endpoints', serverState.mockEndpoints);
@@ -308,7 +315,7 @@ export function buildApiRouter(options?: {
   // Agents: as escritas migradas (memórias, rotas de modelo e
   // apply-model-recommendations) operam sobre namespaces que o Axum não tem
   // como semear a partir da memória do Node. Só grava o que ainda não existe.
-  if (rustWriteDomains.has('agents')) {
+  if (shouldSeedRustState('agents')) {
     try {
       if (localBrainStore.loadStateNamespace('agents_list') == null) {
         localBrainStore.saveStateNamespace('agents_list', serverState.agentsList);
@@ -331,7 +338,7 @@ export function buildApiRouter(options?: {
   // matriz de permissões) persistem `security_flags`, `permissions_matrix` e
   // `sentinel_incidents`; o Axum não tem a memória do Node para semear o
   // primeiro boot. Só grava o que ainda não existe.
-  if (rustWriteDomains.has('security')) {
+  if (shouldSeedRustState('security')) {
     try {
       if (localBrainStore.loadStateNamespace('permissions_matrix') == null) {
         localBrainStore.saveStateNamespace('permissions_matrix', serverState.permissionsMatrix);
@@ -361,7 +368,7 @@ export function buildApiRouter(options?: {
   // Integrations: as 4 escritas migradas regravam `integration_connectors` e
   // `context_sets`; o Axum não tem a memória do Node para semear o primeiro
   // boot. Só grava o que ainda não existe.
-  if (rustWriteDomains.has('integrations')) {
+  if (shouldSeedRustState('integrations')) {
     try {
       if (localBrainStore.loadStateNamespace('integration_connectors') == null) {
         localBrainStore.saveStateNamespace(
@@ -382,7 +389,7 @@ export function buildApiRouter(options?: {
   // Sem o snapshot, a primeira escrita Rust gravaria só a entrada do usuário da
   // requisição e o reload do Node apagaria as demais da memória. Só grava o que
   // ainda não existe, como nos demais domínios.
-  if (rustWriteDomains.has('auth')) {
+  if (shouldSeedRustState('auth')) {
     try {
       if (localBrainStore.loadStateNamespace('user_profiles') == null) {
         localBrainStore.saveStateNamespace('user_profiles', Array.from(userProfiles.entries()));
@@ -417,6 +424,7 @@ export function buildApiRouter(options?: {
   api.use(createSkillsRouter({ store: localBrainStore }));
   api.use(createKnowledgeRouter({ store: localBrainStore }));
   api.use(createOntologyRouter());
+  api.use(createPythonArtifactsRouter());
   api.use(createIntegrationsRouter({ store: localBrainStore }));
   api.use(createWorkflowsRouter({ store: localBrainStore }));
   api.use(createSecurityRouter({ store: localBrainStore }));

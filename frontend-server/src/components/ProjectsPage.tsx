@@ -48,7 +48,13 @@ const actionButton =
  * Projetos reais do workspace (`/workspace/projects`): lista lateral, cards com
  * busca/filtros, importação de pasta, exclusão, abertura de pasta, preview e ZIP.
  */
-export function ProjectsPage() {
+export function ProjectsPage({
+  autoCreateOpen = false,
+  onAutoCreateConsumed,
+}: {
+  autoCreateOpen?: boolean;
+  onAutoCreateConsumed?: () => void;
+} = {}) {
   const [projects, setProjects] = useState<WorkspaceProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +68,13 @@ export function ProjectsPage() {
   const [deleteTarget, setDeleteTarget] = useState<WorkspaceProject | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Vindo da Visão Geral ("Novo projeto"): abre o diálogo de importação uma vez.
+  useEffect(() => {
+    if (!autoCreateOpen) return;
+    setCreateOpen(true);
+    onAutoCreateConsumed?.();
+  }, [autoCreateOpen, onAutoCreateConsumed]);
 
   const load = useCallback(async (selectId?: string) => {
     setLoading(true);

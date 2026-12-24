@@ -15,6 +15,7 @@ test-results/
 bench-results/
 models/*.onnx
 models/*.bin
+services/python-worker/models/
 
 # Sidecar Node do Tauri (gerados por scripts/desktop/prepare-sidecar.mjs)
 src-tauri/binaries/

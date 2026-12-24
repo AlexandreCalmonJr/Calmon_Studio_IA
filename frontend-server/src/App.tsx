@@ -85,6 +85,8 @@ export function App() {
   const [editingAgentRole, setEditingAgentRole] = useState<string | null>(null);
   /** Comando capturado pelo wake word, entregue ao Modo Live ao abrir. */
   const [pendingWakeCommand, setPendingWakeCommand] = useState<string | null>(null);
+  /** “Novo projeto” da Visão Geral abre o diálogo de importação em Projetos. */
+  const [pendingProjectsCreate, setPendingProjectsCreate] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
   );
@@ -458,9 +460,17 @@ export function App() {
           />
         </>
       ) : activeNav === 'visao-geral' ? (
-        <OverviewPage />
+        <OverviewPage
+          onCreateProject={() => {
+            setPendingProjectsCreate(true);
+            setActiveNav('projetos');
+          }}
+        />
       ) : activeNav === 'projetos' ? (
-        <ProjectsPage />
+        <ProjectsPage
+          autoCreateOpen={pendingProjectsCreate}
+          onAutoCreateConsumed={() => setPendingProjectsCreate(false)}
+        />
       ) : activeNav === 'estudio-video' ? (
         <VideoStudioPage />
       ) : activeNav === 'estudio-apresentacoes' ? (

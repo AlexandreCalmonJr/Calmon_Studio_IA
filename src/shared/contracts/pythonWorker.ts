@@ -6,6 +6,26 @@
 export const PYTHON_WORKER_CONTRACT_VERSION = "2.1.0";
 
 export interface PythonWorkerSchemas {
+  AnimationFrame: {
+    items?: string[];
+    subtitle?: string;
+    title?: string;
+  };
+  AnimationRenderRequest: {
+    accent?: string;
+    background?: string;
+    fps?: number;
+    frames: PythonWorkerSchemas['AnimationFrame'][];
+    height?: number;
+    text_color?: string;
+    width?: number;
+  };
+  ArtifactFileResponse: {
+    data_base64: string;
+    filename: string;
+    mime_type: string;
+    size_bytes: number;
+  };
   EmbeddingRequest: {
     texts: string[];
   };
@@ -19,6 +39,16 @@ export interface PythonWorkerSchemas {
   };
   HTTPValidationError: {
     detail?: PythonWorkerSchemas['ValidationError'][];
+  };
+  ImageRenderRequest: {
+    accent?: string;
+    background?: string;
+    height?: number;
+    items?: string[];
+    subtitle?: string;
+    text_color?: string;
+    title?: string;
+    width?: number;
   };
   IngestRequest: {
     content: string;
@@ -57,10 +87,35 @@ export interface PythonWorkerSchemas {
   OpenClawSyncRequest: {
     workspace_slug?: string;
   };
+  PdfArtifactRequest: {
+    sections?: PythonWorkerSchemas['PdfSection'][];
+    title: string;
+  };
+  PdfSection: {
+    bullets?: string[];
+    title: string;
+  };
   QueryRequest: {
     query: string;
     top_k?: number;
     workspace_slug?: string;
+  };
+  SlideInput: {
+    bullets?: string[];
+    notes?: string;
+    title: string;
+  };
+  SlidesArtifactRequest: {
+    slides?: PythonWorkerSchemas['SlideInput'][];
+    subtitle?: string;
+    title: string;
+  };
+  SpreadsheetArtifactRequest: {
+    columns: string[];
+    format?: "xlsx" | "csv";
+    rows?: unknown[][];
+    sheet_name?: string;
+    title: string;
   };
   SymbolIndexRequest: {
     max_files?: number;
@@ -98,6 +153,26 @@ export interface PythonWorkerSchemas {
 }
 
 export interface PythonWorkerRoutes {
+  "/artifacts/capabilities": {
+    method: "GET";
+    request: undefined;
+    response: Record<string, boolean>;
+  };
+  "/artifacts/pdf": {
+    method: "POST";
+    request: PythonWorkerSchemas['PdfArtifactRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
+  "/artifacts/slides": {
+    method: "POST";
+    request: PythonWorkerSchemas['SlidesArtifactRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
+  "/artifacts/spreadsheet": {
+    method: "POST";
+    request: PythonWorkerSchemas['SpreadsheetArtifactRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
   "/code/symbols": {
     method: "POST";
     request: PythonWorkerSchemas['SymbolIndexRequest'];
@@ -152,6 +227,16 @@ export interface PythonWorkerRoutes {
     method: "POST";
     request: PythonWorkerSchemas['QueryRequest'];
     response: Record<string, unknown>;
+  };
+  "/render/animation": {
+    method: "POST";
+    request: PythonWorkerSchemas['AnimationRenderRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
+  "/render/image": {
+    method: "POST";
+    request: PythonWorkerSchemas['ImageRenderRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
   };
   "/tts": {
     method: "POST";

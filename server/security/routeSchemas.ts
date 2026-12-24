@@ -113,6 +113,9 @@ export const WebhooksConfigSchema = z
     telegram_bot_token: z.string().max(256).optional(),
     telegram_chat_id: z.string().max(128).optional(),
     events: z.array(z.string().max(64)).max(32).optional(),
+    // Campos devolvidos por GET /system/webhooks e reenviados pela Loja.
+    notify_on_approval: z.boolean().optional(),
+    notify_on_failure: z.boolean().optional(),
   })
   .strict();
 

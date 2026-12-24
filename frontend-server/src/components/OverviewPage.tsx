@@ -95,10 +95,34 @@ function KpiCard({
   );
 }
 
-export function OverviewPage() {
+export function OverviewPage({ onCreateProject }: { onCreateProject?: () => void } = {}) {
   const [snapshot, setSnapshot] = useState<Partial<OverviewSnapshot>>({});
   const [errors, setErrors] = useState<Partial<Record<OverviewSource, string>>>({});
   const [loading, setLoading] = useState(true);
+  const [exportedAt, setExportedAt] = useState<string | null>(null);
+
+  const handleExport = () => {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      health: snapshot.health ?? null,
+      resources: snapshot.resources ?? null,
+      approvals: snapshot.approvals ?? [],
+      agents: snapshot.agents ?? [],
+      tasks: snapshot.tasks ?? [],
+      projects: snapshot.projects ?? [],
+      brain: snapshot.brain ?? null,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'calmon-visao-geral.json';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setExportedAt(new Date().toLocaleTimeString('pt-BR'));
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -178,11 +202,11 @@ export function OverviewPage() {
               <RefreshCw className={`w-3.5 h-3.5 stroke-[1.8] ${loading ? 'animate-spin' : ''}`} />
               <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
             </button>
-            <button type="button" className={ACTION}>
+            <button type="button" onClick={onCreateProject} className={ACTION}>
               <Plus className="w-3.5 h-3.5 stroke-[1.8]" />
               <span>Novo projeto</span>
             </button>
-            <button type="button" className={ACTION}>
+            <button type="button" onClick={handleExport} className={ACTION}>
               <Download className="w-3.5 h-3.5 stroke-[1.8]" />
               <span>Exportar</span>
             </button>
@@ -194,6 +218,9 @@ export function OverviewPage() {
             {errors[source]}
           </Alert>
         ))}
+        {exportedAt ? (
+          <Alert tone="success">Snapshot da Visão Geral exportado às {exportedAt}.</Alert>
+        ) : null}
 
         {/* KPI Cards Row */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

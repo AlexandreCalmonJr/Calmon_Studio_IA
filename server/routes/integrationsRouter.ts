@@ -38,6 +38,29 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
   const { store } = deps;
   const router = express.Router();
 
+  // O Axum pode ser o escritor deste domínio no frontdoor: reintegra os
+  // namespaces persistidos a cada requisição para não responder com a memória
+  // do boot.
+  router.use((_req: Request, _res: Response, next) => {
+    if (store) {
+      try {
+        const connectors = store.loadStateNamespace<typeof serverState.integrationConnectors>(
+          'integration_connectors'
+        );
+        if (Array.isArray(connectors) && connectors.length > 0) {
+          serverState.integrationConnectors = connectors;
+        }
+        const contextSets = store.loadStateNamespace<typeof serverState.contextSets>(
+          'context_sets'
+        );
+        if (Array.isArray(contextSets)) serverState.contextSets = contextSets;
+      } catch {
+        // Banco indisponível: mantém a memória atual.
+      }
+    }
+    next();
+  });
+
   const persistIntegrations = () => {
     persistStateNamespace(store, 'integration_connectors', serverState.integrationConnectors);
     persistStateNamespace(store, 'context_sets', serverState.contextSets);
