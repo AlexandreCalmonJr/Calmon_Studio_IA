@@ -1,33 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Download, FileText, HardDrive, Lock, ShieldCheck } from 'lucide-react';
 import {
-  Check,
-  Download,
-  FileText,
-  HardDrive,
-  Lock,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
-import { Switch } from './ui';
+  fetchPermissionsMatrix,
+  type AgentPermissionRule,
+} from '../lib/security';
+import { auditLogsToCsv, fetchAuditLogs } from '../lib/audit';
+import { downloadPythonArtifact, generatePythonPdf } from '../lib/pythonArtifacts';
+import { Alert, Badge, Switch } from './ui';
 
-interface AgentRule {
-  agent: string;
-  role: string;
-  disk: string;
-  code: boolean;
-  network: boolean;
-  web: boolean;
-  webProxy?: boolean;
-}
-
-const AGENT_MATRIX: AgentRule[] = [
-  { agent: 'Orion', role: 'Infraestrutura', disk: 'Apenas Leitura', code: true, network: false, web: false },
-  { agent: 'Sentinela', role: 'Segurança', disk: 'Acesso Restrito', code: true, network: false, web: false },
-  { agent: 'Dante', role: 'Full-Stack', disk: 'Pasta de Projetos', code: true, network: false, web: false },
-  { agent: 'Atlas', role: 'Pesquisador', disk: 'Apenas Leitura', code: false, network: false, web: true, webProxy: true },
-  { agent: 'Maya', role: 'Criativa', disk: 'Apenas Leitura', code: false, network: false, web: false },
-  { agent: 'Clara', role: 'Idiomas', disk: 'Sem Acesso', code: false, network: false, web: false },
+const CAPABILITY_LABELS: Array<{
+  key: keyof AgentPermissionRule['capabilities'];
+  label: string;
+}> = [
+  { key: 'read', label: 'Leitura' },
+  { key: 'create', label: 'Criação' },
+  { key: 'modify_diff', label: 'Editar (diff)' },
+  { key: 'run_terminal', label: 'Terminal' },
+  { key: 'network', label: 'Rede' },
+  { key: 'integrations', label: 'Integrações' },
 ];
+
+const MODE_LABEL: Record<string, string> = {
+  read_only: 'Somente leitura',
+  ask_approval: 'Pede aprovação',
+  autonomous: 'Autônomo',
+  blocked: 'Bloqueado',
+};
 
 interface OfflineControls {
   airGapped: boolean;
@@ -36,36 +34,162 @@ interface OfflineControls {
   autoMemoryCleanup: boolean;
 }
 
+const CONTROLS_KEY = 'calmon_new_ui_privacy_controls';
+const CONTROLS_DEFAULTS: OfflineControls = {
+  airGapped: false,
+  encryptAtRest: false,
+  zeroTelemetry: false,
+  autoMemoryCleanup: false,
+};
 const OFFLINE_CONTROLS: Array<{ id: keyof OfflineControls; label: string; hint: string }> = [
-  { id: 'airGapped', label: 'Isolamento total offline (Air-Gapped)', hint: 'Bloquear toda e qualquer requisição externa de rede' },
-  { id: 'encryptAtRest', label: 'Criptografia de repouso local', hint: 'Criptografar banco vetorial e chats no disco local' },
-  { id: 'zeroTelemetry', label: 'Zero telemetria de uso', hint: 'Impedir envio de dados de diagnóstico e uso local' },
-  { id: 'autoMemoryCleanup', label: 'Limpeza automática de memória', hint: 'Limpar cache de contexto da GPU após inatividade' },
+  {
+    id: 'airGapped',
+    label: 'Isolamento total offline (Air-Gapped)',
+    hint: 'Bloquear toda e qualquer requisição externa de rede',
+  },
+  {
+    id: 'encryptAtRest',
+    label: 'Criptografia de repouso local',
+    hint: 'Criptografar banco vetorial e chats no disco local',
+  },
+  {
+    id: 'zeroTelemetry',
+    label: 'Zero telemetria de uso',
+    hint: 'Impedir envio de dados de diagnóstico e uso local',
+  },
+  {
+    id: 'autoMemoryCleanup',
+    label: 'Limpeza automática de memória',
+    hint: 'Limpar cache de contexto da GPU após inatividade',
+  },
 ];
+
+function loadControls(): OfflineControls {
+  try {
+    const raw = localStorage.getItem(CONTROLS_KEY);
+    return raw
+      ? { ...CONTROLS_DEFAULTS, ...(JSON.parse(raw) as Partial<OfflineControls>) }
+      : CONTROLS_DEFAULTS;
+  } catch {
+    return CONTROLS_DEFAULTS;
+  }
+}
 
 function AccessCell({ allowed, proxy }: { allowed: boolean; proxy?: boolean }) {
   if (!allowed) {
     return (
       <span className="flex items-center gap-1 text-[10.5px] text-[#9A948A]">
-        <X className="h-2.5 w-2.5" aria-hidden="true" /> Bloqueado
+        <span className="h-1.5 w-1.5 rounded-full bg-[#D6D0C4]" aria-hidden="true" /> bloqueado
       </span>
     );
   }
   return (
     <span className="flex items-center gap-1 text-[10.5px] text-[#3A7D52]">
-      <Check className="h-2.5 w-2.5" aria-hidden="true" /> Permitido{proxy ? ' (Proxy)' : ''}
+      <span className="h-1.5 w-1.5 rounded-full bg-[#3A9B5C]" aria-hidden="true" />
+      {proxy ? 'via proxy' : 'permitido'}
     </span>
   );
 }
 
-/** Central de Permissões e Privacidade Local. */
+const STAT_CARD = 'rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5';
+
+/** Central de Permissões e Privacidade Local sobre a matriz real do backend. */
 export function PermissionsPrivacyPage() {
-  const [controls, setControls] = useState<OfflineControls>({
-    airGapped: false,
-    encryptAtRest: false,
-    zeroTelemetry: false,
-    autoMemoryCleanup: false,
-  });
+  const [controls, setControls] = useState<OfflineControls>(loadControls);
+  const [rules, setRules] = useState<AgentPermissionRule[]>([]);
+  const [vaultLocked, setVaultLocked] = useState(false);
+  const [auditTotal, setAuditTotal] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CONTROLS_KEY, JSON.stringify(controls));
+    } catch {
+      // storage indisponível: vale só a sessão
+    }
+  }, [controls]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([fetchPermissionsMatrix(), fetchAuditLogs({ limit: 1 })])
+      .then(([matrix, audit]) => {
+        if (!active) return;
+        if (matrix.status === 'fulfilled') {
+          setRules(Array.isArray(matrix.value.rules) ? matrix.value.rules : []);
+          setVaultLocked(Boolean(matrix.value.vault_locked));
+          setError(null);
+        } else {
+          setError(
+            matrix.reason instanceof Error
+              ? matrix.reason.message
+              : 'Falha ao carregar a matriz de permissões.'
+          );
+        }
+        if (audit.status === 'fulfilled') setAuditTotal(Number(audit.value.total) || 0);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const download = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  const exportAuditCsv = async () => {
+    setBusy('audit');
+    setError(null);
+    try {
+      const data = await fetchAuditLogs({ limit: 200, offset: 0 });
+      download(
+        new Blob([auditLogsToCsv(data.logs || [])], { type: 'text/csv;charset=utf-8' }),
+        'auditoria-privacidade.csv'
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Falha ao exportar a auditoria.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const exportCompliancePdf = async () => {
+    setBusy('pdf');
+    setError(null);
+    try {
+      const file = await generatePythonPdf({
+        title: 'Relatório de Conformidade',
+        sections: rules.map((rule) => ({
+          title: `${rule.proper_name || rule.agent_name || rule.agent_role} (${rule.agent_role})`,
+          bullets: [
+            `Modo: ${MODE_LABEL[rule.mode] ?? rule.mode}`,
+            `Escopo: ${rule.folder_scope || 'sem escopo'}`,
+            `Capacidades: ${
+              CAPABILITY_LABELS.filter((cap) => Boolean(rule.capabilities?.[cap.key]))
+                .map((cap) => cap.label)
+                .join(', ') || 'nenhuma'
+            }`,
+          ],
+        })),
+      });
+      downloadPythonArtifact(file);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Falha ao gerar o relatório PDF.');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto bg-[#F7F5F0] thin-scroll">
@@ -78,101 +202,132 @@ export function PermissionsPrivacyPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
+            <button
+              type="button"
+              onClick={() => void exportAuditCsv()}
+              disabled={busy !== null}
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] disabled:opacity-50"
+            >
               <Download className="h-3.5 w-3.5" /> Exportar Relatório de Auditoria
             </button>
-            <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
-              <ShieldCheck className="h-3.5 w-3.5" /> Configurações de Segurança
+            <button
+              type="button"
+              onClick={() => void exportCompliancePdf()}
+              disabled={busy !== null || rules.length === 0}
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] disabled:opacity-50"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {busy === 'pdf' ? 'Gerando PDF…' : 'Relatório de Conformidade (PDF)'}
             </button>
           </div>
         </div>
 
+        {error ? (
+          <Alert tone="danger" title="Permissões & Privacidade">
+            {error}
+          </Alert>
+        ) : null}
+
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5">
+          <div className={STAT_CARD}>
             <p className="m-0 flex items-center gap-1.5 text-[11px] text-[#8C877E]">
-              <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Firewall Local-First
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Matriz de Permissões
             </p>
-            <p className="m-0 mt-1 flex items-center gap-1 text-[15px] font-semibold text-[#1E1D1B]">
-              <Check className="h-3.5 w-3.5 text-[#3A7D52]" aria-hidden="true" /> Ativo • Modo Isolado
+            <p className="m-0 mt-1 text-[15px] font-semibold text-[#1E1D1B]">
+              {loading ? 'Carregando…' : `${rules.length} agente(s)`}
             </p>
             <p className="m-0 mt-0.5 text-[10.5px] text-[#8C877E]">
-              Bloqueio total de conexões externas não autorizadas • 0 vazamentos
+              Regras reais de sandbox por agente (GET /security/permissions-matrix)
             </p>
-            <p className="m-0 mt-1 text-[10px] text-[#8C877E]">Regras do kernel ativas • Rede local isolada</p>
           </div>
-          <div className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5">
+          <div className={STAT_CARD}>
             <p className="m-0 flex items-center gap-1.5 text-[11px] text-[#8C877E]">
               <HardDrive className="h-3 w-3" aria-hidden="true" /> Residência dos Dados
             </p>
-            <p className="m-0 mt-1 text-[15px] font-semibold text-[#1E1D1B]">100% On-Premise</p>
+            <p className="m-0 mt-1 text-[15px] font-semibold text-[#1E1D1B]">SQLite local</p>
             <p className="m-0 mt-0.5 text-[10.5px] text-[#8C877E]">
-              Localização: SSD Local (~/CalmonStudio) • Criptografia AES-256
+              Cofre {vaultLocked ? 'travado' : 'aberto'} • sem armazenamento em nuvem
             </p>
-            <p className="m-0 mt-1 text-[10px] text-[#8C877E]">Modo 100% Offline • Sem armazenamento em nuvem</p>
           </div>
-          <div className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5">
+          <div className={STAT_CARD}>
             <p className="m-0 flex items-center gap-1.5 text-[11px] text-[#8C877E]">
-              <Lock className="h-3 w-3" aria-hidden="true" /> Isolamento de Agentes (Sandbox)
+              <Lock className="h-3 w-3" aria-hidden="true" /> Auditoria
             </p>
-            <p className="m-0 mt-1 text-[15px] font-semibold text-[#1E1D1B]">Ativo em todos os Agentes</p>
+            <p className="m-0 mt-1 text-[15px] font-semibold text-[#1E1D1B]">
+              {auditTotal === null ? 'indisponível' : `${auditTotal} evento(s)`}
+            </p>
             <p className="m-0 mt-0.5 text-[10.5px] text-[#8C877E]">
-              Processos restritos via namespaces e conteinerização local
+              Registrados no banco local (GET /audit/logs)
             </p>
-            <p className="m-0 mt-1 text-[10px] text-[#8C877E]">Ambiente isolado • Acesso a disco controlado</p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
           <section className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5">
-            <h2 className="m-0 text-[13px] font-semibold text-[#1E1D1B]">Matriz de Permissões por Agente (Sandbox)</h2>
-            <p className="m-0 mt-0.5 text-[11px] text-[#8C877E]">Controle granular de acesso por agente local</p>
+            <h2 className="m-0 text-[13px] font-semibold text-[#1E1D1B]">
+              Matriz de Permissões por Agente (Sandbox)
+            </h2>
+            <p className="m-0 mt-0.5 text-[11px] text-[#8C877E]">
+              Controle granular de acesso por agente local
+            </p>
 
             <div className="mt-2.5 overflow-x-auto">
-              <table className="w-full min-w-[620px] border-collapse text-left">
-                <thead className="bg-[#F6F3EC] text-[10px] font-medium text-[#6E6A63]">
-                  <tr className="border-b border-[#EAE6DF]">
-                    {['Agente', 'Disco Local', 'Execução de Código', 'Rede Externa', 'Acesso à Web', 'Status Sandbox'].map((label) => (
-                      <th key={label} scope="col" className="px-2.5 py-1.5">
-                        {label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="text-[11px]">
-                  {AGENT_MATRIX.map((rule) => (
-                    <tr key={rule.agent} className="border-b border-[#F0ECE3] last:border-b-0">
-                      <td className="px-2.5 py-2">
-                        <p className="m-0 font-medium text-[#1E1D1B]">{rule.agent}</p>
-                        <p className="m-0 text-[9.5px] text-[#8C877E]">({rule.role})</p>
-                      </td>
-                      <td className="px-2.5 py-2 text-[#6E6A63]">{rule.disk}</td>
-                      <td className="px-2.5 py-2">
-                        <AccessCell allowed={rule.code} />
-                      </td>
-                      <td className="px-2.5 py-2">
-                        <AccessCell allowed={rule.network} />
-                      </td>
-                      <td className="px-2.5 py-2">
-                        <AccessCell allowed={rule.web} proxy={rule.webProxy} />
-                      </td>
-                      <td className="px-2.5 py-2">
-                        <span className="rounded-full bg-[#EFECE5] px-1.5 py-0.5 text-[9.5px] text-[#57534E]">
-                          Isolado
-                        </span>
-                      </td>
+              {loading ? (
+                <p className="m-0 text-[11.5px] text-[#8C877E]" role="status">
+                  Carregando matriz do backend…
+                </p>
+              ) : rules.length === 0 ? (
+                <p className="m-0 text-[11.5px] text-[#8C877E]">
+                  Nenhum agente reportado na matriz.
+                </p>
+              ) : (
+                <table className="w-full min-w-[760px] border-collapse text-left">
+                  <thead className="bg-[#F6F3EC] text-[10px] font-medium text-[#6E6A63]">
+                    <tr className="border-b border-[#EAE6DF]">
+                      {['Agente', 'Modo', 'Escopo', ...CAPABILITY_LABELS.map((cap) => cap.label)].map(
+                        (label) => (
+                          <th key={label} scope="col" className="px-2.5 py-1.5">
+                            {label}
+                          </th>
+                        )
+                      )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="text-[11px]">
+                    {rules.map((rule) => (
+                      <tr key={rule.agent_role} className="border-b border-[#F0ECE3] last:border-b-0">
+                        <td className="px-2.5 py-2">
+                          <p className="m-0 font-medium text-[#1E1D1B]">
+                            {rule.proper_name || rule.agent_name || rule.agent_role}
+                          </p>
+                          <p className="m-0 text-[9.5px] text-[#8C877E]">({rule.agent_role})</p>
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <Badge tone={rule.mode === 'blocked' ? 'danger' : rule.mode === 'autonomous' ? 'warning' : 'neutral'}>
+                            {MODE_LABEL[rule.mode] ?? rule.mode}
+                          </Badge>
+                        </td>
+                        <td className="px-2.5 py-2 font-mono text-[10px] text-[#6E6A63]">
+                          {rule.folder_scope || '—'}
+                        </td>
+                        {CAPABILITY_LABELS.map((cap) => (
+                          <td key={cap.key} className="px-2.5 py-2">
+                            <AccessCell allowed={Boolean(rule.capabilities?.[cap.key])} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
-            <button type="button" className="mt-2 text-[10.5px] text-[#8C877E] underline underline-offset-2 hover:text-[#1E1D1B]">
-              Editar regras avançadas de sandbox...
-            </button>
           </section>
 
           <div className="flex flex-col gap-3">
             <section className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5">
-              <h2 className="m-0 text-[13px] font-semibold text-[#1E1D1B]">Residência de Dados &amp; Controles Offline</h2>
+              <h2 className="m-0 text-[13px] font-semibold text-[#1E1D1B]">
+                Residência de Dados &amp; Controles Offline
+              </h2>
               <div className="mt-2.5 flex flex-col gap-3">
                 {OFFLINE_CONTROLS.map((control) => (
                   <div key={control.id} className="flex items-center justify-between gap-3">
@@ -188,31 +343,52 @@ export function PermissionsPrivacyPage() {
                   </div>
                 ))}
               </div>
+              <p className="m-0 mt-2 text-[9.5px] text-[#8C877E]">
+                Preferências locais deste navegador; o isolamento de rede real fica em Segurança.
+              </p>
             </section>
 
             <section className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5">
-              <h2 className="m-0 text-[13px] font-semibold text-[#1E1D1B]">Controle de Auditoria &amp; Logs Locais</h2>
-              <p className="m-0 mt-1 text-[11px] font-medium text-[#4A4640]">Logs de Auditoria de Privacidade</p>
-              <p className="m-0 text-[10.5px] text-[#8C877E]">Período monitorado: Últimos 30 dias • 2.410 eventos</p>
+              <h2 className="m-0 text-[13px] font-semibold text-[#1E1D1B]">
+                Controle de Auditoria &amp; Logs Locais
+              </h2>
+              <p className="m-0 mt-1 text-[11px] font-medium text-[#4A4640]">
+                Logs de Auditoria de Privacidade
+              </p>
+              <p className="m-0 text-[10.5px] text-[#8C877E]">
+                {auditTotal === null
+                  ? 'Total indisponível agora'
+                  : `${auditTotal} evento(s) registrados no banco local`}
+              </p>
               <div className="mt-2 flex flex-col gap-1.5">
-                <button type="button" className="flex h-7 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-2.5 text-[11px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
+                <button
+                  type="button"
+                  onClick={() => void exportAuditCsv()}
+                  disabled={busy !== null}
+                  className="flex h-7 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-2.5 text-[11px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] disabled:opacity-50"
+                >
                   <Download className="h-3 w-3" /> Exportar Log de Auditoria Completo (CSV)
                 </button>
-                <button type="button" className="flex h-7 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-2.5 text-[11px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
-                  <FileText className="h-3 w-3" /> Gerar Relatório de Conformidade (PDF)
+                <button
+                  type="button"
+                  onClick={() => void exportCompliancePdf()}
+                  disabled={busy !== null || rules.length === 0}
+                  className="flex h-7 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-2.5 text-[11px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] disabled:opacity-50"
+                >
+                  <FileText className="h-3 w-3" />
+                  {busy === 'pdf' ? 'Gerando PDF…' : 'Gerar Relatório de Conformidade (PDF)'}
                 </button>
               </div>
               <p className="m-0 mt-2 text-[9.5px] text-[#8C877E]">
-                Armazenado localmente em ~/CalmonStudio/audit_logs.json
+                Gerado pelo worker Python a partir da matriz real; nada é inventado.
               </p>
             </section>
           </div>
         </div>
 
-        <p className="m-0 flex items-center justify-center gap-1 pb-2 text-center text-[10.5px] text-[#8C877E]">
+        <p className="m-0 flex items-center justify-center gap-1 pb-2 text-center text-[10.5] text-[#8C877E]">
           <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-          Certificação Local-First: O Calmon Studio opera inteiramente em sua máquina. Nenhuma chave,
-          documento ou conversa é compartilhada externamente.
+          Local-First: permissões, auditoria e controle de sandbox ficam na sua máquina.
         </p>
       </div>
     </main>

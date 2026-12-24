@@ -1,188 +1,166 @@
-import { useState } from 'react';
-import { Calendar, Download, Search, Settings, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import {
+  auditLogsToCsv,
+  fetchAuditLogs,
+  formatAuditDate,
+  type AuditLogEntry,
+} from '../lib/audit';
+import { Alert, Badge, Button, EmptyState, Spinner, Table, TableBody, TableHead, TableRow, Td, Th, TableWrap } from './ui';
 
-interface AuditLogRow {
-  id: string;
-  time: string;
-  origin: string;
-  actor: string;
-  action: string;
-  latency: string;
-  tokens: string;
-  status: 'Sucesso' | 'Falha';
-}
+const PAGE_SIZE = 25;
 
-const LOG_ROWS: AuditLogRow[] = [
-  {
-    id: 'l1',
-    time: '18:02:41',
-    origin: 'Fluxo • Relatório Mensal',
-    actor: 'Atlas (Pesquisador)',
-    action: 'Web Search • Extração de dados',
-    latency: '2.41s',
-    tokens: '3.420',
-    status: 'Sucesso',
-  },
-  {
-    id: 'l2',
-    time: '17:58:14',
-    origin: 'Chat • Projeto Alpha',
-    actor: 'Dante (Full-Stack)',
-    action: 'Local Code Review • Node.js',
-    latency: '1.15s',
-    tokens: '1.840',
-    status: 'Sucesso',
-  },
-  {
-    id: 'l3',
-    time: '17:54:02',
-    origin: 'Agente • Segurança',
-    actor: 'Sentinela',
-    action: 'Análise estática • Guardrails',
-    latency: '0.85s',
-    tokens: '920',
-    status: 'Sucesso',
-  },
-  {
-    id: 'l4',
-    time: '17:49:33',
-    origin: 'Fluxo • Automação',
-    actor: 'Orion (Infraestrutura)',
-    action: 'Deploy Local • Executar Script',
-    latency: '3.12s',
-    tokens: '1.450',
-    status: 'Sucesso',
-  },
-  {
-    id: 'l5',
-    time: '17:41:19',
-    origin: 'Chat • Prática Conversa',
-    actor: 'Clara (Idiomas)',
-    action: 'Áudio TTS • Conversação local',
-    latency: '0.62s',
-    tokens: '410',
-    status: 'Sucesso',
-  },
-  {
-    id: 'l6',
-    time: '17:35:50',
-    origin: 'Fluxo • Mídias',
-    actor: 'Vetor (Imagens)',
-    action: 'Geração local • Diffusers',
-    latency: '4.82s',
-    tokens: '5.120',
-    status: 'Sucesso',
-  },
-  {
-    id: 'l7',
-    time: '17:28:11',
-    origin: 'Agente • Documentação',
-    actor: 'Maya (Criativa)',
-    action: 'Processamento Markdown',
-    latency: '1.30s',
-    tokens: '1.250',
-    status: 'Sucesso',
-  },
-  {
-    id: 'l8',
-    time: '17:15:04',
-    origin: 'Fluxo • Web Search',
-    actor: 'Atlas (Pesquisador)',
-    action: 'Web Search • Falha de timeout',
-    latency: '5.00s',
-    tokens: '0',
-    status: 'Falha',
-  },
-  {
-    id: 'l9',
-    time: '17:08:22',
-    origin: 'Chat • Desenvolvimento',
-    actor: 'Dante (Full-Stack)',
-    action: 'Refatoração • TypeScript',
-    latency: '1.02s',
-    tokens: '1.180',
-    status: 'Sucesso',
-  },
-];
+const SEVERITY_TONE: Record<string, 'neutral' | 'warning' | 'danger' | 'success'> = {
+  info: 'neutral',
+  low: 'success',
+  medium: 'warning',
+  warning: 'warning',
+  high: 'danger',
+  critical: 'danger',
+};
 
+const KPI_CARD = 'rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] px-5 py-4';
+
+/** Logs reais de `GET /audit/logs`: busca, severidade, paginação, auto-refresh e CSV. */
 export function AuditLogsPage() {
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [severityFilter, setSeverityFilter] = useState('Todas');
   const [autoRefresh, setAutoRefresh] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('Todos');
 
-  const filtered = LOG_ROWS.filter((row) => {
-    const q = search.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      row.origin.toLowerCase().includes(q) ||
-      row.actor.toLowerCase().includes(q) ||
-      row.action.toLowerCase().includes(q);
-    const matchesStatus =
-      statusFilter === 'Todos' ? true : row.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const load = useCallback(async (nextOffset: number) => {
+    setLoading(true);
+    try {
+      const data = await fetchAuditLogs({ limit: PAGE_SIZE, offset: nextOffset });
+      setLogs(Array.isArray(data.logs) ? data.logs : []);
+      setTotal(Number(data.total) || 0);
+      setOffset(Number(data.offset) || 0);
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Falha ao carregar os logs de auditoria.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(0);
+  }, [load]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = window.setInterval(() => void load(offset), 15_000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, load, offset]);
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return logs.filter((row) => {
+      const haystack = [row.actor, row.operation, row.details, row.severity, row.status];
+      const matchesSearch =
+        !term ||
+        haystack.some((value) => typeof value === 'string' && value.toLowerCase().includes(term));
+      const matchesSeverity =
+        severityFilter === 'Todas' ||
+        String(row.severity || '').toLowerCase() === severityFilter.toLowerCase();
+      return matchesSearch && matchesSeverity;
+    });
+  }, [logs, search, severityFilter]);
+
+  const actors = useMemo(
+    () => new Set(logs.map((row) => row.actor).filter(Boolean)).size,
+    [logs]
+  );
+  const critical = useMemo(
+    () =>
+      logs.filter((row) => /high|critical/i.test(String(row.severity || ''))).length,
+    [logs]
+  );
+
+  const exportCsv = () => {
+    const blob = new Blob([auditLogsToCsv(filtered)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `auditoria-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  const pageStart = total === 0 ? 0 : offset + 1;
+  const pageEnd = Math.min(offset + PAGE_SIZE, total);
 
   return (
     <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] overflow-y-auto thin-scroll flex flex-col">
       <div className="px-4 md:px-7 py-5 max-w-[1260px] w-full mx-auto flex flex-col gap-5">
-        {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div>
             <p className="text-[12.5px] text-[#7A756C] mt-1">
               Histórico detalhado de execuções locais, chamadas de agentes, fluxos e uso de ferramentas.
             </p>
           </div>
-
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
               type="button"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] cursor-pointer"
+              onClick={exportCsv}
+              disabled={filtered.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Exportar CSV</span>
             </button>
             <button
               type="button"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] cursor-pointer"
+              onClick={() => void load(offset)}
+              disabled={loading}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] cursor-pointer disabled:opacity-50"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Limpar Histórico</span>
-            </button>
-            <button
-              type="button"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] cursor-pointer"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Configurações de Log</span>
+              {loading ? <Spinner label="Atualizando" className="h-3.5 w-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              <span>Atualizar</span>
             </button>
           </div>
         </div>
 
-        {/* 4 KPI Cards */}
+        {error ? (
+          <Alert tone="danger" title="Falha ao carregar a auditoria">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{error}</span>
+              <Button size="sm" onClick={() => void load(offset)}>
+                Tentar novamente
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <div className="rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] px-5 py-4">
-            <div className="text-[12px] text-[#6E6A63]">Total de Execuções</div>
-            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1">1.248</div>
-            <div className="text-[11.5px] text-[#8C877E] mt-1">Últimas 24h</div>
+          <div className={KPI_CARD}>
+            <div className="text-[12px] text-[#6E6A63]">Registros de Auditoria</div>
+            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1 tabular-nums">{total}</div>
+            <div className="text-[11.5px] text-[#8C877E] mt-1">Total no SQLite</div>
           </div>
-          <div className="rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] px-5 py-4">
-            <div className="text-[12px] text-[#6E6A63]">Taxa de Sucesso</div>
-            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1">99.2%</div>
-            <div className="text-[11.5px] text-[#8C877E] mt-1">10 falhas resolvidas</div>
+          <div className={KPI_CARD}>
+            <div className="text-[12px] text-[#6E6A63]">Nesta Página</div>
+            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1 tabular-nums">{logs.length}</div>
+            <div className="text-[11.5px] text-[#8C877E] mt-1">{filtered.length} após filtros</div>
           </div>
-          <div className="rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] px-5 py-4">
-            <div className="text-[12px] text-[#6E6A63]">Tempo Médio (Latência)</div>
-            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1">1.42s</div>
-            <div className="text-[11.5px] text-[#8C877E] mt-1">Inferência local</div>
+          <div className={KPI_CARD}>
+            <div className="text-[12px] text-[#6E6A63]">Atores Distintos</div>
+            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1 tabular-nums">{actors}</div>
+            <div className="text-[11.5px] text-[#8C877E] mt-1">Agentes e usuários na página</div>
           </div>
-          <div className="rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] px-5 py-4">
-            <div className="text-[12px] text-[#6E6A63]">Tokens Consumidos</div>
-            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1">412.5k</div>
-            <div className="text-[11.5px] text-[#8C877E] mt-1">Processamento local</div>
+          <div className={KPI_CARD}>
+            <div className="text-[12px] text-[#6E6A63]">Severidade Alta</div>
+            <div className="text-[24px] font-semibold text-[#1E1D1B] mt-1 tabular-nums">{critical}</div>
+            <div className="text-[11.5px] text-[#8C877E] mt-1">Críticos/altos na página</div>
           </div>
         </div>
 
-        {/* Search & Filters */}
         <div className="flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div className="relative flex-1 min-w-[260px]">
@@ -192,6 +170,7 @@ export function AuditLogsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar nos logs por agente, fluxo ou ferramenta..."
+                aria-label="Buscar nos logs"
                 className="w-full h-9 pl-9 pr-3 rounded-xl bg-white/90 border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] placeholder:text-[#9A948A] focus:outline-none focus:border-[#C9C2B6]"
               />
             </div>
@@ -201,6 +180,7 @@ export function AuditLogsPage() {
                 type="button"
                 role="switch"
                 aria-checked={autoRefresh}
+                aria-label="Auto-refresh dos logs"
                 onClick={() => setAutoRefresh((v) => !v)}
                 className={`w-8 h-4.5 rounded-full p-0.5 transition-colors cursor-pointer ${
                   autoRefresh ? 'bg-[#3A9B5C]' : 'bg-[#D6D0C4]'
@@ -218,125 +198,104 @@ export function AuditLogsPage() {
 
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
-              <select className="h-8 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12px] text-[#1E1D1B]">
-                <option>Todos os Tipos</option>
-                <option>Fluxo</option>
-                <option>Chat</option>
-                <option>Agente</option>
-              </select>
               <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                value={severityFilter}
+                onChange={(e) => setSeverityFilter(e.target.value)}
+                aria-label="Filtrar por severidade"
                 className="h-8 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12px] text-[#1E1D1B]"
               >
-                <option value="Todos">Status: Todos</option>
-                <option value="Sucesso">Status: Sucesso</option>
-                <option value="Falha">Status: Falha</option>
+                <option>Todas</option>
+                <option>info</option>
+                <option>low</option>
+                <option>medium</option>
+                <option>high</option>
+                <option>critical</option>
               </select>
-              <select className="h-8 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12px] text-[#1E1D1B]">
-                <option>Agente: Todos</option>
-                <option>Atlas</option>
-                <option>Dante</option>
-                <option>Sentinela</option>
-              </select>
-              <div className="h-8 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12px] text-[#1E1D1B] flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#6E6A63]" />
-                <span>Últimas 24 horas</span>
-              </div>
-              <select className="h-8 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12px] text-[#1E1D1B]">
-                <option>Nível: Info / Debug</option>
-                <option>Nível: Erro</option>
-              </select>
+              <Badge tone="neutral">fonte: audit_logs</Badge>
             </div>
-
-            <span className="text-[11.5px] text-[#7A756C]">Exibindo 42 logs</span>
+            <span className="text-[11px] text-[#8C877E]">
+              {loading ? 'Sincronizando…' : `${filtered.length} de ${logs.length} nesta página`}
+            </span>
           </div>
         </div>
 
-        {/* Logs Table */}
-        <section className="rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] overflow-hidden shadow-[0_1px_3px_rgba(30,29,27,0.02)] mb-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[780px]">
-              <thead>
-                <tr className="bg-[#F6F3EC] border-b border-[#EAE6DF] text-[11.5px] font-medium text-[#6E6A63]">
-                  <th className="py-2.5 px-4">Data / Hora</th>
-                  <th className="py-2.5 px-4">Tipo / Origem</th>
-                  <th className="py-2.5 px-4">Executante / Agente</th>
-                  <th className="py-2.5 px-4">Ação / Ferramenta</th>
-                  <th className="py-2.5 px-4">Latência</th>
-                  <th className="py-2.5 px-4">Tokens</th>
-                  <th className="py-2.5 px-4 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFECE5] text-[12px]">
-                {filtered.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#FAF8F4]/80">
-                    <td className="py-3 px-4 text-[#4A4640] tabular-nums">
-                      {row.time}
-                    </td>
-                    <td className="py-3 px-4 text-[#1E1D1B]">{row.origin}</td>
-                    <td className="py-3 px-4 text-[#1E1D1B]">{row.actor}</td>
-                    <td className="py-3 px-4 text-[#4A4640]">{row.action}</td>
-                    <td className="py-3 px-4 text-[#4A4640] tabular-nums">
-                      {row.latency}
-                    </td>
-                    <td className="py-3 px-4 text-[#4A4640] tabular-nums">
-                      {row.tokens}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                          row.status === 'Sucesso'
-                            ? 'bg-[#E7F4EC] text-[#2F7A4D]'
-                            : 'bg-[#FBE8E6] text-[#B34336]'
-                        }`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <section className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] overflow-hidden shadow-[0_1px_3px_rgba(30,29,27,0.02)]">
+          {loading && logs.length === 0 ? (
+            <div role="status" className="flex items-center justify-center gap-2 px-5 py-10 text-[12px] text-[#7A756C]">
+              <Spinner label="Carregando auditoria" /> Carregando logs de auditoria…
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="p-5">
+              <EmptyState
+                icon={<ShieldCheck size={26} aria-hidden="true" />}
+                title={logs.length === 0 ? 'Nenhum registro de auditoria' : 'Nenhum log encontrado'}
+                description={
+                  logs.length === 0
+                    ? 'As ações registradas pelo servidor aparecem aqui.'
+                    : 'Ajuste a busca ou o filtro de severidade.'
+                }
+                className="border-0 bg-transparent"
+              />
+            </div>
+          ) : (
+            <TableWrap>
+              <Table className="min-w-[860px]">
+                <TableHead>
+                  <TableRow>
+                    <Th>Data</Th>
+                    <Th>Ator</Th>
+                    <Th>Operação</Th>
+                    <Th>Status</Th>
+                    <Th>Severidade</Th>
+                    <Th>Detalhes</Th>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filtered.map((row, index) => (
+                    <TableRow key={row.id ?? `${row.timestamp}-${index}`}>
+                      <Td className="whitespace-nowrap text-[11.5px] text-[#6E6A63]">
+                        {formatAuditDate(row.timestamp)}
+                      </Td>
+                      <Td className="text-[11.5px] font-medium text-[#1E1D1B]">{row.actor || '—'}</Td>
+                      <Td className="text-[11.5px] text-[#4A4640]">{row.operation || '—'}</Td>
+                      <Td>
+                        <Badge tone={row.status === 'recorded' ? 'success' : 'neutral'}>
+                          {row.status || 'recorded'}
+                        </Badge>
+                      </Td>
+                      <Td>
+                        <Badge tone={SEVERITY_TONE[String(row.severity || '').toLowerCase()] ?? 'neutral'}>
+                          {row.severity || 'info'}
+                        </Badge>
+                      </Td>
+                      <Td className="max-w-[340px] truncate text-[11.5px] text-[#6E6A63]" title={row.details}>
+                        {row.details || '—'}
+                      </Td>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableWrap>
+          )}
 
           <div className="px-4 py-3 border-t border-[#EFECE5] flex items-center justify-between gap-3 flex-wrap text-[11.5px] text-[#7A756C]">
-            <span>Exibindo 1-9 de 1.248 logs • Armazenamento local: 142 MB</span>
+            <span>
+              Exibindo {pageStart}–{pageEnd} de {total} logs • armazenamento local
+            </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                className="px-2.5 py-1 rounded-lg bg-white border border-[#E5E0D6] text-[#8C877E] cursor-pointer"
+                onClick={() => void load(Math.max(0, offset - PAGE_SIZE))}
+                disabled={loading || offset === 0}
+                className="px-2.5 py-1 rounded-lg bg-white border border-[#E5E0D6] text-[#4A4640] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Anterior
               </button>
               <button
                 type="button"
-                className="w-7 h-7 rounded-lg bg-[#EFECE5] text-[#1E1D1B] font-medium cursor-pointer"
-              >
-                1
-              </button>
-              <button
-                type="button"
-                className="w-7 h-7 rounded-lg bg-white border border-[#E5E0D6] text-[#4A4640] cursor-pointer"
-              >
-                2
-              </button>
-              <button
-                type="button"
-                className="w-7 h-7 rounded-lg bg-white border border-[#E5E0D6] text-[#4A4640] cursor-pointer"
-              >
-                3
-              </button>
-              <span className="px-1">...</span>
-              <button
-                type="button"
-                className="px-2 h-7 rounded-lg bg-white border border-[#E5E0D6] text-[#4A4640] cursor-pointer"
-              >
-                139
-              </button>
-              <button
-                type="button"
-                className="px-2.5 py-1 rounded-lg bg-white border border-[#E5E0D6] text-[#1E1D1B] font-medium cursor-pointer"
+                onClick={() => void load(offset + PAGE_SIZE)}
+                disabled={loading || offset + PAGE_SIZE >= total}
+                className="px-2.5 py-1 rounded-lg bg-white border border-[#E5E0D6] text-[#1E1D1B] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Próximo
               </button>
