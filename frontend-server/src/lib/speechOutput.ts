@@ -7,7 +7,7 @@
  * `speechSynthesis`. `stopSpeaking()` corta os dois caminhos no barge-in.
  */
 import { apiJson } from './api';
-import { loadAssistantLivePrefs } from './livePrefs';
+import { loadAssistantLivePrefs, resolveTtsVoice } from './livePrefs';
 import { SpeechStreamPlayer, type SpeechAudioElement } from './speechStreamPlayer';
 
 interface TtsResponse {
@@ -86,7 +86,12 @@ export async function speakText(
         synthesize: async (chunk) => {
           const result = await apiJson<TtsResponse>('/voice/tts', {
             method: 'POST',
-            body: JSON.stringify({ text: chunk }),
+            // A voz define o idioma no Kokoro: sem ela o texto PT sairia em inglês.
+            body: JSON.stringify({
+              text: chunk,
+              model: 'kokoro_local',
+              voice: resolveTtsVoice(prefs),
+            }),
           }).catch(() => null);
           if (!result?.audio_base64 || result.fallback) return null;
           return {

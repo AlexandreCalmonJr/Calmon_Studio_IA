@@ -18,3 +18,4 @@ export * from './brandKitsRouter.ts';
 export * from './intelligenceRouter.ts';
 export * from './ontologyRouter.ts';
 export * from './pythonArtifactsRouter.ts';
+export * from './personalChannelsRouter.ts';

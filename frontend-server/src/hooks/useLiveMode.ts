@@ -967,7 +967,19 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
   const sendText = useCallback(
     async (text: string): Promise<void> => {
       const clean = text.trim();
-      if (!clean || busyRef.current) return;
+      if (!clean) return;
+      // Turno em andamento: espera terminar em vez de descartar o comando.
+      if (busyRef.current) {
+        appendLog('Aguardando o turno atual terminar para enviar o comando…');
+        const deadline = Date.now() + 180_000;
+        while (busyRef.current && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        if (busyRef.current) {
+          appendLog('Turno anterior não terminou; comando não enviado.');
+          return;
+        }
+      }
       // Sem rede o comando não chega ao backend: entra na fila e sai do fluxo.
       if (!navigator.onLine) {
         appendTurn('user', clean);

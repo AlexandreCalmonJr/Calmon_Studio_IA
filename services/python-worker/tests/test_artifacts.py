@@ -204,6 +204,109 @@ def test_animacao_gif_real_com_frames() -> None:
     assert getattr(image, "n_frames", 1) == 3
 
 
+def test_notebook_ipynb_real_com_celulas() -> None:
+    import json
+
+    response = client.post(
+        "/artifacts/notebook",
+        headers=AUTH,
+        json={
+            "title": "Análise Financeira",
+            "cells": [
+                {"type": "markdown", "source": "# Análise\nReceitas e despesas."},
+                {"type": "code", "source": "import pandas as pd\ndf = pd.read_csv('gastos.csv')"},
+            ],
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["filename"] == "analise-financeira.ipynb"
+    assert payload["mime_type"] == "application/x-ipynb+json"
+    notebook = json.loads(_decode(response))
+    assert notebook["nbformat"] == 4
+    assert len(notebook["cells"]) == 2
+    assert notebook["cells"][0]["cell_type"] == "markdown"
+    assert notebook["cells"][1]["cell_type"] == "code"
+    assert notebook["cells"][1]["source"][0].startswith("import pandas")
+
+
+def test_grafico_png_real() -> None:
+    from PIL import Image
+
+    response = client.post(
+        "/render/chart",
+        headers=AUTH,
+        json={
+            "title": "Gastos por mês",
+            "labels": ["Jan", "Fev", "Mar"],
+            "values": [120, 80, 200],
+            "kind": "bar",
+            "width": 480,
+            "height": 320,
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["filename"] == "gastos-por-mes.png"
+    data = _decode(response)
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert Image.open(io.BytesIO(data)).size == (480, 320)
+
+    line = client.post(
+        "/render/chart",
+        headers=AUTH,
+        json={"title": "Linha", "labels": ["A", "B"], "values": [1, 2], "kind": "line"},
+    )
+    assert line.status_code == 200
+    assert line.json()["mime_type"] == "image/png"
+
+
+def test_dashboard_html_real_com_kpis_e_tabela() -> None:
+    response = client.post(
+        "/artifacts/dashboard",
+        headers=AUTH,
+        json={
+            "title": "Dashboard Financeiro",
+            "kpis": [
+                {"label": "Receitas", "value": "R$ 10.000"},
+                {"label": "Despesas", "value": "R$ 4.500"},
+            ],
+            "columns": ["Mês", "Saldo"],
+            "rows": [["Jan", 1000], ["Fev", 2500]],
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["filename"] == "dashboard-financeiro.html"
+    assert payload["mime_type"].startswith("text/html")
+    html = _decode(response).decode("utf-8")
+    assert "<title>Dashboard Financeiro</title>" in html
+    assert "Receitas" in html and "R$ 10.000" in html
+    assert "<th>Mês</th>" in html and "<td>2500</td>" in html
+
+
+def test_documento_gera_docx_ou_markdown() -> None:
+    response = client.post(
+        "/artifacts/document",
+        headers=AUTH,
+        json={
+            "title": "Relatório de Reunião",
+            "sections": [
+                {"title": "Resumo", "body": "Decisões da reunião.", "bullets": ["Prazo: 30 dias"]}
+            ],
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    data = _decode(response)
+    if payload["filename"].endswith(".docx"):
+        assert data[:2] == b"PK"
+    else:
+        assert payload["filename"].endswith(".md")
+        assert "Relatório de Reunião" in data.decode("utf-8")
+        assert "- Prazo: 30 dias" in data.decode("utf-8")
+
+
 def test_validacoes_dos_geradores() -> None:
     assert (
         client.post(

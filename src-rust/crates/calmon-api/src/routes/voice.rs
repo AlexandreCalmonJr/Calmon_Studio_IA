@@ -677,8 +677,11 @@ async fn voice_tts(
     };
     let voice = match value.get("voice") {
         Some(voice) if js_truthy(voice) => js_trim(&js_string(voice)).to_owned(),
-        _ => "female_1".to_owned(),
+        _ => String::new(),
     };
+    // O Kokoro resolve a voz pelo nome (pf_* = pt-BR, af_* = inglês, ef_* = espanhol).
+    // Voz desconhecida ou ausente cai na voz padrão pt-BR em vez de virar inglês.
+    let voice = resolve_kokoro_voice(&voice, &engine);
     // `Math.max(0.75, Math.min(1.8, Number(req.body?.speed || 1.0)))`.
     let speed_value = value
         .get("speed")
@@ -752,6 +755,37 @@ fn kokoro_tts_url() -> String {
         .map(|value| value.trim().trim_end_matches('/').to_owned())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_KOKORO_TTS_URL.to_owned())
+}
+
+/// Voz padrão do Kokoro (pt-BR), a mesma que o worker usa quando não recebe voz.
+pub const DEFAULT_KOKORO_VOICE: &str = "pf_dora";
+
+/// `true` para nomes de voz do Kokoro (`<idioma><gênero>_<nome>`, ex.: pf_dora,
+/// af_heart, ef_dora). Letras de idioma do modelo v1.0: a/b inglês, e espanhol,
+/// f francês, h hindi, i italiano, j japonês, k coreano, p português, z chinês.
+fn is_known_kokoro_voice(voice: &str) -> bool {
+    let bytes = voice.as_bytes();
+    if bytes.len() < 4 || bytes[2] != b'_' {
+        return false;
+    }
+    matches!(
+        bytes[0],
+        b'a' | b'b' | b'e' | b'f' | b'h' | b'i' | b'j' | b'k' | b'p' | b'z'
+    ) && matches!(bytes[1], b'f' | b'm')
+}
+
+/// Voz efetiva enviada ao worker: válida para o Kokoro ou a padrão pt-BR.
+fn resolve_kokoro_voice(requested: &str, engine: &str) -> String {
+    let clean = requested.trim();
+    // Piper usa id de modelo próprio; preserva o que veio.
+    if engine == "piper_local" {
+        return clean.to_owned();
+    }
+    if is_known_kokoro_voice(clean) {
+        clean.to_owned()
+    } else {
+        DEFAULT_KOKORO_VOICE.to_owned()
+    }
 }
 
 /// `tryKokoro` de `audioSynthesis.ts`: `POST {url}/v1/audio/speech` (10 s).
@@ -4008,6 +4042,62 @@ mod tests {
                 "mime_type"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn tts_sem_voz_ou_com_voz_desconhecida_usa_a_voz_pt_br() {
+        let captured: std::sync::Arc<std::sync::Mutex<Vec<Value>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = captured.clone();
+        async fn health() -> axum::Json<Value> {
+            axum::Json(json!({ "status": "online", "sidecar": { "tts": { "kokoro_onnx": true } } }))
+        }
+        let tts = move |axum::Json(body): axum::Json<Value>| {
+            let sink = sink.clone();
+            async move {
+                sink.lock().unwrap().push(body);
+                axum::Json(json!({
+                    "audioBase64": "QUJD",
+                    "mimeType": "audio/wav",
+                    "provider": "worker-kokoro",
+                }))
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let app = axum::Router::new()
+                .route("/health", axum::routing::get(health))
+                .route("/tts", axum::routing::post(tts));
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let (state, _fixture) = voice_app().await;
+        let state = worker_state(state, &format!("http://{address}"));
+
+        for (body, expected) in [
+            (r#"{"text":"Olá","model":"kokoro_local"}"#, "pf_dora"),
+            (r#"{"text":"Olá","model":"kokoro_local","voice":"female_1"}"#, "pf_dora"),
+            (r#"{"text":"Hello","model":"kokoro_local","voice":"af_heart"}"#, "af_heart"),
+            (r#"{"text":"Olá","model":"kokoro_local","voice":"pf_dora"}"#, "pf_dora"),
+        ] {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/voice/tts",
+                &[("x-calmon-session", SESSION)],
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::OK, "{body}");
+        }
+        server.abort();
+        let bodies = captured.lock().unwrap().clone();
+        let voices: Vec<&str> = bodies
+            .iter()
+            .map(|body| body["voice"].as_str().unwrap_or(""))
+            .collect();
+        assert_eq!(voices, vec!["pf_dora", "pf_dora", "af_heart", "pf_dora"]);
     }
 
     #[tokio::test]

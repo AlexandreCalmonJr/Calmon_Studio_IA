@@ -83,6 +83,7 @@ import {
   createKnowledgeRouter,
   createOntologyRouter,
   createPythonArtifactsRouter,
+  createPersonalChannelsRouter,
   createIntegrationsRouter,
   createWorkflowsRouter,
   createSecurityRouter,
@@ -111,6 +112,7 @@ import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
 import { startAssistantNotificationScheduler } from './server/routes/assistantIntents/notifier.ts';
 import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts';
 import { generateCompanionBridgeScript } from './src/services/voice/voiceCompanion.ts';
+import { ensureBlueprintAgents } from './server/agents/seedBlueprintAgents.ts';
 
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
@@ -405,6 +407,20 @@ export function buildApiRouter(options?: {
     }
   }
 
+  // Diretório de agentes: todos os blueprints compilados da pasta
+  // `agent-blueprints/` ficam disponíveis no banco (uma vez; exclusões são
+  // respeitadas pelo marcador de semeadura).
+  try {
+    const blueprintSeed = ensureBlueprintAgents(localBrainStore);
+    if (blueprintSeed.added.length > 0) {
+      console.log(
+        `[agents] ${blueprintSeed.added.length} blueprint(s) disponibilizados no diretório: ${blueprintSeed.added.join(', ')}`
+      );
+    }
+  } catch (err) {
+    console.warn('[agents] falha ao semear os blueprints do diretório:', String(err));
+  }
+
   localBrainStore.seedPairedDevicesIfEmpty(serverState.pairedDevicesList);
   serverState.pairedDevicesList = localBrainStore.listPairedDevices();
   syncRuntimeToSqlite();
@@ -425,6 +441,7 @@ export function buildApiRouter(options?: {
   api.use(createKnowledgeRouter({ store: localBrainStore }));
   api.use(createOntologyRouter());
   api.use(createPythonArtifactsRouter());
+  api.use(createPersonalChannelsRouter({ store: localBrainStore }));
   api.use(createIntegrationsRouter({ store: localBrainStore }));
   api.use(createWorkflowsRouter({ store: localBrainStore }));
   api.use(createSecurityRouter({ store: localBrainStore }));

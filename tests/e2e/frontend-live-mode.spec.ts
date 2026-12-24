@@ -277,6 +277,52 @@ test('Modo Live: widgets, modos, IA no turno de texto, logs, voz, câmera e barg
   }
 });
 
+test('Modo Live: intenções pessoais, pesquisa web e navegação para o estúdio', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const ready = await openFrontendApp(page);
+  if (!ready) {
+    test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
+    return;
+  }
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const active = await enterLiveMode(page);
+
+  try {
+    const composer = page.getByLabel('Escreva um comando para o assistente');
+
+    // Intenção pessoal local: resumo de gastos (check_budget).
+    await composer.fill('meus gastos');
+    await composer.press('Enter');
+    await expect(page.getByText(/Este mês: R\$/).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('Orçamento — este mês').first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText('Ouvindo em tempo real')).toBeVisible({ timeout: 90_000 });
+
+    // Pesquisa web (web_search → Wikipedia) pela ponte de intenções.
+    await composer.fill('pesquise na internet sobre Rust Axum');
+    await composer.press('Enter');
+    await expect(page.getByText(/Rust é uma linguagem de programação/).first()).toBeVisible({
+      timeout: 90_000,
+    });
+    await expect(page.getByText('Ouvindo em tempo real')).toBeVisible({ timeout: 90_000 });
+
+    // Navegação falada: o comando abre o Estúdio de Mídias no frontend.
+    await composer.fill('abrir o Estúdio de Mídias');
+    await composer.press('Enter');
+    await expect(
+      page.getByRole('heading', { name: 'Estúdio de Mídias', exact: true })
+    ).toBeVisible({ timeout: 120_000 });
+
+    expect(pageErrors, 'erros JS nas intenções do Modo Live').toEqual([]);
+  } finally {
+    await closeLiveSession(page, active.id);
+  }
+});
+
 test('Modo Live: "Mais ajustes" abre Configurações e encerra a sessão ao desmontar', async ({
   page,
 }) => {

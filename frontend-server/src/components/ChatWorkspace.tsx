@@ -28,6 +28,7 @@ import { fetchWorkspaceProjects, type WorkspaceProjectSummary } from '../lib/git
 import { NavSectionId } from './SidebarNav';
 import { OrbAvatar } from './OrbAvatar';
 import { MarkdownMessage } from './MarkdownMessage';
+import { ArtifactPreview } from './ArtifactPreview';
 
 export interface ChatTab {
   id: string;
@@ -42,6 +43,8 @@ export interface ChatTab {
     agent?: string;
     /** Artefatos persistidos no turno (evento `run_artifact`). */
     artifacts?: Array<{ id: string; title: string; runId: string }>;
+    /** Payload rico do artefato (slides/seções/poster) no evento `done`. */
+    artifactPayload?: Record<string, unknown> | null;
     /** Citações do RAG de projeto (evento `done`). */
     citations?: Array<{ index: number; title: string; excerpt?: string; sourceType?: string }>;
   }[];
@@ -638,6 +641,9 @@ export function ChatWorkspace({
                           </p>
                         )}
                         <MarkdownMessage content={msg.content} />
+                        {msg.artifactPayload ? (
+                          <ArtifactPreview payload={msg.artifactPayload} />
+                        ) : null}
                         {msg.citations && msg.citations.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#EAE6DF] pt-2">
                             {msg.citations.map((citation) => (

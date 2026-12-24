@@ -2158,12 +2158,76 @@ pub(crate) async fn run_assistant_command(
 /// Node devolve também `control`, `disambiguation`, `pendingApproval` e `card`;
 /// o núcleo Rust simplificado não os produz, então ficam ausentes (o
 /// `undefined` do `JSON.stringify`).
+/// Tenta os passos determinísticos do pipeline do assistente no Express
+/// (comandos do Studio + intenções pessoais do catálogo) quando o frontdoor
+/// tem um upstream configurado. `Ok(None)` quando não há upstream ou nenhuma
+/// intenção casou, permitindo o fallback ao runtime de IA do Rust.
+async fn try_express_assistant_intent(
+    state: &AppState,
+    session: &SessionUser,
+    prompt: &str,
+    session_id: &str,
+) -> Result<Option<crate::control_plane::live_transport::LiveAssistantReply>, String> {
+    let Some(frontdoor) = state.frontdoor.as_ref() else {
+        return Ok(None);
+    };
+    let url = format!(
+        "http://{}:{}/api/v1/assistant/intent",
+        frontdoor.upstream.host, frontdoor.upstream.port
+    );
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(45))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .post(&url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header("x-calmon-session", session.session_id.as_str())
+        .json(&json!({ "prompt": prompt, "sessionId": session_id }))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status().as_u16()));
+    }
+    let body: Value = response.json().await.map_err(|error| error.to_string())?;
+    if body.get("handled").and_then(Value::as_bool) != Some(true) {
+        return Ok(None);
+    }
+    Ok(Some(
+        crate::control_plane::live_transport::LiveAssistantReply {
+            reply: body
+                .get("reply")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            control: body.get("control").cloned(),
+            disambiguation: body.get("disambiguation").cloned(),
+            pending_approval: body.get("pendingApproval").cloned(),
+            card: body.get("card").cloned(),
+        },
+    ))
+}
+
 pub(crate) async fn live_assistant_reply(
     state: &AppState,
     session: &SessionUser,
     prompt: &str,
     session_id: &str,
 ) -> Result<crate::control_plane::live_transport::LiveAssistantReply, String> {
+    // No frontdoor, os comandos do Studio e as intenções pessoais (notícias,
+    // busca web, gastos, e-mail, mídia...) vivem no motor do Express. Quando
+    // nenhum casar, o runtime de IA do Rust responde normalmente.
+    match try_express_assistant_intent(state, session, prompt, session_id).await {
+        Ok(Some(reply)) => return Ok(reply),
+        Ok(None) => {}
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                "ponte de intenções do Express indisponível; usando o runtime Rust"
+            );
+        }
+    }
     let input = AssistantCommandInput {
         prompt: prompt.to_owned(),
         rows: None,

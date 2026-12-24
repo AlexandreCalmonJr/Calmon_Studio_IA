@@ -289,6 +289,46 @@ class AnimationRenderRequest(BaseModel):
     text_color: str = Field(default="#1E1D1B", max_length=20)
 
 
+class NotebookCell(BaseModel):
+    type: Literal["markdown", "code"] = "markdown"
+    source: str = Field(default="", max_length=50_000)
+
+
+class NotebookArtifactRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    cells: list[NotebookCell] = Field(default_factory=list, max_length=200)
+
+
+class ChartRenderRequest(BaseModel):
+    title: str = Field(default="Gráfico", max_length=120)
+    labels: list[str] = Field(default_factory=list, max_length=60)
+    values: list[float] = Field(default_factory=list, max_length=60)
+    kind: Literal["bar", "line"] = "bar"
+    width: int = Field(default=960, ge=200, le=2048)
+    height: int = Field(default=540, ge=160, le=2048)
+    accent: str = Field(default="#D98A6C", max_length=20)
+    background: str = Field(default="#F7F5F0", max_length=20)
+    text_color: str = Field(default="#1E1D1B", max_length=20)
+
+
+class DashboardRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    kpis: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    columns: list[str] | None = Field(default=None, max_length=40)
+    rows: list[list[Any]] | None = Field(default=None, max_length=5000)
+
+
+class DocumentSection(BaseModel):
+    title: str = Field(default="", max_length=160)
+    body: str = Field(default="", max_length=20_000)
+    bullets: list[str] = Field(default_factory=list, max_length=40)
+
+
+class DocumentArtifactRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    sections: list[DocumentSection] = Field(default_factory=list, max_length=60)
+
+
 @app.post(
     "/embeddings",
     dependencies=[Depends(verify_internal_token)],
@@ -437,6 +477,56 @@ def render_animation(payload: AnimationRenderRequest) -> ArtifactFileResponse:
         background=payload.background,
         accent=payload.accent,
         text_color=payload.text_color,
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/artifacts/notebook", dependencies=[Depends(verify_internal_token)])
+def artifacts_notebook(payload: NotebookArtifactRequest) -> ArtifactFileResponse:
+    """Gera um notebook Jupyter (.ipynb) real, sem modelo de IA."""
+    result = artifact_generator.generate_notebook(
+        title=payload.title,
+        cells=[cell.model_dump() for cell in payload.cells],
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/render/chart", dependencies=[Depends(verify_internal_token)])
+def render_chart(payload: ChartRenderRequest) -> ArtifactFileResponse:
+    """Renderiza um gráfico PNG (barras/linha) com Pillow, sem modelo de IA."""
+    _require_artifact_library("image")
+    result = artifact_generator.render_chart(
+        title=payload.title,
+        labels=payload.labels,
+        values=payload.values,
+        kind=payload.kind,
+        width=payload.width,
+        height=payload.height,
+        accent=payload.accent,
+        background=payload.background,
+        text_color=payload.text_color,
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/artifacts/dashboard", dependencies=[Depends(verify_internal_token)])
+def artifacts_dashboard(payload: DashboardRequest) -> ArtifactFileResponse:
+    """Gera um dashboard HTML autocontido, sem modelo de IA."""
+    result = artifact_generator.generate_dashboard(
+        title=payload.title,
+        kpis=payload.kpis,
+        rows=payload.rows,
+        columns=payload.columns,
+    )
+    return ArtifactFileResponse(**result)
+
+
+@app.post("/artifacts/document", dependencies=[Depends(verify_internal_token)])
+def artifacts_document(payload: DocumentArtifactRequest) -> ArtifactFileResponse:
+    """Gera um documento DOCX (ou Markdown), sem modelo de IA."""
+    result = artifact_generator.generate_document(
+        title=payload.title,
+        sections=[section.model_dump() for section in payload.sections],
     )
     return ArtifactFileResponse(**result)
 

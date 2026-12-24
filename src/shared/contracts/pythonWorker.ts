@@ -26,6 +26,32 @@ export interface PythonWorkerSchemas {
     mime_type: string;
     size_bytes: number;
   };
+  ChartRenderRequest: {
+    accent?: string;
+    background?: string;
+    height?: number;
+    kind?: "bar" | "line";
+    labels?: string[];
+    text_color?: string;
+    title?: string;
+    values?: number[];
+    width?: number;
+  };
+  DashboardRequest: {
+    columns?: string[] | null;
+    kpis?: Record<string, unknown>[];
+    rows?: unknown[][] | null;
+    title: string;
+  };
+  DocumentArtifactRequest: {
+    sections?: PythonWorkerSchemas['DocumentSection'][];
+    title: string;
+  };
+  DocumentSection: {
+    body?: string;
+    bullets?: string[];
+    title?: string;
+  };
   EmbeddingRequest: {
     texts: string[];
   };
@@ -83,6 +109,14 @@ export interface PythonWorkerSchemas {
     status: string;
     type: string;
     updated_at: number;
+  };
+  NotebookArtifactRequest: {
+    cells?: PythonWorkerSchemas['NotebookCell'][];
+    title: string;
+  };
+  NotebookCell: {
+    source?: string;
+    type?: "markdown" | "code";
   };
   OpenClawSyncRequest: {
     workspace_slug?: string;
@@ -158,6 +192,21 @@ export interface PythonWorkerRoutes {
     request: undefined;
     response: Record<string, boolean>;
   };
+  "/artifacts/dashboard": {
+    method: "POST";
+    request: PythonWorkerSchemas['DashboardRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
+  "/artifacts/document": {
+    method: "POST";
+    request: PythonWorkerSchemas['DocumentArtifactRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
+  "/artifacts/notebook": {
+    method: "POST";
+    request: PythonWorkerSchemas['NotebookArtifactRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
   "/artifacts/pdf": {
     method: "POST";
     request: PythonWorkerSchemas['PdfArtifactRequest'];
@@ -231,6 +280,11 @@ export interface PythonWorkerRoutes {
   "/render/animation": {
     method: "POST";
     request: PythonWorkerSchemas['AnimationRenderRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
+  "/render/chart": {
+    method: "POST";
+    request: PythonWorkerSchemas['ChartRenderRequest'];
     response: PythonWorkerSchemas['ArtifactFileResponse'];
   };
   "/render/image": {

@@ -103,6 +103,8 @@ export interface StreamChatOptions extends ChatSendOptions {
   onAgent?: (agentName: string) => void;
   /** Artefato persistido pelo run (evento `run_artifact`). */
   onArtifact?: (artifact: { id: string; title: string; runId: string }) => void;
+  /** Payload rico do artefato gerado (slides/seções/poster) no evento `done`. */
+  onArtifactPayload?: (payload: Record<string, unknown>) => void;
   /** Citações do RAG de projeto (evento `done`). */
   onCitations?: (citations: ChatCitation[]) => void;
 }
@@ -135,6 +137,7 @@ interface StreamEvent {
   selected_agents?: unknown[];
   agent_meta?: { proper_name?: string; name?: string } | null;
   artifact?: { id?: string; title?: string; filename?: string } | null;
+  artifact_payload?: Record<string, unknown> | null;
   citations?: unknown[];
 }
 
@@ -154,6 +157,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
     onError,
     onAgent,
     onArtifact,
+    onArtifactPayload,
     onCitations,
   } = options;
   const res = await apiFetch('/chat/stream', {
@@ -262,6 +266,13 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
               .filter((citation) => citation.title)
           : [];
         if (citations.length > 0) onCitations?.(citations);
+        if (
+          event.artifact_payload &&
+          typeof event.artifact_payload === 'object' &&
+          !Array.isArray(event.artifact_payload)
+        ) {
+          onArtifactPayload?.(event.artifact_payload);
+        }
         return false;
       }
       default:

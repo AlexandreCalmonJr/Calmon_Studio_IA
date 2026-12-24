@@ -22,7 +22,25 @@ export interface AssistantLivePrefs {
   showTelemetry: boolean;
   voiceTransport: VoiceTransport;
   audioLanguage: AudioLanguage;
+  /** Voz do TTS; vazio = automática pelo idioma do áudio. */
+  voiceId: string;
   greeting: string;
+}
+
+/** Voz padrão do Kokoro por idioma do áudio (nomes carregam o idioma). */
+export const KOKORO_VOICE_BY_LANGUAGE: Record<AudioLanguage, string> = {
+  pt: 'pf_dora',
+  en: 'af_heart',
+  es: 'ef_dora',
+};
+
+/** Voz efetiva do TTS: a escolhida pelo usuário ou a padrão do idioma. */
+export function resolveTtsVoice(
+  prefs: Pick<AssistantLivePrefs, 'audioLanguage' | 'voiceId'>
+): string {
+  const explicit = String(prefs.voiceId || '').trim();
+  if (explicit) return explicit;
+  return KOKORO_VOICE_BY_LANGUAGE[prefs.audioLanguage] || 'pf_dora';
 }
 
 export const ASSISTANT_LIVE_STORAGE_KEY = 'calmon_new_ui_assistant_live';
@@ -37,6 +55,7 @@ export const ASSISTANT_LIVE_DEFAULTS: AssistantLivePrefs = {
   showTelemetry: false,
   voiceTransport: 'Auto',
   audioLanguage: 'pt',
+  voiceId: '',
   greeting: '',
 };
 

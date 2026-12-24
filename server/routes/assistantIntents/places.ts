@@ -13,6 +13,7 @@ import {
   resolveDateTime,
 } from './parsing.ts';
 import { getOutboundChannelsReadiness, sendChannelOutboundReply } from '../../infra/channelsAndScheduler.ts';
+import { getChannelCredentialOverrides } from '../../integrations/personalChannels.ts';
 import {
   estimateRoute,
   geocodePlace,
@@ -372,7 +373,8 @@ export const shareLocation: IntentHandler = async (ctx: IntentContext): Promise<
     (rawRecipient && normalizeIntentText(rawRecipient) !== normalizeIntentText(ctx.prompt)
       ? rawRecipient
       : '');
-  const readiness = getOutboundChannelsReadiness();
+  const credentialOverrides = getChannelCredentialOverrides(ctx.store);
+  const readiness = getOutboundChannelsReadiness(process.env, credentialOverrides);
   if (!readiness[channel].configured || !recipient) {
     insertRow(ctx.db, 'messages_log', {
       id: newId('msg'),
@@ -387,7 +389,7 @@ export const shareLocation: IntentHandler = async (ctx: IntentContext): Promise<
       created_at: nowIso(),
     });
     const reason = !readiness[channel].configured
-      ? `o canal ${channel} não está configurado (defina ${readiness[channel].env_vars.join(', ')})`
+      ? `o canal ${channel} não está configurado (defina ${readiness[channel].env_vars.join(', ')} ou configure em Configurações > Integrações > Google, WhatsApp & Telegram)`
       : 'não identifiquei o destinatário';
     return ok(
       `Localização preparada, mas ${reason}. O conteúdo ficou registrado como rascunho para envio posterior.`,
@@ -399,6 +401,7 @@ export const shareLocation: IntentHandler = async (ctx: IntentContext): Promise<
     provider: channel,
     externalChatId: recipient,
     text: body,
+    credentials: credentialOverrides,
   });
   insertRow(ctx.db, 'messages_log', {
     id: newId('msg'),

@@ -28,3 +28,8 @@ test('texto ambíguo devolve confiança acima do mínimo do pipeline', () => {
   assert.equal(detected?.name, 'log_expense');
   assert.ok((detected?.confidence ?? 0) >= 0.7);
 });
+
+test('imperativo "pesquise na internet" dispara web_search', () => {
+  assert.equal(detectIntent('pesquise na internet sobre Rust')?.name, 'web_search');
+  assert.equal(detectIntent('busque na internet o que é Axum')?.name, 'web_search');
+});

@@ -70,44 +70,121 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
+const splitPipeRow = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+
+const isTableSeparator = (line: string): boolean =>
+  /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
+
+function renderTable(rows: string[][], key: string): ReactNode {
+  const [head, ...body] = rows;
+  return (
+    <div
+      key={key}
+      className="my-1 overflow-x-auto rounded-xl border border-[#EAE6DF] thin-scroll"
+    >
+      <table className="w-full border-collapse text-left text-[12.5px]">
+        <thead className="bg-[#F6F3EC] text-[11.5px] text-[#6E6A63]">
+          <tr>
+            {head.map((cell, index) => (
+              <th key={index} scope="col" className="px-3 py-1.5 font-medium">
+                {cell}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#EFECE5]">
+          {body.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((cell, cellIndex) => (
+                <td key={cellIndex} className="px-3 py-1.5 text-[#2C2A27]">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function renderTextSegment(segment: string, keyPrefix: string): ReactNode[] {
-  return segment.split('\n').map((line, index) => {
+  const lines = segment.split('\n');
+  const nodes: ReactNode[] = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
     const key = `${keyPrefix}-l${index}`;
     const trimmed = line.trim();
-    if (!trimmed) return <div key={key} className="h-1.5" aria-hidden="true" />;
+
+    // Tabela markdown: linha com `|` seguida do separador `| --- |`.
+    if (
+      trimmed.includes('|') &&
+      index + 1 < lines.length &&
+      isTableSeparator(lines[index + 1])
+    ) {
+      const rows: string[][] = [splitPipeRow(trimmed)];
+      index += 2;
+      while (index < lines.length && lines[index].trim().includes('|')) {
+        rows.push(splitPipeRow(lines[index]));
+        index += 1;
+      }
+      index -= 1;
+      nodes.push(renderTable(rows, key));
+      continue;
+    }
+
+    if (!trimmed) {
+      nodes.push(<div key={key} className="h-1.5" aria-hidden="true" />);
+      continue;
+    }
+
+    if (/^-{3,}$/.test(trimmed)) {
+      nodes.push(<hr key={key} className="my-1 border-[#EAE6DF]" />);
+      continue;
+    }
 
     const heading = /^(#{1,4})\s+(.*)$/.exec(trimmed);
     if (heading) {
-      return (
+      nodes.push(
         <p key={key} className="m-0 mt-1 text-[13.5px] font-semibold text-[#1E1D1B]">
           {renderInline(heading[2], key)}
         </p>
       );
+      continue;
     }
 
     const bullet = /^[-*•]\s+(.*)$/.exec(trimmed);
     if (bullet) {
-      return (
+      nodes.push(
         <div key={key} className="flex gap-2 text-[13.5px] leading-relaxed">
           <span className="select-none text-[#8C877E]">•</span>
           <span>{renderInline(bullet[1], key)}</span>
         </div>
       );
+      continue;
     }
 
     const numbered = /^(\d+)[.)]\s+(.*)$/.exec(trimmed);
     if (numbered) {
-      return (
+      nodes.push(
         <div key={key} className="flex gap-2 text-[13.5px] leading-relaxed">
           <span className="select-none text-[#8C877E]">{numbered[1]}.</span>
           <span>{renderInline(numbered[2], key)}</span>
         </div>
       );
+      continue;
     }
 
     const quote = /^>\s?(.*)$/.exec(trimmed);
     if (quote) {
-      return (
+      nodes.push(
         <p
           key={key}
           className="m-0 border-l-2 border-[#E5E0D6] pl-2.5 text-[13px] italic text-[#6E6A63]"
@@ -115,14 +192,17 @@ function renderTextSegment(segment: string, keyPrefix: string): ReactNode[] {
           {renderInline(quote[1], key)}
         </p>
       );
+      continue;
     }
 
-    return (
+    nodes.push(
       <p key={key} className="m-0 text-[13.5px] leading-relaxed">
         {renderInline(line, key)}
       </p>
     );
-  });
+  }
+
+  return nodes;
 }
 
 function CodeBlock({ language, code }: { language: string; code: string }) {

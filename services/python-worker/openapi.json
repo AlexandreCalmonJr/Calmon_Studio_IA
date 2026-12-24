@@ -112,6 +112,178 @@
         "title": "ArtifactFileResponse",
         "type": "object"
       },
+      "ChartRenderRequest": {
+        "properties": {
+          "accent": {
+            "default": "#D98A6C",
+            "maxLength": 20,
+            "title": "Accent",
+            "type": "string"
+          },
+          "background": {
+            "default": "#F7F5F0",
+            "maxLength": 20,
+            "title": "Background",
+            "type": "string"
+          },
+          "height": {
+            "default": 540,
+            "maximum": 2048,
+            "minimum": 160,
+            "title": "Height",
+            "type": "integer"
+          },
+          "kind": {
+            "default": "bar",
+            "enum": [
+              "bar",
+              "line"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "Labels",
+            "type": "array"
+          },
+          "text_color": {
+            "default": "#1E1D1B",
+            "maxLength": 20,
+            "title": "Text Color",
+            "type": "string"
+          },
+          "title": {
+            "default": "Gráfico",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 60,
+            "title": "Values",
+            "type": "array"
+          },
+          "width": {
+            "default": 960,
+            "maximum": 2048,
+            "minimum": 200,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "title": "ChartRenderRequest",
+        "type": "object"
+      },
+      "DashboardRequest": {
+        "properties": {
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 40,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "kpis": {
+            "items": {
+              "type": "object"
+            },
+            "maxItems": 20,
+            "title": "Kpis",
+            "type": "array"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {},
+                  "type": "array"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "DashboardRequest",
+        "type": "object"
+      },
+      "DocumentArtifactRequest": {
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentSection"
+            },
+            "maxItems": 60,
+            "title": "Sections",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "DocumentArtifactRequest",
+        "type": "object"
+      },
+      "DocumentSection": {
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Body",
+            "type": "string"
+          },
+          "bullets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "title": "Bullets",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "DocumentSection",
+        "type": "object"
+      },
       "EmbeddingRequest": {
         "properties": {
           "texts": {
@@ -420,6 +592,50 @@
           "updated_at"
         ],
         "title": "JobStatusResponse",
+        "type": "object"
+      },
+      "NotebookArtifactRequest": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookCell"
+            },
+            "maxItems": 200,
+            "title": "Cells",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "NotebookArtifactRequest",
+        "type": "object"
+      },
+      "NotebookCell": {
+        "properties": {
+          "source": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Source",
+            "type": "string"
+          },
+          "type": {
+            "default": "markdown",
+            "enum": [
+              "markdown",
+              "code"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "NotebookCell",
         "type": "object"
       },
       "OpenClawSyncRequest": {
@@ -879,6 +1095,177 @@
           }
         },
         "summary": "Artifact Capabilities"
+      }
+    },
+    "/artifacts/dashboard": {
+      "post": {
+        "description": "Gera um dashboard HTML autocontido, sem modelo de IA.",
+        "operationId": "artifacts_dashboard_artifacts_dashboard_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifacts Dashboard"
+      }
+    },
+    "/artifacts/document": {
+      "post": {
+        "description": "Gera um documento DOCX (ou Markdown), sem modelo de IA.",
+        "operationId": "artifacts_document_artifacts_document_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentArtifactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifacts Document"
+      }
+    },
+    "/artifacts/notebook": {
+      "post": {
+        "description": "Gera um notebook Jupyter (.ipynb) real, sem modelo de IA.",
+        "operationId": "artifacts_notebook_artifacts_notebook_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookArtifactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifacts Notebook"
       }
     },
     "/artifacts/pdf": {
@@ -1674,6 +2061,63 @@
           }
         },
         "summary": "Render Animation"
+      }
+    },
+    "/render/chart": {
+      "post": {
+        "description": "Renderiza um gráfico PNG (barras/linha) com Pillow, sem modelo de IA.",
+        "operationId": "render_chart_render_chart_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChartRenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Chart"
       }
     },
     "/render/image": {

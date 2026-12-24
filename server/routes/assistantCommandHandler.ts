@@ -24,8 +24,22 @@ import { buildPersonalContext } from './assistantIntents/personalContext.ts';
 import { extractAssistantReplyText, loadAssistantHistory, normalizeAssistantSessionId, recordAssistantTurn } from '../maestro/assistantSessions.ts';
 import { resolveAllowedAppLaunch, sanitizeWingetPackageId, stripPinFromOutgoingText } from '../system/itTechEngine.ts';
 import { tryExecuteAssistantIntent } from './assistantIntents/index.ts';
+import { resolveVoiceNavigationAction } from '../voice/navigationIntent.ts';
 
 export type AssistantCommandInput = z.infer<typeof AssistantCommandSchema>;
+
+/** Pedido informacional (pesquisa/pergunta) que deve tentar a busca web real. */
+function isInformationalRequest(prompt: string): boolean {
+  const norm = String(prompt || '').toLowerCase();
+  if (
+    /\b(pesquis\w*|busc\w*|procur\w*|descobr\w*|descubr\w*|me fale|fale sobre|fala sobre|quero saber|gostaria de saber|informa[cç]\w*|quem (foi|e|é)|o que (e|é|foi)|onde fica|explique|explica)\b/.test(
+      norm
+    )
+  ) {
+    return true;
+  }
+  return String(prompt || '').trim().endsWith('?');
+}
 
 export interface AssistantCommandContext {
   db: DatabaseSync;
@@ -42,6 +56,12 @@ export async function handleAssistantCommand(
   options: {
     onToken?: (chunk: string) => void;
     onToolStep?: (event: { tool: string; phase: 'start' | 'done'; summary: string }) => void;
+    /**
+     * Para antes do LLM: executa só os passos determinísticos (comandos do
+     * Studio, intenções pessoais e rotas especiais) e responde `{handled:false}`
+     * quando nada casar. Usado pelo `live.text` do Axum no frontdoor.
+     */
+    deterministicOnly?: boolean;
   } = {}
 ): Promise<void> {
   const { db, offlineBrain, store } = context;
@@ -62,7 +82,7 @@ export async function handleAssistantCommand(
   // 2. grava o turno (prompt + resposta) antes de responder.
   // Qualquer falha de persistência é logada e nunca derruba a resposta.
   const assistantSessionId = normalizeAssistantSessionId(parsed.sessionId);
-  if (assistantSessionId) {
+  if (!options.deterministicOnly && assistantSessionId) {
     if (!Array.isArray(parsed.history) || parsed.history.length === 0) {
       parsed.history = loadAssistantHistory(db, userId, assistantSessionId, 16);
     }
@@ -115,15 +135,27 @@ export async function handleAssistantCommand(
   // 4. Plano multi-agente: o Modo Assistente usa o MESMO catálogo do Chat.
   const orchestrationPlan = buildAssistantOrchestration(safePrompt, parsed.assistantName);
   const orchestration = summarizeOrchestration(orchestrationPlan);
-  const resJsonWithOrchestration = res.json.bind(res);
-  res.json = ((payload: unknown) => {
-    const body: Record<string, unknown> =
-      payload && typeof payload === 'object'
-        ? { ...(payload as Record<string, unknown>) }
-        : { reply: String(payload ?? '') };
-    if (body.orchestration === undefined) body.orchestration = orchestration;
-    return resJsonWithOrchestration(body as never);
-  }) as Response['json'];
+  if (options.deterministicOnly) {
+    const deterministicJson = res.json.bind(res);
+    res.json = ((payload: unknown) => {
+      const body: Record<string, unknown> =
+        payload && typeof payload === 'object'
+          ? { ...(payload as Record<string, unknown>) }
+          : { reply: String(payload ?? '') };
+      if (body.handled === undefined) body.handled = true;
+      return deterministicJson(body as never);
+    }) as Response['json'];
+  } else {
+    const resJsonWithOrchestration = res.json.bind(res);
+    res.json = ((payload: unknown) => {
+      const body: Record<string, unknown> =
+        payload && typeof payload === 'object'
+          ? { ...(payload as Record<string, unknown>) }
+          : { reply: String(payload ?? '') };
+      if (body.orchestration === undefined) body.orchestration = orchestration;
+      return resJsonWithOrchestration(body as never);
+    }) as Response['json'];
+  }
 
   // Contexto único do turno: usado tanto pelo registry determinístico quanto
   // pelo tool-calling nativo do LLM. Papel/autonomia vêm da sessão autenticada.
@@ -776,6 +808,43 @@ export async function handleAssistantCommand(
       offlineCacheHit: true,
       sourceLabel: cached.sourceLabel,
     });
+    return;
+  }
+
+  // Modo determinístico (ponte do live.text no frontdoor): navegação falada
+  // responde na hora; pedidos informacionais tentam a busca web real. Sem nada
+  // disso, o chamador decide (runtime de IA do Rust). Nunca chama o LLM aqui.
+  if (options.deterministicOnly) {
+    const navAction = resolveVoiceNavigationAction(safePrompt);
+    if (navAction) {
+      res.json({
+        route,
+        reply: `Abrindo ${navAction.label}.`,
+        action: { type: 'navigate', tab: navAction.tab },
+      });
+      return;
+    }
+    if (isInformationalRequest(safePrompt)) {
+      const webCard = await runAgentWebSearchFallback(safePrompt).catch(() => null);
+      if (webCard) {
+        res.json({
+          route,
+          reply: webCard.summary,
+          card: {
+            id: `web_${Date.now()}`,
+            kind: 'noticias',
+            title: 'Resposta',
+            badge: 'Busca web',
+            summary: webCard.summary,
+            sourceLabel: webCard.source,
+            timestampLabel: 'Agora',
+            linkUrl: webCard.items?.[0]?.url,
+          },
+        });
+        return;
+      }
+    }
+    res.json({ handled: false });
     return;
   }
 

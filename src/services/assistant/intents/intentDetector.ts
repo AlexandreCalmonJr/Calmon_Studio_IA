@@ -623,7 +623,7 @@ const RULES: IntentRule[] = [
   {
     name: 'web_search',
     patterns: [
-      /\b(pesquisar?|buscar?|procurar?|google|procure na web|busque na internet)\b/,
+      /\b(pesquis\w*|busc\w*|procur\w*|google|procure na web|busque na internet)\b/,
       /\b(o que (esta|ta) acontecendo|ultimas informacoes|informacoes atualizadas)\b/,
     ],
     excludes: /\b(minhas?|meus?)\b.*\b(notas?|tarefas?|mensagens|arquivos?)\b/,

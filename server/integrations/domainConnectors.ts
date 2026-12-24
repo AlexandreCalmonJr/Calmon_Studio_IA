@@ -362,7 +362,11 @@ export async function fetchAwesomeApiRates(): Promise<DomainDataCard> {
 
 export async function runAgentWebSearchFallback(query: string): Promise<DomainDataCard | null> {
   const clean = (query || '')
-    .replace(/^(calmon,?\s*)?(o que e|o que é|quem foi|explique|pesquise|sobre)\s+/i, '')
+    .replace(
+      /^(calmon,?\s*)?(me\s+)?(fale|fala|conte|conta|explique|explica|quero saber|gostaria de saber|descobre|descubra|busque|busca|procure|procura|pesquise|pesquisar|o que (e|é)|quem (foi|e|é)|sobre|informa[cç][oõ]es( sobre)?)\s+/i,
+      ''
+    )
+    .replace(/^(na internet|na web|no google)\s+/i, '')
     .trim()
     .slice(0, 100);
   if (!clean) return null;
@@ -388,6 +392,67 @@ export async function runAgentWebSearchFallback(query: string): Promise<DomainDa
               url: wData.content_urls?.desktop?.page,
             },
           ],
+        };
+      }
+    }
+  } catch {
+    // tenta DuckDuckGo abaixo
+  }
+
+  try {
+    const searchUrl =
+      `https://pt.wikipedia.org/w/api.php?action=query&list=search` +
+      `&srsearch=${encodeURIComponent(clean)}&format=json&srlimit=3&utf8=1`;
+    const sResp = await fetch(searchUrl, { signal: AbortSignal.timeout(4000) });
+    if (sResp.ok) {
+      const sData = (await sResp.json()) as {
+        query?: { search?: Array<{ title?: string; snippet?: string }> };
+      };
+      const hits = (sData.query?.search || []).filter((hit) => hit.title);
+      if (hits.length > 0) {
+        const stripHtml = (html: string) =>
+          html
+            .replace(/<[^>]+>/g, '')
+            .replace(/&quot;/g, '"')
+            .replace(/&amp;/g, '&')
+            .replace(/&#39;/g, "'")
+            .trim();
+        const topTitle = String(hits[0].title);
+        let summary = stripHtml(String(hits[0].snippet || ''));
+        let topUrl = `https://pt.wikipedia.org/wiki/${encodeURIComponent(topTitle.replace(/ /g, '_'))}`;
+        try {
+          const sumResp = await fetch(
+            `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/ /g, '_'))}`,
+            { signal: AbortSignal.timeout(3500) }
+          );
+          if (sumResp.ok) {
+            const sumData = (await sumResp.json()) as {
+              extract?: string;
+              content_urls?: { desktop?: { page?: string } };
+            };
+            if (sumData.extract) {
+              summary = sumData.extract;
+              topUrl = sumData.content_urls?.desktop?.page || topUrl;
+            }
+          }
+        } catch {
+          // mantém o snippet da busca
+        }
+        return {
+          source: 'Wikipedia PT-BR (busca)',
+          timestamp: new Date().toISOString(),
+          summary: summary || topTitle,
+          items: hits.map((hit, index) => {
+            const title = String(hit.title);
+            return {
+              label: title,
+              value:
+                index === 0
+                  ? summary || stripHtml(String(hit.snippet || ''))
+                  : stripHtml(String(hit.snippet || '')),
+              url: `https://pt.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
+            };
+          }),
         };
       }
     }

@@ -193,7 +193,9 @@ export class LiveSessionClient {
     this.createSocket =
       options.createSocket ||
       ((url) => new WebSocket(url) as unknown as LiveSocketLike);
-    this.requestTimeoutMs = Math.max(1_000, options.requestTimeoutMs || 30_000);
+    // Turnos de texto podem levar dezenas de segundos no provedor de IA;
+    // 30 s derrubava o turno antes da resposta (o servidor não tem timeout).
+    this.requestTimeoutMs = Math.max(1_000, options.requestTimeoutMs || 120_000);
     this.heartbeatMs = Math.max(0, options.heartbeatMs ?? 25_000);
     this.onStatus = options.onStatus;
     this.onServerEvent = options.onServerEvent;

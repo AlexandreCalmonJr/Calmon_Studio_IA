@@ -21,6 +21,11 @@ import {
   getOutboundChannelsReadiness,
   sendChannelOutboundReply,
 } from '../../infra/channelsAndScheduler.ts';
+import {
+  getChannelCredentialOverrides,
+  getTelegramBotToken,
+  resolveGoogleAccessToken,
+} from '../../integrations/personalChannels.ts';
 
 function detectChannel(text: string): 'telegram' | 'whatsapp' | 'discord' | 'slack' {
   const normalized = normalizeIntentText(text);
@@ -37,7 +42,8 @@ export const sendMessage: IntentHandler = async (ctx: IntentContext): Promise<In
   if (!recipient || !body) {
     return ok('Diga para quem e qual mensagem. Exemplo: “manda mensagem no WhatsApp para 5511999999999 dizendo que chego às 19h”.');
   }
-  const readiness = getOutboundChannelsReadiness();
+  const credentialOverrides = getChannelCredentialOverrides(ctx.store);
+  const readiness = getOutboundChannelsReadiness(process.env, credentialOverrides);
   const provider = channel;
   if (!readiness[provider].configured) {
     insertRow(ctx.db, 'messages_log', {
@@ -52,13 +58,14 @@ export const sendMessage: IntentHandler = async (ctx: IntentContext): Promise<In
     });
     return ok(
       `Mensagem preparada para ${recipient}, mas o canal ${channel} não está configurado. ` +
-        `Defina ${readiness[provider].env_vars.join(', ')} no ambiente do servidor para envio real.`
+        `Defina ${readiness[provider].env_vars.join(', ')} no ambiente do servidor ou configure em Configurações > Integrações > Google, WhatsApp & Telegram para envio real.`
     );
   }
   const result = await sendChannelOutboundReply({
     provider,
     externalChatId: recipient,
     text: body,
+    credentials: credentialOverrides,
   });
   insertRow(ctx.db, 'messages_log', {
     id: newId('msg'),
@@ -109,7 +116,7 @@ export const sendEmail: IntentHandler = async (ctx: IntentContext): Promise<Inte
     cleanTaskText(ctx.prompt).replace(/^envie?\s+(um\s+)?e-?mail\s+(para\s+)?/i, '');
   if (!to) return ok('Qual o e-mail do destinatário? Exemplo: “envie um e-mail para joao@empresa.com sobre a reunião”.');
 
-  const token = (process.env.GOOGLE_ACCESS_TOKEN || '').trim();
+  const token = (await resolveGoogleAccessToken(ctx.store)).trim();
   if (token) {
     try {
       const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
@@ -146,12 +153,12 @@ export const sendEmail: IntentHandler = async (ctx: IntentContext): Promise<Inte
 
 async function gatherMessages(ctx: IntentContext): Promise<DomainDataCard[]> {
   const cards: DomainDataCard[] = [];
-  const telegramToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const telegramToken = getTelegramBotToken(ctx.store).trim();
   if (telegramToken) {
     const telegram = await fetchTelegramUpdates(telegramToken, 5).catch(() => null);
     if (telegram) cards.push(telegram);
   }
-  const googleToken = (process.env.GOOGLE_ACCESS_TOKEN || '').trim();
+  const googleToken = (await resolveGoogleAccessToken(ctx.store)).trim();
   if (googleToken) {
     const gmail = await fetchGmailRecentMessages(googleToken, 5).catch(() => null);
     if (gmail) cards.push(gmail);

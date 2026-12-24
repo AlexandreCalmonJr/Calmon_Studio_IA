@@ -52,6 +52,225 @@ def _result(filename: str, mime_type: str, data: bytes) -> dict[str, Any]:
     }
 
 
+def generate_notebook(
+    *,
+    title: str,
+    cells: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Notebook Jupyter (.ipynb) real, montado com a stdlib.
+
+    Cada célula aceita ``{"type": "markdown" | "code", "source": "..."}``.
+    """
+    import json
+
+    notebook_cells: list[dict[str, Any]] = []
+    for cell in cells or []:
+        source = str(cell.get("source") or "")
+        if not source.strip():
+            continue
+        lines = source.splitlines(keepends=True)
+        if cell.get("type") == "code":
+            notebook_cells.append(
+                {
+                    "cell_type": "code",
+                    "execution_count": None,
+                    "metadata": {},
+                    "outputs": [],
+                    "source": lines,
+                }
+            )
+        else:
+            notebook_cells.append(
+                {
+                    "cell_type": "markdown",
+                    "metadata": {},
+                    "source": lines,
+                }
+            )
+    if not notebook_cells:
+        notebook_cells.append(
+            {
+                "cell_type": "markdown",
+                "metadata": {},
+                "source": [f"# {title}\n", "Notebook gerado pelo Calmon Studio."],
+            }
+        )
+    notebook = {
+        "cells": notebook_cells,
+        "metadata": {
+            "kernelspec": {
+                "display_name": "Python 3",
+                "language": "python",
+                "name": "python3",
+            },
+            "language_info": {"name": "python"},
+            "title": title,
+        },
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    data = json.dumps(notebook, ensure_ascii=False, indent=1).encode("utf-8")
+    return _result(f"{_slug(title, 'notebook')}.ipynb", "application/x-ipynb+json", data)
+
+
+def render_chart(
+    *,
+    title: str,
+    labels: list[str],
+    values: list[float],
+    kind: str = "bar",
+    width: int = 960,
+    height: int = 540,
+    accent: str = "#D98A6C",
+    background: str = "#F7F5F0",
+    text_color: str = "#1E1D1B",
+) -> dict[str, Any]:
+    """Gráfico PNG determinístico (barras ou linha) com Pillow."""
+    from PIL import Image, ImageDraw
+
+    pairs = [(str(label), float(value)) for label, value in zip(labels, values)]
+    if not pairs:
+        pairs = [("Sem dados", 0.0)]
+    bg = _hex_rgb(background, (247, 245, 240))
+    fg = _hex_rgb(text_color, (30, 29, 27))
+    bar_color = _hex_rgb(accent, (217, 138, 108))
+    image = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(image)
+
+    margin_x = max(24, width // 16)
+    top = max(24, height // 10)
+    bottom = height - max(40, height // 9)
+    plot_height = max(20, bottom - top)
+    plot_width = max(20, width - margin_x * 2)
+    max_value = max([abs(value) for _, value in pairs] + [1.0])
+
+    title_font = _load_font(max(16, min(40, width // 24)))
+    label_font = _load_font(max(10, min(22, width // 52)))
+    value_font = _load_font(max(10, min(20, width // 58)))
+
+    draw.text((margin_x, top // 3), title, fill=fg, font=title_font)
+    draw.line([(margin_x, bottom), (margin_x + plot_width, bottom)], fill=fg, width=1)
+
+    slot = plot_width / len(pairs)
+    if str(kind).lower() == "line":
+        points = []
+        for index, (_, value) in enumerate(pairs):
+            x = margin_x + slot * index + slot / 2
+            y = bottom - (abs(value) / max_value) * (plot_height - 20)
+            points.append((x, y))
+        if len(points) > 1:
+            draw.line(points, fill=bar_color, width=max(2, width // 240))
+        for index, (label, value) in enumerate(pairs):
+            x, y = points[index]
+            radius = max(2, width // 160)
+            draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=bar_color)
+            draw.text((x - 10, bottom + 6), label[:12], fill=fg, font=label_font)
+            draw.text((x - 10, y - 18), f"{value:g}", fill=fg, font=value_font)
+    else:
+        bar_width = slot * 0.55
+        for index, (label, value) in enumerate(pairs):
+            x0 = margin_x + slot * index + (slot - bar_width) / 2
+            bar_height = (abs(value) / max_value) * (plot_height - 20)
+            y0 = bottom - bar_height
+            draw.rectangle([x0, y0, x0 + bar_width, bottom], fill=bar_color)
+            draw.text((x0, bottom + 6), label[:12], fill=fg, font=label_font)
+            draw.text((x0, max(top, y0 - 16)), f"{value:g}", fill=fg, font=value_font)
+
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return _result(f"{_slug(title, 'grafico')}.png", "image/png", buffer.getvalue())
+
+
+def generate_dashboard(
+    *,
+    title: str,
+    kpis: list[dict[str, Any]],
+    rows: list[list[Any]] | None = None,
+    columns: list[str] | None = None,
+) -> dict[str, Any]:
+    """Dashboard HTML autocontido (abre no navegador, sem servidor)."""
+    from xml.sax.saxutils import escape as esc
+
+    kpi_html = "\n".join(
+        f'<div class="kpi"><span>{esc(str(k.get("label") or ""))}</span>'
+        f'<strong>{esc(str(k.get("value") or ""))}</strong></div>'
+        for k in (kpis or [])
+    )
+    table_html = ""
+    if columns and rows:
+        head = "".join(f"<th>{esc(str(column))}</th>" for column in columns)
+        body = "\n".join(
+            "<tr>" + "".join(f"<td>{esc('' if cell is None else str(cell))}</td>" for cell in row) + "</tr>"
+            for row in rows
+        )
+        table_html = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+    html = f"""<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>{esc(title)}</title>
+<style>
+body{{margin:0;padding:32px;background:#F7F5F0;color:#1E1D1B;font-family:Inter,Segoe UI,system-ui,sans-serif}}
+header{{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}}
+h1{{margin:0;font-size:24px;letter-spacing:-.02em}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:24px}}
+.kpi{{background:#FDFBF7;border:1px solid #EAE6DF;border-radius:16px;padding:16px}}
+.kpi span{{display:block;font-size:12px;color:#8C877E}}
+.kpi strong{{display:block;margin-top:6px;font-size:24px}}
+table{{width:100%;border-collapse:collapse;background:#FDFBF7;border:1px solid #EAE6DF;border-radius:16px;overflow:hidden;font-size:13px}}
+th,td{{padding:10px 14px;text-align:left;border-bottom:1px solid #EFECE5}}
+th{{background:#F6F3EC;color:#6E6A63;font-weight:500}}
+</style></head><body>
+<header><h1>{esc(title)}</h1><span style="color:#8C877E;font-size:12px">Calmon Studio</span></header>
+<div class="grid">{kpi_html}</div>
+{table_html}
+</body></html>"""
+    return _result(f"{_slug(title, 'dashboard')}.html", "text/html; charset=utf-8", html.encode("utf-8"))
+
+
+def generate_document(
+    *,
+    title: str,
+    sections: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Documento DOCX (python-docx) ou Markdown quando a lib não existe."""
+    if importlib.util.find_spec("docx") is not None:
+        from docx import Document
+
+        document = Document()
+        document.add_heading(title, level=0)
+        for section in sections or []:
+            heading = str(section.get("title") or "").strip()
+            if heading:
+                document.add_heading(heading, level=1)
+            body = str(section.get("body") or "").strip()
+            if body:
+                document.add_paragraph(body)
+            for bullet in section.get("bullets") or []:
+                document.add_paragraph(str(bullet), style="List Bullet")
+        buffer = io.BytesIO()
+        document.save(buffer)
+        return _result(
+            f"{_slug(title, 'documento')}.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            buffer.getvalue(),
+        )
+
+    lines = [f"# {title}", ""]
+    for section in sections or []:
+        heading = str(section.get("title") or "").strip()
+        if heading:
+            lines.extend([f"## {heading}", ""])
+        body = str(section.get("body") or "").strip()
+        if body:
+            lines.extend([body, ""])
+        for bullet in section.get("bullets") or []:
+            lines.append(f"- {bullet}")
+        lines.append("")
+    return _result(
+        f"{_slug(title, 'documento')}.md",
+        "text/markdown; charset=utf-8",
+        "\n".join(lines).encode("utf-8"),
+    )
+
+
 def _cell_text(value: Any) -> str:
     if value is None:
         return ""

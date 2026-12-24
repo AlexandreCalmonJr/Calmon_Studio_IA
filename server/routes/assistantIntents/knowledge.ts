@@ -5,9 +5,19 @@ import { getNews, getWeather, webSearch } from './info.ts';
 import { evaluateQuickMathOrConversion } from '../../maestro/maestroEngine.ts';
 
 export const webSearchIntent: IntentHandler = async (ctx: IntentContext): Promise<IntentResult> => {
-  const query =
-    extractAfter(ctx.prompt, ['\\bpesquisar?\\b', '\\bbuscar?\\b', '\\bprocurar?\\b', '\\bsobre\\b', '\\bna web\\b', '\\bna internet\\b']) ||
-    cleanTaskText(ctx.prompt);
+  const query = (
+    extractAfter(ctx.prompt, [
+      '\\bpesquis\\w*\\b',
+      '\\bbusc\\w*\\b',
+      '\\bprocur\\w*\\b',
+      '\\bsobre\\b',
+      '\\bna web\\b',
+      '\\bna internet\\b',
+    ]) || cleanTaskText(ctx.prompt)
+  )
+    .replace(/^(na internet|na web|no google)\s+/i, '')
+    .replace(/^(sobre|a respeito de)\s+/i, '')
+    .trim();
   const result = await webSearch(query);
   if (!result) return ok(`Não consegui pesquisar "${query}" agora. Tente novamente em instantes.`);
   return ok(result.summary, {

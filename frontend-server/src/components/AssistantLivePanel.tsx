@@ -3,6 +3,7 @@ import { Button, Card, SelectInput, Switch } from './ui';
 import { getWakeWordEnabledPref, setWakeWordEnabledPref } from '../hooks/useWakeWordListener';
 import {
   loadAssistantLivePrefs,
+  resolveTtsVoice,
   saveAssistantLivePrefs,
   type AssistantLivePrefs,
   type AudioLanguage,
@@ -183,6 +184,25 @@ export function AssistantLivePanel() {
               <option value="en">Inglês</option>
               <option value="es">Espanhol</option>
             </SelectInput>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] text-[#2C2A27]">Voz do assistente</span>
+            <SelectInput
+              aria-label="Voz do assistente"
+              value={prefs.voiceId}
+              onChange={(event) => update('voiceId', event.target.value)}
+              className="max-w-[260px]"
+            >
+              <option value="">Automática pelo idioma ({resolveTtsVoice({ ...prefs, voiceId: '' })})</option>
+              {(voiceInfo?.voices ?? [])
+                .filter((voice) => voice.engine === 'kokoro_local')
+                .map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+            </SelectInput>
+            <span className="text-[11px] text-[#8C877E]">Voz efetiva: {resolveTtsVoice(prefs)}</span>
           </div>
           <label htmlFor="assistant-greeting" className="text-[12.5px] text-[#2C2A27]">
             Saudação do assistente

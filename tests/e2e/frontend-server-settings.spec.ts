@@ -287,6 +287,55 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
     await page.getByLabel('Pausa para fim de fala').selectOption('800');
     stored = await readLocalJson(page, 'calmon_new_ui_assistant_live');
     expect(stored?.vadPauseMs).toBe('800');
+
+    // Voz do assistente: a escolha persiste e o TTS real devolve áudio PT-BR
+    // (a voz define o idioma no Kokoro; sem voz o padrão é pf_dora).
+    await page.getByLabel('Voz do assistente').selectOption('pf_dora');
+    stored = await readLocalJson(page, 'calmon_new_ui_assistant_live');
+    expect(stored?.voiceId).toBe('pf_dora');
+    const tts = await page.evaluate(async () => {
+      const csrf =
+        document.cookie
+          .split('; ')
+          .find((part) => part.startsWith('calmon_csrf='))
+          ?.split('=')[1] ?? '';
+      const synthesize = async (body: Record<string, unknown>) => {
+        const res = await fetch('/api/v1/voice/tts', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'content-type': 'application/json',
+            'x-csrf-token': decodeURIComponent(csrf),
+          },
+          body: JSON.stringify(body),
+        });
+        const data = (await res.json()) as {
+          audioBase64?: string | null;
+          audio_base64?: string | null;
+          provider?: string;
+        };
+        return {
+          status: res.status,
+          provider: String(data.provider || ''),
+          length: String(data.audioBase64 || data.audio_base64 || '').length,
+        };
+      };
+      return {
+        explicit: await synthesize({
+          text: 'Olá, tudo bem?',
+          model: 'kokoro_local',
+          voice: 'pf_dora',
+        }),
+        automatic: await synthesize({ text: 'Olá, tudo bem?', model: 'kokoro_local' }),
+      };
+    });
+    expect(tts.explicit.status, 'POST /voice/tts (voz explícita)').toBe(200);
+    expect(tts.explicit.length, 'áudio com voz pt-BR').toBeGreaterThan(1000);
+    expect(tts.explicit.provider).toBe('python-sidecar-kokoro-onnx');
+    expect(tts.automatic.status, 'POST /voice/tts (voz automática)').toBe(200);
+    expect(tts.automatic.length, 'áudio sem voz explícita (padrão pt-BR)').toBeGreaterThan(1000);
+    expect(tts.automatic.provider).toBe('python-sidecar-kokoro-onnx');
+    await page.getByLabel('Voz do assistente').selectOption('');
   });
 
   test('Perfil & Conta salva o perfil no backend e restaura o valor original', async ({ page }) => {
@@ -745,5 +794,127 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
     await openSection(page, nav, 'Auditoria & Logs');
     await expect(page.getByPlaceholder('Buscar nos logs por agente, fluxo ou ferramenta...')).toBeVisible();
     await expect(page.getByText('Exportar CSV')).toBeVisible();
+  });
+
+  test('Integrações › Google, WhatsApp & Telegram: salva pela interface, mascara e testa', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    if (!(await openFrontendApp(page))) {
+      test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
+      return;
+    }
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    const nav = await openSettings(page);
+
+    const channelCard = (name: string) =>
+      page
+        .locator('div.rounded-2xl')
+        .filter({ has: page.getByRole('heading', { name, exact: true }) })
+        .last();
+
+    try {
+      const integrations = waitForApi(page, 'GET', '/api/v1/integrations');
+      const webhooks = waitForApi(page, 'GET', '/api/v1/system/webhooks');
+      await openSection(page, nav, 'Integrações');
+      expect((await integrations).status(), 'GET /integrations').toBe(200);
+      expect((await webhooks).status(), 'GET /system/webhooks').toBe(200);
+
+      const channelsResponse = waitForApi(page, 'GET', '/api/v1/assistant/channels');
+      await page.getByRole('tab', { name: 'Google, WhatsApp & Telegram' }).click();
+      expect((await channelsResponse).status(), 'GET /assistant/channels').toBe(200);
+
+      const telegramCard = channelCard('Telegram');
+      const googleCard = channelCard('Google (Gmail & Agenda)');
+      const whatsappCard = channelCard('WhatsApp (Cloud API)');
+      await expect(telegramCard).toBeVisible({ timeout: 15_000 });
+      await expect(googleCard).toBeVisible();
+      await expect(whatsappCard).toBeVisible();
+      await expect(page.getByText('Configuração pela interface')).toBeVisible();
+
+      // Telegram: salva token, confere máscara e ausência do segredo puro na tela.
+      await page.locator('#channel-telegram-botToken').fill('123456789:INVALID_TOKEN_E2E');
+      await page.locator('#channel-telegram-chatId').fill('12345');
+      const saveTelegram = waitForApi(page, 'PUT', '/api/v1/assistant/channels/telegram');
+      await telegramCard.getByRole('button', { name: 'Salvar credenciais' }).click();
+      expect((await saveTelegram).status(), 'PUT /assistant/channels/telegram').toBe(200);
+      await expect(
+        page.getByText('Credenciais de Telegram salvas com criptografia no backend.')
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(telegramCard.getByText('Configurado', { exact: true })).toBeVisible();
+      await expect(telegramCard.getByText(/Salvo na interface: \d{4}••••/)).toBeVisible();
+      await expect(page.getByText('123456789:INVALID_TOKEN_E2E')).toHaveCount(0);
+
+      // Testar conexão: chamada real ao Telegram com token inválido → erro tratado.
+      const testTelegram = waitForApi(
+        page,
+        'POST',
+        '/api/v1/assistant/channels/telegram/test'
+      );
+      await telegramCard.getByRole('button', { name: 'Testar conexão' }).click();
+      expect((await testTelegram).status(), 'POST telegram/test').toBe(200);
+      await expect(telegramCard.getByText('Falha no teste')).toBeVisible({ timeout: 15_000 });
+      await expect(telegramCard.getByText(/Telegram recusou o token/)).toBeVisible();
+
+      // Remover credenciais em dois cliques.
+      const deleteTelegram = waitForApi(
+        page,
+        'DELETE',
+        '/api/v1/assistant/channels/telegram'
+      );
+      await telegramCard.getByRole('button', { name: 'Remover credenciais' }).click();
+      await telegramCard.getByRole('button', { name: 'Confirmar remoção?' }).click();
+      expect((await deleteTelegram).status(), 'DELETE /assistant/channels/telegram').toBe(200);
+      await expect(page.getByText('Credenciais de Telegram removidas.')).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(telegramCard.getByText('Não configurado', { exact: true })).toBeVisible();
+
+      // Google: salva access token inválido e testa de verdade (tokeninfo).
+      await page.locator('#channel-google-accessToken').fill('ya29.E2E_INVALID_TOKEN_VALUE');
+      const saveGoogle = waitForApi(page, 'PUT', '/api/v1/assistant/channels/google');
+      await googleCard.getByRole('button', { name: 'Salvar credenciais' }).click();
+      expect((await saveGoogle).status(), 'PUT /assistant/channels/google').toBe(200);
+      await expect(googleCard.getByText('Configurado', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(googleCard.getByText(/Salvo na interface: ya29/)).toBeVisible();
+      const testGoogle = waitForApi(page, 'POST', '/api/v1/assistant/channels/google/test');
+      await googleCard.getByRole('button', { name: 'Testar conexão' }).click();
+      expect((await testGoogle).status(), 'POST google/test').toBe(200);
+      await expect(googleCard.getByText(/Google recusou o token/)).toBeVisible({
+        timeout: 15_000,
+      });
+
+      // WhatsApp: salva access token + Phone Number ID e testa credenciais inválidas.
+      await page.locator('#channel-whatsapp-accessToken').fill('EAAG_E2E_INVALID_TOKEN');
+      await page.locator('#channel-whatsapp-phoneNumberId').fill('123456789012345');
+      const saveWhatsApp = waitForApi(page, 'PUT', '/api/v1/assistant/channels/whatsapp');
+      await whatsappCard.getByRole('button', { name: 'Salvar credenciais' }).click();
+      expect((await saveWhatsApp).status(), 'PUT /assistant/channels/whatsapp').toBe(200);
+      await expect(whatsappCard.getByText('Configurado', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(whatsappCard.getByText(/Salvo na interface: EAAG/)).toBeVisible();
+      const testWhatsApp = waitForApi(
+        page,
+        'POST',
+        '/api/v1/assistant/channels/whatsapp/test'
+      );
+      await whatsappCard.getByRole('button', { name: 'Testar conexão' }).click();
+      expect((await testWhatsApp).status(), 'POST whatsapp/test').toBe(200);
+      await expect(whatsappCard.getByText(/WhatsApp Cloud API recusou/)).toBeVisible({
+        timeout: 15_000,
+      });
+
+      expect(pageErrors, 'erros JS em Google, WhatsApp & Telegram').toEqual([]);
+    } finally {
+      for (const channel of ['google', 'whatsapp', 'telegram']) {
+        await apiFetch(page, 'DELETE', `/api/v1/assistant/channels/${channel}`).catch(
+          () => undefined
+        );
+      }
+    }
   });
 });

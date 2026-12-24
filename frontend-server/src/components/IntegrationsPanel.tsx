@@ -9,6 +9,7 @@ import {
 import { fetchIntegrationsStore, type IntegrationConnector } from '../lib/integrationsStore';
 import { Alert, Badge, Button, Card, Field, Switch, Table, TableBody, TableHead, TableRow, Tabs, Td, TextInput, Th } from './ui';
 import { INTEGRATIONS_CATALOG } from '../lib/integrationsCatalog';
+import { PersonalChannelsPanel } from './PersonalChannelsPanel';
 
 const EVENT_OPTIONS = [
   { id: 'export', label: 'Exportar Pacote ZIP' },
@@ -29,7 +30,7 @@ export function IntegrationsPanel() {
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'warning'; message: string } | null>(
     null
   );
-  const [tab, setTab] = useState<'webhooks' | 'conectores'>('webhooks');
+  const [tab, setTab] = useState<'webhooks' | 'conectores' | 'pessoais'>('webhooks');
   const [connectors, setConnectors] = useState<IntegrationConnector[]>([]);
 
   useEffect(() => {
@@ -117,17 +118,20 @@ export function IntegrationsPanel() {
       ) : null}
       {feedback ? <Alert tone={feedback.tone}>{feedback.message}</Alert> : null}
 
-      <Tabs<'webhooks' | 'conectores'>
+      <Tabs<'webhooks' | 'conectores' | 'pessoais'>
         label="Seções de integrações"
         value={tab}
         onChange={setTab}
         items={[
           { id: 'webhooks', label: 'Webhooks' },
           { id: 'conectores', label: 'Conectores de apps' },
+          { id: 'pessoais', label: 'Google, WhatsApp & Telegram' },
         ]}
       />
 
-      {tab === 'webhooks' ? (
+      {tab === 'pessoais' ? (
+        <PersonalChannelsPanel />
+      ) : tab === 'webhooks' ? (
       <Card
         title="Webhooks de notificação"
         description="Avisos em Discord/Telegram quando tarefas longas terminam."

@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { ChannelBindingModel, ChannelProvider, ScheduledJobModel } from '../brain/models.ts';
+import { getChannelCredentialOverrides } from '../integrations/personalChannels.ts';
 
 const VALID_CHANNEL_PROVIDERS: ReadonlySet<string> = new Set([
   'telegram',
@@ -484,25 +485,39 @@ export interface ChannelOutboundReadiness {
 
 const SAFE_EXTERNAL_CHAT_ID_RE = /^[@a-zA-Z0-9._:+-]{1,128}$/;
 
+/** Credenciais resolvidas da interface (precedem as variáveis de ambiente). */
+export interface ChannelOutboundCredentials {
+  telegram?: { botToken?: string };
+  discord?: { botToken?: string };
+  slack?: { botToken?: string };
+  whatsapp?: { accessToken?: string; phoneNumberId?: string };
+}
+
 export function getOutboundChannelsReadiness(
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  credentials?: ChannelOutboundCredentials
 ): ChannelOutboundReadiness {
   return {
     telegram: {
-      configured: Boolean((env.TELEGRAM_BOT_TOKEN || '').trim()),
+      configured: Boolean(
+        (credentials?.telegram?.botToken || env.TELEGRAM_BOT_TOKEN || '').trim()
+      ),
       env_vars: ['TELEGRAM_BOT_TOKEN'],
     },
     discord: {
-      configured: Boolean((env.DISCORD_BOT_TOKEN || '').trim()),
+      configured: Boolean(
+        (credentials?.discord?.botToken || env.DISCORD_BOT_TOKEN || '').trim()
+      ),
       env_vars: ['DISCORD_BOT_TOKEN'],
     },
     slack: {
-      configured: Boolean((env.SLACK_BOT_TOKEN || '').trim()),
+      configured: Boolean((credentials?.slack?.botToken || env.SLACK_BOT_TOKEN || '').trim()),
       env_vars: ['SLACK_BOT_TOKEN'],
     },
     whatsapp: {
       configured: Boolean(
-        (env.WHATSAPP_ACCESS_TOKEN || '').trim() && (env.WHATSAPP_PHONE_NUMBER_ID || '').trim()
+        (credentials?.whatsapp?.accessToken || env.WHATSAPP_ACCESS_TOKEN || '').trim() &&
+          (credentials?.whatsapp?.phoneNumberId || env.WHATSAPP_PHONE_NUMBER_ID || '').trim()
       ),
       env_vars: ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'],
     },
@@ -514,10 +529,12 @@ export async function sendChannelOutboundReply(params: {
   externalChatId: string;
   text: string;
   env?: Record<string, string | undefined>;
+  credentials?: ChannelOutboundCredentials;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): Promise<OutboundDeliveryResult> {
   const env = params.env || process.env;
+  const credentials = params.credentials || {};
   const fetchFn = params.fetchImpl || fetch;
   const timeoutMs = Math.max(1000, Math.min(15_000, params.timeoutMs ?? 8_000));
   const chatId = String(params.externalChatId || '').trim();
@@ -543,7 +560,7 @@ export async function sendChannelOutboundReply(params: {
   let bodyObj: Record<string, unknown> = {};
 
   if (params.provider === 'telegram') {
-    const token = (env.TELEGRAM_BOT_TOKEN || '').trim();
+    const token = (credentials.telegram?.botToken || env.TELEGRAM_BOT_TOKEN || '').trim();
     if (!token) {
       return {
         provider: 'telegram',
@@ -554,7 +571,7 @@ export async function sendChannelOutboundReply(params: {
     url = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
     bodyObj = { chat_id: chatId, text: messageText.slice(0, 4000) };
   } else if (params.provider === 'discord') {
-    const token = (env.DISCORD_BOT_TOKEN || '').trim();
+    const token = (credentials.discord?.botToken || env.DISCORD_BOT_TOKEN || '').trim();
     if (!token) {
       return {
         provider: 'discord',
@@ -566,7 +583,7 @@ export async function sendChannelOutboundReply(params: {
     headers.Authorization = `Bot ${token}`;
     bodyObj = { content: messageText.slice(0, 1950) };
   } else if (params.provider === 'slack') {
-    const token = (env.SLACK_BOT_TOKEN || '').trim();
+    const token = (credentials.slack?.botToken || env.SLACK_BOT_TOKEN || '').trim();
     if (!token) {
       return {
         provider: 'slack',
@@ -578,8 +595,12 @@ export async function sendChannelOutboundReply(params: {
     headers.Authorization = `Bearer ${token}`;
     bodyObj = { channel: chatId, text: messageText.slice(0, 3900) };
   } else if (params.provider === 'whatsapp') {
-    const token = (env.WHATSAPP_ACCESS_TOKEN || '').trim();
-    const phoneId = (env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+    const token = (credentials.whatsapp?.accessToken || env.WHATSAPP_ACCESS_TOKEN || '').trim();
+    const phoneId = (
+      credentials.whatsapp?.phoneNumberId ||
+      env.WHATSAPP_PHONE_NUMBER_ID ||
+      ''
+    ).trim();
     if (!token || !phoneId) {
       return {
         provider: 'whatsapp',
@@ -677,7 +698,10 @@ export class ChannelGatewayService {
   }
 
   public getOutboundReadiness(): ChannelOutboundReadiness {
-    return getOutboundChannelsReadiness(this.envRef || process.env);
+    return getOutboundChannelsReadiness(
+      this.envRef || process.env,
+      getChannelCredentialOverrides(this.store)
+    );
   }
 
   public listBindings(userId: string): ChannelBindingModel[] {
@@ -733,6 +757,7 @@ export class ChannelGatewayService {
       externalChatId: binding.external_chat_id,
       text,
       env: this.envRef || process.env,
+      credentials: getChannelCredentialOverrides(this.store),
       fetchImpl: this.fetchImpl,
     });
     return { binding, delivery };
@@ -821,6 +846,7 @@ export class ChannelGatewayService {
       externalChatId: binding.external_chat_id,
       text: reply,
       env: this.envRef || process.env,
+      credentials: getChannelCredentialOverrides(this.store),
       fetchImpl: this.fetchImpl,
     });
 

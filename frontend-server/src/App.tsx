@@ -297,6 +297,8 @@ export function App() {
           patchMessage(tabId, assistantId, (message) => ({
             artifacts: [...(message.artifacts ?? []), artifact],
           })),
+        onArtifactPayload: (payload) =>
+          patchMessage(tabId, assistantId, () => ({ artifactPayload: payload })),
         onCitations: (citations) => patchMessage(tabId, assistantId, () => ({ citations })),
         onDone: (text) => {
           controllersRef.current.delete(tabId);

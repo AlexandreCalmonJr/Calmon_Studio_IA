@@ -4,6 +4,7 @@ import { requireRole } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { parseBody } from '../security/validateRequest.ts';
 import { handleAssistantCommand } from './assistantCommandHandler.ts';
+import { resolveGoogleAccessToken } from '../integrations/personalChannels.ts';
 import { registerAssistantAutomationRoutes } from './assistantAutomationRoutes.ts';
 import { AssistantCommandSchema, AssistantGovernanceSchema, AssistantPinSchema, AssistantPinVerifySchema, AssistantVolumeClampSchema, AssistantYoutubeSearchSchema } from '../security/routeSchemas.ts';
 import { expressRateLimitWithKey, getClientIp } from '../security/rateLimiter.ts';
@@ -331,6 +332,22 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     }
   );
 
+  // Passos determinísticos (comandos do Studio, intenções pessoais e rotas
+  // especiais) sem o fallback de LLM: o `live.text` do Axum chama esta rota e,
+  // quando `handled: false`, responde pelo runtime Rust.
+  router.post(
+    '/assistant/intent',
+    requireAuthOrCompanion,
+    assistantCommandLimit,
+    async (req: Request, res: Response) => {
+      const parsed = parseBody(AssistantCommandSchema, req, res);
+      if (!parsed) return;
+      await handleAssistantCommand(req, res, parsed, assistantCommandContext, {
+        deterministicOnly: true,
+      });
+    }
+  );
+
   // Streaming SSE do assistente (A2). Reaproveita exatamente o mesmo pipeline do
   // /assistant/command: comandos determinísticos viram um único evento `final`,
   // enquanto respostas de LLM chegam incrementalmente via evento `token`.
@@ -654,8 +671,8 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   });
 
   router.get('/assistant/briefing/live', requireAuth, async (_req: Request, res: Response) => {
-    const gToken = process.env.GOOGLE_ACCESS_TOKEN || '';
-    let agendaSummary = 'Agenda local organizada. Conecte GOOGLE_ACCESS_TOKEN para eventos ao vivo.';
+    const gToken = await resolveGoogleAccessToken(deps.store);
+    let agendaSummary = 'Agenda local organizada. Configure o acesso ao Google em Configurações > Integrações > Google, WhatsApp & Telegram para eventos ao vivo.';
     let emailSummary = 'Caixa prioritária verificada.';
     if (gToken) {
       try {
