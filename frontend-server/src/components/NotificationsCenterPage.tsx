@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Bell,
   Check,
   CheckCircle2,
   Cpu,
@@ -8,21 +9,30 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
-import { Button, Switch } from './ui';
+import {
+  ackAllAssistantNotifications,
+  ackAssistantNotification,
+  listAssistantNotifications,
+  type AssistantNotification,
+} from '../lib/notifications';
+import { formatRelativeTime } from '../lib/overview';
+import { Alert, Button, EmptyState, Spinner, Switch } from './ui';
 
-type Category = 'SEGURANÇA' | 'DOWNLOAD DE MODELO' | 'FLUXO CONCLUÍDO' | 'SISTEMA';
 type TabId = 'todos' | 'sistema' | 'downloads' | 'fluxos' | 'seguranca' | 'lidas';
 
 interface NotificationItem {
   id: string;
-  category: Category;
+  category: string;
   title: string;
   description: string;
   time: string;
+  timestamp?: number;
   source: string;
   actions: string[];
   progress?: number;
   read: boolean;
+  /** Veio do backend (ações podem chamar ack) ou é a lista local de fallback. */
+  live?: boolean;
 }
 
 const INITIAL_NOTIFICATIONS: NotificationItem[] = [
@@ -99,14 +109,15 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   },
 ];
 
-const CATEGORY_STYLE: Record<Category, string> = {
+const CATEGORY_STYLE: Record<string, string> = {
   SEGURANÇA: 'bg-[#F7E9E1] text-[#8C5B3E]',
   'DOWNLOAD DE MODELO': 'bg-[#FBF1DF] text-[#8A6A24]',
   'FLUXO CONCLUÍDO': 'bg-[#EAF3EC] text-[#3A7D52]',
   SISTEMA: 'bg-[#EFECE5] text-[#57534E]',
 };
+const DEFAULT_CATEGORY_STYLE = 'bg-[#EFECE5] text-[#57534E]';
 
-const CATEGORY_ICON: Record<Category, typeof ShieldCheck> = {
+const CATEGORY_ICON: Record<string, typeof ShieldCheck> = {
   SEGURANÇA: ShieldCheck,
   'DOWNLOAD DE MODELO': DownloadCloud,
   'FLUXO CONCLUÍDO': CheckCircle2,
@@ -122,12 +133,61 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'lidas', label: 'Lidas' },
 ];
 
-const TAB_CATEGORY: Partial<Record<TabId, Category>> = {
+const TAB_CATEGORY: Partial<Record<TabId, string>> = {
   sistema: 'SISTEMA',
   downloads: 'DOWNLOAD DE MODELO',
   fluxos: 'FLUXO CONCLUÍDO',
   seguranca: 'SEGURANÇA',
 };
+
+const PAGE_SIZE = 8;
+
+interface CenterPrefs {
+  hideRead: boolean;
+  showSource: boolean;
+  startUnreadOnly: boolean;
+}
+
+const PREFS_KEY = 'calmon_new_ui_notifications_center';
+const DEFAULT_PREFS: CenterPrefs = {
+  hideRead: false,
+  showSource: true,
+  startUnreadOnly: false,
+};
+
+function loadPrefs(): CenterPrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<CenterPrefs>) } : DEFAULT_PREFS;
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function categoryStyle(category: string): string {
+  return CATEGORY_STYLE[category] ?? DEFAULT_CATEGORY_STYLE;
+}
+
+function categoryIcon(category: string): typeof ShieldCheck {
+  return CATEGORY_ICON[category] ?? Bell;
+}
+
+function mapNotification(row: AssistantNotification): NotificationItem {
+  const timestamp = row.created_at ? Date.parse(row.created_at) : Number.NaN;
+  const read = Boolean(row.read_at) || row.status === 'read';
+  return {
+    id: row.id,
+    category: (row.kind || 'SISTEMA').toUpperCase(),
+    title: row.title || 'Notificação do assistente',
+    description: row.body || '',
+    time: formatRelativeTime(row.created_at),
+    timestamp: Number.isFinite(timestamp) ? timestamp : undefined,
+    source: 'Servidor',
+    read,
+    actions: read ? [] : ['Marcar como lida'],
+    live: true,
+  };
+}
 
 function StatCard({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
@@ -141,10 +201,59 @@ function StatCard({ label, value, detail }: { label: string; value: string; deta
 
 /** Centro de Notificações e Alertas: filtros, busca, não lidas e ações locais. */
 export function NotificationsCenterPage() {
-  const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [items, setItems] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'warning' | 'danger';
+    message: string;
+  } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [markingAll, setMarkingAll] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
+
   const [tab, setTab] = useState<TabId>('todos');
   const [query, setQuery] = useState('');
-  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [page, setPage] = useState(1);
+
+  const [prefs, setPrefs] = useState<CenterPrefs>(loadPrefs);
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [onlyUnread, setOnlyUnread] = useState(prefs.startUnreadOnly);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // storage indisponível
+    }
+  }, [prefs]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    listAssistantNotifications('all')
+      .then((data) => {
+        if (!active) return;
+        setItems((data.notifications ?? []).map(mapNotification));
+        setFallback(false);
+      })
+      .catch((reason: unknown) => {
+        if (!active) return;
+        setError(
+          reason instanceof Error ? reason.message : 'Falha ao carregar as notificações.'
+        );
+        setItems(INITIAL_NOTIFICATIONS);
+        setFallback(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadToken]);
 
   const unread = items.filter((item) => !item.read).length;
 
@@ -155,15 +264,23 @@ export function NotificationsCenterPage() {
       if (tab === 'lidas' && !item.read) return false;
       if (category && item.category !== category) return false;
       if (onlyUnread && item.read) return false;
-      if (
-        term &&
-        !`${item.title} ${item.description} ${item.source}`.toLowerCase().includes(term)
-      ) {
+      if (prefs.hideRead && item.read && tab !== 'lidas') return false;
+      if (term && !`${item.title} ${item.description} ${item.source}`.toLowerCase().includes(term)) {
         return false;
       }
       return true;
     });
-  }, [items, tab, query, onlyUnread]);
+  }, [items, tab, query, onlyUnread, prefs.hideRead]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, query, onlyUnread, prefs.hideRead]);
+
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const firstVisible = visible.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const lastVisible = Math.min(currentPage * PAGE_SIZE, visible.length);
 
   const countFor = (id: TabId): number => {
     if (id === 'todos') return items.length;
@@ -172,16 +289,76 @@ export function NotificationsCenterPage() {
     return category ? items.filter((item) => item.category === category).length : 0;
   };
 
-  const markAllRead = () =>
-    setItems((prev) => prev.map((item) => ({ ...item, read: true })));
+  const latest = useMemo(
+    () =>
+      items.reduce<NotificationItem | null>((acc, item) => {
+        if (!item.timestamp) return acc;
+        if (!acc || !acc.timestamp || item.timestamp > acc.timestamp) return item;
+        return acc;
+      }, null),
+    [items]
+  );
+  const downloads = items.filter((item) => item.category === 'DOWNLOAD DE MODELO');
 
-  const handleAction = (id: string, action: string) => {
-    if (action === 'Dispensar') {
-      setItems((prev) => prev.filter((item) => item.id !== id));
+  const updatePref = <K extends keyof CenterPrefs>(key: K, value: CenterPrefs[K]) =>
+    setPrefs((prev) => ({ ...prev, [key]: value }));
+
+  const markAllRead = async () => {
+    if (fallback) {
+      setItems((prev) => prev.map((item) => ({ ...item, read: true })));
       return;
     }
-    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, read: true } : item)));
+    setMarkingAll(true);
+    setFeedback(null);
+    try {
+      const result = await ackAllAssistantNotifications();
+      setItems((prev) => prev.map((item) => ({ ...item, read: true, actions: [] })));
+      setFeedback({
+        tone: 'success',
+        message: `${result.cleared ?? 0} notificação(ões) marcadas como lidas no servidor.`,
+      });
+    } catch (reason) {
+      setFeedback({
+        tone: 'danger',
+        message: reason instanceof Error ? reason.message : 'Falha ao marcar as notificações.',
+      });
+    } finally {
+      setMarkingAll(false);
+    }
   };
+
+  const handleAction = async (item: NotificationItem, action: string) => {
+    if (action === 'Dispensar') {
+      setItems((prev) => prev.filter((entry) => entry.id !== item.id));
+      return;
+    }
+    if (!item.live) {
+      setItems((prev) =>
+        prev.map((entry) => (entry.id === item.id ? { ...entry, read: true } : entry))
+      );
+      return;
+    }
+    if (action !== 'Marcar como lida') return;
+    setBusyId(item.id);
+    setFeedback(null);
+    try {
+      await ackAssistantNotification(item.id);
+      setItems((prev) =>
+        prev.map((entry) =>
+          entry.id === item.id ? { ...entry, read: true, actions: [] } : entry
+        )
+      );
+    } catch (reason) {
+      setFeedback({
+        tone: 'danger',
+        message: reason instanceof Error ? reason.message : 'Falha ao confirmar a leitura.',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const hasFilter = Boolean(query.trim()) || tab !== 'todos' || onlyUnread || prefs.hideRead;
 
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto bg-[#F7F5F0] thin-scroll">
@@ -194,14 +371,75 @@ export function NotificationsCenterPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={markAllRead}>
-              <Check size={13} aria-hidden="true" /> Marcar Todas como Lidas
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void markAllRead()}
+              disabled={markingAll || unread === 0}
+            >
+              <Check size={13} aria-hidden="true" />
+              {markingAll ? 'Marcando…' : 'Marcar Todas como Lidas'}
             </Button>
-            <Button variant="secondary" size="sm">
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-expanded={showPrefs}
+              aria-controls="notification-preferences"
+              onClick={() => setShowPrefs((value) => !value)}
+            >
               <Settings size={13} aria-hidden="true" /> Configurações de Notificação
             </Button>
           </div>
         </div>
+
+        {showPrefs ? (
+          <section
+            id="notification-preferences"
+            aria-label="Preferências de notificação"
+            className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-3.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="m-0 text-[13px] font-semibold text-[#1E1D1B]">
+                Preferências de notificação
+              </h2>
+              <Button variant="ghost" size="sm" onClick={() => setPrefs(DEFAULT_PREFS)}>
+                Restaurar padrões
+              </Button>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#4A4640]">Recolher lidas</span>
+                <Switch
+                  checked={prefs.hideRead}
+                  onChange={(next) => updatePref('hideRead', next)}
+                  label="Recolher notificações lidas"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#4A4640]">Mostrar origem</span>
+                <Switch
+                  checked={prefs.showSource}
+                  onChange={(next) => updatePref('showSource', next)}
+                  label="Mostrar origem das notificações"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[#4A4640]">Abrir só não lidas</span>
+                <Switch
+                  checked={prefs.startUnreadOnly}
+                  onChange={(next) => {
+                    updatePref('startUnreadOnly', next);
+                    setOnlyUnread(next);
+                  }}
+                  label="Abrir mostrando apenas não lidas"
+                />
+              </div>
+            </div>
+            <p className="m-0 mt-2 text-[10.5px] text-[#8C877E]">
+              Salvas neste navegador (localStorage) e aplicadas a esta central.
+            </p>
+          </section>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[220px] flex-1">
@@ -244,20 +482,72 @@ export function NotificationsCenterPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Não Lidas" value={`${unread} pendentes`} detail="Ação necessária em 2" />
-          <StatCard label="Downloads Locais" value="1 em andamento" detail="Llama 3.2 8B • 42% concluído" />
-          <StatCard label="Último Alerta" value="Há 12 min" detail="Fluxo 'Backup Diário' concluído" />
-          <StatCard label="Status do Sistema" value="Operacional" detail="Motor local ativo • localhost" />
+          <StatCard
+            label="Não Lidas"
+            value={`${unread} pendentes`}
+            detail={`${items.length} notificação(ões) no total`}
+          />
+          <StatCard
+            label="Downloads Locais"
+            value={`${downloads.length} registrado(s)`}
+            detail={downloads[0]?.title ?? 'Nenhum download recente'}
+          />
+          <StatCard
+            label="Último Alerta"
+            value={latest ? latest.time : 'Sem alertas'}
+            detail={latest?.title ?? 'Nada recebido ainda'}
+          />
+          <StatCard
+            label="Status do Sistema"
+            value={loading ? 'Carregando' : error ? 'Fallback local' : 'Conectado'}
+            detail={
+              loading
+                ? 'Consultando o backend'
+                : error
+                  ? 'GET /assistant/notifications falhou'
+                  : 'GET /assistant/notifications'
+            }
+          />
         </div>
 
-        <ul className="m-0 flex list-none flex-col gap-2 p-0 pb-2">
-          {visible.length === 0 ? (
-            <li className="rounded-2xl border border-dashed border-[#E5E0D6] bg-[#FDFBF7] px-4 py-8 text-center text-[12px] text-[#7A756C]">
-              Nenhuma notificação para este filtro.
-            </li>
-          ) : (
-            visible.map((item) => {
-              const Icon = CATEGORY_ICON[item.category];
+        {feedback ? (
+          <Alert tone={feedback.tone}>{feedback.message}</Alert>
+        ) : null}
+
+        {error ? (
+          <Alert tone="warning" title="Notificações do servidor indisponíveis">
+            {error} Exibindo a lista local de exemplo como fallback.{' '}
+            <button
+              type="button"
+              className="underline"
+              onClick={() => setReloadToken((token) => token + 1)}
+            >
+              Tentar novamente
+            </button>
+          </Alert>
+        ) : null}
+
+        {loading ? (
+          <div className="flex items-center gap-2 rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] px-4 py-6 text-[12px] text-[#7A756C]">
+            <Spinner label="Carregando notificações" />
+            Carregando notificações do servidor…
+          </div>
+        ) : visible.length === 0 ? (
+          <EmptyState
+            title={
+              hasFilter ? 'Nenhuma notificação para este filtro.' : 'Nenhuma notificação recebida'
+            }
+            description={
+              hasFilter
+                ? 'Ajuste a busca ou os filtros para ver outros alertas.'
+                : 'Alertas e aprovações do assistente aparecerão aqui quando o backend registrar eventos.'
+            }
+            icon={<Bell className="h-5 w-5" aria-hidden="true" />}
+          />
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-2 p-0 pb-2">
+            {pageItems.map((item) => {
+              const Icon = categoryIcon(item.category);
               return (
                 <li
                   key={item.id}
@@ -266,66 +556,86 @@ export function NotificationsCenterPage() {
                   }`}
                 >
                   <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${CATEGORY_STYLE[item.category]}`}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${categoryStyle(item.category)}`}
                   >
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <span
-                      className={`inline-block rounded-full px-1.5 py-0.5 text-[9px] font-medium tracking-wide ${CATEGORY_STYLE[item.category]}`}
+                      className={`inline-block rounded-full px-1.5 py-0.5 text-[9px] font-medium tracking-wide ${categoryStyle(item.category)}`}
                     >
                       {item.category}
                     </span>
                     <p className="m-0 mt-1 text-[12.5px] font-medium text-[#1E1D1B]">{item.title}</p>
-                    <p className="m-0 mt-0.5 text-[11px] text-[#7A756C]">{item.description}</p>
+                    {item.description ? (
+                      <p className="m-0 mt-0.5 text-[11px] text-[#7A756C]">{item.description}</p>
+                    ) : null}
                     {typeof item.progress === 'number' ? (
                       <div className="mt-1.5 flex max-w-[320px] items-center gap-2">
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#EAE6DF]">
-                          <div className="h-full rounded-full bg-[#D98A6C]" style={{ width: `${item.progress}%` }} />
+                          <div
+                            className="h-full rounded-full bg-[#D98A6C]"
+                            style={{ width: `${item.progress}%` }}
+                          />
                         </div>
-                        <span className="text-[10px] tabular-nums text-[#8C877E]">{item.progress}%</span>
+                        <span className="text-[10px] tabular-nums text-[#8C877E]">
+                          {item.progress}%
+                        </span>
                       </div>
                     ) : null}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
                     <span className="text-[10.5px] text-[#8C877E]">
-                      {item.time} • {item.source}
-                      {!item.read ? <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#D98A6C]" /> : null}
+                      {item.time}
+                      {prefs.showSource ? ` • ${item.source}` : ''}
+                      {!item.read ? (
+                        <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#D98A6C]" />
+                      ) : null}
                     </span>
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {item.actions.map((action) => (
-                        <Button
-                          key={action}
-                          variant={action === 'Dispensar' ? 'ghost' : 'secondary'}
-                          size="sm"
-                          onClick={() => handleAction(item.id, action)}
-                        >
-                          {action}
-                        </Button>
-                      ))}
-                    </div>
+                    {item.actions.length > 0 ? (
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {item.actions.map((action) => (
+                          <Button
+                            key={action}
+                            variant={action === 'Dispensar' ? 'ghost' : 'secondary'}
+                            size="sm"
+                            disabled={busyId === item.id}
+                            onClick={() => void handleAction(item, action)}
+                          >
+                            {action}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                 </li>
               );
-            })
-          )}
-        </ul>
+            })}
+          </ul>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAE6DF] pt-2 text-[11px] text-[#8C877E]">
           <span>
-            Exibindo 1-{visible.length} de {items.length} notificações • Calmon Studio v1.0.0
+            Exibindo {firstVisible}-{lastVisible} de {visible.length} notificações • Calmon Studio
+            v1.0.0
           </span>
           <div className="flex items-center gap-1">
-            <button type="button" className="rounded-md border border-[#E5E0D6] bg-white px-2 py-1">
+            <button
+              type="button"
+              className="rounded-md border border-[#E5E0D6] bg-white px-2 py-1 disabled:opacity-50"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+            >
               Anterior
             </button>
-            {[1, 2, 3].map((pageNumber) => (
+            {Array.from({ length: pageCount }, (_, index) => index + 1).map((pageNumber) => (
               <button
                 key={pageNumber}
                 type="button"
-                aria-current={pageNumber === 1 ? 'page' : undefined}
+                aria-current={pageNumber === currentPage ? 'page' : undefined}
+                onClick={() => setPage(pageNumber)}
                 className={`h-6 w-6 rounded-md border text-[11px] ${
-                  pageNumber === 1
+                  pageNumber === currentPage
                     ? 'border-[#CFC9BD] bg-[#EFECE5] font-medium text-[#1E1D1B]'
                     : 'border-[#E5E0D6] bg-white text-[#6E6A63]'
                 }`}
@@ -333,7 +643,12 @@ export function NotificationsCenterPage() {
                 {pageNumber}
               </button>
             ))}
-            <button type="button" className="rounded-md border border-[#E5E0D6] bg-white px-2 py-1">
+            <button
+              type="button"
+              className="rounded-md border border-[#E5E0D6] bg-white px-2 py-1 disabled:opacity-50"
+              disabled={currentPage >= pageCount}
+              onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+            >
               Próximo
             </button>
           </div>

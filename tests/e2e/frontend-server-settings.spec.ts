@@ -131,7 +131,11 @@ const SECTIONS: Array<{
     marker: 'Uso do computador',
   },
   { name: 'Canais de Notificação', apis: [], marker: 'Permissão do navegador' },
-  { name: 'Notificações & Alertas', apis: [], marker: 'Apenas não lidas' },
+  {
+    name: 'Notificações & Alertas',
+    apis: [['GET', '/api/v1/assistant/notifications']],
+    marker: 'Apenas não lidas',
+  },
   {
     name: 'Integrações',
     apis: [
@@ -140,7 +144,16 @@ const SECTIONS: Array<{
     ],
     marker: 'Webhooks de notificação',
   },
-  { name: 'Integrações & MCP', apis: [], marker: 'Servidores MCP (Model Context Protocol)' },
+  {
+    name: 'Integrações & MCP',
+    apis: [
+      ['GET', '/api/v1/brain/mcp/servers'],
+      ['GET', '/api/v1/integrations'],
+      ['GET', '/api/v1/models/vault'],
+      ['GET', '/api/v1/system/webhooks'],
+    ],
+    marker: 'Servidores MCP (Model Context Protocol)',
+  },
   {
     name: 'Armazenamento & Backups',
     apis: [
@@ -776,24 +789,112 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
     await onlyUnread.click();
     await expect(onlyUnread).toHaveAttribute('aria-checked', 'true');
 
-    // Integrações & MCP: busca e filtro.
+    // Integrações & MCP: lista real do cérebro + busca e filtro.
+    const mcpPayload = (await (
+      await page.request.get(`${FRONTEND_URL}/api/v1/brain/mcp/servers`)
+    ).json()) as { servers?: Array<{ name?: string }> };
+    const mcpServerName = mcpPayload.servers?.find((server) => server.name)?.name ?? '';
     await openSection(page, nav, 'Integrações & MCP');
     await expect(
       page.getByRole('heading', { name: 'Servidores MCP (Model Context Protocol)', exact: true })
     ).toBeVisible();
-    await expect(page.getByText('MCP Filesystem Server')).toBeVisible();
+    if (mcpServerName) {
+      await expect(page.getByText(mcpServerName).first()).toBeVisible({ timeout: 15_000 });
+    }
     const mcpSearch = page.getByLabel('Buscar conectores, servidores MCP ou webhooks');
     await mcpSearch.fill('zzz-mcp-inexistente-e2e');
-    await expect(page.getByText('MCP Filesystem Server')).toHaveCount(0, {
+    if (mcpServerName) {
+      await expect(page.getByText(mcpServerName)).toHaveCount(0, {
+        timeout: 10_000,
+      });
+    }
+    await expect(page.getByText('Nenhum servidor MCP para esta busca')).toBeVisible({
       timeout: 10_000,
     });
     await mcpSearch.fill('');
-    await expect(page.getByText('MCP Filesystem Server')).toBeVisible();
+    if (mcpServerName) {
+      await expect(page.getByText(mcpServerName).first()).toBeVisible();
+    }
 
     // Auditoria & Logs: busca sobre as linhas locais.
     await openSection(page, nav, 'Auditoria & Logs');
     await expect(page.getByPlaceholder('Buscar nos logs por agente, fluxo ou ferramenta...')).toBeVisible();
     await expect(page.getByText('Exportar CSV')).toBeVisible();
+  });
+
+  test('Integrações & MCP: registra, aprova, recarrega e remove um servidor MCP real', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    if (!(await openFrontendApp(page))) {
+      test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
+      return;
+    }
+    const nav = await openSettings(page);
+    const serverName = `E2E MCP ${Date.now()}`;
+    let serverId = '';
+    try {
+      await openSection(page, nav, 'Integrações & MCP');
+      await page
+        .getByRole('button', { name: 'Adicionar Servidor MCP' })
+        .first()
+        .click();
+      await page.getByLabel('Nome do servidor').fill(serverName);
+      await page.getByLabel('Endpoint ou comando').fill('builtin://e2e-test');
+      await page.getByLabel('Descrição (opcional)').fill('Servidor temporário criado pelo E2E.');
+
+      const createResponse = waitForApi(page, 'POST', '/api/v1/brain/mcp/servers');
+      await page.getByRole('button', { name: 'Registrar servidor' }).click();
+      const created = await createResponse;
+      expect(created.status(), 'POST /brain/mcp/servers').toBe(201);
+      serverId = ((await created.json()) as { created?: { id?: string } }).created?.id ?? '';
+      expect(serverId).toBeTruthy();
+      await expect(page.getByText(`Servidor MCP "${serverName}" registrado no cérebro.`)).toBeVisible(
+        { timeout: 15_000 }
+      );
+
+      const card = page
+        .locator('article')
+        .filter({ has: page.getByRole('heading', { name: serverName, exact: true }) })
+        .last();
+      await expect(card).toBeVisible();
+      const approveSwitch = card.getByRole('switch', { name: `Aprovar ${serverName}` });
+      await expect(approveSwitch).toHaveAttribute('aria-checked', 'false');
+      const approveResponse = waitForApi(
+        page,
+        'PATCH',
+        new RegExp(`/api/v1/brain/mcp/servers/${serverId}/approval`)
+      );
+      await approveSwitch.click();
+      expect((await approveResponse).status(), 'PATCH /brain/mcp/servers/:id/approval').toBe(200);
+      await expect(approveSwitch).toHaveAttribute('aria-checked', 'true');
+
+      await page.getByRole('button', { name: 'Configurações MCP' }).click();
+      const reloadResponse = waitForApi(page, 'POST', '/api/v1/mcp/reload');
+      await page.getByRole('button', { name: 'Recarregar servidores MCP' }).click();
+      expect((await reloadResponse).status(), 'POST /mcp/reload').toBe(200);
+      await expect(page.getByText(/MCP recarregado:/)).toBeVisible({ timeout: 15_000 });
+
+      await card.getByRole('button', { name: 'Configurar' }).click();
+      const deleteResponse = waitForApi(
+        page,
+        'DELETE',
+        new RegExp(`/api/v1/brain/mcp/servers/${serverId}$`)
+      );
+      await card.getByRole('button', { name: 'Remover', exact: true }).click();
+      await card.getByRole('button', { name: 'Confirmar remoção?' }).click();
+      expect((await deleteResponse).status(), 'DELETE /brain/mcp/servers/:id').toBe(200);
+      await expect(
+        page.getByRole('heading', { name: serverName, exact: true })
+      ).toHaveCount(0, { timeout: 15_000 });
+      serverId = '';
+    } finally {
+      if (serverId) {
+        await apiFetch(page, 'DELETE', `/api/v1/brain/mcp/servers/${serverId}`).catch(
+          () => undefined
+        );
+      }
+    }
   });
 
   test('Integrações › Google, WhatsApp & Telegram: salva pela interface, mascara e testa', async ({

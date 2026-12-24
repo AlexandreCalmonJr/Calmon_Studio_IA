@@ -82,6 +82,54 @@ export const fetchMcpServers = (): Promise<McpServersResponse> =>
 export const fetchMcpRuntime = (): Promise<McpRuntimeResponse> =>
   apiJson<McpRuntimeResponse>('/brain/mcp/runtime');
 
+export interface McpServerInput {
+  name: string;
+  transport: 'stdio' | 'http';
+  endpoint: string;
+  description?: string;
+}
+
+export const createMcpServer = (
+  input: McpServerInput
+): Promise<{ created: McpServerSummary; servers: McpServerSummary[] }> =>
+  apiJson<{ created: McpServerSummary; servers: McpServerSummary[] }>('/brain/mcp/servers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const setMcpServerApproval = (
+  id: string,
+  isApproved: boolean
+): Promise<{ server: McpServerSummary; servers: McpServerSummary[] }> =>
+  apiJson<{ server: McpServerSummary; servers: McpServerSummary[] }>(
+    `/brain/mcp/servers/${encodeURIComponent(id)}/approval`,
+    { method: 'PATCH', body: JSON.stringify({ is_approved: isApproved }) }
+  );
+
+export const discoverMcpServerTools = (
+  id: string
+): Promise<{ server: McpServerSummary; servers: McpServerSummary[]; detail?: string }> =>
+  apiJson<{ server: McpServerSummary; servers: McpServerSummary[]; detail?: string }>(
+    `/brain/mcp/servers/${encodeURIComponent(id)}/discover`,
+    { method: 'POST' }
+  );
+
+export const deleteMcpServer = (id: string): Promise<McpServersResponse> =>
+  apiJson<McpServersResponse>(`/brain/mcp/servers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+
+export interface McpReloadResponse {
+  servers: number;
+  tools: number;
+  errors?: Record<string, string>;
+  registered?: string[];
+  status?: { reloaded_at?: string };
+}
+
+export const reloadMcpServers = (): Promise<McpReloadResponse> =>
+  apiJson<McpReloadResponse>('/mcp/reload', { method: 'POST' });
+
 // --- Métricas de runtime (GET /system/metrics) ---
 export interface RouteMetric {
   route: string;
