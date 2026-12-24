@@ -319,22 +319,34 @@ export function ChatWorkspace({
   const renderAttachmentChips = () =>
     pendingAttachments.length > 0 ? (
       <div className="flex flex-wrap gap-1.5 pb-2">
-        {pendingAttachments.map((attachment, index) => (
-          <span
-            key={`${attachment.name}-${index}`}
-            className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#E5E0D6] bg-[#F7F5F0] px-2 py-0.5 text-[10.5px] text-[#4A4640]"
-          >
-            <span className="truncate">{attachment.name}</span>
-            <button
-              type="button"
-              onClick={() => setPendingAttachments((prev) => prev.filter((_, i) => i !== index))}
-              aria-label={`Remover ${attachment.name}`}
-              className="text-[#8C877E] hover:text-[#1E1D1B] cursor-pointer"
+        {pendingAttachments.map((attachment, index) => {
+          const isImage =
+            Boolean(attachment.dataBase64) &&
+            String(attachment.mimeType || '').startsWith('image/');
+          return (
+            <span
+              key={`${attachment.name}-${index}`}
+              className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#E5E0D6] bg-[#F7F5F0] px-2 py-0.5 text-[10.5px] text-[#4A4640]"
             >
-              <X className="h-2.5 w-2.5" />
-            </button>
-          </span>
-        ))}
+              {isImage ? (
+                <img
+                  src={`data:${attachment.mimeType};base64,${attachment.dataBase64}`}
+                  alt={attachment.name}
+                  className="h-5 w-5 rounded-full border border-[#E5E0D6] object-cover"
+                />
+              ) : null}
+              <span className="truncate">{attachment.name}</span>
+              <button
+                type="button"
+                onClick={() => setPendingAttachments((prev) => prev.filter((_, i) => i !== index))}
+                aria-label={`Remover ${attachment.name}`}
+                className="text-[#8C877E] hover:text-[#1E1D1B] cursor-pointer"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            </span>
+          );
+        })}
       </div>
     ) : null;
 
