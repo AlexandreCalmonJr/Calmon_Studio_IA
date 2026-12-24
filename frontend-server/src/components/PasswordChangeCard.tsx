@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
+import { KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { changePassword, fetchMe, type Principal } from '../lib/api';
+import { OrbAvatar } from './OrbAvatar';
+import { Alert, Button, Field, Spinner, TextInput } from './ui';
 
 interface PasswordChangeCardProps {
   onChanged: (principal: Principal) => void;
 }
-
-const inputClass =
-  'mb-4 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-subtle)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-coral)]';
 
 /** Troca de senha obrigatória do backend, concluída sem sair do frontend novo. */
 export function PasswordChangeCard({ onChanged }: PasswordChangeCardProps) {
@@ -35,74 +35,114 @@ export function PasswordChangeCard({ onChanged }: PasswordChangeCardProps) {
   };
 
   return (
-    <div className="flex h-full w-full items-center justify-center bg-[var(--bg-canvas)] px-6 text-[var(--text-primary)]">
+    <div className="thin-scroll flex h-full min-h-full w-full items-center justify-center overflow-y-auto bg-[#F7F5F0] px-5 py-8 text-[#1E1D1B]">
       <form
         onSubmit={handleSubmit}
         aria-label="Trocar senha"
-        className="w-full max-w-sm rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-8 shadow-sm"
+        className="w-full max-w-[420px] rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-6 shadow-[0_10px_28px_rgba(30,29,27,0.06)] sm:p-7"
       >
-        <h1 className="m-0 text-lg font-semibold tracking-tight">Troca de senha obrigatória</h1>
-        <p className="mb-5 mt-1 text-sm text-[var(--text-secondary)]">
-          Defina uma nova senha (mínimo de 12 caracteres) para continuar.
-        </p>
+        <div className="mb-6 flex items-center gap-3">
+          <OrbAvatar size="sm" />
+          <span className="text-[14px] font-semibold tracking-[-0.01em]">Calmon Studio</span>
+        </div>
 
-        <label htmlFor="pw-current" className="mb-1 block text-xs font-medium">
-          Senha atual
-        </label>
-        <input
-          id="pw-current"
-          type="password"
-          autoComplete="current-password"
-          value={current}
-          onChange={(event) => setCurrent(event.target.value)}
-          required
-          className={inputClass}
-        />
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EFECE5] text-[#57534E]">
+            <KeyRound size={16} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="m-0 text-[19px] font-semibold leading-tight tracking-[-0.02em]">
+              Troca de senha obrigatória
+            </h1>
+            <p className="m-0 mt-1 text-[12.5px] leading-relaxed text-[#7A756C]">
+              Defina uma nova senha (mínimo de 12 caracteres) para continuar.
+            </p>
+          </div>
+        </div>
 
-        <label htmlFor="pw-new" className="mb-1 block text-xs font-medium">
-          Nova senha
-        </label>
-        <input
-          id="pw-new"
-          type="password"
-          autoComplete="new-password"
-          minLength={12}
-          value={next}
-          onChange={(event) => setNext(event.target.value)}
-          required
-          className={inputClass}
-        />
+        <div className="mt-6 flex flex-col gap-3.5">
+          <Field label="Senha atual" htmlFor="pw-current">
+            <div className="relative">
+              <Lock
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C877E]"
+                aria-hidden="true"
+              />
+              <TextInput
+                id="pw-current"
+                type="password"
+                autoComplete="current-password"
+                value={current}
+                onChange={(event) => setCurrent(event.target.value)}
+                required
+                className="pl-9"
+              />
+            </div>
+          </Field>
 
-        <label htmlFor="pw-confirm" className="mb-1 block text-xs font-medium">
-          Confirmar nova senha
-        </label>
-        <input
-          id="pw-confirm"
-          type="password"
-          autoComplete="new-password"
-          minLength={12}
-          value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
-          required
-          className={inputClass}
-        />
+          <Field label="Nova senha" htmlFor="pw-new" hint="Mínimo de 12 caracteres.">
+            <div className="relative">
+              <KeyRound
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C877E]"
+                aria-hidden="true"
+              />
+              <TextInput
+                id="pw-new"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                value={next}
+                onChange={(event) => setNext(event.target.value)}
+                required
+                className="pl-9"
+              />
+            </div>
+          </Field>
 
-        {error ? (
-          <p
-            role="alert"
-            className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+          <Field label="Confirmar nova senha" htmlFor="pw-confirm">
+            <div className="relative">
+              <ShieldCheck
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C877E]"
+                aria-hidden="true"
+              />
+              <TextInput
+                id="pw-confirm"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                value={confirm}
+                onChange={(event) => setConfirm(event.target.value)}
+                required
+                className="pl-9"
+              />
+            </div>
+          </Field>
+
+          {error ? (
+            <Alert tone="danger" title="Não foi possível salvar">
+              {error}
+            </Alert>
+          ) : null}
+
+          <Button
+            type="submit"
+            variant="primary"
+            className="h-10 w-full text-[13px]"
+            disabled={busy}
+            icon={
+              busy ? (
+                <Spinner label="Salvando" className="h-4 w-4 text-white" />
+              ) : (
+                <KeyRound size={14} aria-hidden="true" />
+              )
+            }
           >
-            {error}
-          </p>
-        ) : null}
+            {busy ? 'Salvando…' : 'Salvar nova senha'}
+          </Button>
+        </div>
 
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full rounded-lg bg-[var(--accent-coral)] px-3 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-        >
-          {busy ? 'Salvando…' : 'Salvar nova senha'}
-        </button>
+        <p className="m-0 mt-5 border-t border-[#EFECE5] pt-4 text-[11px] leading-relaxed text-[#8C877E]">
+          A nova senha substitui a senha inicial e mantém sua sessão posta neste dispositivo.
+        </p>
       </form>
     </div>
   );

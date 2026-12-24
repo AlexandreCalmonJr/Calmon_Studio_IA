@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { fetchMe, type Principal } from '../lib/api';
 import { LoginPage } from './LoginPage';
 import { PasswordChangeCard } from './PasswordChangeCard';
+import { OrbAvatar } from './OrbAvatar';
+import { Alert, Spinner } from './ui';
 
 interface AuthGateProps {
   children: ReactNode;
@@ -41,22 +43,33 @@ export function AuthGate({ children }: AuthGateProps) {
     return (
       <div
         role="status"
-        className="flex h-full w-full items-center justify-center bg-[var(--bg-canvas)] text-sm text-[var(--text-secondary)]"
+        className="flex h-full w-full items-center justify-center bg-[#F7F5F0] px-6 text-[#1E1D1B]"
       >
-        Verificando sessão…
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] px-8 py-7 shadow-[0_10px_28px_rgba(30,29,27,0.05)]">
+          <OrbAvatar size="lg" />
+          <p className="m-0 text-[13.5px] font-semibold tracking-[-0.01em]">Calmon Studio</p>
+          <p className="m-0 flex items-center gap-2 text-[12px] text-[#7A756C]">
+            <Spinner label="Verificando sessão" /> Verificando sessão…
+          </p>
+        </div>
       </div>
     );
   }
 
   if (fatal) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-[var(--bg-canvas)] px-6">
-        <p
-          role="alert"
-          className="max-w-md rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
-          Backend indisponível: {fatal}. Suba o servidor (npm run dev na raiz) e recarregue.
-        </p>
+      <div className="flex h-full w-full items-center justify-center bg-[#F7F5F0] px-6">
+        <div className="w-full max-w-md rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-6 shadow-[0_10px_28px_rgba(30,29,27,0.05)]">
+          <div className="mb-4 flex items-center gap-3">
+            <OrbAvatar size="sm" />
+            <span className="text-[14px] font-semibold tracking-[-0.01em] text-[#1E1D1B]">
+              Calmon Studio
+            </span>
+          </div>
+          <Alert tone="danger" title="Backend indisponível">
+            {fatal}. Suba o servidor (npm run dev na raiz) e recarregue.
+          </Alert>
+        </div>
       </div>
     );
   }

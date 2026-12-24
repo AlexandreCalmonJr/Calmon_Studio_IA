@@ -1,5 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Bot,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogIn,
+  Radio,
+  Server,
+  ShieldCheck,
+  Sparkles,
+  User,
+} from 'lucide-react';
+import {
   fetchAuthMode,
   fetchMe,
   localLogin,
@@ -8,10 +21,35 @@ import {
   type ApiError,
   type Principal,
 } from '../lib/api';
+import { OrbAvatar } from './OrbAvatar';
+import { Alert, Badge, Button, Field, Spinner, TextInput } from './ui';
 
 interface LoginPageProps {
   onAuthenticated: (principal: Principal) => void;
 }
+
+const HIGHLIGHTS = [
+  {
+    icon: Radio,
+    title: 'Modo Live',
+    description: 'Voz em tempo real com escuta contínua, barge-in e dados do sistema.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Estúdios criativos',
+    description: 'Mídias, vídeo, apresentações, voz e aplicativos num só lugar.',
+  },
+  {
+    icon: Bot,
+    title: 'Agentes & Fluxos',
+    description: 'Especialistas com skills, memórias e automações agendadas.',
+  },
+  {
+    icon: Server,
+    title: 'Backend Rust + SQLite',
+    description: 'Rotas, permissões e dados rodando localmente neste computador.',
+  },
+];
 
 /**
  * Entrada local-first: em loopback entra em 1 clique (/auth/local). Se a
@@ -24,6 +62,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [unlockPassword, setUnlockPassword] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,101 +129,226 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
     }
   };
 
-  const inputClass =
-    'mb-4 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-subtle)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-coral)]';
+  const inputIconClass =
+    'pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C877E]';
 
   return (
-    <div className="flex h-full w-full items-center justify-center bg-[var(--bg-canvas)] px-6 text-[var(--text-primary)]">
-      <div
-        className="w-full max-w-sm rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-8 shadow-sm"
-        aria-label="Entrar no Calmon Studio"
-      >
-        <h1 className="m-0 text-xl font-semibold tracking-tight">Calmon Studio</h1>
-        <p className="mb-6 mt-1 text-sm text-[var(--text-secondary)]">
-          Sessão local do backend em 127.0.0.1.
-        </p>
+    <div className="thin-scroll flex h-full min-h-full w-full overflow-y-auto bg-[#F7F5F0] text-[#1E1D1B]">
+      <div className="mx-auto grid min-h-full w-full max-w-[1160px] grid-cols-1 items-stretch gap-6 px-5 py-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-10 lg:px-10 lg:py-10">
+        {/* Apresentação do estúdio */}
+        <section className="order-2 hidden min-w-0 flex-col justify-between rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-8 shadow-[0_1px_3px_rgba(30,29,27,0.02)] lg:order-1 lg:flex">
+          <div>
+            <div className="flex items-center gap-3">
+              <OrbAvatar size="lg" />
+              <div className="min-w-0">
+                <p className="m-0 text-[15px] font-semibold leading-tight tracking-[-0.01em]">
+                  Calmon Studio
+                </p>
+                <p className="m-0 mt-0.5 text-[12px] text-[#7A756C]">
+                  Central de IA local-first
+                </p>
+              </div>
+            </div>
 
-        {localAvailable ? (
-          <button
-            type="button"
-            onClick={() => void handleLocal()}
-            disabled={busy}
-            className="mb-6 w-full rounded-lg bg-[var(--accent-coral)] px-3 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            <h1 className="m-0 mt-8 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#1E1D1B]">
+              Seus agentes, estúdios e dados — rodando no seu computador.
+            </h1>
+            <p className="m-0 mt-3 max-w-[48ch] text-[13px] leading-relaxed text-[#6E6A63]">
+              Entre para conversar com o Maestro, orquestrar especialistas, gerar mídias e
+              acompanhar tudo pela Visão Geral.
+            </p>
+
+            <ul className="m-0 mt-7 flex list-none flex-col gap-2.5 p-0">
+              {HIGHLIGHTS.map(({ icon: Icon, title, description }) => (
+                <li
+                  key={title}
+                  className="flex items-start gap-3 rounded-xl border border-[#EAE6DF] bg-white px-3.5 py-3"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EFECE5] text-[#57534E]">
+                    <Icon size={15} aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[12.5px] font-medium text-[#1E1D1B]">
+                      {title}
+                    </span>
+                    <span className="block text-[11.5px] leading-snug text-[#7A756C]">
+                      {description}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="mt-8 flex flex-wrap items-center gap-2 text-[11px] text-[#8C877E]">
+            <Badge tone="success">
+              <ShieldCheck size={11} aria-hidden="true" /> Local-first
+            </Badge>
+            <span>Dados no seu computador • API em 127.0.0.1</span>
+          </div>
+        </section>
+
+        {/* Cartão de entrada */}
+        <section className="order-1 flex min-w-0 flex-col justify-center lg:order-2">
+          <div
+            aria-label="Entrar no Calmon Studio"
+            className="mx-auto w-full max-w-[420px] rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-6 shadow-[0_10px_28px_rgba(30,29,27,0.06)] sm:p-7"
           >
-            {busy ? 'Entrando…' : 'Entrar localmente'}
-          </button>
-        ) : null}
+            <div className="mb-6 flex items-center gap-3 lg:hidden">
+              <OrbAvatar size="sm" />
+              <span className="text-[14px] font-semibold tracking-[-0.01em]">Calmon Studio</span>
+            </div>
 
-        {error ? (
-          <p
-            role="alert"
-            className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
-          >
-            {error}
-          </p>
-        ) : null}
+            <div>
+              <h2 className="m-0 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-[#1E1D1B]">
+                Entrar no Calmon Studio
+              </h2>
+              <p className="m-0 mt-1 text-[12.5px] text-[#7A756C]">
+                Acesse o estúdio local neste dispositivo ou entre com sua conta.
+              </p>
+            </div>
 
-        {needsUnlock ? (
-          <form onSubmit={handleUnlock} className="mb-6">
-            <label htmlFor="unlock-password" className="mb-1 block text-xs font-medium">
-              Senha/PIN da segurança local
-            </label>
-            <input
-              id="unlock-password"
-              type="password"
-              value={unlockPassword}
-              onChange={(event) => setUnlockPassword(event.target.value)}
-              required
-              className={inputClass}
-            />
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full rounded-lg border border-[var(--border-card)] px-3 py-2 text-sm font-medium disabled:opacity-50"
+            {error ? (
+              <Alert tone="danger" title="Não foi possível entrar" className="mt-5">
+                {error}
+              </Alert>
+            ) : null}
+
+            {localAvailable ? (
+              <div className="mt-5 flex flex-col gap-2">
+                <Button
+                  variant="primary"
+                  className="h-10 w-full text-[13px]"
+                  onClick={() => void handleLocal()}
+                  disabled={busy}
+                  icon={
+                    busy ? (
+                      <Spinner label="Entrando" className="h-4 w-4 text-white" />
+                    ) : (
+                      <LogIn size={15} aria-hidden="true" />
+                    )
+                  }
+                >
+                  {busy ? 'Entrando…' : 'Entrar localmente'}
+                </Button>
+                <p className="m-0 text-center text-[11px] text-[#8C877E]">
+                  Entrada em 1 clique na sessão local (127.0.0.1), sem enviar dados para a nuvem.
+                </p>
+              </div>
+            ) : null}
+
+            {needsUnlock ? (
+              <form
+                onSubmit={handleUnlock}
+                className="mt-5 flex flex-col gap-3 rounded-xl border border-[#EAD9B2] bg-[#FBF1DF]/60 p-3.5"
+              >
+                <p className="m-0 flex items-center gap-1.5 text-[12px] font-medium text-[#8A6A24]">
+                  <KeyRound size={13} aria-hidden="true" /> Segurança local ativa
+                </p>
+                <Field label="Senha/PIN da segurança local" htmlFor="unlock-password">
+                  <TextInput
+                    id="unlock-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={unlockPassword}
+                    onChange={(event) => setUnlockPassword(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={busy}
+                  icon={<ShieldCheck size={14} aria-hidden="true" />}
+                >
+                  {busy ? 'Desbloqueando…' : 'Desbloquear'}
+                </Button>
+              </form>
+            ) : null}
+
+            <div className="my-6 flex items-center gap-3">
+              <span className="h-px flex-1 bg-[#EAE6DF]" aria-hidden="true" />
+              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8C877E]">
+                ou entre com conta
+              </span>
+              <span className="h-px flex-1 bg-[#EAE6DF]" aria-hidden="true" />
+            </div>
+
+            <form
+              onSubmit={handlePasswordLogin}
+              aria-label="Entrar com usuário e senha"
+              className="flex flex-col gap-3.5"
             >
-              Desbloquear
-            </button>
-          </form>
-        ) : null}
+              <Field label="Usuário" htmlFor="login-username">
+                <div className="relative">
+                  <User className={inputIconClass} aria-hidden="true" />
+                  <TextInput
+                    id="login-username"
+                    type="text"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                    required
+                    className="pl-9"
+                    placeholder="admin"
+                  />
+                </div>
+              </Field>
 
-        <form onSubmit={handlePasswordLogin} aria-label="Entrar com usuário e senha">
-          <p className="mb-3 mt-0 text-xs uppercase tracking-wide text-[var(--text-muted)]">
-            ou entre com conta
-          </p>
-          <label htmlFor="login-username" className="mb-1 block text-xs font-medium">
-            Usuário
-          </label>
-          <input
-            id="login-username"
-            type="text"
-            autoComplete="username"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            required
-            className={inputClass}
-          />
+              <Field label="Senha" htmlFor="login-password">
+                <div className="relative">
+                  <Lock className={inputIconClass} aria-hidden="true" />
+                  <TextInput
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                    className="pl-9 pr-10"
+                    placeholder="••••••••"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                    title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-[#8C877E] transition-colors hover:bg-[#EFECE5] hover:text-[#1E1D1B]"
+                  >
+                    {showPassword ? (
+                      <EyeOff size={14} aria-hidden="true" />
+                    ) : (
+                      <Eye size={14} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </Field>
 
-          <label htmlFor="login-password" className="mb-1 block text-xs font-medium">
-            Senha
-          </label>
-          <input
-            id="login-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-            className={inputClass}
-          />
+              <Button
+                type="submit"
+                variant="secondary"
+                className="h-10 w-full text-[13px]"
+                disabled={busy}
+                icon={
+                  busy ? (
+                    <Spinner label="Entrando" className="h-4 w-4" />
+                  ) : (
+                    <KeyRound size={14} aria-hidden="true" />
+                  )
+                }
+              >
+                {busy ? 'Entrando…' : 'Entrar com senha'}
+              </Button>
+            </form>
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-lg border border-[var(--border-card)] px-3 py-2 text-sm font-medium transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
-          >
-            Entrar com senha
-          </button>
-        </form>
+            <p className="m-0 mt-5 flex items-start gap-1.5 border-t border-[#EFECE5] pt-4 text-[11px] leading-relaxed text-[#8C877E]">
+              <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                Sua sessão é guardada em cookie HttpOnly e os dados permanecem neste computador.
+              </span>
+            </p>
+          </div>
+        </section>
       </div>
     </div>
   );
