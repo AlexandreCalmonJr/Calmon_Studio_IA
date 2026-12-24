@@ -148,6 +148,10 @@ export const generatePythonDocument = (
   input: DocumentArtifactInput
 ): Promise<PythonArtifactFile> => postArtifact('/python/artifacts/document', input);
 
+export const generatePythonVideo = (
+  input: AnimationRenderInput
+): Promise<PythonArtifactFile> => postArtifact('/python/artifacts/video', input);
+
 export const artifactDataUrl = (file: PythonArtifactFile): string =>
   `data:${file.mime_type};base64,${file.data_base64}`;
 

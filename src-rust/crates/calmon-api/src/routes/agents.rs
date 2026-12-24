@@ -639,42 +639,65 @@ fn read_reference_path(raw: &str) -> Result<String, AgentsError> {
 
 // ------------------------------------------------------------------ leituras
 
-/// 1. `GET /agents` — espelha `serverState.agentsList` do header interno.
-///
-/// Diferença declarada: a provisão de pacotes e a semeadura de pacotes do
-/// Express não rodam nesta requisição (escrevem no SQLite e na memória do
-/// processo); o corpo é exatamente a lista injetada pelo proxy.
-async fn list_agents(headers: HeaderMap) -> Result<Json<Value>, AgentsError> {
-    let agents = parse_array(
-        state_header(
-            &headers,
+/// `agents_list` para leitura: header interno quando o proxy o injeta (Fase 4)
+/// ou o snapshot do SQLite no frontdoor, onde o Express não injeta headers.
+async fn agents_from_request(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Vec<Value>, AgentsError> {
+    if headers.contains_key(AGENTS_HEADER) {
+        return parse_array(
+            state_header(
+                headers,
+                AGENTS_HEADER,
+                MAX_AGENTS_HEADER_BYTES,
+                "invalid_agents_header",
+            )?,
             AGENTS_HEADER,
-            MAX_AGENTS_HEADER_BYTES,
             "invalid_agents_header",
-        )?,
-        AGENTS_HEADER,
-        "invalid_agents_header",
-    )
-    .map_err(AgentsError::Api)?;
+        )
+        .map_err(AgentsError::Api);
+    }
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        AgentsError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para agents.",
+        ))
+    })?;
+    let path = storage.path().to_path_buf();
+    let agents = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, StorageError> {
+        let repo = AgentsRepository::read_only(path)?;
+        Ok(repo
+            .load_namespace::<Vec<Value>>(AGENTS_LIST_NAMESPACE)?
+            .unwrap_or_default())
+    })
+    .await
+    .map_err(|err| {
+        AgentsError::Api(ApiError::internal(format!(
+            "Tarefa de leitura de agents falhou: {err}"
+        )))
+    })?
+    .map_err(|err| {
+        AgentsError::Api(ApiError::internal(format!("Falha ao ler agents_list: {err}")))
+    })?;
+    Ok(agents)
+}
+
+/// 1. `GET /agents` — `agents_list` do header interno ou do SQLite.
+async fn list_agents(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, AgentsError> {
+    let agents = agents_from_request(&state, &headers).await?;
     Ok(Json(Value::Array(agents)))
 }
 
-/// 6. `GET /agents/:role` — objeto do `agents_list` do Node.
+/// 6. `GET /agents/:role` — objeto do `agents_list` (header ou SQLite).
 async fn get_agent(
+    State(state): State<AppState>,
     Path(role): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, AgentsError> {
-    let agents = parse_array(
-        state_header(
-            &headers,
-            AGENTS_HEADER,
-            MAX_AGENTS_HEADER_BYTES,
-            "invalid_agents_header",
-        )?,
-        AGENTS_HEADER,
-        "invalid_agents_header",
-    )
-    .map_err(AgentsError::Api)?;
+    let agents = agents_from_request(&state, &headers).await?;
     agents
         .into_iter()
         .find(|agent| agent.get("role") == Some(&Value::String(role.clone())))
@@ -4176,6 +4199,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lista_e_detalhe_de_agentes_leem_do_sqlite_sem_header() {
+        let (state, _fixture) = agents_app().await;
+        let list = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/agents",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(list.status, StatusCode::OK);
+        assert_eq!(list.json.as_array().map(Vec::len), Some(1));
+        assert_eq!(list.json[0]["role"], "tutor");
+        assert_eq!(list.json[0]["preferred_model"], "antigo");
+
+        let detail = send(
+            state,
+            Method::GET,
+            "/api/v1/agents/tutor",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(detail.status, StatusCode::OK);
+        assert_eq!(detail.json["role"], "tutor");
+    }
+
+    #[tokio::test]
     async fn rotas_migradas_sem_sessao_respondem_401() {
         let (state, _fixture) = agents_app().await;
         for uri in [
@@ -4373,8 +4424,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn headers_ausentes_respondem_503_e_invalidos_400() {
+    async fn headers_ausentes_leem_do_sqlite_e_invalidos_400() {
         let (state, _fixture) = agents_app().await;
+        // Sem header (frontdoor): lê `agents_list` do SQLite.
         let missing = send(
             state.clone(),
             Method::GET,
@@ -4383,8 +4435,8 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(missing.json["code"], "service_unavailable");
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json["role"], "tutor");
 
         let invalid = send(
             state,
@@ -5018,8 +5070,10 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(missing.json["code"], "service_unavailable");
+        // Sem header: cai para o snapshot do SQLite (1 agente semeado no fixture).
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json.as_array().map(Vec::len), Some(1));
+        assert_eq!(missing.json[0]["role"], "tutor");
 
         let invalid = send(
             state,

@@ -19,6 +19,18 @@ use crate::control_plane::gateway::{CapabilityContext, ToolGateway, UndoRegistra
 
 /// Tempo de vida do token efêmero (`SESSION_TTL_MS`).
 pub const SESSION_TTL_MS: i64 = 60_000;
+/// Tempo ocioso até uma sessão não encerrada ser considerada órfã (aba
+/// fechada/crash sem `live.stop`).
+pub const DEFAULT_IDLE_TTL_MS: i64 = 30 * 60 * 1000;
+
+/// TTL ocioso configurável por `CALMON_LIVE_SESSION_TTL_MS`.
+pub fn idle_ttl_ms() -> i64 {
+    std::env::var("CALMON_LIVE_SESSION_TTL_MS")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(DEFAULT_IDLE_TTL_MS)
+}
 
 /// Status da sessão Live (`LiveSessionState['status']`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +104,25 @@ pub struct LiveState {
 }
 
 impl LiveState {
+    /// Fecha sessões sem atividade há `ttl_ms` (aba fechada/crash sem
+    /// `live.stop`) e devolve quantas foram encerradas.
+    pub fn prune_stale(&mut self, now_ms: i64, ttl_ms: i64) -> usize {
+        let mut pruned = 0;
+        for session in &mut self.sessions {
+            if session.status == LiveStatus::Closed {
+                continue;
+            }
+            let updated =
+                crate::control_plane::clock::parse_iso_ms(&session.updated_at).unwrap_or(now_ms);
+            if now_ms.saturating_sub(updated) > ttl_ms {
+                session.status = LiveStatus::Closed;
+                session.updated_at = format_iso_ms(now_ms);
+                pruned += 1;
+            }
+        }
+        pruned
+    }
+
     /// Sessão pelo id (`getLiveSession`).
     pub fn get(&self, id: &str) -> Option<LiveSessionState> {
         self.sessions
@@ -125,6 +156,7 @@ impl LiveState {
     ) -> LiveOpenResult {
         let now_ms = clock.now_ms();
         let now = clock.now_iso();
+        self.prune_stale(now_ms, idle_ttl_ms());
         let existing = input
             .resume_session_id
             .and_then(|id| self.get(id))
@@ -499,6 +531,31 @@ mod tests {
         assert_ne!(fresh.session.id, opened.session.id);
         assert_eq!(state.list(Some("ana")).len(), 2);
         assert!(state.list(Some("beto")).is_empty());
+    }
+
+    #[test]
+    fn sessao_ociosa_e_encerrada_pelo_ttl() {
+        let mut state = LiveState::default();
+        let ids = ids();
+        let opened = state.open(
+            LiveOpenInput {
+                user_id: "ana",
+                ..LiveOpenInput::default()
+            },
+            &clock(),
+            &ids,
+        );
+        let id = opened.session.id;
+        // Atividade recente: nada a podar.
+        assert_eq!(state.prune_stale(T0 + 1_000, 60_000), 0);
+        assert_ne!(state.get(&id).map(|s| s.status), Some(LiveStatus::Closed));
+        // Ociosa além do TTL: encerra (nunca remove).
+        assert_eq!(state.prune_stale(T0 + 61_000, 60_000), 1);
+        let pruned = state.get(&id).expect("sessão continua no estado");
+        assert_eq!(pruned.status, LiveStatus::Closed);
+        assert_eq!(state.list(None).len(), 1);
+        // Já encerrada: não conta de novo.
+        assert_eq!(state.prune_stale(T0 + 120_000, 60_000), 0);
     }
 
     #[test]

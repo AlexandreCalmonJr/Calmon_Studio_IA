@@ -78,6 +78,20 @@ export function decideApproval(
   );
 }
 
+/**
+ * Decide uma aprovação do control plane: além do status, essa rota reexecuta a
+ * capability aprovada com o contexto original do solicitante.
+ */
+export function decideControlPlaneApproval(
+  requestId: string,
+  action: 'approve' | 'reject'
+): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+  return apiJson<{ ok: boolean; result?: unknown; error?: string }>(
+    `/control-plane/approvals/${encodeURIComponent(requestId)}/decide`,
+    { method: 'POST', body: JSON.stringify({ action }) }
+  );
+}
+
 const filled = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0;
 

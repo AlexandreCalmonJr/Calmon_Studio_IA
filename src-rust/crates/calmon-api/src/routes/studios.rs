@@ -365,31 +365,58 @@ async fn list_coding_messages(
 }
 
 /// 8. `GET /mock-server/endpoints` (estado do Node via header interno).
-async fn list_mock_endpoints(headers: HeaderMap) -> Result<Json<Value>, StudiosError> {
-    let raw = state_header(
-        &headers,
-        MOCK_ENDPOINTS_HEADER,
-        MAX_MOCK_ENDPOINTS_HEADER_BYTES,
-    )?
-    .ok_or_else(|| {
-        ApiError::service_unavailable(
-            "Estado de mock endpoints indisponível: o Node é a fonte da verdade nesta fase.",
-        )
-    })?;
-    let parsed: Value = serde_json::from_str(&raw).map_err(|_| {
-        ApiError::bad_request(
-            "invalid_mock_endpoints_header",
-            "Header X-Calmon-Mock-Endpoints não é JSON válido.",
-        )
-    })?;
-    if !parsed.is_array() {
-        return Err(ApiError::bad_request(
-            "invalid_mock_endpoints_header",
-            "Header X-Calmon-Mock-Endpoints deve ser um array JSON.",
-        )
-        .into());
+async fn list_mock_endpoints(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StudiosError> {
+    if headers.contains_key(MOCK_ENDPOINTS_HEADER) {
+        let raw = state_header(
+            &headers,
+            MOCK_ENDPOINTS_HEADER,
+            MAX_MOCK_ENDPOINTS_HEADER_BYTES,
+        )?
+        .ok_or_else(|| {
+            ApiError::service_unavailable(
+                "Estado de mock endpoints indisponível: o Node é a fonte da verdade nesta fase.",
+            )
+        })?;
+        let parsed: Value = serde_json::from_str(&raw).map_err(|_| {
+            ApiError::bad_request(
+                "invalid_mock_endpoints_header",
+                "Header X-Calmon-Mock-Endpoints não é JSON válido.",
+            )
+        })?;
+        if !parsed.is_array() {
+            return Err(ApiError::bad_request(
+                "invalid_mock_endpoints_header",
+                "Header X-Calmon-Mock-Endpoints deve ser um array JSON.",
+            )
+            .into());
+        }
+        return Ok(Json(parsed));
     }
-    Ok(Json(parsed))
+    // Frontdoor: o Express não injeta headers de estado; lê o namespace.
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para studios.")
+    })?;
+    let path = storage.path().to_path_buf();
+    let endpoints =
+        tokio::task::spawn_blocking(move || -> Result<Value, calmon_storage::StorageError> {
+            let repo = StudiosRepository::read_only(path)?;
+            Ok(repo
+                .load_snapshot(calmon_storage::MOCK_ENDPOINTS_NAMESPACE)?
+                .unwrap_or(Value::Array(Vec::new())))
+        })
+        .await
+        .map_err(|err| {
+            ApiError::internal(format!(
+                "Tarefa de leitura de mock endpoints falhou: {err}"
+            ))
+        })?
+        .map_err(|err| {
+            ApiError::internal(format!("Falha ao ler mock_endpoints: {err}"))
+        })?;
+    Ok(Json(endpoints))
 }
 
 /// 12. `GET /backend-studio/databases/:projectId`: arquivos
@@ -4636,9 +4663,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mock_endpoints_sem_header_respondem_503_e_invalido_400() {
+    async fn mock_endpoints_sem_header_leem_do_sqlite_e_invalido_400() {
         let (state, _fixture) = studios_app().await;
         let auth = [("x-calmon-session", SESSION)];
+        // Sem header (frontdoor): namespace `mock_endpoints` do SQLite (vazio no fixture).
         let missing = send(
             state.clone(),
             Method::GET,
@@ -4647,7 +4675,8 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json, serde_json::json!([]));
 
         let invalid = send(
             state.clone(),

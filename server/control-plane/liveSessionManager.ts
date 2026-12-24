@@ -12,6 +12,24 @@ import type { LiveSessionState } from './types.ts';
 
 const SESSION_TTL_MS = 60_000;
 
+/** Sessão ociosa além disso é órfã (aba fechada/crash sem `live.stop`). */
+const IDLE_TTL_MS = (() => {
+  const raw = Number(process.env.CALMON_LIVE_SESSION_TTL_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : 30 * 60_000;
+})();
+
+function pruneStaleSessions(): void {
+  const now = Date.now();
+  for (const session of controlPlaneState.liveSessions.values()) {
+    if (session.status === 'closed') continue;
+    const updated = Date.parse(session.updatedAt || session.createdAt || '');
+    if (Number.isFinite(updated) && now - updated > IDLE_TTL_MS) {
+      session.status = 'closed';
+      session.updatedAt = nowIso();
+    }
+  }
+}
+
 export function openLiveSession(input: {
   userId: string;
   mode?: LiveSessionState['mode'];
@@ -57,6 +75,7 @@ export function getLiveSession(id: string): LiveSessionState | null {
 }
 
 export function listLiveSessions(userId?: string): LiveSessionState[] {
+  pruneStaleSessions();
   return Array.from(controlPlaneState.liveSessions.values()).filter(
     (session) => !userId || session.userId === userId
   );

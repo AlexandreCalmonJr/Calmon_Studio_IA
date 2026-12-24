@@ -57,6 +57,13 @@ export interface LiveReply {
   pendingApproval?: unknown;
   card?: LiveCard | null;
   action?: { type?: string; tab?: string } | null;
+  /** Ação nativa pedida pelo backend (app desktop). */
+  electronAction?: {
+    type?: string;
+    target?: string;
+    direction?: string;
+    key?: string;
+  } | null;
 }
 
 export interface LiveFallbackInfo {

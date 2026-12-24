@@ -26,7 +26,8 @@ type ArtifactRoute =
   | '/artifacts/notebook'
   | '/render/chart'
   | '/artifacts/dashboard'
-  | '/artifacts/document';
+  | '/artifacts/document'
+  | '/render/video';
 
 const errorText = (reason: unknown, fallback: string): string =>
   reason instanceof Error && reason.message ? reason.message : fallback;
@@ -322,6 +323,34 @@ export function createPythonArtifactsRouter(): Router {
     await forwardArtifact(res, '/artifacts/document', {
       title: title.trim(),
       sections: sections ?? [],
+    });
+  });
+
+  router.post('/python/artifacts/video', requireAuth, async (req: Request, res: Response) => {
+    const { frames, fps, width, height, background, accent, text_color } = req.body ?? {};
+    if (!Array.isArray(frames) || frames.length === 0) {
+      res.status(400).json({ detail: 'Informe ao menos um quadro.', code: 'api_error' });
+      return;
+    }
+    if (fps !== undefined && (typeof fps !== 'number' || !Number.isInteger(fps) || fps < 1 || fps > 30)) {
+      res.status(400).json({ detail: 'fps deve ser inteiro entre 1 e 30.', code: 'api_error' });
+      return;
+    }
+    if (!isClampedDimension(width) || !isClampedDimension(height)) {
+      res.status(400).json({
+        detail: 'width/height devem ser inteiros entre 64 e 2048.',
+        code: 'api_error',
+      });
+      return;
+    }
+    await forwardArtifact(res, '/render/video', {
+      frames,
+      ...(fps !== undefined ? { fps } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(isNonEmptyString(background) ? { background } : {}),
+      ...(isNonEmptyString(accent) ? { accent } : {}),
+      ...(isNonEmptyString(text_color) ? { text_color } : {}),
     });
   });
 

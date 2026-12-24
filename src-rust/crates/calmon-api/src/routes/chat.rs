@@ -647,15 +647,40 @@ async fn export_session(
     }
 }
 
-/// 19. `GET /tasks` (projeção de `tasksList` via header interno).
-async fn list_tasks(headers: HeaderMap) -> Result<Json<Value>, ChatError> {
-    let raw = state_header(
-        &headers,
-        TASKS_HEADER,
-        MAX_TASKS_HEADER_BYTES,
-        "invalid_tasks_header",
-    )?;
-    let tasks = parse_tasks_header(raw, TASKS_HEADER, "invalid_tasks_header")?;
+/// 19. `GET /tasks`: projeção de `tasksList`. Usa o header interno quando o
+/// proxy o injeta e, no frontdoor, lê a tabela `app_tasks` do SQLite.
+async fn list_tasks(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ChatError> {
+    if headers.contains_key(TASKS_HEADER) {
+        let raw = state_header(
+            &headers,
+            TASKS_HEADER,
+            MAX_TASKS_HEADER_BYTES,
+            "invalid_tasks_header",
+        )?;
+        let tasks = parse_tasks_header(raw, TASKS_HEADER, "invalid_tasks_header")?;
+        return Ok(Json(Value::Array(map_tasks_list(&tasks))));
+    }
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ChatError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para tasks.",
+        ))
+    })?;
+    let rows = storage
+        .fetch_all(
+            "SELECT payload_json FROM app_tasks ORDER BY created_at DESC LIMIT 250",
+            &[],
+        )
+        .await
+        .map_err(|_| ChatError::Api(ApiError::internal("Falha ao ler app_tasks do SQLite.")))?;
+    use sqlx::Row;
+    let tasks: Vec<Value> = rows
+        .iter()
+        .filter_map(|row| row.get::<Option<String>, _>("payload_json"))
+        .filter_map(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .collect();
     Ok(Json(Value::Array(map_tasks_list(&tasks))))
 }
 
@@ -4470,7 +4495,9 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
+        // Sem header (frontdoor): lê `app_tasks` do SQLite (vazio no fixture).
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json, serde_json::json!([]));
 
         let invalid = send(
             state,

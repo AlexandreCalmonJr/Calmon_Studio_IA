@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import io
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
@@ -36,13 +37,21 @@ def test_artifacts_exigem_token() -> None:
 def test_capabilities_dos_geradores() -> None:
     response = client.get("/artifacts/capabilities", headers=AUTH)
     assert response.status_code == 200
-    assert response.json() == {
-        "spreadsheet": True,
-        "slides": True,
-        "pdf": True,
-        "image": True,
-        "animation": True,
-    }
+    payload = response.json()
+    for key in (
+        "spreadsheet",
+        "slides",
+        "pdf",
+        "image",
+        "animation",
+        "notebook",
+        "chart",
+        "dashboard",
+        "document",
+    ):
+        assert payload[key] is True, key
+    # Vídeo depende do ffmpeg estar instalado no ambiente.
+    assert isinstance(payload["video"], bool)
 
 
 def test_planilha_xlsx_real_com_cabecalho_e_linhas() -> None:
@@ -305,6 +314,33 @@ def test_documento_gera_docx_ou_markdown() -> None:
         assert payload["filename"].endswith(".md")
         assert "Relatório de Reunião" in data.decode("utf-8")
         assert "- Prazo: 30 dias" in data.decode("utf-8")
+
+
+def test_video_mp4_real_quando_ffmpeg_disponivel() -> None:
+    from app import artifact_generator
+
+    if artifact_generator.ffmpeg_binary() is None:
+        pytest.skip('ffmpeg ausente no ambiente de teste')
+    response = client.post(
+        "/render/video",
+        headers=AUTH,
+        json={
+            "frames": [
+                {"title": "Quadro 1", "subtitle": "início"},
+                {"title": "Quadro 2", "subtitle": "fim"},
+            ],
+            "fps": 2,
+            "width": 320,
+            "height": 180,
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["filename"] == "quadro-1.mp4"
+    assert payload["mime_type"] == "video/mp4"
+    data = _decode(response)
+    assert data[4:8] == b"ftyp", "MP4 deve ter o box ftyp"
+    assert len(data) > 1_000
 
 
 def test_validacoes_dos_geradores() -> None:

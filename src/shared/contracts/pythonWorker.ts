@@ -292,6 +292,11 @@ export interface PythonWorkerRoutes {
     request: PythonWorkerSchemas['ImageRenderRequest'];
     response: PythonWorkerSchemas['ArtifactFileResponse'];
   };
+  "/render/video": {
+    method: "POST";
+    request: PythonWorkerSchemas['AnimationRenderRequest'];
+    response: PythonWorkerSchemas['ArtifactFileResponse'];
+  };
   "/tts": {
     method: "POST";
     request: PythonWorkerSchemas['TtsRequest'];

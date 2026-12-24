@@ -346,6 +346,32 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
           },
         });
       }
+      if (reply.control) {
+        appendLog(`Controle do backend: ${JSON.stringify(reply.control).slice(0, 160)}`);
+      }
+      const electronAction = reply.electronAction;
+      if (electronAction?.type) {
+        const target = String(electronAction.target || '');
+        const extras = [
+          target,
+          electronAction.key,
+          electronAction.direction,
+        ].filter(Boolean).join(' · ');
+        appendLog(`Ação do sistema pedida: ${electronAction.type}${extras ? ` (${extras})` : ''}.`);
+        if (electronAction.type === 'openApp' && /^(https?:|mailto:|tel:)/.test(target)) {
+          window.open(target, '_blank', 'noopener,noreferrer');
+        } else {
+          appendTurn(
+            'assistant',
+            `🖥️ Ação do sistema: ${electronAction.type}${extras ? ` · ${extras}` : ''}.`,
+            {
+              kind: 'sistema',
+              title: 'Ação do sistema',
+              summary: 'Executada pelo app desktop quando disponível.',
+            }
+          );
+        }
+      }
     },
     [appendLog, appendTurn]
   );

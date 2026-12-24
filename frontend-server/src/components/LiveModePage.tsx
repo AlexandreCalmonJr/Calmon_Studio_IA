@@ -8,6 +8,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  Music,
   Newspaper,
   PhoneOff,
   Radio,
@@ -20,7 +21,8 @@ import {
   Video,
 } from 'lucide-react';
 import { useLiveMode } from '../hooks/useLiveMode';
-import { decideApproval } from '../lib/approvals';
+import { decideApproval, decideControlPlaneApproval } from '../lib/approvals';
+import { apiJson } from '../lib/api';
 import type { LiveCard } from '../lib/live';
 import {
   getPreferredMicId,
@@ -147,7 +149,11 @@ function ApprovalCard({
     if (!id) return;
     setDecision('working');
     try {
-      await decideApproval(id, action);
+      if (isControlPlane) {
+        await decideControlPlaneApproval(id, action);
+      } else {
+        await decideApproval(id, action);
+      }
       setDecision(action === 'approve' ? 'approved' : 'rejected');
     } catch {
       setDecision('error');
@@ -207,6 +213,104 @@ function ApprovalCard({
         )}
       </div>
     </article>
+  );
+}
+
+interface MusicPreview {
+  title: string;
+  artist: string;
+  cover?: string;
+  url: string;
+}
+
+/**
+ * Player embutido do card de mídia: resolve a prévia de 30 s (Deezer) pela rota
+ * de mídia do backend e toca no HUD, com o link externo como alternativa.
+ */
+function MediaCardPlayer({ card }: { card: LiveCard }) {
+  const [preview, setPreview] = useState<MusicPreview | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'empty'>('loading');
+
+  const query = (() => {
+    const fromSummary = /"([^"]+)"/.exec(String(card.summary || ''))?.[1];
+    if (fromSummary) return fromSummary.trim();
+    const title = String(card.title || '');
+    return (title.includes(':') ? title.split(':').slice(1).join(':') : title).trim();
+  })();
+
+  useEffect(() => {
+    if (!query) {
+      setState('empty');
+      return;
+    }
+    let active = true;
+    setState('loading');
+    apiJson<{
+      previews?: Array<{
+        previewUrl?: string;
+        title?: string;
+        artist?: string;
+        coverUrl?: string;
+      }>;
+    }>(`/media/youtube/search?q=${encodeURIComponent(query)}`)
+      .then((data) => {
+        if (!active) return;
+        const first = (data.previews ?? []).find((item) => item.previewUrl);
+        if (first?.previewUrl) {
+          setPreview({
+            title: first.title || query,
+            artist: first.artist || '',
+            cover: first.coverUrl,
+            url: first.previewUrl,
+          });
+          setState('ready');
+        } else {
+          setState('empty');
+        }
+      })
+      .catch(() => {
+        if (active) setState('empty');
+      });
+    return () => {
+      active = false;
+    };
+  }, [query]);
+
+  if (state === 'empty') return null;
+
+  return (
+    <div className="mt-2 rounded-xl border border-[#EAE6DF] bg-white px-2.5 py-2">
+      {state === 'loading' ? (
+        <p className="m-0 flex items-center gap-1.5 text-[10.5px] text-[#8C877E]">
+          <Music className="h-3 w-3" aria-hidden="true" /> Buscando prévia da música…
+        </p>
+      ) : preview ? (
+        <>
+          <div className="flex items-center gap-2">
+            {preview.cover ? (
+              <img src={preview.cover} alt="" className="h-8 w-8 rounded-md object-cover" />
+            ) : (
+              <Music className="h-4 w-4 text-[#8C877E]" aria-hidden="true" />
+            )}
+            <div className="min-w-0">
+              <p className="m-0 truncate text-[11px] font-medium text-[#1E1D1B]">
+                {preview.title}
+              </p>
+              <p className="m-0 truncate text-[10px] text-[#8C877E]">
+                {preview.artist || 'Prévia de 30s'}
+              </p>
+            </div>
+          </div>
+          <audio
+            controls
+            autoPlay
+            src={preview.url}
+            aria-label={`Prévia de ${preview.title}`}
+            className="mt-1.5 w-full"
+          />
+        </>
+      ) : null}
+    </div>
   );
 }
 
@@ -292,6 +396,7 @@ function ResponseCard({
           )}
         </div>
       )}
+      {card?.kind === 'midia' ? <MediaCardPlayer card={card} /> : null}
     </article>
   );
 }

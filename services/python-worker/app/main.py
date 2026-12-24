@@ -491,6 +491,25 @@ def artifacts_notebook(payload: NotebookArtifactRequest) -> ArtifactFileResponse
     return ArtifactFileResponse(**result)
 
 
+@app.post("/render/video", dependencies=[Depends(verify_internal_token)])
+def render_video(payload: AnimationRenderRequest) -> ArtifactFileResponse:
+    """Renderiza um vídeo MP4 determinístico (Pillow + ffmpeg), sem modelo de IA."""
+    _require_artifact_library("animation")
+    try:
+        result = artifact_generator.render_video(
+            frames=[frame.model_dump() for frame in payload.frames],
+            fps=payload.fps,
+            width=payload.width,
+            height=payload.height,
+            background=payload.background,
+            accent=payload.accent,
+            text_color=payload.text_color,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return ArtifactFileResponse(**result)
+
+
 @app.post("/render/chart", dependencies=[Depends(verify_internal_token)])
 def render_chart(payload: ChartRenderRequest) -> ArtifactFileResponse:
     """Renderiza um gráfico PNG (barras/linha) com Pillow, sem modelo de IA."""

@@ -15,6 +15,7 @@ import base64
 import csv
 import importlib.util
 import io
+import os
 import re
 import unicodedata
 from typing import Any
@@ -37,7 +38,30 @@ def capabilities() -> dict[str, bool]:
         "chart": has("PIL"),
         "dashboard": True,
         "document": has("docx"),
+        "video": ffmpeg_binary() is not None,
     }
+
+
+def ffmpeg_binary() -> str | None:
+    """Caminho do ffmpeg: `FFMPEG_BIN`, PATH ou instalação do winget."""
+    import glob
+    import shutil
+
+    explicit = os.getenv("FFMPEG_BIN", "").strip()
+    if explicit and os.path.exists(explicit):
+        return explicit
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    local = os.getenv("LOCALAPPDATA", "")
+    if local:
+        pattern = os.path.join(
+            local, "Microsoft", "WinGet", "Packages", "Gyan.FFmpeg*", "**", "bin", "ffmpeg.exe"
+        )
+        matches = glob.glob(pattern, recursive=True)
+        if matches:
+            return matches[0]
+    return None
 
 
 def _slug(value: str, fallback: str = "artefato") -> str:
@@ -634,3 +658,69 @@ def render_animation(
     )
     first_title = str((frames or [{}])[0].get("title") or "animacao")
     return _result(f"{_slug(first_title, 'animacao')}.gif", "image/gif", buffer.getvalue())
+
+
+def render_video(
+    *,
+    frames: list[dict[str, Any]],
+    fps: int = 2,
+    width: int = 640,
+    height: int = 360,
+    background: str = "#F7F5F0",
+    accent: str = "#D98A6C",
+    text_color: str = "#1E1D1B",
+) -> dict[str, Any]:
+    """Vídeo MP4 determinístico: quadros Pillow codificados pelo ffmpeg."""
+    import subprocess
+    import tempfile
+
+    ffmpeg = ffmpeg_binary()
+    if not ffmpeg:
+        raise RuntimeError(
+            "ffmpeg não encontrado. Instale (winget install Gyan.FFmpeg) ou defina FFMPEG_BIN."
+        )
+    # H.264 com yuv420p exige dimensões pares.
+    width = max(64, width - width % 2)
+    height = max(64, height - height % 2)
+    clean_frames = frames or [{}]
+    with tempfile.TemporaryDirectory(prefix="calmon-video-") as tmp:
+        for index, frame in enumerate(clean_frames):
+            image = _render_frame(
+                title=str(frame.get("title") or ""),
+                subtitle=str(frame.get("subtitle") or ""),
+                items=[str(item) for item in (frame.get("items") or [])],
+                width=width,
+                height=height,
+                background=background,
+                accent=accent,
+                text_color=text_color,
+            )
+            image.save(os.path.join(tmp, f"frame_{index:04d}.png"))
+        output = os.path.join(tmp, "out.mp4")
+        command = [
+            ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            "-framerate",
+            str(max(1, min(30, fps))),
+            "-i",
+            os.path.join(tmp, "frame_%04d.png"),
+            # segura o último quadro por 1 s para o vídeo não terminar abrupto
+            "-vf",
+            "tpad=stop_mode=clone:stop_duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            output,
+        ]
+        proc = subprocess.run(command, capture_output=True, timeout=180)
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr.decode("utf-8", "replace")[-500:] or "ffmpeg falhou")
+        with open(output, "rb") as handle:
+            data = handle.read()
+    first_title = str(clean_frames[0].get("title") or "video")
+    return _result(f"{_slug(first_title, 'video')}.mp4", "video/mp4", data)

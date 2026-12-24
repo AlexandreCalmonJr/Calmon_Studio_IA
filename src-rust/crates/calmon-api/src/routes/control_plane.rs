@@ -1164,12 +1164,18 @@ async fn live_open(
 }
 
 /// `GET /control-plane/live/sessions`: sessões do usuário autenticado.
+///
+/// Sessões sem atividade há mais de [`idle_ttl_ms`] são encerradas antes da
+/// listagem (aba fechada/crash sem `live.stop`).
 async fn live_sessions(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
 ) -> Json<Value> {
+    let now_ms = state.gateway.clock().now_ms();
+    let mut live = lock(&state.domains.live);
+    live.prune_stale(now_ms, crate::control_plane::domains::live::idle_ttl_ms());
     Json(json!({
-        "sessions": lock(&state.domains.live).list(Some(&session.username)),
+        "sessions": live.list(Some(&session.username)),
     }))
 }
 

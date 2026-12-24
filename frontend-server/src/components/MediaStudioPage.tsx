@@ -33,6 +33,7 @@ import {
   generatePythonPdf,
   generatePythonSlides,
   generatePythonSpreadsheet,
+  generatePythonVideo,
   type PythonArtifactFile,
   type PythonArtifactsStatus,
 } from '../lib/pythonArtifacts';
@@ -271,6 +272,23 @@ export function MediaStudioPage() {
           ];
     void runPython('animation', () =>
       generatePythonAnimation({ frames, fps: 2, width: 640, height: 360 })
+    );
+  };
+
+  const generateLocalVideo = () => {
+    const frames =
+      pythonItems.length > 1
+        ? pythonItems.slice(0, 4).map((item, index) => ({
+            title: pythonTitle,
+            subtitle: item,
+            items: pythonItems.slice(0, index + 1),
+          }))
+        : [
+            { title: pythonTitle, subtitle: pythonItems[0] || 'Cena 1' },
+            { title: pythonTitle, subtitle: 'Cena 2' },
+          ];
+    void runPython('video', () =>
+      generatePythonVideo({ frames, fps: 2, width: 640, height: 360 })
     );
   };
 
@@ -1149,6 +1167,7 @@ export function MediaStudioPage() {
               [
                 { id: 'image', label: 'Imagem PNG', run: generateLocalImage },
                 { id: 'animation', label: 'Animação GIF', run: generateLocalAnimation },
+                { id: 'video', label: 'Vídeo MP4', run: generateLocalVideo },
                 { id: 'spreadsheet', label: 'Planilha XLSX', run: generateLocalSpreadsheet },
                 { id: 'slides', label: 'Slides PPTX', run: generateLocalSlides },
                 { id: 'pdf', label: 'PDF', run: generateLocalPdf },
