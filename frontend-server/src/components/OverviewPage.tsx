@@ -100,6 +100,7 @@ export function OverviewPage({ onCreateProject }: { onCreateProject?: () => void
   const [errors, setErrors] = useState<Partial<Record<OverviewSource, string>>>({});
   const [loading, setLoading] = useState(true);
   const [exportedAt, setExportedAt] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
 
   const handleExport = () => {
     const payload = {
@@ -153,7 +154,13 @@ export function OverviewPage({ onCreateProject }: { onCreateProject?: () => void
   const queueActive = health?.components?.inference_queue?.active ?? resources?.inference_queue_active;
   const queueWaiting = health?.components?.inference_queue?.waiting ?? resources?.inference_queue_waiting;
   const activities = buildRecentActivities({ approvals, tasks, projects, brain });
-  const projectRows = projects ?? [];
+  const term = query.trim().toLowerCase();
+  const matches = (values: Array<string | undefined>) =>
+    !term || values.some((value) => typeof value === 'string' && value.toLowerCase().includes(term));
+  const filteredActivities = activities.filter((item) => matches([item.text, item.kind]));
+  const projectRows = (projects ?? []).filter((project) =>
+    matches([project.name, project.path, project.description, project.type, project.id])
+  );
 
   const healthLabel = health
     ? health.status === 'healthy'
@@ -178,7 +185,10 @@ export function OverviewPage({ onCreateProject }: { onCreateProject?: () => void
           <Search className="w-3.5 h-3.5 text-[#8C877E] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            placeholder="Buscar conversas"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar conversas, projetos e atividades"
+            aria-label="Buscar na visão geral"
             className="w-full h-8 pl-8 pr-3 rounded-xl bg-white/90 border border-[#E5E0D6] text-[12px] text-[#1E1D1B] placeholder:text-[#9A948A] focus:outline-none focus:border-[#C9C2B6]"
           />
         </div>
@@ -261,17 +271,21 @@ export function OverviewPage({ onCreateProject }: { onCreateProject?: () => void
               <p className="flex items-center gap-2 py-4 text-[12px] text-[#7A756C]">
                 <Spinner label="Carregando atividades" /> Carregando atividades…
               </p>
-            ) : activities.length === 0 ? (
+            ) : filteredActivities.length === 0 ? (
               <EmptyState
                 className="border-none bg-transparent px-0 py-6"
-                title="Nenhuma atividade recente"
-                description="Tarefas, aprovações, projetos e memórias do cérebro aparecem aqui."
+                title={activities.length === 0 ? 'Nenhuma atividade recente' : 'Nada encontrado na busca'}
+                description={
+                  activities.length === 0
+                    ? 'Tarefas, aprovações, projetos e memórias do cérebro aparecem aqui.'
+                    : 'Ajuste o termo da busca para ver outros itens.'
+                }
               />
             ) : (
               <div className="flex flex-col">
-                {activities.map((item, index) => (
+                {filteredActivities.map((item, index) => (
                   <div key={item.id} className="relative flex items-start justify-between gap-3 pb-5 last:pb-0">
-                    {index < activities.length - 1 && (
+                    {index < filteredActivities.length - 1 && (
                       <span className="absolute left-[9px] top-6 bottom-1 w-px bg-[#E5E0D6]" aria-hidden="true" />
                     )}
                     <div className="flex items-start gap-3 min-w-0">

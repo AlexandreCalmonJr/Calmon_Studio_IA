@@ -10,15 +10,86 @@ import { Badge, Button, Card, Field, SelectInput, Switch, TextInput } from './ui
  * (.calmon-pack), mais o agendamento local e a sincronização em rede.
  */
 export function BackupsPage() {
-  const [autoBackup, setAutoBackup] = useState(true);
-  const [frequency, setFrequency] = useState('Diariamente (às 02:00)');
-  const [backupPath, setBackupPath] = useState('');
-  const [retention, setRetention] = useState('Manter últimas 10 cópias (remover antigas)');
+  const SETTINGS_KEY = 'calmon_new_ui_backup_settings';
+  const NAS_KEY = 'calmon_new_ui_nas_path';
+  const loadSettings = () => {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      return raw
+        ? (JSON.parse(raw) as {
+            autoBackup?: boolean;
+            frequency?: string;
+            backupPath?: string;
+            retention?: string;
+          })
+        : {};
+    } catch {
+      return {};
+    }
+  };
+  const saved = loadSettings();
+  const [autoBackup, setAutoBackup] = useState(saved.autoBackup ?? true);
+  const [frequency, setFrequency] = useState(saved.frequency ?? 'Diariamente (às 02:00)');
+  const [backupPath, setBackupPath] = useState(saved.backupPath ?? '');
+  const [retention, setRetention] = useState(
+    saved.retention ?? 'Manter últimas 10 cópias (remover antigas)'
+  );
   const [settingsNotice, setSettingsNotice] = useState(false);
+  const [nasPath, setNasPath] = useState(() => {
+    try {
+      return localStorage.getItem(NAS_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [nasEditing, setNasEditing] = useState(false);
+  const [nasNotice, setNasNotice] = useState<string | null>(null);
 
   const saveSettings = () => {
+    try {
+      localStorage.setItem(
+        SETTINGS_KEY,
+        JSON.stringify({ autoBackup, frequency, backupPath, retention })
+      );
+    } catch {
+      // storage indisponível
+    }
     setSettingsNotice(true);
     window.setTimeout(() => setSettingsNotice(false), 1600);
+  };
+
+  const chooseFolder = async () => {
+    const picker = (
+      window as unknown as {
+        showDirectoryPicker?: () => Promise<{ name: string }>;
+      }
+    ).showDirectoryPicker;
+    if (typeof picker === 'function') {
+      try {
+        const handle = await picker.call(window);
+        setBackupPath(handle.name);
+        return;
+      } catch {
+        // usuário cancelou: mantém o valor
+        return;
+      }
+    }
+    const typed = window.prompt('Caminho da pasta de backup:', backupPath || 'D:/CalmonBackups');
+    if (typed) setBackupPath(typed);
+  };
+
+  const saveNas = () => {
+    try {
+      localStorage.setItem(NAS_KEY, nasPath.trim());
+    } catch {
+      // storage indisponível
+    }
+    setNasEditing(false);
+    setNasNotice(
+      nasPath.trim()
+        ? `Destino NAS salvo: ${nasPath.trim()}. A replicação roda quando o compartilhamento estiver montado no sistema.`
+        : 'Destino NAS removido.'
+    );
   };
 
   return (
@@ -81,7 +152,7 @@ export function BackupsPage() {
                     placeholder="Ex: D:/CalmonBackups"
                     onChange={(event) => setBackupPath(event.target.value)}
                   />
-                  <Button variant="secondary" size="sm" className="shrink-0">
+                  <Button variant="secondary" size="sm" className="shrink-0" onClick={() => void chooseFolder()}>
                     Escolher…
                   </Button>
                 </div>
@@ -120,17 +191,42 @@ export function BackupsPage() {
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[12px] text-[#7A756C]">Pasta de rede sincronizada</span>
-                <Badge tone="neutral">Não configurada</Badge>
+                <Badge tone={nasPath ? 'success' : 'neutral'}>
+                  {nasPath ? nasPath : 'Não configurada'}
+                </Badge>
               </div>
               <p className="m-0 text-[11.5px] leading-relaxed text-[#7A756C]">
                 Aponte para um compartilhamento da rede local e o estúdio replica cada backup
                 criado. Nenhum dado sai da sua rede.
               </p>
-              <div>
-                <Button variant="secondary" size="sm">
-                  Configurar sincronização em NAS
-                </Button>
-              </div>
+              {nasEditing ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <TextInput
+                    aria-label="Caminho do NAS"
+                    value={nasPath}
+                    onChange={(event) => setNasPath(event.target.value)}
+                    placeholder="\\\\NAS\\Backups\\Calmon"
+                    className="h-8 flex-1 min-w-[180px]"
+                  />
+                  <Button variant="primary" size="sm" onClick={saveNas}>
+                    Salvar destino
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setNasEditing(false)}>
+                    Cancelar
+                  </Button>
+                </div>
+              ) : (
+                <div>
+                  <Button variant="secondary" size="sm" onClick={() => setNasEditing(true)}>
+                    Configurar sincronização em NAS
+                  </Button>
+                </div>
+              )}
+              {nasNotice ? (
+                <p className="m-0 text-[11px] text-[#6E6A63]" role="status">
+                  {nasNotice}
+                </p>
+              ) : null}
             </div>
           </Card>
         </div>

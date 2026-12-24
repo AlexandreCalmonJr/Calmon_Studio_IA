@@ -75,11 +75,70 @@ const Kbd = ({ keys }: { keys: string[] }) => (
   </span>
 );
 
+const CUSTOM_SHORTCUTS_KEY = 'calmon_new_ui_custom_shortcuts';
+
+function loadCustomShortcuts(): Shortcut[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_SHORTCUTS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed) ? (parsed as Shortcut[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Central de Atalhos e Comandos Rápidos. */
 export function ShortcutsPage() {
   const [tab, setTab] = useState<TabId>('todos');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ShortcutCategory>('Geral & Navegação');
+  const [customShortcuts, setCustomShortcuts] = useState<Shortcut[]>(loadCustomShortcuts);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState({ label: '', keys: '', description: '' });
+  const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
+
+  const persistCustom = (next: Shortcut[]) => {
+    setCustomShortcuts(next);
+    try {
+      localStorage.setItem(CUSTOM_SHORTCUTS_KEY, JSON.stringify(next));
+    } catch {
+      // storage indisponível: vale só a sessão
+    }
+  };
+
+  const addCustomShortcut = () => {
+    const label = draft.label.trim();
+    if (!label) return;
+    const keys = draft.keys
+      .split('+')
+      .map((key) => key.trim())
+      .filter(Boolean);
+    persistCustom([
+      {
+        id: `custom_${Date.now()}`,
+        label,
+        description: draft.description.trim() || 'Atalho personalizado',
+        keys: keys.length > 0 ? keys : ['?'],
+        category,
+      },
+      ...customShortcuts,
+    ]);
+    setDraft({ label: '', keys: '', description: '' });
+    setAdding(false);
+  };
+
+  const restoreDefaults = () => {
+    setTab('todos');
+    setQuery('');
+    setCategory('Geral & Navegação');
+    persistCustom([]);
+  };
+
+  const testCommand = (command: string) => {
+    navigator.clipboard?.writeText(`${command} `).catch(() => undefined);
+    setCopiedCommand(command);
+    window.setTimeout(() => setCopiedCommand(null), 1500);
+  };
 
   const term = query.trim().toLowerCase();
   const matches = (text: string) => !term || text.toLowerCase().includes(term);
@@ -119,10 +178,10 @@ export function ShortcutsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
+            <button type="button" onClick={restoreDefaults} className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
               <RefreshCw className="h-3.5 w-3.5" /> Restaurar Padrão
             </button>
-            <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
+            <button type="button" onClick={() => setAdding((value) => !value)} className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD]">
               <Plus className="h-3.5 w-3.5" /> Novo Atalho
             </button>
           </div>
@@ -211,6 +270,96 @@ export function ShortcutsPage() {
             Atalhos de Teclado, Comandos e Presets
           </h2>
 
+          {adding ? (
+            <div className="flex flex-wrap items-end gap-2 rounded-xl border border-[#EAE6DF] bg-[#FDFBF7] p-2.5">
+              <label className="flex min-w-[150px] flex-1 flex-col gap-1 text-[10.5px] text-[#6E6A63]">
+                Nome
+                <input
+                  aria-label="Nome do novo atalho"
+                  value={draft.label}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, label: event.target.value }))}
+                  placeholder="Ex.: Abrir gastos"
+                  className="h-8 rounded-lg border border-[#E5E0D6] bg-white px-2 text-[11.5px] text-[#1E1D1B] focus:border-[#C9C2B6] focus:outline-none"
+                />
+              </label>
+              <label className="flex w-[140px] flex-col gap-1 text-[10.5px] text-[#6E6A63]">
+                Teclas
+                <input
+                  aria-label="Teclas do novo atalho"
+                  value={draft.keys}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, keys: event.target.value }))}
+                  placeholder="Ctrl + G"
+                  className="h-8 rounded-lg border border-[#E5E0D6] bg-white px-2 text-[11.5px] text-[#1E1D1B] focus:border-[#C9C2B6] focus:outline-none"
+                />
+              </label>
+              <label className="flex min-w-[160px] flex-1 flex-col gap-1 text-[10.5px] text-[#6E6A63]">
+                Descrição
+                <input
+                  aria-label="Descrição do novo atalho"
+                  value={draft.description}
+                  onChange={(event) =>
+                    setDraft((prev) => ({ ...prev, description: event.target.value }))
+                  }
+                  placeholder="O que o atalho faz"
+                  className="h-8 rounded-lg border border-[#E5E0D6] bg-white px-2 text-[11.5px] text-[#1E1D1B] focus:border-[#C9C2B6] focus:outline-none"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={addCustomShortcut}
+                disabled={!draft.label.trim()}
+                className="h-8 rounded-lg border border-transparent bg-[#1E1D1B] px-3 text-[11.5px] font-medium text-white disabled:opacity-50"
+              >
+                Adicionar
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdding(false)}
+                className="h-8 rounded-lg border border-[#E5E0D6] bg-white px-3 text-[11.5px] text-[#1E1D1B]"
+              >
+                Cancelar
+              </button>
+            </div>
+          ) : null}
+
+          {customShortcuts.length > 0 ? (
+            <div>
+              <h3 className="m-0 text-[12px] font-semibold text-[#4A4640]">
+                Atalhos Personalizados ({customShortcuts.length})
+              </h3>
+              <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {customShortcuts.map((shortcut) => (
+                  <div
+                    key={shortcut.id}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-[#EAE6DF] bg-[#FDFBF7] px-2.5 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="m-0 truncate text-[11.5px] font-medium text-[#1E1D1B]">
+                        {shortcut.label}
+                      </p>
+                      <p className="m-0 truncate text-[10px] text-[#8C877E]">
+                        {shortcut.description}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Kbd keys={shortcut.keys} />
+                      <button
+                        type="button"
+                        aria-label={`Excluir atalho ${shortcut.label}`}
+                        onClick={() =>
+                          persistCustom(customShortcuts.filter((item) => item.id !== shortcut.id))
+                        }
+                        className="rounded-md p-1 text-[#8C877E] hover:bg-[#F9E7E5] hover:text-[#B4473A]"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {show.shortcuts ? (
             <div>
               <h3 className="m-0 text-[12px] font-semibold text-[#4A4640]">
@@ -245,8 +394,8 @@ export function ShortcutsPage() {
                     <span className="min-w-0 flex-1 truncate text-[#6E6A63]">{command.description}</span>
                     <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] ${command.tagTone}`}>{command.tag}</span>
                     <span className="text-[10px] text-[#8C877E]">Digite {command.command} no prompt</span>
-                    <button type="button" className="flex items-center gap-1 rounded-md border border-[#E5E0D6] bg-white px-2 py-0.5 text-[10.5px] text-[#4A4640] hover:border-[#CFC9BD]">
-                      <Play className="h-2.5 w-2.5" /> Testar
+                    <button type="button" onClick={() => testCommand(command.command)} className="flex items-center gap-1 rounded-md border border-[#E5E0D6] bg-white px-2 py-0.5 text-[10.5px] text-[#4A4640] hover:border-[#CFC9BD]">
+                      <Play className="h-2.5 w-2.5" /> {copiedCommand === command.command ? 'Copiado' : 'Testar'}
                     </button>
                   </div>
                 ))}
