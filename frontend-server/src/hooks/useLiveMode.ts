@@ -117,6 +117,39 @@ function describeMicError(err: unknown): string {
   return message || 'Falha ao abrir o microfone.';
 }
 
+/** Erro de tempo esgotado ao preparar o áudio do turno. */
+class LiveSetupTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LiveSetupTimeoutError';
+  }
+}
+
+/**
+ * Tetos de espera da abertura do turno. O dispositivo ou o servidor pode nunca
+ * responder (permissão pendente, AudioContext suspenso); sem teto a tela fica em
+ * "Conectando ao Modo Live…" para sempre.
+ */
+const MIC_OPEN_TIMEOUT_MS = 12_000;
+const AUDIO_START_TIMEOUT_MS = 8_000;
+
+/** Corre a tarefa com teto de tempo; rejeita com LiveSetupTimeoutError. */
+function withSetupTimeout<T>(task: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new LiveSetupTimeoutError(message)), ms);
+    task.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 /** Superfície mínima do SpeechRecognition usada no fallback de voz. */
 interface SpeechRecognitionResultLike {
   isFinal?: boolean;
@@ -483,9 +516,28 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
     let lastError: unknown = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        const pending = navigator.mediaDevices.getUserMedia({
           audio: micConstraints(),
         });
+        // Se o tempo estourar, uma resolução tardia do dispositivo é descartada
+        // (sem isso o microfone ficaria aberto sem ninguém escutando).
+        let settled = false;
+        pending.then(
+          (late) => {
+            if (settled) stopTracks(late);
+          },
+          () => undefined
+        );
+        let stream: MediaStream;
+        try {
+          stream = await withSetupTimeout(
+            pending,
+            MIC_OPEN_TIMEOUT_MS,
+            'O microfone não respondeu a tempo. Verifique a permissão e o dispositivo de áudio.'
+          );
+        } finally {
+          settled = true;
+        }
         if (gen !== generationRef.current) {
           stopTracks(stream);
           return null;
@@ -607,7 +659,16 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
         }
         const capture = await acquireMic(gen);
         if (!capture || gen !== generationRef.current) return;
-        await client.beginAudioTurn(capture.mimeType, prefsRef.current.audioLanguage);
+        try {
+          await withSetupTimeout(
+            client.beginAudioTurn(capture.mimeType, prefsRef.current.audioLanguage),
+            AUDIO_START_TIMEOUT_MS,
+            'O servidor não confirmou o turno de áudio a tempo.'
+          );
+        } catch (err) {
+          client.cancelAudioTurn();
+          throw err;
+        }
         if (gen !== generationRef.current) {
           client.cancelAudioTurn();
           return;
@@ -620,7 +681,11 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
             // socket caiu no meio do turno; o fim do turno trata o fallback
           }
         };
-        await capture.start();
+        await withSetupTimeout(
+          capture.start(),
+          AUDIO_START_TIMEOUT_MS,
+          'O áudio do microfone não iniciou a tempo.'
+        );
         if (gen !== generationRef.current) {
           client.cancelAudioTurn();
           return;
@@ -633,6 +698,14 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
       } catch (err) {
         client.cancelAudioTurn();
         if (gen !== generationRef.current) return;
+        if (err instanceof LiveSetupTimeoutError) {
+          // Solta microfone/AudioContext que ficaram pela metade e mostra o motivo.
+          releaseMic();
+          appendLog(`Tempo esgotado: ${err.message}`);
+          setError(err.message);
+          setPhase('error');
+          return;
+        }
         if (
           isDeviceError(err) &&
           transportRef.current !== 'webspeech' &&
@@ -650,7 +723,7 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
         startingRef.current = false;
       }
     },
-    [acquireMic, appendLog, setPhase, startWebSpeechListening]
+    [acquireMic, appendLog, releaseMic, setPhase, startWebSpeechListening]
   );
 
   const playReply = useCallback(

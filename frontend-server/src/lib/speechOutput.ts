@@ -19,6 +19,41 @@ interface TtsResponse {
 
 let activePlayer: SpeechStreamPlayer | null = null;
 
+/**
+ * Teto de tempo de um trecho de fala. Sem ele, um áudio que nunca dispara
+ * `ended` (autoplay bloqueado, saída de som ocupada, utterance travada) deixa o
+ * turno do Modo Live preso em "Respondendo…" e bloqueia os próximos comandos.
+ */
+const SPEECH_TIMEOUT_MIN_MS = 10_000;
+const SPEECH_TIMEOUT_MAX_MS = 90_000;
+
+/** Orçamento generoso, proporcional ao texto (≈15 caracteres/segundo falado). */
+function speechTimeoutMs(text: string): number {
+  const spoken = Math.round((text.length / 15) * 1000 * 2);
+  return Math.min(SPEECH_TIMEOUT_MAX_MS, Math.max(SPEECH_TIMEOUT_MIN_MS, spoken));
+}
+
+/** Aguarda a promessa no máximo `ms`; nunca rejeita, só sinaliza o estouro. */
+async function settleWithin<T>(
+  task: Promise<T>,
+  ms: number
+): Promise<{ timedOut: boolean; value?: T }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      task.then(
+        (value) => ({ timedOut: false, value }),
+        () => ({ timedOut: false })
+      ),
+      new Promise<{ timedOut: boolean }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /** Interrompe o TTS do backend e o Web Speech (usado no barge-in). */
 export function stopSpeaking(): void {
   if (typeof window === 'undefined') return;
@@ -103,7 +138,13 @@ export async function speakText(
       });
       activePlayer = player;
       try {
-        if (await player.play(clean)) return;
+        const outcome = await settleWithin(player.play(clean), speechTimeoutMs(clean));
+        if (!outcome.timedOut) {
+          if (outcome.value) return;
+        } else {
+          // Estourou o tempo: corta o áudio para não seguir tocando fora do turno.
+          player.stop();
+        }
       } finally {
         if (activePlayer === player) activePlayer = null;
       }
@@ -115,7 +156,7 @@ export async function speakText(
   try {
     if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
-    await new Promise<void>((resolve) => {
+    const utteranceDone = new Promise<void>((resolve) => {
       const utterance = new SpeechSynthesisUtterance(clean);
       utterance.lang = lang;
       utterance.pitch = 1;
@@ -125,6 +166,15 @@ export async function speakText(
       utterance.onerror = () => resolve();
       window.speechSynthesis.speak(utterance);
     });
+    const outcome = await settleWithin(utteranceDone, speechTimeoutMs(clean));
+    if (outcome.timedOut) {
+      // Utterance sem evento de fim: cancela para não travar o turno.
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // voz já encerrada
+      }
+    }
   } catch {
     // voz indisponível neste navegador
   }
