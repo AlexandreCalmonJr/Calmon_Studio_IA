@@ -8,6 +8,7 @@
   "main": "electron/main.mjs",
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:frontdoor": "node scripts/dev-frontdoor.mjs",
     "start": "tsx server.ts",
     "sidecar:python": "uvicorn server.python_sidecar.main:app --host 127.0.0.1 --port 8001",
     "sidecar:worker": "uvicorn --app-dir services/python-worker app.main:app --host 127.0.0.1 --port 8001",
