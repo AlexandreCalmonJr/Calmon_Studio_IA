@@ -66,10 +66,31 @@ const CONNECTOR_CATEGORY: Record<string, string> = {
   figma: 'Design',
   huggingface: 'Modelos de IA',
   google: 'Apps',
+  gmail: 'E-mail e mensagens',
+  google_drive: 'Arquivos',
+  google_calendar: 'Agenda',
+  slack: 'Comunicação',
+  notion: 'Documentos',
+  outlook: 'E-mail e mensagens',
 };
 
 export const categoryOf = (connector: IntegrationConnector): string =>
   CONNECTOR_CATEGORY[connector.id] ?? 'Conectores';
+
+/** Provedor OAuth de cada conector; `null` quando a conexão é por token. */
+const CONNECTOR_OAUTH_PROVIDER: Record<string, string> = {
+  github: 'github',
+  google: 'google',
+  gmail: 'google',
+  google_drive: 'google',
+  google_calendar: 'google',
+  slack: 'slack',
+  notion: 'notion',
+  outlook: 'microsoft',
+};
+
+export const oauthProviderOfConnector = (connector: IntegrationConnector): string | null =>
+  CONNECTOR_OAUTH_PROVIDER[connector.id] ?? null;
 
 export const fetchIntegrationsStore = (): Promise<IntegrationsStorePayload> =>
   apiJson<IntegrationsStorePayload>('/integrations');
@@ -131,9 +152,11 @@ export const clearOAuthCredentials = (provider: string): Promise<OAuthCredential
     method: 'DELETE',
   });
 
-/** Início do fluxo OAuth (redireciona para o provedor). */
-export const oauthStartUrl = (provider: string): string =>
-  `${API_BASE}/integrations/oauth/${provider}/start`;
+/** Início do fluxo OAuth (redireciona para o provedor pedir o login da conta). */
+export const oauthStartUrl = (provider: string, connectorId?: string): string =>
+  `${API_BASE}/integrations/oauth/${provider}/start${
+    connectorId ? `?connector=${encodeURIComponent(connectorId)}` : ''
+  }`;
 
 /** URI de callback que o usuário registra no console do provedor. */
 export const oauthRedirectUri = (provider: string): string =>

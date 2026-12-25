@@ -34,6 +34,94 @@ export interface IntegrationsRouterDeps {
   store?: LocalSqliteBrainStore;
 }
 
+/** Provedores OAuth suportados pelo fluxo de conexão da Loja. */
+type OAuthProvider = 'github' | 'google' | 'slack' | 'notion' | 'microsoft';
+
+/** Nome das variáveis de ambiente de cada provedor OAuth. */
+const OAUTH_ENV: Record<OAuthProvider, { id: string; secret: string }> = {
+  github: { id: 'GITHUB_CLIENT_ID', secret: 'GITHUB_CLIENT_SECRET' },
+  google: { id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET' },
+  slack: { id: 'SLACK_CLIENT_ID', secret: 'SLACK_CLIENT_SECRET' },
+  notion: { id: 'NOTION_CLIENT_ID', secret: 'NOTION_CLIENT_SECRET' },
+  microsoft: { id: 'MICROSOFT_CLIENT_ID', secret: 'MICROSOFT_CLIENT_SECRET' },
+};
+
+/**
+ * Conectores que entraram depois do catálogo original.
+ *
+ * O catálogo é persistido no SQLite: quem já tem a Loja salva não receberia os
+ * novos. O merge por id em `ensureExtraConnectors` completa a lista sem tocar
+ * no estado dos conectores existentes.
+ */
+const EXTRA_INTEGRATION_CONNECTORS: IntegrationConnectorRecord[] = [
+  {
+    id: 'gmail',
+    name: 'Gmail',
+    tagline: 'Leia, resuma e redija e-mails com a sua conta Google.',
+    connected: false,
+    masked_token: '',
+    target_ref: '',
+    allowed_agents: [],
+    last_synced_at: null,
+    last_sync_summary: 'Conecta via OAuth com a conta Google.',
+  },
+  {
+    id: 'google_drive',
+    name: 'Google Drive',
+    tagline: 'Encontre, leia e organize arquivos do seu Drive.',
+    connected: false,
+    masked_token: '',
+    target_ref: '',
+    allowed_agents: [],
+    last_synced_at: null,
+    last_sync_summary: 'Conecta via OAuth com a conta Google.',
+  },
+  {
+    id: 'google_calendar',
+    name: 'Google Calendar',
+    tagline: 'Consulte a agenda e crie eventos no seu calendário.',
+    connected: false,
+    masked_token: '',
+    target_ref: '',
+    allowed_agents: [],
+    last_synced_at: null,
+    last_sync_summary: 'Conecta via OAuth com a conta Google.',
+  },
+  {
+    id: 'slack',
+    name: 'Slack',
+    tagline: 'Envie mensagens e acompanhe canais do seu workspace.',
+    connected: false,
+    masked_token: '',
+    target_ref: '',
+    allowed_agents: [],
+    last_synced_at: null,
+    last_sync_summary: 'Conecta via OAuth com o Slack.',
+  },
+  {
+    id: 'notion',
+    name: 'Notion',
+    tagline: 'Busque e atualize páginas e bases do seu workspace.',
+    connected: false,
+    masked_token: '',
+    target_ref: '',
+    allowed_agents: [],
+    last_synced_at: null,
+    last_sync_summary: 'Conecta via OAuth com o Notion.',
+  },
+  {
+    id: 'outlook',
+    name: 'Outlook',
+    tagline: 'Leia e-mails, agenda e arquivos da conta Microsoft.',
+    connected: false,
+    masked_token: '',
+    target_ref: '',
+    allowed_agents: [],
+    last_synced_at: null,
+    last_sync_summary: 'Conecta via OAuth com a conta Microsoft.',
+  },
+];
+
 export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Router {
   const { store } = deps;
   const router = express.Router();
@@ -41,6 +129,19 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
   // O Axum pode ser o escritor deste domínio no frontdoor: reintegra os
   // namespaces persistidos a cada requisição para não responder com a memória
   // do boot.
+  /** Completa o catálogo com os conectores novos (estado salvo antigo não os tem). */
+  const ensureExtraConnectors = (): boolean => {
+    const known = new Set(serverState.integrationConnectors.map((c) => c.id));
+    const missing = EXTRA_INTEGRATION_CONNECTORS.filter((c) => !known.has(c.id));
+    if (missing.length === 0) return false;
+    serverState.integrationConnectors = [
+      ...serverState.integrationConnectors,
+      ...missing.map((c) => ({ ...c, allowed_agents: [...c.allowed_agents] })),
+    ];
+    return true;
+  };
+  ensureExtraConnectors();
+
   router.use((_req: Request, _res: Response, next) => {
     if (store) {
       try {
@@ -49,6 +150,9 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         );
         if (Array.isArray(connectors) && connectors.length > 0) {
           serverState.integrationConnectors = connectors;
+        }
+        if (ensureExtraConnectors()) {
+          persistStateNamespace(store, 'integration_connectors', serverState.integrationConnectors);
         }
         const contextSets = store.loadStateNamespace<typeof serverState.contextSets>(
           'context_sets'
@@ -568,24 +672,33 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
     });
   });
 
-  // --- OAuth (GitHub e Google) ---
-  const oauthStates = new Map<string, { provider: string; createdAt: number }>();
+  // --- OAuth (GitHub, Google, Slack, Notion e Microsoft) ---
+  const oauthStates = new Map<
+    string,
+    { provider: OAuthProvider; connectorId?: string; createdAt: number }
+  >();
   /** Credenciais OAuth informadas pelo usuário na UI (só em memória, nunca persistidas). */
   const oauthClientCredentials = new Map<
     string,
     { clientId: string; clientSecret: string; updatedAt: number }
   >();
 
-  const oauthProviderOf = (raw: unknown): 'github' | 'google' | null => {
+  const oauthProviderOf = (raw: unknown): OAuthProvider | null => {
     const value = String(raw || '').toLowerCase();
-    return value === 'github' || value === 'google' ? value : null;
+    return value === 'github' ||
+      value === 'google' ||
+      value === 'slack' ||
+      value === 'notion' ||
+      value === 'microsoft'
+      ? value
+      : null;
   };
 
-  const oauthCredentialsFor = (provider: 'github' | 'google') => {
+  const oauthCredentialsFor = (provider: OAuthProvider) => {
     const stored = oauthClientCredentials.get(provider);
-    const envId = provider === 'github' ? process.env.GITHUB_CLIENT_ID : process.env.GOOGLE_CLIENT_ID;
-    const envSecret =
-      provider === 'github' ? process.env.GITHUB_CLIENT_SECRET : process.env.GOOGLE_CLIENT_SECRET;
+    const envNames = OAUTH_ENV[provider];
+    const envId = process.env[envNames.id];
+    const envSecret = process.env[envNames.secret];
     const clientId = stored?.clientId || envId || '';
     const clientSecret = stored?.clientSecret || envSecret || '';
     return {
@@ -593,6 +706,25 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       clientSecret,
       source: stored ? ('user' as const) : clientId || clientSecret ? ('env' as const) : null,
     };
+  };
+
+  /** Escopos extras do Google por conector (Gmail, Drive, Agenda). */
+  const GOOGLE_CONNECTOR_SCOPES: Record<string, string> = {
+    gmail: 'https://www.googleapis.com/auth/gmail.modify',
+    google_drive: 'https://www.googleapis.com/auth/drive',
+    google_calendar: 'https://www.googleapis.com/auth/calendar',
+  };
+
+  /** Grava o token do OAuth no conector e persiste a Loja. */
+  const finishOAuthConnection = (connectorId: IntegrationProviderId, accessToken: string) => {
+    serverState.integrationSecrets.set(connectorId, accessToken);
+    const conn = serverState.integrationConnectors.find((c) => c.id === connectorId);
+    if (conn) {
+      conn.connected = true;
+      conn.masked_token = maskSecret(accessToken);
+      conn.last_synced_at = nowIso();
+      persistIntegrations();
+    }
   };
 
   const getBaseUrl = (req: Request) => process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
@@ -714,15 +846,23 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       });
       return;
     }
+    // `?connector=gmail|google_drive|google_calendar` pede o escopo do serviço.
+    const requestedConnector = String(req.query.connector || '').trim();
+    const connectorId = GOOGLE_CONNECTOR_SCOPES[requestedConnector]
+      ? requestedConnector
+      : 'google';
+    const extraScope = GOOGLE_CONNECTOR_SCOPES[connectorId] || '';
+    const scope = `openid email profile${extraScope ? ` ${extraScope}` : ''}`;
     const state = crypto.randomUUID();
-    oauthStates.set(state, { provider: 'google', createdAt: Date.now() });
+    oauthStates.set(state, { provider: 'google', connectorId, createdAt: Date.now() });
     const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/google/callback`;
     const url =
       'https://accounts.google.com/o/oauth2/v2/auth' +
       `?client_id=${encodeURIComponent(clientId)}` +
       `&redirect_uri=${encodeURIComponent(redirectUri)}` +
       '&response_type=code' +
-      '&scope=' + encodeURIComponent('openid email profile') +
+      '&access_type=offline' +
+      '&scope=' + encodeURIComponent(scope) +
       `&state=${state}`;
     res.redirect(url);
   });
@@ -759,18 +899,201 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         res.status(400).send('Falha ao obter token do Google.');
         return;
       }
-      serverState.integrationSecrets.set('google', accessToken);
-      const conn = serverState.integrationConnectors.find((c) => c.id === 'google');
-      if (conn) {
-        conn.connected = true;
-        conn.masked_token = maskSecret(accessToken);
-        conn.last_synced_at = nowIso();
-        persistIntegrations();
-      }
-      res.redirect('/?oauth=google');
+      const connectorId = (entry.connectorId || 'google') as IntegrationProviderId;
+      finishOAuthConnection(connectorId, accessToken);
+      res.redirect(`/?oauth=${connectorId}`);
     } catch (err) {
       console.error('[OAuth] Google callback failed:', err);
       res.status(500).send('Erro no callback do Google.');
+    }
+  });
+
+  // --- Slack ---
+  router.get('/integrations/oauth/slack/start', requireAuth, (req: Request, res: Response) => {
+    const clientId = oauthCredentialsFor('slack').clientId;
+    if (!clientId) {
+      res.status(501).json({
+        detail: 'Credenciais do Slack não configuradas: informe na Loja (ou no ambiente).',
+      });
+      return;
+    }
+    const state = crypto.randomUUID();
+    oauthStates.set(state, { provider: 'slack', connectorId: 'slack', createdAt: Date.now() });
+    const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/slack/callback`;
+    const url =
+      'https://slack.com/oauth/v2/authorize' +
+      `?client_id=${encodeURIComponent(clientId)}` +
+      `&scope=${encodeURIComponent('channels:read,chat:write,users:read')}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&state=${state}`;
+    res.redirect(url);
+  });
+
+  router.get('/integrations/oauth/slack/callback', async (req: Request, res: Response) => {
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    const entry = oauthStates.get(state);
+    if (!entry || entry.provider !== 'slack') {
+      res.status(400).send('State inválido.');
+      return;
+    }
+    oauthStates.delete(state);
+    const { clientId, clientSecret } = oauthCredentialsFor('slack');
+    if (!clientId || !clientSecret) {
+      res.status(501).send('Credenciais do Slack ausentes: informe na Loja (ou no ambiente).');
+      return;
+    }
+    try {
+      const tokenRes = await fetch('https://slack.com/api/oauth.v2.access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          redirect_uri: `${getBaseUrl(req)}/api/v1/integrations/oauth/slack/callback`,
+        }).toString(),
+      });
+      const tokenJson = (await tokenRes.json()) as {
+        ok?: boolean;
+        access_token?: string;
+        authed_user?: { access_token?: string };
+      };
+      const accessToken = tokenJson.authed_user?.access_token || tokenJson.access_token;
+      if (!tokenJson.ok || !accessToken) {
+        res.status(400).send('Falha ao obter token do Slack.');
+        return;
+      }
+      finishOAuthConnection('slack', accessToken);
+      res.redirect('/?oauth=slack');
+    } catch (err) {
+      console.error('[OAuth] Slack callback failed:', err);
+      res.status(500).send('Erro no callback do Slack.');
+    }
+  });
+
+  // --- Notion ---
+  router.get('/integrations/oauth/notion/start', requireAuth, (req: Request, res: Response) => {
+    const clientId = oauthCredentialsFor('notion').clientId;
+    if (!clientId) {
+      res.status(501).json({
+        detail: 'Credenciais do Notion não configuradas: informe na Loja (ou no ambiente).',
+      });
+      return;
+    }
+    const state = crypto.randomUUID();
+    oauthStates.set(state, { provider: 'notion', connectorId: 'notion', createdAt: Date.now() });
+    const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/notion/callback`;
+    const url =
+      'https://api.notion.com/v1/oauth/authorize' +
+      `?client_id=${encodeURIComponent(clientId)}` +
+      '&response_type=code&owner=user' +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&state=${state}`;
+    res.redirect(url);
+  });
+
+  router.get('/integrations/oauth/notion/callback', async (req: Request, res: Response) => {
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    const entry = oauthStates.get(state);
+    if (!entry || entry.provider !== 'notion') {
+      res.status(400).send('State inválido.');
+      return;
+    }
+    oauthStates.delete(state);
+    const { clientId, clientSecret } = oauthCredentialsFor('notion');
+    if (!clientId || !clientSecret) {
+      res.status(501).send('Credenciais do Notion ausentes: informe na Loja (ou no ambiente).');
+      return;
+    }
+    try {
+      const tokenRes = await fetch('https://api.notion.com/v1/oauth/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+        },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: `${getBaseUrl(req)}/api/v1/integrations/oauth/notion/callback`,
+        }),
+      });
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      const accessToken = tokenJson.access_token;
+      if (!accessToken) {
+        res.status(400).send('Falha ao obter token do Notion.');
+        return;
+      }
+      finishOAuthConnection('notion', accessToken);
+      res.redirect('/?oauth=notion');
+    } catch (err) {
+      console.error('[OAuth] Notion callback failed:', err);
+      res.status(500).send('Erro no callback do Notion.');
+    }
+  });
+
+  // --- Microsoft (Outlook) ---
+  router.get('/integrations/oauth/microsoft/start', requireAuth, (req: Request, res: Response) => {
+    const clientId = oauthCredentialsFor('microsoft').clientId;
+    if (!clientId) {
+      res.status(501).json({
+        detail: 'Credenciais da Microsoft não configuradas: informe na Loja (ou no ambiente).',
+      });
+      return;
+    }
+    const state = crypto.randomUUID();
+    oauthStates.set(state, { provider: 'microsoft', connectorId: 'outlook', createdAt: Date.now() });
+    const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/microsoft/callback`;
+    const scope = 'offline_access openid email profile User.Read Mail.Read Calendars.Read Files.Read';
+    const url =
+      'https://login.microsoftonline.com/common/oauth2/v2.0/authorize' +
+      `?client_id=${encodeURIComponent(clientId)}` +
+      '&response_type=code' +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&scope=${encodeURIComponent(scope)}` +
+      `&state=${state}`;
+    res.redirect(url);
+  });
+
+  router.get('/integrations/oauth/microsoft/callback', async (req: Request, res: Response) => {
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    const entry = oauthStates.get(state);
+    if (!entry || entry.provider !== 'microsoft') {
+      res.status(400).send('State inválido.');
+      return;
+    }
+    oauthStates.delete(state);
+    const { clientId, clientSecret } = oauthCredentialsFor('microsoft');
+    if (!clientId || !clientSecret) {
+      res.status(501).send('Credenciais da Microsoft ausentes: informe na Loja (ou no ambiente).');
+      return;
+    }
+    try {
+      const tokenRes = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          grant_type: 'authorization_code',
+          redirect_uri: `${getBaseUrl(req)}/api/v1/integrations/oauth/microsoft/callback`,
+        }).toString(),
+      });
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      const accessToken = tokenJson.access_token;
+      if (!accessToken) {
+        res.status(400).send('Falha ao obter token da Microsoft.');
+        return;
+      }
+      finishOAuthConnection('outlook', accessToken);
+      res.redirect('/?oauth=outlook');
+    } catch (err) {
+      console.error('[OAuth] Microsoft callback failed:', err);
+      res.status(500).send('Erro no callback da Microsoft.');
     }
   });
 

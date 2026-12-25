@@ -1,4 +1,15 @@
-export type IntegrationProviderId = 'github' | 'figma' | 'huggingface' | 'google' | 'context_sets';
+export type IntegrationProviderId =
+  | 'github'
+  | 'figma'
+  | 'huggingface'
+  | 'google'
+  | 'gmail'
+  | 'google_drive'
+  | 'google_calendar'
+  | 'slack'
+  | 'notion'
+  | 'outlook'
+  | 'context_sets';
 
 export interface IntegrationConnectorRecord {
   id: IntegrationProviderId;

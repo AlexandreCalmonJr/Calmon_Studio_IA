@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Boxes,
+  CalendarDays,
   Check,
   ChevronDown,
   Figma,
+  FileText,
   Filter,
   Github,
   Globe,
+  HardDrive,
   Layers,
+  Mail,
+  MessageSquare,
   Plug,
   Plus,
   Settings2,
@@ -39,6 +44,7 @@ import {
   fetchOAuthStatus,
   formatSyncDate,
   matchesConnectorQuery,
+  oauthProviderOfConnector,
   oauthRedirectUri,
   oauthStartUrl,
   saveIntegration,
@@ -60,6 +66,12 @@ const CONNECTOR_ICON: Record<string, LucideIcon> = {
   figma: Figma,
   huggingface: Boxes,
   google: Globe,
+  gmail: Mail,
+  google_drive: HardDrive,
+  google_calendar: CalendarDays,
+  slack: MessageSquare,
+  notion: FileText,
+  outlook: Mail,
 };
 
 const SOURCE_TYPES: ContextSetSourceType[] = ['markdown', 'pdf', 'github', 'figma', 'docs'];
@@ -86,6 +98,7 @@ export function StorePage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('Todos');
   const [configTarget, setConfigTarget] = useState<IntegrationConnector | null>(null);
+  const [connectTarget, setConnectTarget] = useState<IntegrationConnector | null>(null);
   const [contextModalOpen, setContextModalOpen] = useState(false);
   const [deleteContextTarget, setDeleteContextTarget] = useState<ContextSet | null>(null);
   const [deletingContext, setDeletingContext] = useState(false);
@@ -350,7 +363,11 @@ export function StorePage() {
                   key={connector.id}
                   connector={connector}
                   busy={busyId === connector.id}
-                  onToggle={() => void handleToggleInstall(connector)}
+                  onToggle={() =>
+                    oauthProviderOfConnector(connector)
+                      ? setConnectTarget(connector)
+                      : void handleToggleInstall(connector)
+                  }
                   onConfigure={() => setConfigTarget(connector)}
                 />
               ))}
@@ -444,6 +461,19 @@ export function StorePage() {
           </section>
         </div>
       </div>
+
+      {connectTarget ? (
+        <ConnectorConnectModal
+          connector={connectTarget}
+          onClose={() => setConnectTarget(null)}
+          onConfigure={() => {
+            const target = connectTarget;
+            setConnectTarget(null);
+            setConfigTarget(target);
+          }}
+          onConnected={handleConnectorSaved}
+        />
+      ) : null}
 
       {configTarget ? (
         <ConnectorConfigModal
@@ -571,6 +601,161 @@ function ConnectorCard({
   );
 }
 
+/**
+ * Modal de conexão no estilo da referência: apresenta o serviço e o uso dos
+ * dados e só então abre a página de login do provedor (OAuth) - nunca pede
+ * token para conectores OAuth.
+ */
+function ConnectorConnectModal({
+  connector,
+  onClose,
+  onConfigure,
+  onConnected,
+}: {
+  connector: IntegrationConnector;
+  onClose: () => void;
+  onConfigure: () => void;
+  onConnected: (connector: IntegrationConnector) => void;
+}) {
+  const provider = oauthProviderOfConnector(connector);
+  const [status, setStatus] = useState<OAuthCredentialStatus | null>(null);
+  const [loading, setLoading] = useState(Boolean(provider));
+  const [error, setError] = useState('');
+  const [waiting, setWaiting] = useState(false);
+  const pollRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!provider) return;
+    let active = true;
+    setLoading(true);
+    fetchOAuthStatus(provider)
+      .then((next) => {
+        if (active) setStatus(next);
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(errorMessage(reason, 'Falha ao consultar as credenciais OAuth.'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [provider]);
+
+  useEffect(
+    () => () => {
+      if (pollRef.current !== null) window.clearInterval(pollRef.current);
+    },
+    []
+  );
+
+  /** Abre a página do provedor e acompanha o callback até o conector conectar. */
+  const connect = () => {
+    if (!provider) return;
+    window.open(oauthStartUrl(provider, connector.id), '_blank');
+    setWaiting(true);
+    const deadline = Date.now() + 120_000;
+    if (pollRef.current !== null) window.clearInterval(pollRef.current);
+    pollRef.current = window.setInterval(() => {
+      if (Date.now() > deadline) {
+        if (pollRef.current !== null) window.clearInterval(pollRef.current);
+        pollRef.current = null;
+        setWaiting(false);
+        return;
+      }
+      void fetchIntegrationsStore()
+        .then((store) => {
+          const updated = (store.connectors ?? []).find((item) => item.id === connector.id);
+          if (updated?.connected && updated.masked_token) {
+            if (pollRef.current !== null) window.clearInterval(pollRef.current);
+            pollRef.current = null;
+            setWaiting(false);
+            onConnected(updated);
+          }
+        })
+        .catch(() => undefined);
+    }, 2_500);
+  };
+
+  const Icon = connectorIcon(connector);
+  const providerLabel =
+    provider === 'google'
+      ? 'Google'
+      : provider === 'microsoft'
+        ? 'Microsoft'
+        : provider === 'slack'
+          ? 'Slack'
+          : provider === 'notion'
+            ? 'Notion'
+            : 'GitHub';
+
+  return (
+    <Modal
+      title={connector.name}
+      onClose={onClose}
+      size="sm"
+      footer={
+        <div className="flex flex-col gap-2">
+          <Button
+            variant="primary"
+            className="w-full"
+            onClick={connect}
+            disabled={!status?.configured || waiting || loading}
+          >
+            {waiting ? 'Aguardando autorização…' : `Conectar ao ${providerLabel}`}
+          </Button>
+          <Button className="w-full" onClick={onClose}>
+            Cancelar
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col items-center gap-2 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#EAE6DF] bg-[#F6F3EC]">
+          <Icon className="h-6 w-6 text-[#4A4640]" aria-hidden="true" />
+        </div>
+        <h3 className="m-0 text-[15px] font-semibold text-[#1E1D1B]">{connector.name}</h3>
+        <p className="m-0 text-[12px] text-[#7A756C]">{connector.tagline}</p>
+        <p className="m-0 text-[11px] text-[#8C877E]">Por {providerLabel}</p>
+      </div>
+
+      <div className="mt-4 flex flex-col gap-2 text-[11.5px] leading-relaxed text-[#4A4640]">
+        <p className="m-0">
+          O Calmon Studio vai usar a sua conta {providerLabel} para acessar os dados deste
+          conector, com as permissões que você aprovar na tela do {providerLabel}.
+        </p>
+        <p className="m-0">
+          O acesso fica guardado apenas no servidor local desta instalação e nunca é exibido de
+          volta. Você pode desconectar quando quiser em Loja › Gerenciar.
+        </p>
+      </div>
+
+      <div className="mt-3 flex flex-col gap-2">
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        {!loading && status && !status.configured ? (
+          <Alert tone="warning" title="Credenciais OAuth não configuradas">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Cadastre o Client ID e o Client Secret de {providerLabel} para abrir a página de
+                conexão.
+              </span>
+              <Button size="sm" variant="secondary" onClick={onConfigure}>
+                Configurar
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+        {waiting ? (
+          <p className="m-0 text-[10.5px] text-[#8C6822]">
+            Conclua o login na janela do {providerLabel}; esta tela detecta a conexão sozinha.
+          </p>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
 function ConnectorConfigModal({
   connector,
   agents,
@@ -588,8 +773,7 @@ function ConnectorConfigModal({
   const [connected, setConnected] = useState(Boolean(connector.connected));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const oauthProvider =
-    connector.id === 'github' || connector.id === 'google' ? connector.id : null;
+  const oauthProvider = oauthProviderOfConnector(connector);
   const [oauthStatus, setOauthStatus] = useState<OAuthCredentialStatus | null>(null);
   const [oauthLoading, setOauthLoading] = useState(Boolean(oauthProvider));
   const [oauthClientId, setOauthClientId] = useState('');
@@ -617,7 +801,7 @@ function ConnectorConfigModal({
   /** Abre a autorização e acompanha o conector até o callback gravar o token. */
   const startOAuth = () => {
     if (!oauthProvider) return;
-    window.open(oauthStartUrl(oauthProvider), '_blank');
+    window.open(oauthStartUrl(oauthProvider, connector.id), '_blank');
     if (oauthPollRef.current !== null) return;
     setOauthWaiting(true);
     const baselineToken = connector.masked_token;
@@ -747,25 +931,27 @@ function ConnectorConfigModal({
           <span className="text-[12px] text-[#2C2A27]">Extensão conectada</span>
           <Switch checked={connected} onChange={setConnected} label="Extensão conectada" disabled={saving} />
         </div>
-        <Field
-          label="Token / segredo"
-          htmlFor="connector-token"
-          hint={
-            connector.masked_token
-              ? `Guardado: ${connector.masked_token}. Deixe vazio para manter.`
-              : 'Opcional para provedores públicos.'
-          }
-        >
-          <TextInput
-            id="connector-token"
-            type="password"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            placeholder="Cole o token de acesso"
-            disabled={saving}
-            autoComplete="off"
-          />
-        </Field>
+        {oauthProvider ? null : (
+          <Field
+            label="Token / segredo"
+            htmlFor="connector-token"
+            hint={
+              connector.masked_token
+                ? `Guardado: ${connector.masked_token}. Deixe vazio para manter.`
+                : 'Opcional para provedores públicos.'
+            }
+          >
+            <TextInput
+              id="connector-token"
+              type="password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder="Cole o token de acesso"
+              disabled={saving}
+              autoComplete="off"
+            />
+          </Field>
+        )}
         <Field
           label="Destino / referência"
           htmlFor="connector-target"
