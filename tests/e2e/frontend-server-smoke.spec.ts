@@ -23,7 +23,7 @@ const ROUTES = [
   'Agentes',
   'Skills',
   'Conhecimento',
-  'Loja',
+  'Loja & Integrações',
   'Escritório',
   'Estúdio de Mídias',
   'Estúdio de Vídeo',

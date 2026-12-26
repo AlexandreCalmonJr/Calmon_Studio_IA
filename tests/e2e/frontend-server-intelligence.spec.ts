@@ -293,7 +293,7 @@ test.describe('Frontend novo → backend: aba Inteligência', () => {
     expect((await skillsResponse).status(), 'GET /skills').toBe(200);
 
     const integrationsResponse = waitForApi(page, 'GET', '/api/v1/integrations');
-    await sidebar.getByRole('button', { name: 'Loja', exact: true }).click();
+    await sidebar.getByRole('button', { name: 'Loja & Integrações', exact: true }).click();
     expect((await integrationsResponse).status(), 'GET /integrations').toBe(200);
     await expect(page.getByRole('heading', { name: 'Loja Unificada' })).toBeVisible();
 
@@ -303,7 +303,7 @@ test.describe('Frontend novo → backend: aba Inteligência', () => {
       'GET',
       '/api/v1/integrations/oauth/github/status'
     );
-    await page.getByRole('button', { name: 'Configurar GitHub' }).click();
+    await page.getByRole('button', { name: /^GitHub/ }).first().click();
     expect((await oauthStatusResponse).status(), 'GET oauth status').toBe(200);
 
     // Credenciais OAuth do próprio usuário: salvar (memória) e remover.
@@ -368,12 +368,19 @@ test.describe('Frontend novo → backend: aba Inteligência', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Excluir', exact: true }).click();
     expect((await deleteContextResponse).status(), 'DELETE context set').toBe(200);
 
-    // Painel de Integrações das Configurações usa os conectores reais (sem /packs).
-    await sidebar.getByRole('button', { name: 'Configurações', exact: true }).click();
+    // A Central de Integrações & MCP (Loja & Integrações) usa os conectores
+    // reais de /api/v1/integrations (sem /packs).
+    const packsRequests: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/v1/packs') packsRequests.push(request.url());
+    });
     const panelIntegrations = waitForApi(page, 'GET', '/api/v1/integrations');
-    await page.getByRole('button', { name: 'Integrações', exact: true }).click();
+    await page.getByRole('tab', { name: 'Integrações & MCP', exact: true }).click();
     expect((await panelIntegrations).status(), 'GET /integrations (painel)').toBe(200);
-    await page.getByRole('tab', { name: 'Conectores de apps' }).click();
-    await expect(page.getByRole('heading', { name: 'Extensões conectadas' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Conectores Locais & Chaves de API' })
+    ).toBeVisible();
+    await expect(page.getByText('GitHub', { exact: true }).first()).toBeVisible();
+    expect(packsRequests, 'painel de integrações não deve consultar /packs').toEqual([]);
   });
 });

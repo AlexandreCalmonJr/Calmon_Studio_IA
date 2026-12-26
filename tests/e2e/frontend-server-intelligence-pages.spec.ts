@@ -701,62 +701,54 @@ test.describe('Frontend novo → backend: funções da aba Inteligência', () =>
       }
 
       const integrationsResponse = waitForApi(page, 'GET', '/api/v1/integrations');
-      await sidebar.getByRole('button', { name: 'Loja', exact: true }).click();
+      await sidebar.getByRole('button', { name: 'Loja & Integrações', exact: true }).click();
       expect((await integrationsResponse).status(), 'GET /integrations').toBe(200);
       await expect(page.getByRole('heading', { name: 'Loja Unificada' })).toBeVisible();
 
       // Busca filtra os conectores.
       const search = page.getByLabel('Buscar extensões');
       await search.fill('google');
-      await expect(page.getByRole('heading', { name: 'Google', exact: true })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Google Apps/ })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^GitHub/ })).toHaveCount(0);
       await search.fill('');
 
       // Abas por categoria e Instalados.
       await expect(page.getByRole('button', { name: /^Todos \(/ })).toBeVisible();
-      await expect(page.getByRole('button', { name: /^Instalados \(/ })).toBeVisible();
-      await page.getByRole('button', { name: /^Instalados \(/ }).click();
+      await expect(page.getByRole('button', { name: /^Ativos \(/ })).toBeVisible();
+      await page.getByRole('button', { name: /^Ativos \(/ }).click();
       await expect(
-        page.getByRole('button', { name: /^Instalados \(/ })
+        page.getByRole('button', { name: /^Ativos \(/ })
       ).toHaveAttribute('aria-pressed', 'true');
       await page.getByRole('button', { name: /^Todos \(/ }).click();
 
       // Filtro de situação: Disponíveis esconde conectores instalados.
       const statusFilter = page.getByLabel('Filtrar extensões por situação');
       await statusFilter.selectOption('Disponíveis');
-      await expect(page.getByRole('button', { name: 'Instalar' }).first()).toBeVisible();
-      await statusFilter.selectOption('Instalados');
-      await expect(page.getByRole('button', { name: 'Instalar' })).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: 'Instalar Google', exact: true })
+      ).toBeVisible();
+      await statusFilter.selectOption('Ativos');
+      await expect(page.getByRole('button', { name: /^Instalar / })).toHaveCount(0);
       await statusFilter.selectOption('Todos');
 
       // Configure Google: conecta (se não estava) e desconecta (restaura o estado).
-      const googleCard = () =>
-        page
-          .locator('div.rounded-2xl')
-          .filter({ has: page.getByRole('heading', { name: 'Google', exact: true }) })
-          .last();
-
       if (!googleWasConnected) {
-        await page.getByRole('button', { name: 'Configurar Google', exact: true }).click();
-        const dialog = page.getByRole('dialog');
-        await expect(dialog.getByText('Configurar Google')).toBeVisible();
-        const connectedSwitch = dialog.getByRole('switch', {
-          name: 'Extensão conectada',
-        });
-        await expect(connectedSwitch).toHaveAttribute('aria-checked', 'false');
-        await connectedSwitch.click();
-        await expect(connectedSwitch).toHaveAttribute('aria-checked', 'true');
+        await page.getByRole('button', { name: /^Google Apps/ }).click();
+        const connectDialog = page.getByRole('dialog');
+        const connectSwitch = connectDialog.getByRole('switch', { name: 'Extensão conectada' });
+        await expect(connectSwitch).toHaveAttribute('aria-checked', 'false');
+        await connectSwitch.click();
+        await expect(connectSwitch).toHaveAttribute('aria-checked', 'true');
         const putResponse = waitForApi(page, 'PUT', '/api/v1/integrations/google');
-        await dialog.getByRole('button', { name: 'Salvar', exact: true }).click();
+        await connectDialog.getByRole('button', { name: 'Salvar', exact: true }).click();
         expect((await putResponse).status(), 'PUT /integrations/google').toBe(200);
-        await expect(page.getByText('"Google" atualizado.')).toBeVisible({
-          timeout: 15_000,
-        });
-        await expect(googleCard().getByText('Instalado', { exact: true })).toBeVisible();
+        await expect(page.getByText('"Google" atualizado.')).toBeVisible({ timeout: 15_000 });
+        await expect(connectDialog).toHaveCount(0);
       }
 
-      // Desconecta e confirma o botão Instalar de volta.
-      await page.getByRole('button', { name: 'Configurar Google', exact: true }).click();
+      // Busca isola o Google conectado; o titulo da linha abre a configuracao.
+      await search.fill('google');
+      await page.getByRole('button', { name: /^Google Apps/ }).click();
       const dialog = page.getByRole('dialog');
       const connectedSwitch = dialog.getByRole('switch', { name: 'Extensão conectada' });
       await expect(connectedSwitch).toHaveAttribute('aria-checked', 'true');
@@ -765,9 +757,10 @@ test.describe('Frontend novo → backend: funções da aba Inteligência', () =>
       const putResponse = waitForApi(page, 'PUT', '/api/v1/integrations/google');
       await dialog.getByRole('button', { name: 'Salvar', exact: true }).click();
       expect((await putResponse).status(), 'PUT /integrations/google (desconectar)').toBe(200);
-      await expect(googleCard().getByRole('button', { name: 'Instalar' })).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(page.getByText('"Google" atualizado.')).toBeVisible({ timeout: 15_000 });
+      await expect(
+        page.getByRole('button', { name: 'Instalar Google', exact: true })
+      ).toBeVisible({ timeout: 15_000 });
 
       expect(pageErrors, 'erros JS na Loja').toEqual([]);
     } finally {
