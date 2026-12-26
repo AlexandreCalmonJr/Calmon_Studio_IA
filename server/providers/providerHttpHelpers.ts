@@ -39,9 +39,6 @@ export async function fetchWithTimeout(
   const timeout = setTimeout(() => {
     controller.abort(new DOMException(`Tempo limite de ${timeoutMs}ms excedido`, 'TimeoutError'));
   }, Math.max(1, timeoutMs));
-  if (typeof (timeout as { unref?: () => void }).unref === 'function') {
-    (timeout as { unref: () => void }).unref();
-  }
   try {
     return await fetch(url, {
       ...init,

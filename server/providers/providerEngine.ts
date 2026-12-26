@@ -1229,7 +1229,6 @@ export async function consumeOpenAiSseStream(
               )
             );
           }, idleTimeoutMs);
-          (timer as { unref?: () => void }).unref?.();
         })
       );
     }
