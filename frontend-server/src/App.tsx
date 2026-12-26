@@ -14,7 +14,7 @@ import { GitRepositoriesPage } from './components/GitRepositoriesPage';
 import { BackendStudioPage } from './components/BackendStudioPage';
 import { AppBuilderPage } from './components/AppBuilderPage';
 import { PackagesStudioPage } from './components/PackagesStudioPage';
-import { StorePage } from './components/StorePage';
+import { StoreIntegrationsPage } from './components/StoreIntegrationsPage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
 import { CompareModelsPage } from './components/CompareModelsPage';
 import { ArtifactsWorkspacePage } from './components/ArtifactsWorkspacePage';
@@ -492,7 +492,7 @@ export function App() {
       ) : activeNav === 'estudio-pacotes' ? (
         <PackagesStudioPage />
       ) : activeNav === 'loja-unificada' ? (
-        <StorePage />
+        <StoreIntegrationsPage />
       ) : activeNav === 'biblioteca-prompts' ? (
         <PromptsLibraryPage />
       ) : activeNav === 'modo-comparar' ? (

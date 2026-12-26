@@ -75,7 +75,7 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'agentes', label: 'Agentes', icon: Bot },
   { id: 'skills', label: 'Skills', icon: Blocks },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
-  { id: 'loja-unificada', label: 'Loja', icon: Puzzle },
+  { id: 'loja-unificada', label: 'Loja & Integrações', icon: Puzzle },
 ];
 
 const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [

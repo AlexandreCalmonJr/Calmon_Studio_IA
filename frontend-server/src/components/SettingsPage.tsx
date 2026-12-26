@@ -20,7 +20,6 @@ import { PermissionsPrivacyPage } from './PermissionsPrivacyPage';
 import { ShortcutsPage } from './ShortcutsPage';
 import { UsageReportsPage } from './UsageReportsPage';
 import { SchedulerPage } from './SchedulerPage';
-import { IntegrationMcpPage } from './IntegrationMcpPage';
 import { ProviderKeysPanel } from './ProviderKeysPanel';
 import { GeneralSettingsPanel } from './GeneralSettingsPanel';
 import { ProfileAccountPanel } from './ProfileAccountPanel';
@@ -29,7 +28,6 @@ import { AssistantLivePanel } from './AssistantLivePanel';
 import { AgentsApiPanel } from './AgentsApiPanel';
 import { NotificationsPanel } from './NotificationsPanel';
 import { NotificationsCenterPage } from './NotificationsCenterPage';
-import { IntegrationsPanel } from './IntegrationsPanel';
 import { SecurityKeysPanel } from './SecurityKeysPanel';
 import { BillingPanel } from './BillingPanel';
 import { AboutUpdatesPanel } from './AboutUpdatesPanel';
@@ -55,8 +53,6 @@ type SettingsSection =
   | 'Segurança'
   | 'Canais de Notificação'
   | 'Notificações & Alertas'
-  | 'Integrações'
-  | 'Integrações & MCP'
   | 'Armazenamento & Backups'
   | 'Auditoria & Logs'
   | 'Sobre & Atualizações'
@@ -86,8 +82,6 @@ const SETTINGS_GROUPS: Array<{ label: string; items: SettingsSection[] }> = [
       'Uso do computador',
       'Canais de Notificação',
       'Notificações & Alertas',
-      'Integrações',
-      'Integrações & MCP',
       'Armazenamento & Backups',
       'Auditoria & Logs',
     ],
@@ -116,7 +110,6 @@ function embeddedPageFor(section: SettingsSection) {
   if (section === 'Monitoramento') return <MonitoringPage />;
   if (section === 'Relatórios & Métricas') return <UsageReportsPage />;
   if (section === 'Agendador & Automações') return <SchedulerPage />;
-  if (section === 'Integrações & MCP') return <IntegrationMcpPage />;
   if (section === 'Atalhos & Comandos') return <ShortcutsPage />;
   if (section === 'Notificações & Alertas') return <NotificationsCenterPage />;
   return null;
@@ -284,10 +277,6 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
           ) : activeSection === 'Canais de Notificação' ? (
             <div className="max-w-[920px]">
               <NotificationsPanel />
-            </div>
-          ) : activeSection === 'Integrações' ? (
-            <div className="max-w-[920px]">
-              <IntegrationsPanel />
             </div>
           ) : activeSection === 'Sobre & Atualizações' ? (
             <div className="max-w-[920px]">
@@ -623,7 +612,6 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
           activeSection !== 'Planos & Faturamento' &&
           activeSection !== 'Segurança' &&
           activeSection !== 'Canais de Notificação' &&
-          activeSection !== 'Integrações' &&
           activeSection !== 'Sobre & Atualizações' &&
           activeSection !== 'Celular & Mobile' &&
           activeSection !== 'Servidor & Cérebro' &&
