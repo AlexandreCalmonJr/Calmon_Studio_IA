@@ -183,10 +183,8 @@ mod tests {
 
     impl TempTree {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "calmon-path-guard-{name}-{}",
-                std::process::id()
-            ));
+            let root = std::env::temp_dir()
+                .join(format!("calmon-path-guard-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(root.join("allowed")).unwrap();
             fs::create_dir_all(root.join("outside")).unwrap();
@@ -221,7 +219,10 @@ mod tests {
         let guard = guard_for(&tree);
         let resolved = guard.validate(&file.to_string_lossy()).unwrap();
         assert_eq!(resolved, fs::canonicalize(&file).unwrap());
-        assert_eq!(guard.validate_file(&file.to_string_lossy()).unwrap(), resolved);
+        assert_eq!(
+            guard.validate_file(&file.to_string_lossy()).unwrap(),
+            resolved
+        );
     }
 
     #[test]

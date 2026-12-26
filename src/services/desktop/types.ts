@@ -5,17 +5,17 @@
  * declaradas aqui, sempre parametrizadas e validadas pelo processo nativo.
  */
 
-export type DesktopRuntime = 'electron' | 'tauri' | 'web';
+export type DesktopRuntime = 'tauri' | 'web';
 
 export type DesktopPlatform = 'win32' | 'darwin' | 'linux' | 'other';
 
-/** Direções aceitas por electron/main.mjs (`calmon:set-system-volume`). */
+/** Direções aceitas pelo shell Tauri (`set_system_volume`). */
 export type VolumeDirection = 'up' | 'down' | 'mute';
 
-/** Teclas aceitas por electron/main.mjs (`calmon:media-key`). */
+/** Teclas aceitas pelo shell Tauri (`media_key`). */
 export type MediaKey = 'next' | 'prev' | 'play_pause';
 
-/** Ações administrativas permitidas por electron/main.mjs (`calmon:run-uac-update`). */
+/** Ações administrativas permitidas pelo shell Tauri (`run_uac_update`). */
 export type UacUpdateAction = 'windows_update' | 'winget_upgrade' | 'sfc_scan';
 
 export type DesktopBridgeErrorCode =
@@ -97,7 +97,7 @@ export interface WingetInstallResult extends DesktopActionResult {
 
 /**
  * Superfície única usada pelos componentes. Os nomes espelham
- * electron/preload.cjs (`window.calmonDesktop`).
+ * shell Tauri via `invoke`.
  */
 export interface DesktopBridge extends DesktopInfo {
   lockWorkstation(): Promise<DesktopActionResult>;
@@ -112,14 +112,14 @@ export interface DesktopBridge extends DesktopInfo {
   runWingetInstall(packageId: string): Promise<WingetInstallResult>;
   /**
    * Endpoint do backend local. Hoje só o shell Tauri tem comando para isso;
-   * Electron e web devolvem `null` (o endpoint é gerenciado internamente).
+   * O navegador devolve `null` (o endpoint é gerenciado internamente).
    */
   getBackendEndpoint(): Promise<BackendEndpointInfo | null>;
   /**
    * Assina a visibilidade da janela principal no shell nativo.
    *
    * Só o Tauri emite esse evento (o WebView2 não atualiza
-   * `document.visibilityState` ao esconder a janela). Electron e web não
+   * `document.visibilityState` ao esconder a janela). A web não
    * assinam nada: `visibilitychange` do documento continua sendo a fonte.
    * Devolve a função de cancelamento.
    */

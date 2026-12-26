@@ -237,7 +237,7 @@ export async function handleAssistantCommand(
       reply: intentResult.reply,
       ...(intentResult.card ? { card: intentResult.card } : {}),
       ...(intentResult.timerSeconds ? { timerSeconds: intentResult.timerSeconds } : {}),
-      ...(intentResult.electronAction ? { electronAction: intentResult.electronAction } : {}),
+      ...(intentResult.desktopAction ? { desktopAction: intentResult.desktopAction } : {}),
       ...(intentResult.data !== undefined ? { intentData: intentResult.data } : {}),
     });
     return;
@@ -391,7 +391,7 @@ export async function handleAssistantCommand(
       res.json({
         route,
         reply: `Abrindo ${appCheck.target}...`,
-        electronAction: { type: 'openApp', target: appCheck.target },
+        desktopAction: { type: 'openApp', target: appCheck.target },
       });
       return;
     }
@@ -413,7 +413,7 @@ export async function handleAssistantCommand(
           : direction === 'up'
             ? 'Aumentando o volume do computador.'
             : 'Diminuindo o volume do computador.',
-      electronAction: { type: 'volume', direction },
+      desktopAction: { type: 'volume', direction },
     });
     return;
   }
@@ -425,7 +425,7 @@ export async function handleAssistantCommand(
     const safePkg = pkgMatch ? sanitizeWingetPackageId(pkgMatch[1]) : null;
     const isUacRepair = /\b(driver|windows update)\b/i.test(safePrompt);
     const parsedRule = route.actionKind === 'automacao_rascunho' ? parseAutomationRule(safePrompt) : null;
-    const electronAction = isLock
+    const desktopAction = isLock
       ? { type: 'lockWorkstation' as const }
       : isWinget && safePkg
         ? { type: 'wingetInstall' as const, target: safePkg }
@@ -446,7 +446,7 @@ export async function handleAssistantCommand(
         status: 'pending',
         ...(parsedRule ? { rule: parsedRule } : {}),
       },
-      ...(electronAction ? { electronAction } : {}),
+      ...(desktopAction ? { desktopAction } : {}),
     });
     return;
   }

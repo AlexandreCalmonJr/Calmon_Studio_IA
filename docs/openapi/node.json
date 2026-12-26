@@ -1592,6 +1592,12 @@
               "type": "string",
               "maxLength": 64
             }
+          },
+          "notify_on_approval": {
+            "type": "boolean"
+          },
+          "notify_on_failure": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createElectronAdapter, type CalmonDesktopApi } from './electronAdapter';
 import { createTauriAdapter, type TauriInvoke } from './tauriAdapter';
 import {
   createWebAdapter,
@@ -10,64 +9,6 @@ import {
   type DesktopHost,
 } from './desktopBridge';
 import { DesktopBridgeError } from './types';
-
-interface RecordedCall {
-  method: string;
-  args: unknown[];
-}
-
-function createFakeElectronApi(
-  overrides: Partial<CalmonDesktopApi> = {}
-): { api: CalmonDesktopApi; calls: RecordedCall[] } {
-  const calls: RecordedCall[] = [];
-  const api: CalmonDesktopApi = {
-    isDesktop: true,
-    platform: 'win32',
-    appVersion: '3.2.0',
-    lockWorkstation: async () => {
-      calls.push({ method: 'lockWorkstation', args: [] });
-      return { ok: true };
-    },
-    openAllowedApp: async (appName) => {
-      calls.push({ method: 'openAllowedApp', args: [appName] });
-      return { ok: true, target: appName };
-    },
-    revealInExplorer: async (targetPath) => {
-      calls.push({ method: 'revealInExplorer', args: [targetPath] });
-      return { ok: true, path: targetPath };
-    },
-    openValidatedFile: async (targetPath) => {
-      calls.push({ method: 'openValidatedFile', args: [targetPath] });
-      return { ok: true, path: targetPath };
-    },
-    runUacUpdate: async (action) => {
-      calls.push({ method: 'runUacUpdate', args: [action] });
-      return { ok: true, action };
-    },
-    setSystemVolume: async (direction) => {
-      calls.push({ method: 'setSystemVolume', args: [direction] });
-      return { ok: true, direction };
-    },
-    setAudioDucking: async (active) => {
-      calls.push({ method: 'setAudioDucking', args: [active] });
-      return { ok: true, active };
-    },
-    sendMediaKey: async (key) => {
-      calls.push({ method: 'sendMediaKey', args: [key] });
-      return { ok: true, key };
-    },
-    readClipboardText: async () => {
-      calls.push({ method: 'readClipboardText', args: [] });
-      return { text: 'clip' };
-    },
-    runWingetInstall: async (packageId) => {
-      calls.push({ method: 'runWingetInstall', args: [packageId] });
-      return { ok: true, packageId };
-    },
-    ...overrides,
-  };
-  return { api, calls };
-}
 
 interface TauriCall {
   command: string;
@@ -89,69 +30,6 @@ function createFakeTauriInvoke(
   };
   return { invoke, calls };
 }
-
-test('electronAdapter expõe metadados e delega as capacidades do preload', async () => {
-  const { api, calls } = createFakeElectronApi();
-  const bridge = createElectronAdapter(api);
-
-  assert.equal(bridge.runtime, 'electron');
-  assert.equal(bridge.isDesktop, true);
-  assert.equal(bridge.platform, 'win32');
-  assert.equal(bridge.appVersion, '3.2.0');
-
-  await bridge.lockWorkstation();
-  assert.deepEqual(await bridge.openAllowedApp('calc.exe'), { ok: true, target: 'calc.exe' });
-  assert.deepEqual(await bridge.revealInExplorer('C:/tmp/a.txt'), {
-    ok: true,
-    path: 'C:/tmp/a.txt',
-  });
-  await bridge.openValidatedFile('C:/tmp/a.txt');
-  await bridge.runUacUpdate('sfc_scan');
-  await bridge.setSystemVolume('up');
-  await bridge.setAudioDucking(true);
-  await bridge.sendMediaKey('next');
-  assert.deepEqual(await bridge.readClipboardText(), { text: 'clip' });
-  await bridge.runWingetInstall('Microsoft.PowerShell');
-  assert.equal(await bridge.getBackendEndpoint(), null);
-
-  assert.deepEqual(calls, [
-    { method: 'lockWorkstation', args: [] },
-    { method: 'openAllowedApp', args: ['calc.exe'] },
-    { method: 'revealInExplorer', args: ['C:/tmp/a.txt'] },
-    { method: 'openValidatedFile', args: ['C:/tmp/a.txt'] },
-    { method: 'runUacUpdate', args: ['sfc_scan'] },
-    { method: 'setSystemVolume', args: ['up'] },
-    { method: 'setAudioDucking', args: [true] },
-    { method: 'sendMediaKey', args: ['next'] },
-    { method: 'readClipboardText', args: [] },
-    { method: 'runWingetInstall', args: ['Microsoft.PowerShell'] },
-  ]);
-});
-
-test('electronAdapter normaliza plataforma, métodos ausentes e falhas de IPC', async () => {
-  const { api } = createFakeElectronApi({ platform: 'freebsd' });
-  assert.equal(createElectronAdapter(api).platform, 'other');
-
-  const bare = createElectronAdapter({ isDesktop: true, platform: 'win32', appVersion: '' });
-  assert.equal(bare.appVersion, null);
-  await assert.rejects(
-    bare.lockWorkstation(),
-    (error: unknown) => error instanceof DesktopBridgeError && error.code === 'bridge_unavailable'
-  );
-
-  const failing = createElectronAdapter({
-    isDesktop: true,
-    platform: 'win32',
-    appVersion: '3.2.0',
-    openAllowedApp: async () => {
-      throw new Error('Aplicativo não autorizado');
-    },
-  });
-  await assert.rejects(
-    failing.openAllowedApp('evil.exe'),
-    (error: unknown) => error instanceof DesktopBridgeError && error.code === 'invoke_failed'
-  );
-});
 
 test('tauriAdapter delega todos os comandos nativos endurecidos', async () => {
   const { invoke, calls } = createFakeTauriInvoke({
@@ -293,18 +171,11 @@ test('adapter web informa isDesktop false e recusa operações nativas', async (
   );
 });
 
-test('getDesktopBridge seleciona tauri, electron ou web', () => {
-  const { api } = createFakeElectronApi();
+test('getDesktopBridge seleciona tauri ou web', () => {
   const { invoke } = createFakeTauriInvoke();
-
-  const bothHosts: DesktopHost = { __TAURI_INTERNALS__: { invoke }, calmonDesktop: api };
-  assert.equal(detectDesktopRuntime(bothHosts), 'tauri');
-  assert.equal(getDesktopBridge(bothHosts).runtime, 'tauri');
-
-  assert.equal(detectDesktopRuntime({ calmonDesktop: api }), 'electron');
-  assert.equal(getDesktopBridge({ calmonDesktop: api }).runtime, 'electron');
-  assert.equal(getDesktopBridge({ calmonDesktop: api }).platform, 'win32');
-
+  const tauriHost: DesktopHost = { __TAURI_INTERNALS__: { invoke } };
+  assert.equal(detectDesktopRuntime(tauriHost), 'tauri');
+  assert.equal(getDesktopBridge(tauriHost).runtime, 'tauri');
   assert.equal(detectDesktopRuntime({}), 'web');
   assert.equal(getDesktopBridge({}).runtime, 'web');
   assert.equal(detectDesktopRuntime(undefined), 'web');

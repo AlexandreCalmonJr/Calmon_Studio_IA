@@ -442,12 +442,16 @@ export async function executeAutonomousToolLoop(params: {
       serverName: action.kind === 'mcp' ? action.serverName : undefined,
       risk,
     });
-    if (!access.allowed || !gatewayCtx) {
+    if (access.allowed === false) {
       recordDenied(
         action,
-        access.allowed ? 'policy_missing' : access.code,
-        access.allowed ? 'Contexto do Tool Gateway indisponível.' : access.reason
+        access.code,
+        access.reason
       );
+      continue;
+    }
+    if (!gatewayCtx) {
+      recordDenied(action, 'policy_missing', 'Contexto do Tool Gateway indisponível.');
       continue;
     }
 

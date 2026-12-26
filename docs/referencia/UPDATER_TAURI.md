@@ -1,6 +1,6 @@
 # Updater Tauri 2 (Fase 8)
 
-**Estado (2026-12-16):** scaffolding implementado e **desligado por padrão**. O app compila, abre e
+**Estado (2026-12-26):** scaffolding implementado e **desligado por padrão**. `createUpdaterArtifacts` está falso porque ainda não há chave de assinatura nem endpoint de release configurados. O app compila, abre e
 funciona normalmente com `plugins.updater.pubkey` vazia; nenhuma chave é exigida para desenvolver.
 A ativação real depende de gerar o par de chaves, configurar a pública e publicar um `latest.json`
 assinado.
@@ -34,7 +34,7 @@ Código:
 ## 2. Configuração (`src-tauri/tauri.conf.json`)
 
 ```json
-"bundle": { "createUpdaterArtifacts": true },
+"bundle": { "createUpdaterArtifacts": false },
 "plugins": {
   "updater": {
     "endpoints": [
@@ -45,8 +45,8 @@ Código:
 }
 ```
 
-- `OWNER` é **placeholder**: trocar pelo dono real do repositório GitHub quando o updater for ativado.
-- `createUpdaterArtifacts: true` faz o `tauri build` gerar os artefatos e arquivos `.sig` do updater.
+- `OWNER` continua como placeholder: preencher com o dono real do repositório quando o updater for ativado.
+- `createUpdaterArtifacts: false` mantém os bundles sem arquivos `.sig` até configurar assinatura e publicação.
 - `pubkey` é a chave **pública** (uma linha só, sem quebras). Vazia = desligado.
 
 ## 3. Gerar as chaves

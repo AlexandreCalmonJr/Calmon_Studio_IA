@@ -33,7 +33,7 @@ export interface IntentResult {
   reply: string;
   card?: IntentCard;
   timerSeconds?: number;
-  electronAction?: {
+  desktopAction?: {
     type: string;
     target?: string;
     direction?: string;

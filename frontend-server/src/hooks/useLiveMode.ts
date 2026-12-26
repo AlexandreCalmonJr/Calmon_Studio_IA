@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '../lib/api';
+import { executeDesktopAction } from '../lib/desktopActions';
 import { BargeInMonitor } from '../lib/bargeInMonitor';
 import { micConstraints } from '../lib/micDevices';
 import {
@@ -382,21 +383,25 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
       if (reply.control) {
         appendLog(`Controle do backend: ${JSON.stringify(reply.control).slice(0, 160)}`);
       }
-      const electronAction = reply.electronAction;
-      if (electronAction?.type) {
-        const target = String(electronAction.target || '');
+      const desktopAction = reply.desktopAction;
+      if (desktopAction?.type) {
+        const target = String(desktopAction.target || '');
         const extras = [
           target,
-          electronAction.key,
-          electronAction.direction,
+          desktopAction.key,
+          desktopAction.direction,
         ].filter(Boolean).join(' · ');
-        appendLog(`Ação do sistema pedida: ${electronAction.type}${extras ? ` (${extras})` : ''}.`);
-        if (electronAction.type === 'openApp' && /^(https?:|mailto:|tel:)/.test(target)) {
-          window.open(target, '_blank', 'noopener,noreferrer');
+        appendLog(`Ação do sistema pedida: ${desktopAction.type}${extras ? ` (${extras})` : ''}.`);
+        if (!approval && ['openApp', 'volume', 'mediaKey'].includes(desktopAction.type)) {
+          void executeDesktopAction(desktopAction)
+            .then((ran) => {
+              if (!ran) appendLog('Ação nativa disponível somente no app Tauri.');
+            })
+            .catch((error: unknown) => appendLog(`Ação nativa falhou: ${errorMessage(error)}`));
         } else {
           appendTurn(
             'assistant',
-            `🖥️ Ação do sistema: ${electronAction.type}${extras ? ` · ${extras}` : ''}.`,
+            `🖥️ Ação do sistema: ${desktopAction.type}${extras ? ` · ${extras}` : ''}.`,
             {
               kind: 'sistema',
               title: 'Ação do sistema',

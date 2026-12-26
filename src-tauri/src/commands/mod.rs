@@ -24,10 +24,7 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Spawna um processo já validado, sem shell e sem herdar stdio.
 ///
 /// O filho é destacado: soltar o handle não o encerra.
-pub(crate) async fn spawn_detached(
-    program: &str,
-    args: &[&str],
-) -> Result<(), std::io::Error> {
+pub(crate) async fn spawn_detached(program: &str, args: &[&str]) -> Result<(), std::io::Error> {
     let mut command = tokio::process::Command::new(program);
     command
         .args(args)

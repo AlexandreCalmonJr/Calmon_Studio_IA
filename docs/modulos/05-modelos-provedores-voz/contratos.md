@@ -7,7 +7,7 @@
 | **Entradas/saídas** | `pass`/`fail` por rota. |
 | **Depende de / é consumido por** | Runtimes do 5. |
 | **Evidência de pronto** | Todos em `pass` por 72 h. |
-| **Status** | `migrando` · 2026-12-21 |
+| **Status** | `migrando` · último relatório: models 21/26, voice 17/22 · 2026-12-25 |
 
 | Script | Cobre |
 |---|---|

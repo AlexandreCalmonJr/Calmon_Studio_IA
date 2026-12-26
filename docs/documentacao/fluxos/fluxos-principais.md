@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TD
-    A["Entrada: npm run dev / Electron / Docker"] --> B["server.ts: startServer()"]
+    A["Entrada: npm run dev / Tauri / Docker"] --> B["Axum público: calmon-api"]
     B --> C["Probes /livez e /readyz"]
     B --> D["buildApiRouter()"]
     D --> E["createLocalSqliteBrainStore() (SQLite WAL)"]
@@ -19,7 +19,7 @@ flowchart TD
     L --> N["startPythonSidecarSupervisor() (porta 8001)"]
 ```
 
-- **Electron (`electron/main.mjs`)**: garante instância única, gera segredos em `%APPDATA%/CalmonStudio/runtime-secrets.json`, aloca porta livre (preferência `3000`), sobe o servidor Node embarcado e cria janela principal + spotlight + System Tray.
+- **Tauri (`src-tauri/`)**: único shell desktop; inicia Axum como porta pública e supervisiona Express interno para rotas ainda não migradas.
 - **Docker Compose (`docker-compose.yml`)**: sobe `brain` (Node), `postgres` (`pgvector`), `redis`, `ollama`, `python-worker` e `go-gateway`.
 
 ---

@@ -395,7 +395,12 @@ pub async fn generate_assistant_reply(
 
     let model_used = turn_context
         .as_ref()
-        .map(|built| runtime_model_for(&built.runtime.resolved_model.requested_model, &runtime.model))
+        .map(|built| {
+            runtime_model_for(
+                &built.runtime.resolved_model.requested_model,
+                &runtime.model,
+            )
+        })
         .unwrap_or_else(|| runtime.model.clone());
 
     let messages = {

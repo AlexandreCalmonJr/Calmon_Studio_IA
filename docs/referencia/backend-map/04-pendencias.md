@@ -4,29 +4,23 @@ Consolidação do que falta para retirar o Express, cruzando o mapa dos runtimes
 (`01-node.md`, `02-rust.md`, `03-python.md`) com o estado atual do Axum.
 Contagens de rotas são aproximadas: mudam a cada grupo migrado.
 
-## Números atuais
+## Evidências e limites da contagem
 
-| Item | Valor |
-|---|---|
-| Rotas de domínio no Node | 490 (+ borda: `/livez`, `/readyz`, `/internal/realtime/broadcast`, `/ws`) |
-| Rotas ainda no Express | ≈183 |
-| `calmon-api` | 675 testes verdes |
-| `calmon-storage` | 206 testes verdes |
-| `calmon-services` | 38 testes verdes |
-| Endpoints do worker Python | 13 (7 sem consumidor no Node) |
+Os totais antigos de rotas e testes divergem entre os arquivos de referência;
+por isso, as pendências abaixo são descritas por grupo e comprovadas pelos
+scripts `contract:*`. A suíte Node passou 999/999 em 2026-12-25. O contrato do
+worker Python precisa das dependências de `services/python-worker/requirements-dev.txt`.
 
 ## O que falta por grupo
 
-| Grupo | Restantes | Depende de |
-|---|---:|---|
-| (h) Outros: CRUD multi-namespace, packs, OAuth/integrações, system router, skills, notebooks, mock endpoints | ≈110 | estado efêmero do Node, rede/OAuth, disco |
-| (d) Cofre/criptografia: login/sessão, provider-keys, PIN/DPAPI, Sentinela | 33 | `vault_crypto` (pronto) + auth mutável, DPAPI, rate limit |
-| (e) Execução no SO: winget, sidecar, backup, hardware, sandbox exec, workspace em disco | 24 | `platform.rs` (Win32 pronto) + spawn de ferramentas externas |
-| (a) Binários/multipart: ZIP, XLSX, PDF/PPTX/PNG, uploads, downloads, assets | ≈20 | crates de zip/xlsx/pdf/image/tempfile extra |
-| (g) Runtime de IA restante: python/reindex|extract-facts|status, mcp discover/invoke, scheduler, canais, assistant metrics | ≈14 | ponte stdio (pronta), workspace store/registry (prontos), MCP supervisor, filas |
-| (f) WebSocket/eventos: sync, assistants, sentinel, IDE apply/restore | 9 | `axum/ws` + barramento de eventos nativo |
-| (c) Voz/companion: push, pair, heartbeat, commands, devices | 8 | estado efêmero + WS |
-| (b) Áudio: TTS, STT, engines | 3 | provedores de áudio/ffmpeg |
+| Área | Estado verificado | Próximo bloqueio |
+|---|---|---|
+| **6 · Estúdios** | Contratos de studios, extensões, apresentações e brand kits existem; a migração de binários ainda não está fechada. | Upload/download e artefatos XLSX/PDF/PPTX/imagem. |
+| **5 · Modelos & Voz** | Último relatório mediu models 21/26 e voice 17/22. | Estado de provedores, credenciais e engines de áudio. |
+| **1 · Núcleo** | Contrato de auth reconciliado para 24 rotas. | Persistência/escrita de estado e divisão do domínio `system`. |
+| **9a/9b/9c · Operações** | Scheduler daemon portado; segurança e observabilidade seguem parciais. | Sentinela, métricas/logs do processo e estados ainda mantidos no Node. |
+| **8 · Integrações** | Contratos de integrations, sync, remote-control e voice estão disponíveis. | Cauda de companion e produtores de eventos ainda vinculados ao Node/WS. |
+| **11 · Runtime do SO** | Fronteira já prevista na visão modular. | Execução nativa segura, com aprovação e auditoria do 9a. |
 
 Borda: WebSocket nativo e a retirada de `/internal/realtime/broadcast`.
 Worker Python: continua como exceção declarada (ADR-007) e deve virar sidecar
@@ -44,17 +38,13 @@ obrigatório se o produto for IA local.
 
 ## Próximas fatias recomendadas (ordem)
 
-1. Trocar `POST /memory/search` para a ponte stdio (`hybrid_search`) e migrar
-   `GET /python/status`, `POST /python/reindex`, `POST /python/extract-facts`.
-2. `mcp/servers/:id/discover` e `/invoke` (supervisor MCP + ponte).
-3. Fechar o runtime de IA: `assistant/metrics`, `scheduler/*`, `channels/*`.
-4. Cofre/auth (33 rotas).
-5. Execução no SO (24 rotas).
-6. Binários/mídia (20 rotas).
-7. WebSocket nativo (9 rotas + borda).
-8. Grupo (h) restante.
-9. Atualizar os contratos `axum-*.mjs` (o `axum-chat.mjs` ainda trata rotas
-   migradas como adiadas) e cumprir as 72 h de monitoramento.
+1. **6 · Estúdios:** fechar binários e multipart (planilhas, uploads e downloads); os contratos de studios, extensões, apresentações e brand kits já existem.
+2. **5 · Modelos & Voz:** terminar as rotas que ainda dependem do estado Node, credenciais e engines de áudio; acompanhar `contract:axum:models` e `contract:axum:voice`.
+3. **1 · Núcleo:** a superfície auth foi reconciliada; migrar o estado de sistema e as últimas escritas que ainda pertencem ao Node.
+4. **9a/9b/9c:** separar o que resta em segurança, observabilidade e manutenção; o daemon de scheduler já está no Rust.
+5. **8 · Integrações:** concluir os produtores de eventos e a cauda de companion/controle remoto; validar integrations, sync, remote-control e voice.
+6. **11 · Runtime do SO:** ampliar execução nativa com as regras e auditoria do módulo 9a.
+7. Fechar WebSocket/eventos sem a ponte `/internal/realtime/broadcast` e cumprir as 72 h de monitoramento antes de retirar o Express.
 
 ## Dívidas encontradas na documentação
 
@@ -63,7 +53,7 @@ obrigatório se o produto for IA local.
 - `/openclaw/sync` não sincroniza no Windows; `settings.port` não é usado no bind;
   reingestão não remove vetores antigos; limite de corpo só por `Content-Length`;
   fila de jobs volátil (sem persistência/cancelamento).
-- `ARCHITECTURE.md` conta 489 rotas + 1 `router.all`; o código tem 490 + 1 `router.use`.
+- Os totais agregados de rotas ainda divergem entre documentos; não publique percentual global até a contagem virar saída automatizada dos contratos.
 - `CALMON_SQLITE_PATH` não é lido pelo Node (só pelo `calmon-storage` do Rust e contratos).
 - Diferenças declaradas do `/chat/stream`: busca web (grounding do Gemini) e mídia
   (imagem/vídeo/planilha) sem provedor no runtime Rust; renderização binária de

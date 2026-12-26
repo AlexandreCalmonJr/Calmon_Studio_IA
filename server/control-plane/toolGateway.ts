@@ -253,7 +253,7 @@ export async function invokeCapability(options: InvokeOptions): Promise<ToolResu
       input: parsed.data,
       ctx,
     });
-    if (!approvalValidation.ok) {
+    if (approvalValidation.ok === false) {
       recordAuditEntry(
         {
           actor: ctx.actor,

@@ -1,6 +1,6 @@
 # Shell & Entrega · Regras
 
-ID: `RN-SHL-<n>`. Fontes: `DESIGN_SYSTEM_CONTRACT.md`, `PLANO_FRONTEND_V4.md` e `.opencode/agents/frontend.md`. Atualizado 2026-12-21.
+ID: `RN-SHL-<n>`. Fontes: `DESIGN_SYSTEM_CONTRACT.md`, `PLANO_FRONTEND_V4.md` e `.opencode/agents/frontend.md`. Atualizado 2026-12-25.
 
 ## UI & código
 
@@ -21,10 +21,10 @@ ID: `RN-SHL-<n>`. Fontes: `DESIGN_SYSTEM_CONTRACT.md`, `PLANO_FRONTEND_V4.md` e 
 |---|---|---|---|---|---|
 | RN-SHL-009 | Frontend novo só substitui o antigo com paridade aprovada | Rota nova sem gate de paridade → não aposenta a antiga | `PLANO_FRONTEND_V4.md` | revisão | implementada · parcial |
 | RN-SHL-010 | Build é reprodutível | Lockfile divergente/build quebrado → gate falha | `package.json`, `vite.config.ts` | `npm run build`, `npm run build:server` | implementada · parcial |
-| RN-SHL-011 | Shell desktop: Electron hoje, Tauri alvo | Empacotar sem contrato do shell → recusado | `electron/`, `src-tauri/` | E2E Electron | implementada · parcial |
-| RN-SHL-012 | Mobile: Capacitor sai; app real entra | Nova rota mobile no shell Capacitor → desencorajada | `android/`, `capacitor.config.ts` | revisão | decisão pendente |
+| RN-SHL-011 | Shell desktop único: Tauri 2 | Empacotar outro shell → recusado | `src-tauri/` | `npm run desktop:dev` + build Tauri | implementada · parcial |
+| RN-SHL-012 | Mobile fora deste repositório: somente desktop | Nova dependência/rota Capacitor → recusada | `package.json`, `.github/workflows/` | revisão (Capacitor removido em 2026-12-25) | implementada |
 
 ## Dívidas expostas
 
 - Só 001, 004 e 008 são automatizadas; o resto depende de revisão humana.
-- RN-SHL-012 ainda não tem decisão técnica (Tauri mobile × nativo).
+- RN-SHL-012 resolvida: o app mobile será um projeto separado; o Capacitor saiu deste repositório.

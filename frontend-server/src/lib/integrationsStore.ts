@@ -160,7 +160,7 @@ export const oauthStartUrl = (provider: string, connectorId?: string): string =>
 
 /** URI de callback que o usuário registra no console do provedor. */
 export const oauthRedirectUri = (provider: string): string =>
-  `${window.location.origin}${API_BASE}/integrations/oauth/${provider}/callback`;
+  `${API_BASE}/integrations/oauth/${provider}/callback`;
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 

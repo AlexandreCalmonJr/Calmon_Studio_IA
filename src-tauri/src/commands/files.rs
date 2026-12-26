@@ -1,6 +1,6 @@
 //! Abertura de apps permitidos e de caminhos validados.
 //!
-//! Allowlist EXATA (paridade com electron/main.mjs) e nenhum comando como
+//! Allowlist EXATA e nenhum comando como
 //! argumento: o frontend manda um nome de app ou um caminho, nunca um argv.
 
 use std::path::PathBuf;
@@ -140,12 +140,14 @@ pub async fn open_allowed_app(
         });
     }
 
-    spawn_detached(allowed.target(), &[]).await.map_err(|error| {
-        DesktopError::new(
-            "open_failed",
-            format!("Falha ao abrir {}: {error}", allowed.target()),
-        )
-    })?;
+    spawn_detached(allowed.target(), &[])
+        .await
+        .map_err(|error| {
+            DesktopError::new(
+                "open_failed",
+                format!("Falha ao abrir {}: {error}", allowed.target()),
+            )
+        })?;
 
     Ok(OpenAllowedAppResult {
         ok: true,
@@ -165,14 +167,12 @@ pub async fn reveal_in_explorer(
     let path = default_path_guard(&app).validate(&target_path)?;
     let display = path.to_string_lossy().into_owned();
 
-    app.opener()
-        .reveal_item_in_dir(&path)
-        .map_err(|error| {
-            DesktopError::new(
-                "reveal_failed",
-                format!("Falha ao revelar {display}: {error}"),
-            )
-        })?;
+    app.opener().reveal_item_in_dir(&path).map_err(|error| {
+        DesktopError::new(
+            "reveal_failed",
+            format!("Falha ao revelar {display}: {error}"),
+        )
+    })?;
 
     Ok(RevealInExplorerResult {
         ok: true,
@@ -192,10 +192,7 @@ pub async fn open_validated_file(
     let path = default_path_guard(&app).validate_file(&target_path)?;
     let display = path.to_string_lossy().into_owned();
 
-    match app
-        .opener()
-        .open_path(display.clone(), None::<String>)
-    {
+    match app.opener().open_path(display.clone(), None::<String>) {
         Ok(()) => Ok(OpenValidatedFileResult {
             ok: true,
             path: display,
@@ -225,7 +222,10 @@ mod tests {
             "spotify:",
             "https://www.google.com",
         ] {
-            assert!(AllowedApp::parse(target).is_ok(), "{target} deveria ser aceito");
+            assert!(
+                AllowedApp::parse(target).is_ok(),
+                "{target} deveria ser aceito"
+            );
         }
     }
 
@@ -263,7 +263,11 @@ mod tests {
     #[test]
     fn classifies_urls_versus_executables() {
         assert!(AllowedApp::parse("spotify:").unwrap().is_url());
-        assert!(AllowedApp::parse("https://www.google.com").unwrap().is_url());
+        assert!(
+            AllowedApp::parse("https://www.google.com")
+                .unwrap()
+                .is_url()
+        );
         assert!(!AllowedApp::parse("calc.exe").unwrap().is_url());
     }
 }

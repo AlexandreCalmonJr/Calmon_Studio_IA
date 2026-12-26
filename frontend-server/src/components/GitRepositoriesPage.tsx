@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { GitBranch, Github, History, RefreshCw, RotateCcw } from 'lucide-react';
+import { GitBranch, History, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   fetchGitHistory,
   fetchWorkspaceProjects,
@@ -180,7 +180,7 @@ export function GitRepositoriesPage() {
           <Card
             title="Importar do GitHub"
             description="Leia um repositório remoto e incorpore como agente, skill ou base RAG."
-            actions={<Github size={15} aria-hidden="true" className="text-[#8C877E]" />}
+            actions={<GitBranch size={15} aria-hidden="true" className="text-[#8C877E]" />}
           >
             <div className="flex flex-col gap-3">
               <Field

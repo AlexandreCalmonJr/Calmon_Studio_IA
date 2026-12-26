@@ -3,7 +3,7 @@
 | Campo | Conteúdo |
 |---|---|
 | **Escopo** | Gates do 10 e cobertura de cada `RN-SHL-*`. |
-| **Dono / arquivos** | `src/router.test.ts`, `src/components/ui/*.test.tsx`, `src/features/chat/*.test.tsx`, `tests/e2e/`, `tests/e2e-electron/`, linters de CSS/token/a11y. |
+| **Dono / arquivos** | Testes de backend e bibliotecas compartilhadas, `tests/e2e/`, linters CSS/token/a11y. |
 | **Entradas/saídas** | Comando → verde/vermelho. |
 | **Depende de / é consumido por** | Código do 10. |
 | **Evidência de pronto** | Todos os gates verdes no CI. |
@@ -17,7 +17,6 @@
 | `npm run lint:a11y` | acessibilidade | — |
 | `npm run build` / `build:server` | build | — |
 | `npm run test:e2e` | E2E no navegador | — |
-| `npm run test:e2e:desktop` | E2E no Electron | — |
 
 ## Cobertura por regra
 
@@ -33,5 +32,5 @@
 | RN-SHL-008 sem segredo no browser | `secureVaultCrypto` + revisão | parcial |
 | RN-SHL-009 paridade antes de aposentar | revisão | parcial |
 | RN-SHL-010 build reprodutível | `build`, `build:server` | parcial |
-| RN-SHL-011 shell desktop | `test:e2e:desktop` | parcial |
+| RN-SHL-011 shell desktop | `desktop:dev` e bundles Tauri no CI | parcial |
 | RN-SHL-012 mobile real | — | **decisão pendente** |

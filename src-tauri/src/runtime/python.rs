@@ -79,7 +79,10 @@ pub fn interpreter_candidates(home: &Path, windows: bool) -> Vec<PathBuf> {
             home.join("python.exe"),
         ]
     } else {
-        vec![home.join("bin").join("python3"), home.join("bin").join("python")]
+        vec![
+            home.join("bin").join("python3"),
+            home.join("bin").join("python"),
+        ]
     }
 }
 
@@ -205,7 +208,13 @@ mod tests {
     #[test]
     fn user_bin_wins_over_bundled_without_injecting_home() {
         let bundled = windows_home();
-        let runtime = resolve_with(None, Some("python"), Some(&bundled), true, only_root_interpreter);
+        let runtime = resolve_with(
+            None,
+            Some("python"),
+            Some(&bundled),
+            true,
+            only_root_interpreter,
+        );
         assert_eq!(runtime.source, PythonSource::UserBin);
         assert_eq!(runtime.binary.as_deref(), Some(Path::new("python")));
         assert!(runtime.env_pairs().is_empty());
@@ -214,7 +223,13 @@ mod tests {
     #[test]
     fn blank_user_values_count_as_absent() {
         let home = windows_home();
-        let runtime = resolve_with(Some("  "), Some(""), Some(&home), true, only_root_interpreter);
+        let runtime = resolve_with(
+            Some("  "),
+            Some(""),
+            Some(&home),
+            true,
+            only_root_interpreter,
+        );
         assert_eq!(runtime.source, PythonSource::Bundled);
     }
 

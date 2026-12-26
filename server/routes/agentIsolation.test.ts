@@ -85,6 +85,7 @@ test('rotas de agentes isolam memória, rota e histórico por dono', async (t) =
       serverState.agentMemories.set(agentMemoryKey('admin', role), [
         { id: 'legacy_mem_1', agent_role: role, content: 'legado' },
       ]);
+      store.saveStateNamespace('agent_memories', Array.from(serverState.agentMemories.entries()));
       const adminList = await (await call('admin', `/agents/${role}/memories`)).json();
       assert.ok(adminList.some((m: any) => m.id === 'legacy_mem_1'));
       const bobList = await (await call('bob', `/agents/${role}/memories`)).json();

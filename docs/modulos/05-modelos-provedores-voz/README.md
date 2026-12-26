@@ -1,7 +1,7 @@
 # 5 · Modelos, Provedores & Voz
 
 **Camada:** L1 (Runtime de IA) · **Status:** rascunho acordado · **Depende de:** 1 Núcleo · **É usado por:** 2, 3, 4a, 4b, 6, 7.
-**Atualizado:** 2026-12-21
+**Atualizado:** 2026-12-25
 
 ## Ficha-mãe
 
@@ -13,7 +13,7 @@
 | **Dados** | `provider_vault_keys` (a cripto é do Núcleo; a regra de provedor é daqui). Detalhe em [`dados.md`](./dados.md). |
 | **Eventos** | Publica `provider.health.changed`, `model.catalog.updated`, `voice.engine.status`. Consome `vault.key.updated`. |
 | **Dependências** | 1 Núcleo. |
-| **Pronto** | Paridade de cripto do cofre (`contract:vault-crypto`); ping/health com testes de classificação; catálogo e roteamento cobertos; contrato de voz (capabilities, limites de stream) fechado. |
+| **Pronto** | Paridade de cripto do cofre (`contract:vault-crypto`); catálogo, health e roteamento cobertos. O último relatório marcou models 21/26 e voice 17/22; confirmar a cauda pelos contratos antes de declarar paridade. |
 
 ## Subfichas
 
@@ -32,6 +32,7 @@
 - **5 calcula embedding; 3 persiste.** O Cérebro nunca cria cliente de modelo próprio.
 - Gemini é gerenciado no servidor (`GEMINI_API_KEY`); os demais provedores são BYOK no cofre.
 - Voz: motores TTS/STT aqui; pareamento/push do companion no 8; HUD no 2.
+- O shell do produto é desktop; endpoints de voz/companion que atendem o app mobile separado continuam no backend.
 
 ## Aberto
 

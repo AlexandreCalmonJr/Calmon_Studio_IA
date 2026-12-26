@@ -1,10 +1,8 @@
-import { createElectronAdapter, type CalmonDesktopApi } from './electronAdapter';
 import { createTauriAdapter, type TauriInternals } from './tauriAdapter';
 import { DesktopBridgeError, type DesktopBridge, type DesktopRuntime } from './types';
 
 /** Janela mínima necessária para detectar o runtime (facilita fakes em teste). */
 export interface DesktopHost {
-  calmonDesktop?: CalmonDesktopApi;
   __TAURI_INTERNALS__?: TauriInternals;
 }
 
@@ -68,12 +66,11 @@ export function createWebAdapter(): DesktopBridge {
   };
 }
 
-/** Ordem de detecção: Tauri, Electron, web. */
+/** Detecta o shell Tauri ou, fora dele, o navegador. */
 export function detectDesktopRuntime(
   host: DesktopHost | undefined = defaultHost()
 ): DesktopRuntime {
   if (host && '__TAURI_INTERNALS__' in host) return 'tauri';
-  if (host?.calmonDesktop) return 'electron';
   return 'web';
 }
 
@@ -87,9 +84,6 @@ export function getDesktopBridge(
       host?.__TAURI_INTERNALS__?.transformCallback,
       host?.__TAURI_INTERNALS__?.unregisterCallback
     );
-  }
-  if (runtime === 'electron' && host?.calmonDesktop) {
-    return createElectronAdapter(host.calmonDesktop);
   }
   return createWebAdapter();
 }

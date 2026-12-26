@@ -1,30 +1,29 @@
 # Checklist da migração Node → Rust
 
-**Atualizado:** 2026-12-21 · **Fonte:** `ADR-017`, `backend-map/01-node.md`, `02-rust.md`, `04-pendencias.md`, scripts `contract:*` do `package.json`.
+**Atualizado:** 2026-12-25 · **Fonte:** `ADR-017`, `backend-map/01-node.md`, `02-rust.md`, `04-pendencias.md`, scripts `contract:*` do `package.json`.
 
 Este documento é o checklist vivo da retirada do Express. Ele responde: **onde estamos, o que falta e o que fazer a seguir**. Os números são sempre citados com a fonte; contagem escrita à mão envelhece.
 
 ---
 
-## 1. Onde estamos (números oficiais)
+## 1. Onde estamos (evidências)
 
-| Item | Valor | Fonte |
+| Gate | Resultado local | Fonte |
 |---|---|---|
-| Rotas de domínio no Node | 490 declarações + borda (`/livez`, `/readyz`, `/internal/realtime/broadcast`, `/ws`) | `04-pendencias.md` |
-| Rotas declaradas no Rust | 464 em 24 domínios | `04-pendencias.md` |
-| Rotas registradas no Axum | 270 (104 sob lease de escrita, 4 sob o loop de IA) | `04-pendencias.md` |
-| Rotas ainda adiadas no Express | ≈183 (grupos somam ≈221 — os números **não fecham**) | `04-pendencias.md` |
-| Testes Rust | `calmon-api` 675 · `calmon-storage` 206 · `calmon-services` 38 | `04-pendencias.md` |
-| Scripts de contrato | 30 `contract:axum:*` · 20 `contract:rust-writes:*` · 19 `contract:sqlite:*` | `package.json` |
-| Domínios com escrita Rust habilitada | 22 (`CALMON_RUST_WRITES`) | `server.ts` |
+| TypeScript frontend | passa | `npm run typecheck` |
+| TypeScript backend | passa | `npm run typecheck:server` |
+| Testes Node | 999/999 passam (2026-12-25) | `npm test` |
+| Build frontend | passa; o bundler ainda reporta avisos de CSS e chunks grandes | `npm run build` |
+| Build do bundle Node | passa | `npm run build:server` |
+| Rotas por domínio | sem total agregado confiável; conferir cada contrato | `package.json` (`contract:axum:*`, `contract:sqlite:*`, `contract:rust-writes:*`) |
 
-> ⚠️ A discrepância 183 × ≈221 é uma dívida do próprio documento: a contagem por grupo é aproximada e mistura rotas adiadas com rotas ainda não declaradas. A única correção confiável é rodar os scripts de contrato.
+> Os totais agregados anteriores foram removidos: os documentos davam valores diferentes para o mesmo conjunto. Não publicar percentual global até a contagem ser gerada e validada pelos contratos.
 
 ---
 
 ## 2. Marco histórico
 
-- [x] **Fase 4 encerrada** (ADR-017): 213/490 rotas atendidas pelo Axum em algum modo.
+- [x] **Fase 4 encerrada** (ADR-017): marco histórico; o número agregado antigo não é usado como cobertura atual.
 - [x] **Control plane completo**: todas as 41 rotas no Axum.
 - [x] **Chat**: as 21 rotas do `chatRouter.ts` em `routes/chat.rs`.
 - [x] **Cérebro**: brain, knowledge, notebooks, workspace memory/registry, MCP `discover`/`invoke`.
@@ -33,6 +32,7 @@ Este documento é o checklist vivo da retirada do Express. Ele responde: **onde 
 - [x] **Estúdios**: studios, studio-extensions, brand kits e apresentações (escritas sob lease).
 - [x] **Cofre**: paridade de criptografia (`contract:vault-crypto`).
 - [x] **Proxy do frontdoor**: o Axum pode ser a porta pública (`CALMON_AXUM_FRONTDOOR`).
+- [x] **Corte mobile do shell** (2026-12-25): `android/`, Capacitor e seu job de build foram removidos; o produto aqui é desktop.
 - [x] **Contrato do Cérebro reconciliado** (2026-12-21): `axum-brain.mjs` passou de 34 para 51 rotas migradas (todas). O webhook de canal ganhou `code` de erro igual ao Express e `POST /profiles/:id/ping` foi migrado (probe HTTP em `reqwest`, saúde persistida).
 
 ---

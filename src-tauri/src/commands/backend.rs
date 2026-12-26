@@ -7,8 +7,8 @@ use tauri::{AppHandle, Manager, State};
 use crate::runtime::health::wait_for_readiness;
 use crate::runtime::ports::find_free_port;
 use crate::runtime::sidecar::{
-    is_dev_mode, load_or_create_secrets, resolve_dev_endpoint, resolve_production_paths,
-    start_sidecar, SidecarEnv, SidecarOptions,
+    SidecarEnv, SidecarOptions, is_dev_mode, load_or_create_secrets, resolve_dev_endpoint,
+    resolve_production_paths, start_sidecar,
 };
 use crate::state::{AppState, BackendSnapshot};
 

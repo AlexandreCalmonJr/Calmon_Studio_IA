@@ -58,7 +58,7 @@ export interface LiveReply {
   card?: LiveCard | null;
   action?: { type?: string; tab?: string } | null;
   /** Ação nativa pedida pelo backend (app desktop). */
-  electronAction?: {
+  desktopAction?: {
     type?: string;
     target?: string;
     direction?: string;

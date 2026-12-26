@@ -7,7 +7,7 @@
 | **Entradas/saídas** | Janela nativa, comando do shell, atualização; serve o frontend buildado. |
 | **Depende de / é consumido por** | 1–9 pelas APIs públicas / ninguém. |
 | **Evidência de pronto** | `npm run desktop:tauri:build`; E2E do shell. |
-| **Status** | `migrando` · Electron é o oficial; Tauri é alvo 4.0 · 2026-12-21 |
+| **Status** | `shell único` · Tauri 2 e Axum público por padrão · 2026-12-26 |
 
 ## Notas
 

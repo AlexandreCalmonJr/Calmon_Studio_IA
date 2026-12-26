@@ -5,7 +5,31 @@
  * cookie de sessão HttpOnly e o `calmon_csrf` funcionam como no app principal.
  */
 
-export const API_BASE = '/api/v1';
+/** Base atualizada no bootstrap pelo endpoint publicado pelo shell Tauri. */
+export let API_BASE = '/api/v1';
+
+const SESSION_STORAGE_KEY = 'calmon_client_session_token';
+
+export function setApiBase(origin: string | null): void {
+  API_BASE = origin ? `${origin.replace(/\/$/, '')}/api/v1` : '/api/v1';
+}
+
+function readSessionToken(): string {
+  try {
+    return sessionStorage.getItem(SESSION_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveSessionToken(token: unknown): void {
+  if (typeof token !== 'string' || !token) return;
+  try {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, token);
+  } catch {
+    // O cookie HttpOnly continua sendo enviado quando o storage estiver indisponível.
+  }
+}
 
 export interface ApiError extends Error {
   status?: number;
@@ -31,8 +55,13 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     headers.set('x-csrf-token', readCookie('calmon_csrf'));
   }
+  const sessionToken = readSessionToken();
+  if (sessionToken && !headers.has('X-calmon-Session')) {
+    headers.set('X-calmon-Session', sessionToken);
+  }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const url = /^https?:\/\//i.test(path) ? path : `${API_BASE}${path}`;
+  const res = await fetch(url, {
     credentials: 'include',
     ...init,
     headers,
@@ -78,9 +107,12 @@ export interface Principal {
 }
 
 export function login(username: string, password: string): Promise<Principal> {
-  return apiJson<Principal>('/auth/password-login', {
+  return apiJson<Principal & { session_token?: string }>('/auth/password-login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
+  }).then((principal) => {
+    saveSessionToken(principal.session_token);
+    return principal;
   });
 }
 
@@ -100,19 +132,33 @@ export function fetchAuthMode(): Promise<AuthModeInfo> {
 
 /** Entrada local-first em 1 clique (loopback, sem segurança local ativa). */
 export function localLogin(): Promise<Principal> {
-  return apiJson<Principal>('/auth/local', { method: 'POST' });
+  return apiJson<Principal & { session_token?: string }>('/auth/local', { method: 'POST' }).then(
+    (principal) => {
+      saveSessionToken(principal.session_token);
+      return principal;
+    }
+  );
 }
 
 /** Desbloqueio quando a segurança local está ativa (senha/PIN como fallback). */
 export function unlockLocalSecurity(password: string): Promise<Principal> {
-  return apiJson<Principal>('/auth/local-security/unlock', {
+  return apiJson<Principal & { session_token?: string }>('/auth/local-security/unlock', {
     method: 'POST',
     body: JSON.stringify({ password }),
+  }).then((principal) => {
+    saveSessionToken(principal.session_token);
+    return principal;
   });
 }
 
 export function logout(): Promise<Response> {
-  return apiFetch('/auth/logout', { method: 'POST' });
+  return apiFetch('/auth/logout', { method: 'POST' }).finally(() => {
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // Sem storage: o cookie de sessão será invalidado pelo backend.
+    }
+  });
 }
 
 /** Troca a senha obrigatória/atual mantendo a sessão do dispositivo. */

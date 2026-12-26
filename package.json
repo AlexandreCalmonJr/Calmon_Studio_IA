@@ -5,11 +5,12 @@
   "description": "Calmon Studio — Plataforma de IA Local-First e Multi-Agentes",
   "author": "Alexandre Calmon",
   "type": "module",
-  "main": "electron/main.mjs",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "node scripts/dev-frontend-server.mjs",
+    "dev:legacy": "node --import tsx server.ts",
+    "dev:frontend-server": "node scripts/dev-frontend-server.mjs",
     "dev:frontdoor": "node scripts/dev-frontdoor.mjs",
-    "start": "tsx server.ts",
+    "start": "node --import tsx server.ts",
     "sidecar:python": "uvicorn server.python_sidecar.main:app --host 127.0.0.1 --port 8001",
     "sidecar:worker": "uvicorn --app-dir services/python-worker app.main:app --host 127.0.0.1 --port 8001",
     "sidecar:install": "node scripts/sidecar-install.mjs",
@@ -17,32 +18,31 @@
     "sidecar:check": "node scripts/sidecar-install.mjs --check",
     "contract:gen": "node scripts/contract-gen.mjs && npm run contract:node:gen",
     "contract:check": "node scripts/contract-gen.mjs --check && npm run contract:node:check",
-    "contract:node:gen": "tsx scripts/node-contract-gen.mjs",
-    "contract:node:check": "tsx scripts/node-contract-gen.mjs --check",
+    "contract:node:gen": "node --import tsx scripts/node-contract-gen.mjs",
+    "contract:node:check": "node --import tsx scripts/node-contract-gen.mjs --check",
     "audit:integration": "node scripts/audit-integration.mjs",
-    "audit:assistant": "tsx scripts/audit-assistant-intents.mjs",
-    "audit:assistant:strict": "tsx scripts/audit-assistant-intents.mjs --strict",
+    "audit:assistant": "node --import tsx scripts/audit-assistant-intents.mjs",
+    "audit:assistant:strict": "node --import tsx scripts/audit-assistant-intents.mjs --strict",
     "audit:pages": "node scripts/audit-pages.mjs",
-    "scaffold:agent-blueprints": "tsx scripts/agent-blueprints/generate.ts",
-    "build:agent-blueprints": "tsx scripts/agent-blueprints/build.ts",
-    "audit:agents": "tsx scripts/agent-blueprints/audit.ts",
+    "scaffold:agent-blueprints": "node --import tsx scripts/agent-blueprints/generate.ts",
+    "build:agent-blueprints": "node --import tsx scripts/agent-blueprints/build.ts",
+    "audit:agents": "node --import tsx scripts/agent-blueprints/audit.ts",
     "audit:dead-code": "knip",
     "audit:duplication": "jscpd src server --min-tokens 70 --threshold 2",
     "test:python": "node scripts/sidecar-test.mjs",
-    "bench:sqlite": "tsx scripts/bench/sqlite-read-bench.ts",
+    "bench:sqlite": "node --import tsx scripts/bench/sqlite-read-bench.ts",
     "bench:skills:node-vs-rust": "node scripts/bench/skills-node-vs-rust.mjs",
-    "build": "tsc && vite build",
-    "build:analyze": "tsc && vite build",
+    "build": "npm --prefix frontend-server run build",
+    "build:analyze": "npm --prefix frontend-server run build",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist-server/server.mjs --packages=external --external:vite --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\"",
     "build:server:standalone": "esbuild server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist-server/server.standalone.mjs --external:vite --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\"",
     "desktop:tauri:prepare-sidecar": "node scripts/desktop/prepare-sidecar.mjs",
-    "desktop:dev": "npm run build && npm run build:server && electron .",
-    "desktop:electron": "npm run desktop:dev",
+    "desktop:dev": "tauri dev",
     "desktop:tauri:dev": "tauri dev",
     "desktop:tauri:build": "tauri build",
-    "desktop:win": "npm run build && npm run build:server && electron-builder --win nsis portable",
-    "desktop:linux": "npm run build && npm run build:server && electron-builder --linux AppImage",
-    "desktop:mac": "npm run build && npm run build:server && electron-builder --mac dmg zip",
+    "desktop:win": "node scripts/desktop/build-tauri.mjs nsis,msi",
+    "desktop:linux": "node scripts/desktop/build-tauri.mjs appimage,deb",
+    "desktop:mac": "node scripts/desktop/build-tauri.mjs dmg",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "typecheck:server": "tsc -p config/tsconfig.server.json --noEmit",
@@ -50,26 +50,25 @@
     "lint:css": "node scripts/lint-css.mjs",
     "lint:tokens": "node scripts/lint-design-tokens.mjs",
     "lint:a11y": "eslint \"src/**/*.tsx\"",
-    "test": "tsx --test server/agents/*.test.ts server/brain/*.test.ts server/control-plane/*.test.ts server/infra/*.test.ts server/integrations/*.test.ts server/maestro/*.test.ts server/media/*.test.ts server/mobile/*.test.ts server/notebooks/*.test.ts server/providers/*.test.ts server/python_sidecar/*.test.ts server/routes/*.test.ts server/security/*.test.ts server/services/*.test.ts server/state/*.test.ts server/studios/*.test.ts server/system/*.test.ts server/voice/*.test.ts src/router.test.ts src/services/agents/*.test.ts src/services/assistant/__tests__/*.test.ts src/services/assistant/__tests__/*.test.tsx src/services/brain/*.test.ts src/services/chat/*.test.ts src/services/providers/*.test.ts src/services/security/*.test.ts src/services/store/*.test.ts src/services/studios/*.test.ts src/services/system/*.test.ts src/services/api/*.test.ts src/services/voice/*.test.ts src/shared/media/*.test.ts src/shared/state/*.test.ts src/components/ui/*.test.tsx src/features/tasks/*.test.tsx src/features/chat/*.test.tsx tests/unit/firestore.rules.test.ts",
-    "test:unit": "tsx --test server/agents/*.test.ts server/brain/*.test.ts server/control-plane/*.test.ts server/infra/*.test.ts server/providers/*.test.ts server/security/*.test.ts src/router.test.ts src/services/agents/*.test.ts src/services/assistant/__tests__/*.test.ts src/services/assistant/__tests__/*.test.tsx src/services/brain/*.test.ts src/services/chat/*.test.ts src/services/providers/*.test.ts src/services/security/*.test.ts src/services/store/*.test.ts src/services/studios/*.test.ts src/services/system/*.test.ts src/services/api/*.test.ts src/services/voice/*.test.ts src/components/ui/*.test.tsx src/features/tasks/*.test.tsx src/features/chat/*.test.tsx tests/unit/firestore.rules.test.ts",
-    "test:server": "tsx --test server/agents/*.test.ts server/brain/*.test.ts server/control-plane/*.test.ts server/infra/*.test.ts server/media/*.test.ts server/mobile/*.test.ts server/providers/*.test.ts server/python_sidecar/*.test.ts server/routes/*.test.ts server/security/*.test.ts server/studios/*.test.ts tests/unit/firestore.rules.test.ts",
+    "test": "node --import tsx --test server/agents/*.test.ts server/brain/*.test.ts server/control-plane/*.test.ts server/infra/*.test.ts server/integrations/*.test.ts server/maestro/*.test.ts server/media/*.test.ts server/mobile/*.test.ts server/notebooks/*.test.ts server/providers/*.test.ts server/python_sidecar/*.test.ts server/routes/*.test.ts server/security/*.test.ts server/services/*.test.ts server/state/*.test.ts server/studios/*.test.ts server/system/*.test.ts server/voice/*.test.ts src/router.test.ts src/services/agents/*.test.ts src/services/assistant/__tests__/*.test.ts src/services/assistant/__tests__/*.test.tsx src/services/brain/*.test.ts src/services/chat/*.test.ts src/services/providers/*.test.ts src/services/security/*.test.ts src/services/store/*.test.ts src/services/studios/*.test.ts src/services/system/*.test.ts src/services/api/*.test.ts src/services/voice/*.test.ts src/shared/media/*.test.ts src/shared/state/*.test.ts src/components/ui/*.test.tsx src/features/tasks/*.test.tsx src/features/chat/*.test.tsx tests/unit/firestore.rules.test.ts",
+    "test:unit": "node --import tsx --test server/agents/*.test.ts server/brain/*.test.ts server/control-plane/*.test.ts server/infra/*.test.ts server/providers/*.test.ts server/security/*.test.ts src/router.test.ts src/services/agents/*.test.ts src/services/assistant/__tests__/*.test.ts src/services/assistant/__tests__/*.test.tsx src/services/brain/*.test.ts src/services/chat/*.test.ts src/services/providers/*.test.ts src/services/security/*.test.ts src/services/store/*.test.ts src/services/studios/*.test.ts src/services/system/*.test.ts src/services/api/*.test.ts src/services/voice/*.test.ts src/components/ui/*.test.tsx src/features/tasks/*.test.tsx src/features/chat/*.test.tsx tests/unit/firestore.rules.test.ts",
+    "test:server": "node --import tsx --test server/agents/*.test.ts server/brain/*.test.ts server/control-plane/*.test.ts server/infra/*.test.ts server/media/*.test.ts server/mobile/*.test.ts server/providers/*.test.ts server/python_sidecar/*.test.ts server/routes/*.test.ts server/security/*.test.ts server/studios/*.test.ts tests/unit/firestore.rules.test.ts",
     "smoke:control-plane": "node scripts/smoke-control-plane.mjs",
-    "test:services": "tsx --test src/router.test.ts src/services/agents/*.test.ts src/services/assistant/__tests__/*.test.ts src/services/assistant/__tests__/*.test.tsx src/services/brain/*.test.ts src/services/chat/*.test.ts src/services/providers/*.test.ts src/services/security/*.test.ts src/services/store/*.test.ts src/services/studios/*.test.ts src/services/system/*.test.ts src/services/api/*.test.ts src/services/voice/*.test.ts src/components/ui/*.test.tsx src/features/tasks/*.test.tsx src/features/chat/*.test.tsx",
-    "test:router": "tsx --test src/router.test.ts",
-    "test:security": "tsx --test src/services/security/sentinelSecurity.test.ts tests/unit/firestore.rules.test.ts server/providers/providerEngine.test.ts server/security/*.test.ts",
-    "test:agents": "tsx --test server/agents/*.test.ts src/services/agents/agent*.test.ts",
-    "test:brain": "tsx --test server/brain/*.test.ts src/services/brain/secondBrain.test.ts src/services/brain/brainArchitectureEngine.test.ts",
-    "test:store": "tsx --test src/services/store/unifiedStoreEngine.test.ts src/services/store/modulePackEngine.test.ts",
-    "test:logs": "tsx --test src/services/system/logExportEngine.test.ts",
-    "test:models": "tsx --test src/services/providers/providerHealthMetrics.test.ts src/services/providers/providerPingValidation.test.ts server/providers/providerEngine.test.ts",
-    "test:skills": "tsx --test src/services/store/unifiedStoreEngine.test.ts",
-    "test:architecture": "tsx --test server/brain/architectureAnalyzer.test.ts src/services/brain/brainArchitectureEngine.test.ts",
+    "test:services": "node --import tsx --test src/router.test.ts src/services/agents/*.test.ts src/services/assistant/__tests__/*.test.ts src/services/assistant/__tests__/*.test.tsx src/services/brain/*.test.ts src/services/chat/*.test.ts src/services/providers/*.test.ts src/services/security/*.test.ts src/services/store/*.test.ts src/services/studios/*.test.ts src/services/system/*.test.ts src/services/api/*.test.ts src/services/voice/*.test.ts src/components/ui/*.test.tsx src/features/tasks/*.test.tsx src/features/chat/*.test.tsx",
+    "test:router": "node --import tsx --test src/router.test.ts",
+    "test:security": "node --import tsx --test src/services/security/sentinelSecurity.test.ts tests/unit/firestore.rules.test.ts server/providers/providerEngine.test.ts server/security/*.test.ts",
+    "test:agents": "node --import tsx --test server/agents/*.test.ts src/services/agents/agent*.test.ts",
+    "test:brain": "node --import tsx --test server/brain/*.test.ts src/services/brain/secondBrain.test.ts src/services/brain/brainArchitectureEngine.test.ts",
+    "test:store": "node --import tsx --test src/services/store/unifiedStoreEngine.test.ts src/services/store/modulePackEngine.test.ts",
+    "test:logs": "node --import tsx --test src/services/system/logExportEngine.test.ts",
+    "test:models": "node --import tsx --test src/services/providers/providerHealthMetrics.test.ts src/services/providers/providerPingValidation.test.ts server/providers/providerEngine.test.ts",
+    "test:skills": "node --import tsx --test src/services/store/unifiedStoreEngine.test.ts",
+    "test:architecture": "node --import tsx --test server/brain/architectureAnalyzer.test.ts src/services/brain/brainArchitectureEngine.test.ts",
     "test:e2e": "playwright test --config config/playwright.config.ts",
     "test:e2e:headed": "playwright test --config config/playwright.config.ts --headed",
-    "test:e2e:desktop": "playwright test --config config/playwright.electron.config.ts",
     "test:e2e:modules": "playwright test --config config/playwright.config.ts frontend-modules.spec.ts frontend-modules-flows.spec.ts",
     "test:e2e:report": "playwright show-report",
-    "refresh:agent-references": "tsx scripts/agent-blueprints/refresh-references.ts",
+    "refresh:agent-references": "node --import tsx scripts/agent-blueprints/refresh-references.ts",
     "axum:dev": "cargo run -p calmon-api --manifest-path src-rust/Cargo.toml",
     "axum:test": "cargo test --manifest-path src-rust/Cargo.toml",
     "contract:axum:system": "node scripts/contract/axum-system-update-check.mjs",
@@ -78,48 +77,48 @@
     "contract:axum:skills": "node scripts/contract/axum-skills.mjs",
     "contract:sqlite:skills": "node scripts/contract/sqlite-skills-equivalence.mjs",
     "contract:rust-writes:skills": "node scripts/contract/rust-writes-skills.mjs",
-    "contract:sqlite:notebooks": "tsx scripts/contract/sqlite-notebooks-equivalence.mjs",
+    "contract:sqlite:notebooks": "node --import tsx scripts/contract/sqlite-notebooks-equivalence.mjs",
     "contract:rust-writes:notebooks": "node scripts/contract/rust-writes-notebooks.mjs",
     "contract:axum:notebooks": "node scripts/contract/axum-notebooks.mjs",
     "contract:axum:media": "node scripts/contract/axum-media.mjs",
     "contract:axum:workflows": "node scripts/contract/axum-workflows.mjs",
-    "contract:sqlite:workflows": "tsx scripts/contract/sqlite-workflows-equivalence.mjs",
+    "contract:sqlite:workflows": "node --import tsx scripts/contract/sqlite-workflows-equivalence.mjs",
     "contract:rust-writes:workflows": "node scripts/contract/rust-writes-workflows.mjs",
     "contract:axum:workspace": "node scripts/contract/axum-workspace.mjs",
-    "contract:sqlite:workspace": "tsx scripts/contract/sqlite-workspace-equivalence.mjs",
+    "contract:sqlite:workspace": "node --import tsx scripts/contract/sqlite-workspace-equivalence.mjs",
     "contract:rust-writes:workspace": "node scripts/contract/rust-writes-workspace.mjs",
     "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs",
     "contract:axum:knowledge": "node scripts/contract/axum-knowledge.mjs",
     "contract:axum:binaries": "node scripts/contract/axum-binaries.mjs",
-    "contract:sqlite:knowledge": "tsx scripts/contract/sqlite-knowledge-equivalence.mjs",
+    "contract:sqlite:knowledge": "node --import tsx scripts/contract/sqlite-knowledge-equivalence.mjs",
     "contract:rust-writes:knowledge": "node scripts/contract/rust-writes-knowledge.mjs",
     "contract:axum:packs": "node scripts/contract/axum-packs.mjs",
-    "contract:sqlite:packs": "tsx scripts/contract/sqlite-packs-equivalence.mjs",
+    "contract:sqlite:packs": "node --import tsx scripts/contract/sqlite-packs-equivalence.mjs",
     "contract:rust-writes:packs": "node scripts/contract/rust-writes-packs.mjs",
     "contract:axum:maestro": "node scripts/contract/axum-maestro.mjs",
-    "contract:sqlite:maestro": "tsx scripts/contract/sqlite-maestro-equivalence.mjs",
+    "contract:sqlite:maestro": "node --import tsx scripts/contract/sqlite-maestro-equivalence.mjs",
     "contract:rust-writes:maestro": "node scripts/contract/rust-writes-maestro.mjs",
     "contract:axum:sync": "node scripts/contract/axum-sync.mjs",
-    "contract:sqlite:sync": "tsx scripts/contract/sqlite-sync-equivalence.mjs",
+    "contract:sqlite:sync": "node --import tsx scripts/contract/sqlite-sync-equivalence.mjs",
     "contract:axum:remote-control": "node scripts/contract/axum-remote-control.mjs",
     "contract:axum:remote-control-os": "node scripts/contract/axum-remote-control-os.mjs",
     "contract:rust-writes:remote-control": "node scripts/contract/rust-writes-remote-control.mjs",
     "contract:axum:ws-bridge": "node scripts/contract/axum-ws-bridge.mjs",
     "contract:axum:studios": "node scripts/contract/axum-studios.mjs",
-    "contract:sqlite:studios": "tsx scripts/contract/sqlite-studios-equivalence.mjs",
+    "contract:sqlite:studios": "node --import tsx scripts/contract/sqlite-studios-equivalence.mjs",
     "contract:rust-writes:studios": "node scripts/contract/rust-writes-studios.mjs",
     "contract:axum:studio-extensions": "node scripts/contract/axum-studio-extensions.mjs",
-    "contract:sqlite:studio-extensions": "tsx scripts/contract/sqlite-studio-extensions-equivalence.mjs",
+    "contract:sqlite:studio-extensions": "node --import tsx scripts/contract/sqlite-studio-extensions-equivalence.mjs",
     "contract:rust-writes:studio-extensions": "node scripts/contract/rust-writes-studio-extensions.mjs",
-    "contract:rust-writes:brand-kits": "tsx scripts/contract/rust-writes-brand-kits.mjs",
+    "contract:rust-writes:brand-kits": "node --import tsx scripts/contract/rust-writes-brand-kits.mjs",
     "contract:axum:brand-kits": "node scripts/contract/axum-brand-kits.mjs",
-    "contract:rust-writes:presentations": "tsx scripts/contract/rust-writes-presentations.mjs",
+    "contract:rust-writes:presentations": "node --import tsx scripts/contract/rust-writes-presentations.mjs",
     "contract:axum:presentations": "node scripts/contract/axum-presentations.mjs",
-    "gen:agents-tools": "tsx scripts/contract/agents-tools.ts",
+    "gen:agents-tools": "node --import tsx scripts/contract/agents-tools.ts",
     "contract:axum:agents": "node scripts/contract/axum-agents.mjs",
-    "contract:sqlite:agents": "tsx scripts/contract/sqlite-agents-equivalence.mjs",
+    "contract:sqlite:agents": "node --import tsx scripts/contract/sqlite-agents-equivalence.mjs",
     "contract:rust-writes:agents": "node scripts/contract/rust-writes-agents.mjs",
-    "contract:sqlite:chat": "tsx scripts/contract/sqlite-chat-equivalence.mjs",
+    "contract:sqlite:chat": "node --import tsx scripts/contract/sqlite-chat-equivalence.mjs",
     "contract:axum:chat": "node scripts/contract/axum-chat.mjs",
     "contract:rust-writes:chat": "node scripts/contract/rust-writes-chat.mjs",
     "contract:axum:security": "node scripts/contract/axum-security.mjs",
@@ -127,31 +126,28 @@
     "contract:rust-writes:security": "node scripts/contract/rust-writes-security.mjs",
     "contract:axum:models": "node scripts/contract/axum-models.mjs",
     "contract:sqlite:models": "node scripts/contract/sqlite-models-equivalence.mjs",
-    "contract:rust-writes:models-vault": "tsx scripts/contract/rust-writes-models-vault.mjs",
-    "contract:vault-crypto": "tsx scripts/contract/vault-crypto-parity.mjs",
+    "contract:rust-writes:models-vault": "node --import tsx scripts/contract/rust-writes-models-vault.mjs",
+    "contract:vault-crypto": "node --import tsx scripts/contract/vault-crypto-parity.mjs",
     "contract:axum:voice": "node scripts/contract/axum-voice.mjs",
-    "contract:sqlite:voice": "tsx scripts/contract/sqlite-voice-equivalence.mjs",
+    "contract:sqlite:voice": "node --import tsx scripts/contract/sqlite-voice-equivalence.mjs",
     "contract:rust-writes:voice": "node scripts/contract/rust-writes-voice.mjs",
     "contract:axum:assistant": "node scripts/contract/axum-assistant.mjs",
-    "contract:sqlite:assistant": "tsx scripts/contract/sqlite-assistant-equivalence.mjs",
+    "contract:sqlite:assistant": "node --import tsx scripts/contract/sqlite-assistant-equivalence.mjs",
     "contract:rust-writes:assistant": "node scripts/contract/rust-writes-assistant.mjs",
     "contract:axum:brain": "node scripts/contract/axum-brain.mjs",
-    "contract:sqlite:brain": "tsx scripts/contract/sqlite-brain-equivalence.mjs",
+    "contract:sqlite:brain": "node --import tsx scripts/contract/sqlite-brain-equivalence.mjs",
     "contract:rust-writes:brain": "node scripts/contract/rust-writes-brain.mjs",
     "contract:axum:integrations": "node scripts/contract/axum-integrations.mjs",
-    "contract:sqlite:integrations": "tsx scripts/contract/sqlite-integrations-equivalence.mjs",
+    "contract:sqlite:integrations": "node --import tsx scripts/contract/sqlite-integrations-equivalence.mjs",
     "contract:rust-writes:integrations": "node scripts/contract/rust-writes-integrations.mjs",
-    "gen:control-plane-manifest": "tsx scripts/contract/control-plane-manifest.ts",
+    "gen:control-plane-manifest": "node --import tsx scripts/contract/control-plane-manifest.ts",
     "contract:axum:control-plane": "node scripts/contract/axum-control-plane.mjs",
     "contract:axum:auth": "node scripts/contract/axum-auth.mjs",
     "contract:axum:frontdoor": "node scripts/contract/axum-frontdoor.mjs"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.40",
-    "@capacitor/android": "^8.6.3",
-    "@capacitor/core": "^8.6.3",
     "@google/genai": "^3.6.1",
-    "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "jszip": "^3.10.2",
@@ -163,7 +159,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@capacitor/cli": "^8.6.3",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.1",
@@ -175,8 +170,6 @@
     "@types/react-dom": "^19.0.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^45.5.0",
-    "electron-builder": "^26.18.0",
     "eslint": "^9.39.5",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "firebase": "^13.4.0",
@@ -199,87 +192,5 @@
     "exceljs": {
       "uuid": "^11.1.1"
     }
-  },
-  "build": {
-    "appId": "com.calmonstudio.hub",
-    "productName": "Calmon Studio",
-    "icon": "build/icon.png",
-    "directories": {
-      "output": "release"
-    },
-    "asarUnpack": [
-      "services/**/*"
-    ],
-    "files": [
-      "dist/**/*",
-      "dist-server/**/*",
-      "electron/**/*",
-      "services/**/*",
-      "models/**/*",
-      "package.json"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "artifactName": "Calmon-Studio-${version}-${arch}-Setup.${ext}"
-    },
-    "portable": {
-      "artifactName": "Calmon-Studio-${version}-${arch}-Portable.${ext}"
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "category": "Utility",
-      "executableArgs": [
-        "--no-sandbox"
-      ],
-      "artifactName": "Calmon-Studio-${version}-${arch}.${ext}"
-    },
-    "mac": {
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "category": "public.app-category.developer-tools",
-      "artifactName": "Calmon-Studio-${version}-${arch}.${ext}"
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "AlexandreCalmonJr",
-        "repo": "Frontend_calmonHub"
-      }
-    ]
   }
 }

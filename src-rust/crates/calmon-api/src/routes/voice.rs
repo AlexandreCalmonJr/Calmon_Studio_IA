@@ -2009,8 +2009,7 @@ fn resolve_android_mobile_config(raw: &Value) -> Result<Value, String> {
             sliced
         }
     };
-    let package_id =
-        normalize_android_app_id(&string_or(raw.get("packageId"), "br.calmon.mobile"));
+    let package_id = normalize_android_app_id(&string_or(raw.get("packageId"), "br.calmon.mobile"));
     let server_url = validate_brain_server_url(&string_or(raw.get("serverUrl"), ""))?;
     let brain_name = {
         let owned = string_or(raw.get("brainName"), "Cérebro Casa · Local");
@@ -2436,9 +2435,8 @@ export default config;
         );
     }
     if cap("cameraAndQr") {
-        permissions.push(
-            "    <uses-permission android:name=\"android.permission.CAMERA\" />".to_owned(),
-        );
+        permissions
+            .push("    <uses-permission android:name=\"android.permission.CAMERA\" />".to_owned());
     }
     if cap("pushNotifications") {
         permissions.push(
@@ -2529,8 +2527,8 @@ __PERMISSIONS__
     .replace("__WIDGET_RECEIVER__", &widget_receiver);
 
     // network_security_config.xml: host do Cérebro (o `new URL().hostname`).
-    let parsed_host = android_url_hostname(&server_url)
-        .unwrap_or_else(|| "192.168.1.50".to_owned());
+    let parsed_host =
+        android_url_hostname(&server_url).unwrap_or_else(|| "192.168.1.50".to_owned());
     let network_security = r#"<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <!-- HTTPS estrito por padrão para qualquer acesso remoto pela internet -->
@@ -2637,7 +2635,10 @@ class calmonVoiceWidgetProvider : AppWidgetProvider() {
 </LinearLayout>
 "##
     .replace("__ACCENT__", &accent_color)
-    .replace("__ASSISTANT_INITIAL__", &js_first_upper(&escape_xml(&assistant_name)))
+    .replace(
+        "__ASSISTANT_INITIAL__",
+        &js_first_upper(&escape_xml(&assistant_name)),
+    )
     .replace("__ASSISTANT_NAME__", &escape_xml(&assistant_name));
 
     let github_actions = r#"name: Build calmon Mobile Android (APK & AAB)
@@ -2792,7 +2793,9 @@ Nunca salve a senha ou o arquivo `.jks` dentro de repositórios públicos — us
             network_security,
         ),
         android_file(
-            &format!("android-overlay/app/src/main/java/{package_path}/calmonVoiceWidgetProvider.kt"),
+            &format!(
+                "android-overlay/app/src/main/java/{package_path}/calmonVoiceWidgetProvider.kt"
+            ),
             "kotlin",
             "Widget Kotlin na tela inicial do Android para abrir ouvindo voz em 1 toque",
             voice_widget_kt,
@@ -2843,10 +2846,7 @@ fn android_file(path: &str, language: &str, description: &str, content: String) 
 /// `new URL(origin).hostname` para a origem já validada (sem credenciais).
 fn android_url_hostname(origin: &str) -> Option<String> {
     let authority = origin.split_once("://")?.1;
-    let authority = authority
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or(authority);
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or(authority);
     if authority.is_empty() {
         return None;
     }
@@ -2870,9 +2870,7 @@ fn android_url_hostname(origin: &str) -> Option<String> {
 
 /// `packageAndroidProjectToZip` de `androidAppServer.ts`: arquivos gerados,
 /// ZIP `folder/<path>` (entradas de diretório como o jszip) e nome do arquivo.
-fn package_android_project_to_zip(
-    config: &Value,
-) -> Result<(Vec<Value>, Vec<u8>, String), String> {
+fn package_android_project_to_zip(config: &Value) -> Result<(Vec<Value>, Vec<u8>, String), String> {
     let files = build_android_mobile_project_files(config)?;
     let folder_name = format!(
         "{}-android",
@@ -2913,15 +2911,14 @@ fn package_android_project_to_zip(
 
 /// 21. `POST /android-app/preview`: config resolvida, arquivos, HTML e tamanho
 /// do ZIP (sem devolver o binário).
-async fn android_app_preview(
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Json<Value>, VoiceError> {
+async fn android_app_preview(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, VoiceError> {
     let raw = parse_json_body(&headers, &body)?;
-    let config = resolve_android_mobile_config(&raw)
-        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
-    let (files, zip, filename) = package_android_project_to_zip(&config)
-        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
+    let config = resolve_android_mobile_config(&raw).map_err(|message| {
+        VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error")
+    })?;
+    let (files, zip, filename) = package_android_project_to_zip(&config).map_err(|message| {
+        VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error")
+    })?;
     let preview_html = build_android_mobile_preview_html(&config);
     let mut out = Map::new();
     out.insert("config".to_owned(), config);
@@ -2934,15 +2931,14 @@ async fn android_app_preview(
 
 /// 22. `POST /android-app/package.zip`: o ZIP binário com os cabeçalhos do
 /// Node (`application/zip` + `attachment; filename=...`).
-async fn android_app_package_zip(
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, VoiceError> {
+async fn android_app_package_zip(headers: HeaderMap, body: Bytes) -> Result<Response, VoiceError> {
     let raw = parse_json_body(&headers, &body)?;
-    let config = resolve_android_mobile_config(&raw)
-        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
-    let (_files, zip, filename) = package_android_project_to_zip(&config)
-        .map_err(|message| VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error"))?;
+    let config = resolve_android_mobile_config(&raw).map_err(|message| {
+        VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error")
+    })?;
+    let (_files, zip, filename) = package_android_project_to_zip(&config).map_err(|message| {
+        VoiceError::error_field(StatusCode::BAD_REQUEST, message, "api_error")
+    })?;
     let mut response = Response::new(Body::from(zip));
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -4077,9 +4073,18 @@ mod tests {
 
         for (body, expected) in [
             (r#"{"text":"Olá","model":"kokoro_local"}"#, "pf_dora"),
-            (r#"{"text":"Olá","model":"kokoro_local","voice":"female_1"}"#, "pf_dora"),
-            (r#"{"text":"Hello","model":"kokoro_local","voice":"af_heart"}"#, "af_heart"),
-            (r#"{"text":"Olá","model":"kokoro_local","voice":"pf_dora"}"#, "pf_dora"),
+            (
+                r#"{"text":"Olá","model":"kokoro_local","voice":"female_1"}"#,
+                "pf_dora",
+            ),
+            (
+                r#"{"text":"Hello","model":"kokoro_local","voice":"af_heart"}"#,
+                "af_heart",
+            ),
+            (
+                r#"{"text":"Olá","model":"kokoro_local","voice":"pf_dora"}"#,
+                "pf_dora",
+            ),
         ] {
             let response = request(
                 state.clone(),
@@ -5805,7 +5810,13 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            vec!["config", "files", "preview_html", "zip_size_bytes", "filename"]
+            vec![
+                "config",
+                "files",
+                "preview_html",
+                "zip_size_bytes",
+                "filename"
+            ]
         );
 
         let config = &response.json["config"];
@@ -5847,7 +5858,9 @@ mod tests {
         let package_json: Value =
             serde_json::from_str(files[0]["content"].as_str().unwrap()).unwrap();
         assert_eq!(package_json["name"], "br-calmon-meuapp");
-        assert!(package_json["dependencies"].get("@capacitor/camera").is_none());
+        assert!(package_json["dependencies"]
+            .get("@capacitor/camera")
+            .is_none());
         assert!(package_json["dependencies"]
             .get("@capacitor-community/speech-recognition")
             .is_some());
@@ -5969,7 +5982,10 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers[header::CONTENT_TYPE].to_str().unwrap(), "application/zip");
+        assert_eq!(
+            headers[header::CONTENT_TYPE].to_str().unwrap(),
+            "application/zip"
+        );
         assert_eq!(
             headers[header::CONTENT_DISPOSITION].to_str().unwrap(),
             "attachment; filename=\"br-calmon-meuapp-android.zip\""

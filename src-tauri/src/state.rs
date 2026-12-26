@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::Serialize;
 
-use crate::runtime::sidecar::{SidecarRuntime, SHUTDOWN_GRACE};
+use crate::runtime::sidecar::{SHUTDOWN_GRACE, SidecarRuntime};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

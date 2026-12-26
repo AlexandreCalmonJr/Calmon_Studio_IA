@@ -34,6 +34,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-rust
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked
       - name: cargo test
         run: cargo test --workspace --locked
 
@@ -49,5 +53,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - name: Create sidecar placeholders for build script
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path binaries | Out-Null
+          New-Item -ItemType File -Force -Path binaries/calmon-node-x86_64-pc-windows-msvc.exe | Out-Null
+          New-Item -ItemType File -Force -Path binaries/calmon-api-x86_64-pc-windows-msvc.exe | Out-Null
+          New-Item -ItemType Directory -Force -Path resources/python | Out-Null
+          New-Item -ItemType File -Force -Path resources/server.mjs | Out-Null
+          New-Item -ItemType File -Force -Path resources/python/.keep | Out-Null
+      - name: cargo fmt
+        run: cargo fmt -- --check
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked
       - name: cargo test
         run: cargo test --locked

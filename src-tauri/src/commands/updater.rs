@@ -17,8 +17,8 @@ use tauri_plugin_updater::UpdaterExt;
 
 use crate::commands::error::DesktopError;
 use crate::runtime::update::{
-    decide_update, format_update_message, parse_manifest, parse_version, UpdateDecision,
-    UpdaterSettings, UPDATER_PLUGIN_CONFIG_KEY,
+    UPDATER_PLUGIN_CONFIG_KEY, UpdateDecision, UpdaterSettings, decide_update,
+    format_update_message, parse_manifest, parse_version,
 };
 use crate::security::ipc_guard;
 use crate::state::AppState;
@@ -93,12 +93,7 @@ pub struct UpdateCheckResult {
 }
 
 impl UpdateCheckResult {
-    fn new(
-        status: UpdateStatus,
-        current: &str,
-        latest: Option<&str>,
-        notes: Option<&str>,
-    ) -> Self {
+    fn new(status: UpdateStatus, current: &str, latest: Option<&str>, notes: Option<&str>) -> Self {
         Self {
             status,
             current_version: current.to_string(),
@@ -150,7 +145,10 @@ async fn run_update_flow(
     origin: UpdateOrigin,
 ) -> Result<UpdateCheckResult, DesktopError> {
     let current = parse_version(&app.package_info().version.to_string()).map_err(|err| {
-        DesktopError::new("invalid_app_version", format!("Versão do app inválida: {err}"))
+        DesktopError::new(
+            "invalid_app_version",
+            format!("Versão do app inválida: {err}"),
+        )
     })?;
     let current_version = current.to_string();
 
@@ -256,7 +254,10 @@ async fn run_update_flow(
     log::info!("Baixando atualização {latest}…");
     // `download` baixa e valida a assinatura com a pubkey configurada; nada foi
     // instalado ainda e nenhum dado do usuário foi tocado.
-    let bytes = update.download(|_, _| {}, || {}).await.map_err(map_updater_error)?;
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(map_updater_error)?;
 
     // Encerra o sidecar com shutdown gracioso (checkpoint WAL/close do SQLite)
     // antes de entregar o processo ao instalador. Banco e configurações vivem em
@@ -266,9 +267,7 @@ async fn run_update_flow(
     }
 
     if let Err(err) = update.install(bytes) {
-        log::error!(
-            "Instalação falhou após encerrar o backend ({err}); reiniciando o backend."
-        );
+        log::error!("Instalação falhou após encerrar o backend ({err}); reiniciando o backend.");
         let handle = app.clone();
         tauri::async_runtime::spawn(async move {
             crate::commands::backend::initialize_backend(handle).await;

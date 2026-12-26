@@ -53,12 +53,12 @@ Como convive com os outros runtimes:
 | `server.ts` | Exporta `buildApiRouter()` e `startServer()`. Só inicia sozinho quando executado diretamente (`isDirectRun()`, `server.ts:3976-4008`); em `NODE_ENV=test` nunca inicia. |
 | `npm run dev` / `npm start` | `tsx server.ts`. |
 | `npm run build` | `tsc && vite build` (frontend + typecheck). |
-| `npm run build:server` | `esbuild server.ts --bundle --platform=node --format=esm --target=node22` → `dist-server/server.mjs` (usado pelo Electron). |
+| `npm run build:server:standalone` | Gera `dist-server/server.standalone.mjs`, recurso usado pelo sidecar Node no bundle Tauri enquanto existem rotas pendentes. |
 | `npm run build:server:standalone` | Idem, empacotando dependências → `dist-server/server.standalone.mjs`. |
 | `npm run sidecar:python` / `sidecar:worker` | Sobe o FastAPI/uvicorn manualmente em `127.0.0.1:8001`. |
 | `npm run sidecar:install` / `sidecar:check` | Instala/checa dependências Python do worker. |
 | `npm run axum:dev` | `cargo run -p calmon-api` (porta padrão 4310). |
-| `desktop:dev` | `npm run build && npm run build:server && electron .` (shell Electron `electron/main.mjs`). |
+| `desktop:dev` | Shell Tauri com Axum como porta pública e Express interno de compatibilidade. |
 | Contratos | `contract:*` comparam Node × Axum × SQLite por domínio (ver `package.json`). |
 
 ### 2.2 Portas e binds
@@ -80,7 +80,7 @@ Bind: `--host` > `HOST` > `0.0.0.0` se `calmon_ALLOW_LAN=1` > `127.0.0.1`
 | --- | --- | --- |
 | `CALMON_USE_AXUM` | desligada | Registra proxies de **leitura** para as rotas já migradas. 4xx do Axum são contrato; só 5xx/erro/timeout caem no handler Express. |
 | `CALMON_RUST_WRITES` | vazio | Lista CSV de domínios cujas **escritas** vão para o Axum. Domínios válidos: `skills, notebooks, workflows, workspace, knowledge, packs, maestro, remote-control, studios, studio-extensions, agents, chat, security, voice, assistant, brain, integrations` (`server.ts:112`). Entrada desconhecida é ignorada com log. Sem fallback. |
-| `CALMON_AXUM_FRONTDOOR` | desligada | Axum na porta pública; Express interno. Exige `CALMON_EXPRESS_INTERNAL_PORT` válido. Desliga `CALMON_USE_AXUM` e `CALMON_RUST_WRITES` no processo Express (`server.ts:575-588`). |
+| `CALMON_AXUM_FRONTDOOR` | desligada no Express isolado; ligada pelo launcher padrão | Axum na porta pública; Express interno. Exige `CALMON_EXPRESS_INTERNAL_PORT` válido. Desliga `CALMON_USE_AXUM` e `CALMON_RUST_WRITES` no processo Express (`server.ts:575-588`). |
 | `CALMON_EXPRESS_INTERNAL_PORT` | vazio | Porta interna do Express no frontdoor. |
 | `CALMON_AXUM_WRITER_TIMEOUT_MS` | `15000` | Timeout das escritas proxiadas. |
 | `CALMON_INTERNAL_EVENT_TOKEN` | vazio | Habilita `POST /internal/realtime/broadcast` e o proxy de `remote/notification`, `remote/upload`, `remote/clipboard` e `remote/status`. |
@@ -198,9 +198,10 @@ Bind: `--host` > `HOST` > `0.0.0.0` se `calmon_ALLOW_LAN=1` > `127.0.0.1`
 | `Axum*` | Tem equivalente no Axum (frontdoor/domínio já migrado), mas o Express não registra proxy para ela aqui. |
 | `Node` | Sem equivalente Axum registrado neste processo; atende no Express (muitas são "adiadas" declaradas no `PLANO_FASE4_AXUM`). |
 
-Totais: **490 declarações de rota + 1 `router.use`** nos 24 routers montados
-(`ARCHITECTURE.md` registra 489 + 1 `router.all`; a contagem direta do código
-hoje é 490 + `router.use('/remote', …)`), além das rotas de borda (§4.2).
+O inventário cobre os 24 routers montados e as rotas de borda (§4.2). Os totais
+de declarações divergiram entre documentos e incluem padrões diferentes
+(`router.all`/`router.use`); não use uma soma manual como métrica. A cobertura
+executável é a dos scripts `contract:*` em `package.json`.
 
 ### 4.2 Borda (fora dos routers de domínio)
 
@@ -1505,8 +1506,8 @@ Segundo `ADR-017` e `PLANO_FASE4_AXUM` (o código confirma o estado):
    scheduler 24/7 e gateway de canais.
 9. **Worker Python** (ADR-007): continua em Python por ecossistema de modelos; o Node é
    quem o supervisiona hoje.
-10. **Shell desktop** — o Electron (`electron/main.mjs`) é o shell oficial; o Tauri é o
-    alvo do 4.0.
+10. **Shell desktop** — Tauri 2 é o único shell suportado; Axum é a porta pública
+    e Express permanece como fallback interno durante a migração de domínios.
 
 Critério de retirada do Node (ADR-017): todos os grupos migrados, contratos de
 equivalência verdes e 72 h de monitoramento.

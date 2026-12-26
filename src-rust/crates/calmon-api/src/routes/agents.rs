@@ -677,7 +677,9 @@ async fn agents_from_request(
         )))
     })?
     .map_err(|err| {
-        AgentsError::Api(ApiError::internal(format!("Falha ao ler agents_list: {err}")))
+        AgentsError::Api(ApiError::internal(format!(
+            "Falha ao ler agents_list: {err}"
+        )))
     })?;
     Ok(agents)
 }

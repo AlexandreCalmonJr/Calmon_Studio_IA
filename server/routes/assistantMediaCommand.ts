@@ -67,7 +67,7 @@ export async function handleAssistantMediaCommand(params: AssistantMediaCommandP
           : key === 'prev'
             ? 'Voltando para a faixa anterior.'
             : 'Alternando reprodução/pausa da mídia.',
-      electronAction: { type: 'mediaKey', key },
+      desktopAction: { type: 'mediaKey', key },
     });
     return;
   }
@@ -123,7 +123,7 @@ export async function handleAssistantMediaCommand(params: AssistantMediaCommandP
     route,
     cascadeTier,
     reply: `Abrindo "${songQuery}" no Spotify.`,
-    electronAction: { type: 'openApp', target: 'spotify:' },
+    desktopAction: { type: 'openApp', target: 'spotify:' },
     card: {
       id: `sp_${Date.now()}`,
       kind: 'midia',

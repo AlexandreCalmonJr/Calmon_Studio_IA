@@ -50,13 +50,23 @@ Express fica interno, atrás do proxy. O WebSocket continua no Node nesta fase.
 | `SQLITE_DATA_DIR/sandbox_workspaces` | diretórios confinados por usuário do sandbox |
 | cofre do usuário (`provider_vault_keys` + cookie selado) | credenciais de provedores |
 
-## Números atuais
+## Estado verificável
 
-| Runtime | Números |
+Os totais agregados de rotas que apareciam nesta documentação divergiam entre
+arquivos e commits. Não usamos mais esses totais como medida de progresso até
+existir uma contagem gerada pelos contratos. A referência por domínio fica em
+[`05-checklist-migracao.md`](./05-checklist-migracao.md), com os scripts
+executáveis em `package.json`.
+
+| Runtime | Evidência vigente |
 |---|---|
-| **Node** | 490 declarações de rota nos 24 routers + `router.use`, 4 entradas de borda (`/livez`, `/readyz`, `/internal/realtime/broadcast`, `/ws`) |
-| **Rust** | 464 rotas declaradas nos 24 domínios; 270 registradas no Axum (104 sob lease de escrita, 4 sob o loop de IA) e 194 ainda adiadas no Express; 615 testes em `calmon-api` |
-| **Python** | 13 endpoints FastAPI; 7 ainda sem consumidor Node |
+| **Node** | Continua atendendo rotas não migradas e mantém estado transitório; também pode servir o frontend e WebSocket. |
+| **Rust** | Axum já atende domínios migrados e pode ser frontdoor. O modo padrão ainda mantém o Express como backend de aplicação. |
+| **Python** | Worker FastAPI permanece como sidecar de ML/voz; a instalação de dependências é necessária para validar seu contrato localmente. |
+
+O produto deste repositório é **somente desktop**. O shell Android/Capacitor foi
+removido; APIs de companion continuam no backend para o aplicativo mobile
+separado.
 
 ## Flags de convivência
 

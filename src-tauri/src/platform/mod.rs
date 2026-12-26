@@ -8,15 +8,15 @@
 //!
 //! Toda operação é best-effort: indisponibilidade vira log, nunca panic.
 
-#[cfg(target_os = "windows")]
-mod windows;
 #[cfg(target_os = "linux")]
 mod linux;
-
 #[cfg(target_os = "windows")]
-use windows as imp;
+mod windows;
+
 #[cfg(target_os = "linux")]
 use linux as imp;
+#[cfg(target_os = "windows")]
+use windows as imp;
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 mod imp {

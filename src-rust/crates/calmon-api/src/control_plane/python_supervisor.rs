@@ -1277,7 +1277,11 @@ mod tests {
             dir.path().join(".venv").join("bin")
         };
         std::fs::create_dir_all(&venv_bin).unwrap();
-        let exe = venv_bin.join(if cfg!(windows) { "python.exe" } else { "python3" });
+        let exe = venv_bin.join(if cfg!(windows) {
+            "python.exe"
+        } else {
+            "python3"
+        });
         std::fs::write(&exe, "").unwrap();
 
         let (command, cwd) = resolve_sidecar_command(dir.path(), "http://127.0.0.1:8001");

@@ -1,53 +1,31 @@
-# Release & Auto-Update — Calmon Studio Desktop
+# Release — Calmon Studio Desktop Tauri
 
-Este documento descreve o fluxo de geração e publicação de releases do Calmon Studio.
-O auto-update usa `electron-updater` com feed GitHub Releases (`package.json > build.publish`).
+Os instaladores desktop são produzidos pelo Tauri. O backend público é Axum; o Express permanece como fallback interno para domínios ainda pendentes.
 
 ## Pré-requisitos
 
-- `GH_TOKEN` (ou `GITHUB_TOKEN`) com permissão de escrita em `AlexandreCalmonJr/Frontend_calmonHub`.
-- Versão atualizada em `package.json` (`version`).
-- Build limpo: `npm ci` e `npm run typecheck`.
+- Node.js 22, Rust stable e toolchains do sistema exigidas pelo Tauri.
+- `npm ci` e `npm ci --prefix frontend-server`.
+- Versão alinhada entre `package.json`, `src-tauri/Cargo.toml` e `src-tauri/tauri.conf.json`.
 
 ## Gerar instaladores
 
+Execute no sistema operacional de destino:
+
 ```bash
-# Windows (NSIS + portable)
-npm run desktop:win
-
-# Linux (AppImage)
-npm run desktop:linux
-
-# macOS (dmg + zip)
-npm run desktop:mac
+npm run desktop:win   # NSIS + MSI
+npm run desktop:linux # AppImage + DEB
+npm run desktop:mac   # DMG
 ```
 
-Os artefatos são gerados em `dist-desktop/` (ou no diretório configurado em `build.directories.output`).
+Os comandos compilam o frontend, o sidecar Node, a API Axum e preparam os artefatos que o bundle Tauri precisa. Linux e macOS usam o Python do sistema; o runtime Python standalone empacotado está preparado para Windows.
 
 ## Publicar no GitHub Releases
 
-Com `GH_TOKEN` definido no ambiente:
-
-```bash
-npx electron-builder --publish always --win nsis portable
-```
-
-O `electron-builder` publica automaticamente:
-
-- instalador (`Calmon-Studio-<versao>-x64-nsis.exe`)
-- pacote portable
-- `latest.yml` (Windows), `latest-linux.yml` / `latest-mac.yml` conforme plataforma
-- arquivos `.blockmap` para download incremental
-
-## Verificações de segurança
-
-- O feed deve ser estritamente HTTPS (GitHub Releases atende).
-- `electron-updater` valida o `sha512` presente no `latest.yml`; não publique arquivos editados manualmente após o build.
-- O prompt de atualização é não intrusivo: “Reiniciar e Atualizar” ou “Depois”.
-- A verificação automática ocorre na inicialização e a cada 6 horas em background.
+O workflow `.github/workflows/build-desktop.yml` cria os bundles Tauri e os publica quando a tag `v*` é enviada. O updater assinado está desativado até configurar a chave pública e os segredos de assinatura; os instaladores podem ser publicados sem esses segredos.
 
 ## Rollback
 
-1. Remova/desmarque o release problemático no GitHub.
-2. Publique uma versão superior com a correção (`version` maior).
-3. Nunca reutilize a mesma versão: o `latest.yml` aponta para o artefato mais recente.
+1. Remova ou marque como indisponível a release problemática.
+2. Publique uma versão superior com a correção.
+3. Nunca reutilize uma versão já publicada.

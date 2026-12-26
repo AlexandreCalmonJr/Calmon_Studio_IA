@@ -19,7 +19,7 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 | **Gateway & Crawler Go** | Go 1.23 (`services/go-gateway`, porta `8080`, stdlib `net/http`) | Proxy reverso de alta concorrência, rate limiting, health checks agregados e crawler web assíncrono. |
 | **Testes & Verificação** | `node:test` via `npx tsx --test`, TypeScript (`tsc --noEmit`), Playwright | Testes unitários determinísticos de lógica pura e backend + testes de regras Firestore + E2E. |
 
-> **Estado atual (v3.2.0):** o **Electron** (`electron/main.mjs` + `electron/preload.cjs`) é o shell desktop oficial; o shell **Tauri** (`src-tauri/`) é o alvo do 4.0, em migração gradual (ADR-005 / ADR-006). No backend, o **Express** (`server.ts` + `server/`) convive com a API **Axum** (`src-rust/`) em migração gradual por domínio. A PWA foi removida do frontend (sem `vite-plugin-pwa` nem `src/shared/pwa`).
+> **Estado atual (v3.2.0):** `frontend-server/` é o frontend principal, servido em `:5174` no desenvolvimento e compilado para `dist/` no desktop. Axum é a porta pública em desenvolvimento e no runtime Tauri; Express fica interno como fallback para domínios ainda não migrados. Tauri 2 é o único shell desktop do produto. A UI antiga não é empacotada; módulos em `src/services/` e `src/shared/` ainda são importados por backend, contratos e testes e precisam de extração antes da remoção completa de `src/`.
 
 ---
 
@@ -27,15 +27,14 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 
 ```text
 /
-├── server.ts                         # Servidor Express + Vite middleware (dev) / dist (prod) + WS (/ws) + 489 declarações de rota /api/v1/*
+├── server.ts                         # Backend Express + API; modo dev principal separado de frontend-server
 ├── vite.config.ts                    # Vite 6 + React (sem PWA) + proteção HMR/WS desabilitado
 ├── index.html                        # Entry HTML + meta/OG (fontes locais: src/styles/fonts.css + public/fonts/*.woff2)
 ├── package.json                      # Scripts dev/start/build/lint/test e dependências (v3.2.0)
 ├── Dockerfile                        # Multi-stage Node 22 Alpine (build + runner não-root + healthcheck)
 ├── docker-compose.yml                # Stack completa: Brain API, Postgres pgvector, Redis, Ollama, Python Worker, Go Gateway
-├── electron/                         # Shell desktop oficial (main.mjs, preload.cjs)
 ├── firebase/                         # firebase-blueprint.json (schema Firestore), firestore.rules (RBAC/ownerId), firebase-applet-config.json
-├── src-tauri/                        # Shell Tauri 2 (alvo do 4.0, em migração)
+├── src-tauri/                        # Único shell desktop Tauri 2
 ├── src-rust/                         # API Axum (Rust) em migração gradual
 ├── docs/referencia/                  # Documentação: ARCHITECTURE.md, security_spec.md, ADRs e auditorias
 ├── .env.example                      # Modelo de variáveis de ambiente (sem segredos)
@@ -88,7 +87,7 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
     │   ├── providers/                # providerHealthMetrics.ts, providerPingValidation.ts, hardwareAdvisor.ts
     │   ├── security/                 # secureVaultCrypto.ts, sentinelSecurity.ts, localSecurity.ts, firebase.ts, accountScope.ts
     │   ├── chat/                     # sessionTransport.ts, sessionHelpers.ts, chatModels.ts, chatHistoryPersistence.ts
-    │   ├── desktop/                  # desktopBridge.ts, electronAdapter.ts, tauriAdapter.ts
+    │   ├── desktop/                  # ponte nativa e adaptador Tauri (código legado ainda sob extração)
     │   └── assistant/, brain/, agents/, store/, studios/, system/, voice/, mobile/  # Motores puros por domínio (+ *.test.ts)
     └── features/                     # 32 módulos de telas
         ├── auth/                     # AuthGate (login, cadastro, Google)

@@ -376,28 +376,28 @@ export const playMedia: IntentHandler = async (ctx: IntentContext): Promise<Inte
     : `Abrindo busca de "${query || ctx.prompt}" no YouTube.`;
   return ok(reply, {
     card: card('midia', 'Mídia', 'Música', first?.title || query, first?.channel || 'YouTube', { linkUrl: url }),
-    electronAction: { type: 'mediaKey', key: 'playpause' },
+    desktopAction: { type: 'mediaKey', key: 'playpause' },
   });
 };
 
 export const controlMedia: IntentHandler = (ctx: IntentContext): IntentResult => {
   const normalized = normalizeIntentText(ctx.prompt);
   if (/\b(aumentar?|subir?|aumenta)\b/.test(normalized)) {
-    return ok('Aumentando o volume.', { electronAction: { type: 'volume', direction: 'up' } });
+    return ok('Aumentando o volume.', { desktopAction: { type: 'volume', direction: 'up' } });
   }
   if (/\b(abaixar?|diminuir?|baixa)\b/.test(normalized)) {
-    return ok('Diminuindo o volume.', { electronAction: { type: 'volume', direction: 'down' } });
+    return ok('Diminuindo o volume.', { desktopAction: { type: 'volume', direction: 'down' } });
   }
   if (/\b(silenciar?|mutar?|mudo)\b/.test(normalized)) {
-    return ok('Silenciando o áudio.', { electronAction: { type: 'volume', direction: 'mute' } });
+    return ok('Silenciando o áudio.', { desktopAction: { type: 'volume', direction: 'mute' } });
   }
   if (/\b(proxima|proximo|pular?|avancar?)\b/.test(normalized)) {
-    return ok('Próxima faixa.', { electronAction: { type: 'mediaKey', key: 'nexttrack' } });
+    return ok('Próxima faixa.', { desktopAction: { type: 'mediaKey', key: 'nexttrack' } });
   }
   if (/\b(anterior|voltar?)\b/.test(normalized)) {
-    return ok('Faixa anterior.', { electronAction: { type: 'mediaKey', key: 'prevtrack' } });
+    return ok('Faixa anterior.', { desktopAction: { type: 'mediaKey', key: 'prevtrack' } });
   }
-  return ok('Alternando reprodução.', { electronAction: { type: 'mediaKey', key: 'playpause' } });
+  return ok('Alternando reprodução.', { desktopAction: { type: 'mediaKey', key: 'playpause' } });
 };
 
 export const SYSTEM_HANDLERS: Record<string, IntentHandler> = {

@@ -54,29 +54,34 @@ Limites, voz e ferramentas do Modo Assistente seguem contratos fixos:
 ```bash
 # 1. Instalar dependências
 npm install
+npm ci --prefix frontend-server
 
 # 2. Copiar variáveis de ambiente (opcional em dev)
 cp .env.example .env
 
-# 3. Rodar servidor + frontend em desenvolvimento
+# 3. Rodar backend + frontend principal em desenvolvimento
 npm run dev
 ```
 
-Acesse `http://127.0.0.1:3000`.
+Acesse `http://127.0.0.1:5174`.
 
 ### Scripts úteis
 
 | Comando | Descrição |
 |---|---|
-| `npm run dev` | Inicia backend + Vite dev server na porta `3000` |
+| `npm run dev` | Inicia Axum como backend público, frontend em `5174` e Express interno como fallback |
+| `npm run dev:legacy` | Inicia o backend Express diretamente, com a interface antiga da raiz (temporário) |
+| `npm run dev:frontdoor` | Inicia Axum público e Express interno, sem o frontend Vite |
+| `npm run axum:dev` | Roda o `calmon-api` (Axum) diretamente |
+| `npm run axum:test` | Roda os testes do workspace Rust |
 | `npm run typecheck` | Verifica TypeScript (`tsc --noEmit`) |
-| `npm test -- --run` | Executa toda a suíte de testes automatizados |
+| `npm test` | Executa a suíte Node e os contratos locais |
 | `npm run build` | Compila frontend React para `dist/` |
 | `npm run build:server` | Empacota backend para `dist-server/server.mjs` |
-| `npm run test:e2e:desktop` | E2E do app Electron (janela oculta, dados temporários) |
-| `npm run desktop:dev` | Compila e abre a janela Electron localmente |
-| `npm run desktop:win` | Gera instalador `.exe` + Portable (Windows) |
-| `npm run desktop:linux` | Gera `AppImage` (Linux) |
+| `npm run desktop:dev` | Abre o shell Tauri com Axum como backend público |
+| `npm run desktop:win` | Gera instaladores NSIS e MSI (Windows) |
+| `npm run desktop:linux` | Gera AppImage e DEB (Linux) |
+| `npm run desktop:mac` | Gera DMG (macOS) |
 
 ---
 
@@ -108,15 +113,16 @@ docker compose --profile python-worker up -d
 ## Arquitetura de Pastas
 
 ```text
-├── electron/               # Shell Desktop Electron (main.mjs, preload.cjs)
+├── src-tauri/              # Shell Desktop Tauri 2 (alvo 4.0)
+├── src-rust/               # Backend Rust/Axum (calmon-api, storage, services, contracts)
 ├── server/
 │   ├── brain/              # SQLite WAL, migrations e repositórios em repos/
 │   ├── infra/              # Adaptadores Postgres, Redis, S3/GCS, Sandbox, MCP e Canais
 │   ├── routes/             # Routers Express por domínio (/api/v1/*)
 │   └── state/              # Gerenciamento modular de sessão, hardware e telemetria
-├── src/
-│   ├── features/           # Telas React por domínio (Chat, Brain, Store, Settings, etc.)
-│   ├── shared/             # Shell, TopBar, Dock, barramento tipado (appBus.ts)
-│   └── styles/             # Tokens de tema Claro/Escuro e módulos CSS
+├── src/                    # UI antiga + módulos compartilhados ainda usados pelo backend
+├── frontend-server/        # Frontend principal (Tailwind v4), servido em dev e empacotado
 └── services/               # Workers poliglotas opcionais (Python FastAPI / Go Gateway)
 ```
+
+> **Escopo:** aplicativo somente desktop (Windows, Linux, macOS), empacotado exclusivamente com Tauri. O app mobile será um projeto separado; Android/Capacitor e Electron foram removidos deste repositório.

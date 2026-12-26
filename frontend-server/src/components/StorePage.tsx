@@ -4,10 +4,10 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
-  Figma,
   FileText,
   Filter,
-  Github,
+  GitBranch,
+  Shapes,
   Globe,
   HardDrive,
   Layers,
@@ -62,8 +62,8 @@ type StatusFilter = 'Todos' | 'Instalados' | 'Disponíveis';
 const STATUS_FILTERS: StatusFilter[] = ['Todos', 'Instalados', 'Disponíveis'];
 
 const CONNECTOR_ICON: Record<string, LucideIcon> = {
-  github: Github,
-  figma: Figma,
+  github: GitBranch,
+  figma: Shapes,
   huggingface: Boxes,
   google: Globe,
   gmail: Mail,

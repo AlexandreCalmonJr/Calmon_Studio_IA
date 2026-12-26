@@ -7,7 +7,7 @@
 | **Entradas/saídas** | `pass`/`fail` por rota. |
 | **Depende de / é consumido por** | Runtimes do 8. |
 | **Evidência de pronto** | Todos em `pass` por 72 h. |
-| **Status** | `migrando` · 2026-12-21 |
+| **Status** | `migrando` · contratos de sync/remote/integrations/voice em validação contínua · 2026-12-25 |
 
 | Script | Cobre |
 |---|---|

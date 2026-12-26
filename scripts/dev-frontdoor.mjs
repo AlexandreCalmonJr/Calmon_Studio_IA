@@ -124,6 +124,7 @@ async function main() {
       CALMON_EXPRESS_INTERNAL_PORT: String(INTERNAL_PORT),
       CALMON_AXUM_FRONTDOOR: '1',
       CALMON_USE_AXUM: '0',
+      CALMON_BACKEND_ONLY: '1',
     },
   });
   await waitForHttp(`${internalBase}/livez`, 120_000, 'Express interno');

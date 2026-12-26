@@ -278,10 +278,12 @@ async fn load_workspace_projects_from_storage(state: &AppState) -> Result<Vec<Va
         ApiError::service_unavailable("Storage SQLite não configurado para workspace.")
     })?;
     let path = storage.path().to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
-        let repo = WorkspaceRepository::read_only(path)?;
-        repo.load_projects()
-    })
+    tokio::task::spawn_blocking(
+        move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+            let repo = WorkspaceRepository::read_only(path)?;
+            repo.load_projects()
+        },
+    )
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de workspace falhou: {err}")))?
     .map_err(|err| ApiError::internal(format!("Falha ao ler os projetos do workspace: {err}")))
@@ -1446,7 +1448,9 @@ async fn vault_locked_value(state: &AppState, headers: &HeaderMap) -> Result<boo
         },
     )
     .await
-    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de security_flags falhou: {err}")))?
+    .map_err(|err| {
+        ApiError::internal(format!("Tarefa de leitura de security_flags falhou: {err}"))
+    })?
     .map_err(|err| ApiError::internal(format!("Falha ao ler security_flags: {err}")))?;
     Ok(flags
         .and_then(|value| value.get("vaultLocked").cloned())

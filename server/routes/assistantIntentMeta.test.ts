@@ -45,18 +45,18 @@ test('saudação funciona em air-gapped (nenhuma chamada externa)', async () => 
   assert.ok(execution.result?.reply);
 });
 
-test('control_media devolve electronAction de volume', async () => {
+test('control_media devolve desktopAction de volume', async () => {
   const execution = await run('aumenta o volume');
   assert.equal(execution.handled, true);
   assert.equal(execution.detected?.name, 'control_media');
-  assert.deepEqual(execution.result?.electronAction, { type: 'volume', direction: 'up' });
+  assert.deepEqual(execution.result?.desktopAction, { type: 'volume', direction: 'up' });
   assert.match(execution.result?.reply ?? '', /volume/i);
 });
 
-test('control_media devolve electronAction de tecla de mídia', async () => {
+test('control_media devolve desktopAction de tecla de mídia', async () => {
   const execution = await run('pausa a música');
   assert.equal(execution.handled, true);
   assert.equal(execution.detected?.name, 'control_media');
-  assert.equal(execution.result?.electronAction?.type, 'mediaKey');
-  assert.equal(execution.result?.electronAction?.key, 'playpause');
+  assert.equal(execution.result?.desktopAction?.type, 'mediaKey');
+  assert.equal(execution.result?.desktopAction?.key, 'playpause');
 });

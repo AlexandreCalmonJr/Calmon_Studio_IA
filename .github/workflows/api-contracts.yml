@@ -55,3 +55,51 @@ jobs:
         run: npm run contract:axum:workflows
       - name: Contract intelligence (deferred routes)
         run: npm run contract:axum:intelligence
+      - name: Contract auth
+        run: npm run contract:axum:auth
+      - name: Contract chat
+        run: npm run contract:axum:chat
+      - name: Contract assistant
+        run: npm run contract:axum:assistant
+      - name: Contract agents
+        run: npm run contract:axum:agents
+      - name: Contract brain
+        run: npm run contract:axum:brain
+      - name: Contract knowledge
+        run: npm run contract:axum:knowledge
+      - name: Contract workspace
+        run: npm run contract:axum:workspace
+      - name: Contract models
+        run: npm run contract:axum:models
+      - name: Contract voice
+        run: npm run contract:axum:voice
+      - name: Contract integrations
+        run: npm run contract:axum:integrations
+      - name: Contract sync
+        run: npm run contract:axum:sync
+      - name: Contract remote control
+        run: npm run contract:axum:remote-control
+      - name: Contract studios
+        run: npm run contract:axum:studios
+      - name: Contract studio extensions
+        run: npm run contract:axum:studio-extensions
+      - name: Contract brand kits
+        run: npm run contract:axum:brand-kits
+      - name: Contract presentations
+        run: npm run contract:axum:presentations
+      - name: Contract security
+        run: npm run contract:axum:security
+      - name: Contract packs
+        run: npm run contract:axum:packs
+      - name: Contract maestro
+        run: npm run contract:axum:maestro
+      - name: Contract binaries
+        run: npm run contract:axum:binaries
+      - name: Contract frontdoor
+        run: npm run contract:axum:frontdoor
+      - name: Contract control plane
+        run: npm run contract:axum:control-plane
+      - name: Contract remote control OS boundary
+        run: npm run contract:axum:remote-control-os
+      - name: Contract WebSocket bridge
+        run: npm run contract:axum:ws-bridge

@@ -1,5 +1,14 @@
 # Port do frontend antigo para o novo (`frontend-server/`)
 
+## Estado operacional
+
+`frontend-server/` é o frontend principal do produto. Os comandos de dev e build
+e o shell Tauri usam esta árvore. O inventário abaixo continua sendo o mapa de
+paridade e as áreas marcadas como parciais seguem como pendências funcionais.
+`src/` ainda contém módulos compartilhados usados pelo backend, contratos e
+testes; sua remoção completa depende de extrair esses módulos para uma camada
+independente. A UI antiga não é mais a superfície empacotada.
+
 Status do inventário comparando `src/router.ts` + `src/features/` com as páginas do `frontend-server/`.
 Decisão de escopo registrada em 17/12/2026.
 

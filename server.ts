@@ -957,7 +957,7 @@ export async function startServer() {
                 ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
                 : {}),
             },
-            body,
+            body: body as unknown as BodyInit,
             signal: AbortSignal.timeout(options.timeoutMs ?? AXUM_PROXY_TIMEOUT_MS),
           });
           if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
@@ -1034,7 +1034,7 @@ export async function startServer() {
                 ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
                 : {}),
             },
-            body,
+            body: body as unknown as BodyInit,
             signal: controller.signal,
           });
           // Handshake concluído: o timeout não pode mais derrubar o SSE.
@@ -1058,7 +1058,7 @@ export async function startServer() {
             res.end();
             return;
           }
-          const stream = Readable.fromWeb(upstream.body);
+          const stream = Readable.fromWeb(upstream.body as any);
           stream.on('error', (streamError) => {
             // Abort esperado (cliente desconectou): só libera a resposta.
             if (controller.signal.aborted) {
@@ -1152,7 +1152,7 @@ export async function startServer() {
                 ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
                 : {}),
             },
-            body,
+            body: body as unknown as BodyInit,
             signal: AbortSignal.timeout(timeoutMs),
           });
           if (upstream.status >= 500 && !options.passThrough5xx)
@@ -1938,7 +1938,7 @@ export async function startServer() {
                 ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
                 : {}),
             },
-            body,
+            body: body as unknown as BodyInit,
             signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
           });
           if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
@@ -2394,7 +2394,7 @@ export async function startServer() {
                 ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
                 : {}),
             },
-            body,
+            body: body as unknown as BodyInit,
             signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
           });
           if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
@@ -2658,7 +2658,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -2726,7 +2726,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -2890,7 +2890,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3012,7 +3012,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3118,7 +3118,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3232,7 +3232,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3333,7 +3333,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3392,7 +3392,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3451,7 +3451,7 @@ export async function startServer() {
             ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
             : {}),
         },
-        body,
+        body: body as unknown as BodyInit,
         signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
       });
       const text = await upstream.text();
@@ -3564,7 +3564,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3619,7 +3619,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3720,7 +3720,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3796,7 +3796,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -3934,7 +3934,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -4142,7 +4142,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -4200,7 +4200,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -4266,7 +4266,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -4347,7 +4347,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
         });
         const text = await upstream.text();
@@ -4584,7 +4584,7 @@ export async function startServer() {
               ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
               : {}),
           },
-          body,
+          body: body as unknown as BodyInit,
           signal: AbortSignal.timeout(AXUM_AUTH_MODELS_TIMEOUT_MS),
         });
         if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
@@ -4694,7 +4694,9 @@ export async function startServer() {
     })
   );
 
-  if (process.env.NODE_ENV === 'production') {
+  if (process.env.CALMON_BACKEND_ONLY === '1') {
+    // O frontend-server é executado à parte e encaminha /api e /ws para cá.
+  } else if (process.env.NODE_ENV === 'production') {
     const distDir = process.env.STATIC_DIST_DIR
       ? path.resolve(process.env.STATIC_DIST_DIR)
       : path.resolve(process.cwd(), 'dist');

@@ -146,10 +146,7 @@ pub async fn set_system_volume(
 }
 
 #[tauri::command]
-pub async fn media_key(
-    window: WebviewWindow,
-    key: String,
-) -> Result<MediaKeyResult, DesktopError> {
+pub async fn media_key(window: WebviewWindow, key: String) -> Result<MediaKeyResult, DesktopError> {
     ipc_guard::ensure_main_window(window.label())?;
     let key = MediaKey::parse(&key)?;
 
@@ -206,7 +203,10 @@ mod tests {
             assert_eq!(VolumeDirection::parse(raw), Ok(expected));
         }
         for raw in ["", "UP", "louder", "up; calc.exe", "175", "up\n", " up "] {
-            assert!(VolumeDirection::parse(raw).is_err(), "{raw:?} deveria falhar");
+            assert!(
+                VolumeDirection::parse(raw).is_err(),
+                "{raw:?} deveria falhar"
+            );
         }
     }
 
@@ -242,8 +242,14 @@ mod tests {
             ducking_script(true),
             ducking_script(false),
         ] {
-            assert!(!script.contains('{'), "script não deve ter placeholder: {script}");
-            assert!(!script.contains('}'), "script não deve ter placeholder: {script}");
+            assert!(
+                !script.contains('{'),
+                "script não deve ter placeholder: {script}"
+            );
+            assert!(
+                !script.contains('}'),
+                "script não deve ter placeholder: {script}"
+            );
         }
     }
 }

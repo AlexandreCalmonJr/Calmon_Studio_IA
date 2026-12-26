@@ -81,7 +81,7 @@ async function transcribeWithWhisper(
   if (!credential?.apiKey) return null;
 
   const form = new FormData();
-  form.append('file', new Blob([audioBuffer], { type: mimeType }), `voice.${extension}`);
+  form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: mimeType }), `voice.${extension}`);
   form.append('model', model);
   form.append('language', language);
 

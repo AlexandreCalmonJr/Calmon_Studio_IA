@@ -34,7 +34,7 @@
 - **Dados e token:** o worker grava em `.calmon-brain/python-worker/` (SQLite, ChromaDB e `.worker-token`). O token é gerado automaticamente e compartilhado com o Node — o worker recusa requisições sem ele.
 - Status em tempo real: `GET /api/v1/system/sidecar` (também aparece em `/api/v1/system/health/details` e em `/api/v1/voice/engines`).
 - Controle pela interface: **Configurações → Modelos & Provedores → Provedores & API Keys → “Python Worker / Sidecar”** com botões **Iniciar / Parar / Atualizar** (perfil admin ou developer).
-- O desktop (Electron) também inicia o worker automaticamente.
+- O shell Tauri inicia o backend local e o worker Python configurado.
 - **Contrato Node ↔ Python:** o worker é a fonte da verdade.
   ```cmd
   npm run contract:gen     # regenera services/python-worker/openapi.json + src/shared/contracts/pythonWorker.ts

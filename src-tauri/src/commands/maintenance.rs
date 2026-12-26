@@ -194,7 +194,10 @@ pub async fn run_winget_install(
     )
     .await
     .map_err(|error| {
-        DesktopError::new("winget_failed", format!("Falha ao iniciar o winget: {error}"))
+        DesktopError::new(
+            "winget_failed",
+            format!("Falha ao iniciar o winget: {error}"),
+        )
     })?;
 
     Ok(WingetInstallResult {
@@ -240,7 +243,10 @@ pub async fn read_clipboard_text(
     let text = tauri::async_runtime::spawn_blocking(read_clipboard)
         .await
         .map_err(|error| {
-            DesktopError::new("clipboard_failed", format!("Falha na área de transferência: {error}"))
+            DesktopError::new(
+                "clipboard_failed",
+                format!("Falha na área de transferência: {error}"),
+            )
         })??;
     Ok(ClipboardTextResult {
         text: truncate_chars(&text, MAX_CLIPBOARD_CHARS),
@@ -322,14 +328,24 @@ mod tests {
         for raw in ["windows_update", "winget_upgrade", "sfc_scan"] {
             assert!(UacAction::parse(raw).is_ok());
         }
-        for raw in ["", "WINDOWS_UPDATE", "format c:", "sfc_scan; whoami", "winget upgrade"] {
+        for raw in [
+            "",
+            "WINDOWS_UPDATE",
+            "format c:",
+            "sfc_scan; whoami",
+            "winget upgrade",
+        ] {
             assert!(UacAction::parse(raw).is_err(), "{raw:?} deveria falhar");
         }
     }
 
     #[test]
     fn uac_scripts_are_fixed_and_elevated() {
-        for action in [UacAction::WindowsUpdate, UacAction::WingetUpgrade, UacAction::SfcScan] {
+        for action in [
+            UacAction::WindowsUpdate,
+            UacAction::WingetUpgrade,
+            UacAction::SfcScan,
+        ] {
             let script = action.script();
             assert!(script.contains("-Verb RunAs"));
             assert!(!script.contains('{') && !script.contains('}'));
@@ -366,7 +382,10 @@ mod tests {
             "pkg\ncalc",
             "áéí",
         ] {
-            assert!(!is_valid_package_id(invalid), "{invalid:?} deveria ser inválido");
+            assert!(
+                !is_valid_package_id(invalid),
+                "{invalid:?} deveria ser inválido"
+            );
         }
         assert!(!is_valid_package_id(&format!("a{}", "b".repeat(81))));
         assert!(is_valid_package_id(&format!("a{}", "b".repeat(80))));
@@ -383,7 +402,9 @@ mod tests {
             "package_not_allowed"
         );
         assert_eq!(
-            validate_winget_package("Microsoft.PowerShell & calc").unwrap_err().code,
+            validate_winget_package("Microsoft.PowerShell & calc")
+                .unwrap_err()
+                .code,
             "invalid_package_id"
         );
     }

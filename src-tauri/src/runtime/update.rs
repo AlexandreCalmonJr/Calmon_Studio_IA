@@ -183,8 +183,7 @@ struct RawArtifact {
 /// O plugin já parseia o manifest para montar o `Update`; esta checagem é uma
 /// defesa extra (versão legível, artefato com url e assinatura não vazias).
 pub fn parse_manifest(raw: &str) -> Result<UpdateManifest, ManifestError> {
-    let raw: RawManifest =
-        serde_json::from_str(raw).map_err(|_| ManifestError::InvalidJson)?;
+    let raw: RawManifest = serde_json::from_str(raw).map_err(|_| ManifestError::InvalidJson)?;
 
     let version_raw = raw.version.ok_or(ManifestError::MissingVersion)?;
     let version = parse_version(&version_raw).map_err(ManifestError::InvalidVersion)?;
@@ -213,10 +212,9 @@ pub fn parse_manifest(raw: &str) -> Result<UpdateManifest, ManifestError> {
     if artifacts.is_empty() {
         return Err(ManifestError::NoArtifacts);
     }
-    if let Some((target, _)) = artifacts
-        .iter()
-        .find(|(_, artifact)| artifact.url.trim().is_empty() || artifact.signature.trim().is_empty())
-    {
+    if let Some((target, _)) = artifacts.iter().find(|(_, artifact)| {
+        artifact.url.trim().is_empty() || artifact.signature.trim().is_empty()
+    }) {
         return Err(ManifestError::IncompleteArtifact {
             target: target.clone(),
         });
@@ -230,14 +228,8 @@ pub fn parse_manifest(raw: &str) -> Result<UpdateManifest, ManifestError> {
 }
 
 /// Mensagem do diálogo de consentimento (nunca instala silenciosamente).
-pub fn format_update_message(
-    current: &Version,
-    latest: &Version,
-    notes: Option<&str>,
-) -> String {
-    let mut message = format!(
-        "Nova versão {latest} disponível (você está na {current})."
-    );
+pub fn format_update_message(current: &Version, latest: &Version, notes: Option<&str>) -> String {
+    let mut message = format!("Nova versão {latest} disponível (você está na {current}).");
     if let Some(notes) = notes.map(str::trim).filter(|notes| !notes.is_empty()) {
         message.push_str("\n\n");
         message.extend(notes.chars().take(MAX_NOTES_CHARS));
@@ -268,7 +260,8 @@ mod tests {
     #[test]
     fn updater_is_disabled_with_empty_or_blank_pubkey() {
         for pubkey in ["", "   "] {
-            let config = json!({ "pubkey": pubkey, "endpoints": ["https://example.invalid/latest.json"] });
+            let config =
+                json!({ "pubkey": pubkey, "endpoints": ["https://example.invalid/latest.json"] });
             let settings = UpdaterSettings::from_plugin_config(Some(&config));
             assert!(!settings.is_enabled(), "pubkey {pubkey:?} deveria desligar");
         }
@@ -341,7 +334,10 @@ mod tests {
             UpdateDecision::UpToDate
         );
         assert_eq!(
-            decide_update(&Version::new(1, 0, 0), &Version::parse("1.0.0-beta.1").unwrap()),
+            decide_update(
+                &Version::new(1, 0, 0),
+                &Version::parse("1.0.0-beta.1").unwrap()
+            ),
             UpdateDecision::UpToDate
         );
     }
@@ -382,7 +378,10 @@ mod tests {
 
     #[test]
     fn rejects_invalid_manifests() {
-        assert_eq!(parse_manifest("não é json"), Err(ManifestError::InvalidJson));
+        assert_eq!(
+            parse_manifest("não é json"),
+            Err(ManifestError::InvalidJson)
+        );
         assert_eq!(
             parse_manifest(&json!({ "platforms": {} }).to_string()),
             Err(ManifestError::MissingVersion)

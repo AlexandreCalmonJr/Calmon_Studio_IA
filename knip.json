@@ -12,8 +12,6 @@
     "server/**/*.test.ts",
     "tests/**/*.{test,spec}.ts",
     "scripts/**/*.{mjs,ts}",
-    "electron/main.mjs",
-    "electron/preload.cjs",
     "vite.config.ts",
     "config/*.ts"
   ],

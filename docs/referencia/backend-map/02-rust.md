@@ -21,7 +21,7 @@ Tokio), conforme o `docs/referencia/ADR-017-BACKEND-RUST.md`. O processo Rust
 
 | Papel | Como aparece no código |
 |---|---|
-| **API de aplicação migrada** | 24 módulos de rota em `src-rust/crates/calmon-api/src/routes/`; 465 rotas declaradas nos domínios, das quais 282 estão registradas no roteador Axum (método + caminho) e 183 seguem no Express. |
+| **API de aplicação migrada** | 24 módulos de rota em `src-rust/crates/calmon-api/src/routes/`. Os totais agregados anteriores divergiam entre documentos; o status atual deve ser lido por domínio nos scripts `contract:axum:*`, não por uma soma manual. |
 | **Leitor read-only do SQLite** | `calmon_storage::ReadOnlyDb` abre o `brain.db` com `read_only(true)`, `pragma query_only=true`, `busy_timeout` de 5 s e valida cada SQL com `validate_read_query` antes de chegar ao SQLite (`src-rust/crates/calmon-storage/src/lib.rs:186-257`). O runtime do `calmon-api` nunca abre conexão gravável permanente. |
 | **Escritor sob lease** | Só para domínios ligados por `CALMON_RUST_WRITES`: `DomainWriter` adquire o lease do `WriterCoordinator`, confere o epoch, abre uma conexão gravável de vida curta (`BEGIN IMMEDIATE`), escreve, fecha e libera (`src-rust/crates/calmon-api/src/writer.rs:1-21`). |
 | **Runtime de IA OpenAI-compatible** | `calmon-services::provider` (cliente HTTP com streaming SSE + loop de ferramentas) ligado ao `ToolGateway` do control plane; `AssistantRuntime` existe só com `CALMON_RUST_ASSISTANT_LOOP` ligada (`src-rust/crates/calmon-api/src/control_plane/assistant_loop.rs:244-274`). |
@@ -155,10 +155,10 @@ Base: `src-rust/crates/calmon-api/src/`.
 | `routes/packs.rs` | Domínio `packs` (1 leitura + 3 escritas sob flag; 6 adiadas). |
 | `routes/remote_control.rs` | Domínio `remote-control` (10 rotas registradas só com flag; execução no SO via `platform`; 3 adiadas). |
 | `routes/maestro.rs` | Domínio `maestro` (4 leituras + 3 escritas sob flag; 4 adiadas). |
-| `routes/sync.rs` | Domínio `sync` (`GET /sync/delta`; o POST segue no Express). |
+| `routes/sync.rs` | Domínio `sync`; confira leitura e escrita no contrato `contract:axum:sync`. |
 | `routes/studios.rs` | Domínio `studios` (15 leituras + 5 escritas sob flag; 6 adiadas). |
 | `routes/studio_extensions.rs` | Domínio `studio-extensions` (9 leituras + 15 escritas sob flag; 4 adiadas). |
-| `routes/agents.rs` | Domínio `agents` (8 leituras + 5 escritas + `stream` sob flag; 18 adiadas). |
+| `routes/agents.rs` | Domínio `agents` (contrato cobre 32 rotas; 14 operações CRUD/pacote/referência ainda ficaram no Express no último relatório). |
 | `routes/chat.rs` | Domínio `chat` (13 leituras + 4 escritas sob flag + `POST /chat`/`/chat/stream` sob loop; 2 adiadas) e o runtime durável do chat. |
 | `routes/security.rs` | Domínio `security` (5 leituras + 3 escritas sob flag; 4 adiadas). |
 | `routes/voice.rs` | Domínio `voice` (7 leituras + 2 escritas sob flag; 13 adiadas). |
@@ -167,7 +167,7 @@ Base: `src-rust/crates/calmon-api/src/`.
 | `routes/integrations.rs` | Domínio `integrations` (2 leituras + 4 escritas sob flag; 9 adiadas). |
 | `routes/intelligence.rs` | Domínio `intelligence` (3 leituras, todas migradas). |
 | `routes/control_plane.rs` | Domínio `control-plane` (41 rotas + a transitória `POST /control-plane/assistant/stream`), manifesto embutido e ponte para o `ToolGateway`. |
-| `routes/auth.rs` | Domínio `auth` (6 leituras migradas; 18 adiadas por dependerem de credencial/cofre). |
+| `routes/auth.rs` | Domínio `auth`, reconciliado para 24 rotas no contrato em 2026-12-23; persistência e escrita têm gates próprios. |
 | `routes/control_plane_manifest.json` | Manifesto estático de capabilities/comandos/grupos do control plane, embutido com `include_str!`. |
 | `routes/agents_tools.json` | Dados estáticos das ferramentas dos agentes. |
 | `frontdoor/mod.rs` | `FrontdoorConfig`, `UpstreamTarget` e leitura das variáveis do modo 4b. |
@@ -212,6 +212,11 @@ Base: `src-rust/crates/calmon-api/src/`.
 
 ## 5. Rotas
 
+> O inventário abaixo é um retrato histórico e pode não refletir os últimos
+> contratos. Use `contract:axum:<domínio>` para decidir se uma rota está
+> migrada; não derive um total global desta página. A tabela numérica antiga
+> foi removida porque divergia dos scripts e de outros documentos.
+
 Cada arquivo de domínio documenta a enumeração completa no cabeçalho e registra
 o router em uma função `pub fn router(state: AppState) -> Router<AppState>`.
 Toda rota de sessão passa, na ordem do `requireAuth` do Express, por
@@ -230,35 +235,7 @@ Legendas usadas nas tabelas:
 - **Status** `migrada`, `migrada sob flag`, `migrada sob loop` ou `adiada`
   (segue no Express).
 
-Resumo por domínio:
-
-| Domínio | Arquivo | Declaradas | Registradas no Axum | Só com `CALMON_RUST_WRITES` | Só com runtime/loop | Adiadas |
-|---|---|---:|---:|---:|---:|---:|
-| chat | `routes/chat.rs` | 21 | 19 | 4 | 2 | 2 |
-| control-plane | `routes/control_plane.rs` | 41 (+1) | 41 (+1) | 0 | 1 | 0 |
-| agents | `routes/agents.rs` | 32 | 14 | 6 | 1 | 18 |
-| assistant | `routes/assistant.rs` | 46 | 27 | 10 | 0 | 19 |
-| brain | `routes/brain.rs` | 51 | 8 | 6 | 0 | 43 |
-| knowledge | `routes/knowledge.rs` | 17 | 13 | 9 | 0 | 4 |
-| maestro | `routes/maestro.rs` | 11 | 7 | 3 | 0 | 4 |
-| media | `routes/media.rs` | 11 | 2 | 0 | 0 | 9 |
-| models | `routes/models.rs` | 26 | 6 | 2 | 0 | 20 |
-| notebooks | `routes/notebooks.rs` | 11 | 11 | 7 | 0 | 0 |
-| packs | `routes/packs.rs` | 10 | 4 | 3 | 0 | 6 |
-| remote-control | `routes/remote_control.rs` | 13 | 10 | 10 | 0 | 3 |
-| security | `routes/security.rs` | 12 | 8 | 3 | 0 | 4 |
-| skills | `routes/skills.rs` | 8 | 8 | 6 | 0 | 0 |
-| studios | `routes/studios.rs` | 26 | 20 | 5 | 0 | 6 |
-| studio-extensions | `routes/studio_extensions.rs` | 28 | 24 | 15 | 0 | 4 |
-| sync | `routes/sync.rs` | 2 | 1 | 0 | 0 | 1 |
-| system | `routes/system.rs` | 4 | 4 | 0 | 0 | 0 |
-| voice | `routes/voice.rs` | 22 | 9 | 2 | 0 | 13 |
-| workflows | `routes/workflows.rs` | 10 | 10 | 5 | 0 | 0 |
-| workspace | `routes/workspace.rs` | 21 | 21 | 8 | 0 | 0 |
-| integrations | `routes/integrations.rs` | 15 | 6 | 4 | 0 | 9 |
-| intelligence | `routes/intelligence.rs` | 3 | 3 | 0 | 0 | 0 |
-| auth | `routes/auth.rs` | 24 | 6 | 0 | 0 | 18 |
-| **Total** | | **465 (+1)** | **282 (+1)** | **108** | **4** | **183** |
+Status executável por domínio: consulte os comandos `contract:axum:*` em `package.json` e os gates atuais em `.github/workflows/api-contracts.yml`.
 
 Além dos 24 domínios, `build_app` registra no modo frontdoor o túnel `/ws` e o
 bloqueio local de `/internal/realtime/broadcast`. Uma rota que exige duas flags
@@ -365,7 +342,8 @@ aceito é `X-Calmon-Kill-Switch` (`0|1`).
 ### agents (32)
 
 Arquivo `src-rust/crates/calmon-api/src/routes/agents.rs` (cabeçalho
-`agents.rs:1-61`). 14 registradas, 18 adiadas.
+`agents.rs:1-61`). O último relatório apontou 14 operações CRUD/pacote/referência
+ainda no Express; valide o estado presente em `contract:axum:agents`.
 
 | Método | Caminho | Auth | Flag/lease | Status |
 |---|---|---|---|---|
@@ -913,32 +891,11 @@ Arquivo `src-rust/crates/calmon-api/src/routes/intelligence.rs` (cabeçalho
 
 ### auth (24)
 
-Arquivo `src-rust/crates/calmon-api/src/routes/auth.rs` (cabeçalho
-`auth.rs:1-46`). 6 registradas, 18 adiadas.
+O contrato de auth foi reconciliado para as 24 rotas em 2026-12-23. O
+inventário antigo de seis leituras e 18 adiadas foi retirado porque deixou de
+corresponder ao contrato executável. Use `contract:axum:auth` para o estado de
+rota; os gates de SQLite e escrita Rust continuam separados.
 
-| Método | Caminho | Auth | Flag/lease | Status |
-|---|---|---|---|---|
-| GET | `/api/v1/auth/mode` | pública | `CALMON_DEPLOYMENT_MODE` + origem loopback | migrada |
-| GET | `/api/v1/auth/profiles` | pública | header `X-Calmon-Auth-Profiles` | migrada |
-| GET | `/api/v1/auth/me` | lê a sessão (sem `requireAuth`) | — | migrada |
-| GET | `/api/v1/auth/users` | sessão + admin (no handler) | header `X-Calmon-Auth-Users` | migrada |
-| GET | `/api/v1/user/profile` | sessão | header `X-Calmon-User-Profile` | migrada |
-| GET | `/api/v1/learning/progress` | sessão | header `X-Calmon-Learning-Progress` | migrada |
-
-**Adiadas (18):** `POST /auth/password-login`, `POST /auth/login`,
-`POST /auth/bootstrap/exchange`, `POST /auth/local`,
-`POST /auth/register-personal`, `POST /auth/firebase-session`,
-`POST /auth/logout`, `POST /auth/change-password`, `POST /auth/users`,
-`PUT /auth/users/:username/password`,
-`PATCH /auth/users/:username/status`, `POST /mobile/pair`,
-`GET /auth/local-security`, `GET /auth/local-security/challenge`,
-`POST /auth/local-security/setup`, `POST /auth/local-security/unlock`,
-`POST /user/profile`, `POST /learning/progress` — nenhuma credencial foi
-reimplementada (scrypt, token, cofre, Firebase); todas as escritas terminam em
-`persistAllUsersAndProfiles`, que reescreve `auth_users` a partir da memória do
-Node. `auth` não entra em `CALMON_RUST_WRITES`.
-
----
 
 ## 6. Estado do processo
 
@@ -1006,7 +963,7 @@ código.
 | `CALMON_ASSISTANT_API_KEY` | — | Chave da API do provedor. |
 | `CALMON_ASSISTANT_MODEL` | — | Modelo padrão das requisições. |
 | `CALMON_ASSISTANT_MAX_STEPS` | `8` (`DEFAULT_MAX_STEPS`) | Rodadas máximas do loop de ferramentas (`assistant_loop.rs:263-267`). |
-| `CALMON_AXUM_FRONTDOOR` | desligado | Só o valor exato `1` liga a topologia 4b (`frontdoor/mod.rs:118-121`). |
+| `CALMON_AXUM_FRONTDOOR` | ligado no Tauri; no binário standalone depende de upstream | O runtime Tauri usa Axum como porta pública por padrão; `0` desliga. O standalone precisa de `1` e de um upstream Express válido. |
 | `CALMON_EXPRESS_INTERNAL_URL` | — | Upstream do proxy (ex.: `http://127.0.0.1:3001`); precede a porta (`frontdoor/mod.rs:42-60`). |
 | `CALMON_EXPRESS_INTERNAL_PORT` | — | Porta do upstream com host `127.0.0.1` quando não há URL. |
 | `CALMON_FRONTDOOR_DEBUG_HEADERS` | desligado | `1` acrescenta o header `x-calmon-frontdoor` com `axum` ou `express`. |
@@ -1205,7 +1162,7 @@ Por crate: `calmon-api` lê pelo `ReadOnlyDb` e escreve só via `DomainWriter`;
 | **Axum ↔ Express (ponte de eventos)** | Rotas migradas cujo efeito é WS enviam `{type,payload,target?}` para `POST /internal/realtime/broadcast` do Express com `X-Calmon-Internal-Token`; token e URL loopback validados, corpo ≤16 KB, timeout curto (`event_bridge.rs:1-43`). | Eventos que dependem de estado efêmero do Node. |
 | **Axum ↔ Express (estado por header)** | O proxy injeta o estado que o handler Express leria da memória em headers `X-Calmon-*` (ex.: `X-Calmon-Agents-List`, `X-Calmon-Workspace-Projects`, `X-Calmon-Tasks-List`, `X-Calmon-Auth-Users`, `X-Calmon-Kill-Switch`). Ausente → 503; inválido/acima do teto → 400; o proxy **omite** estado grande (nunca trunca). | Persistência própria desse estado no lado Rust. |
 | **Axum ↔ Express (auth)** | Os dois lados validam a mesma sessão em `auth_sessions`/`auth_users` do SQLite; o Axum espelha `requireAuth`, CSRF/Origin e `must_change_password` (`auth.rs:1-16`). | Emissão de sessão/credenciais (§12). |
-| **Axum → Python** | **Nada direto.** O worker de ML/modelos (ADR-007) é iniciado e usado pelo Node; o shell Tauri injeta `CALMON_PYTHON_HOME` no processo Node (`src-tauri/src/runtime/python.rs:1-9`). Rotas do Cérebro que dependem do worker Python seguem no Express. O sandbox do Rust executa binários do SO/Docker, não Python. | Chamadas ao worker Python de memória/reindexação/busca (43 rotas do `brain` adiadas). |
+| **Axum → Python** | O worker Python continua sendo exceção declarada do ADR-007; a ponte HTTP/stdio tem clientes no Rust, e o shell Tauri injeta `CALMON_PYTHON_HOME` no processo local. | Confirmar cada operação restante pelo contrato do domínio; não usar as antigas contagens de rotas adiadas. |
 | **Axum → provedor de IA** | `reqwest` com rustls puro em Rust fala OpenAI-compatible (`POST {base}/chat/completions`, SSE); o `AssistantRuntime` lê `CALMON_ASSISTANT_BASE_URL/API_KEY/MODEL/MAX_STEPS`, o `GatewayExecutor` executa ferramentas no gateway e o `artifact_engine` usa o mesmo cliente. | Provedores Gemini/Ollama nativos, geração de mídia e grounding web do Node. |
 | **Axum → SQLite** | Leitura pelo pool `sqlx` read-only; escrita por `rusqlite` (feature `writer`) em conexão curta sob lease. | Persistência dos estados em memória do control plane. |
 
@@ -1233,8 +1190,13 @@ porta efêmera.
 
 ### 12.1 Rotas ainda no Express
 
-Das 465 rotas declaradas nos domínios, 183 estão adiadas (tabela do §5),
-agrupadas pelo motivo:
+> Os exemplos e bloqueios abaixo são orientativos e podem ter mudado depois
+> da migração por domínio. A cobertura atual é a dos contratos listados em
+> `package.json` e executados por `.github/workflows/api-contracts.yml`.
+
+As rotas que ainda dependem do Express estão agrupadas pelo motivo abaixo.
+Como a tabela antiga de cobertura foi retirada, consulte os contratos por
+domínio para o status atual de cada caminho:
 
 | Motivo | Exemplos (domínio · rota) | Bloqueio |
 |---|---|---|
@@ -1252,8 +1214,8 @@ agrupadas pelo motivo:
 - **Control plane em memória:** aprovações, undo, auditoria e métricas não são persistidos no SQLite; `GET /control-plane/metrics/export` devolve `persistenceEnabled:false` e `GET /control-plane/metrics/cost` devolve tudo zero (telemetria no Node) (`routes/control_plane.rs:1078-1130`).
 - **Divergência de cabeçalho:** `control_plane.rs` marca `metrics/export` e `metrics/cost` como “adiada”, mas ambos estão registrados no router (`control_plane.rs:190-191`).
 - **Chat:** o runtime Rust é OpenAI-compatible; Gemini/Ollama nativos, geração de mídia, busca web e quarentena/pausa por agente seguem no Express (`chat.rs:40-71`). `POST /chat` e `/chat/stream` dependem de `CALMON_RUST_ASSISTANT_LOOP`; `run_sandbox`/`resume` respondem 503 sem `CALMON_RUST_WRITES=chat`.
-- **Cofre:** `POST/DELETE /models/vault` só existem com `CALMON_RUST_WRITES=models`, exigem segredo mestre e a fiação do proxy Express ainda estava pendente no cabeçalho (`models.rs:57-65`).
-- **Auth:** nenhuma escrita de credencial foi migrada; `auth` não é domínio escritor.
+- **Cofre:** `POST/DELETE /models/vault` dependem de `CALMON_RUST_WRITES=models` e do segredo mestre; valide a fiação pelos contratos de models e vault.
+- **Auth:** o contrato de rota foi reconciliado para 24 caminhos; propriedade do estado e escrita SQLite continuam sendo gates separados.
 - **Frontdoor:** o fallback automático do `dispatch` cobre só 503 em GET/HEAD/OPTIONS; 405 é tratado por `method_not_allowed_fallback`, e 401/403/400/404 nunca caem no Express (`frontdoor/proxy.rs:61-102`).
 - **Bind:** o processo sempre escuta `127.0.0.1` (`main.rs:34`); “porta pública” do frontdoor é a porta lógica da API no desktop, não uma interface de rede aberta.
 - **Ponte de eventos:** depende do Express ser dono dos clientes WS; sem `CALMON_INTERNAL_EVENT_TOKEN` as rotas de `remote-control` que emitem evento não são registradas.

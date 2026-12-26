@@ -821,3 +821,13 @@ intacto. A rota é somente leitura e existe no Axum.
 `draft_*.db` descartável sob o lease `studios` e aplica o DDL somente na cópia;
 a origem é aberta read-only. A cópia aparece na listagem de bancos e pode ser
 consultada no console SQL.
+
+## Atualização de execução — 2026-12-26
+
+O launcher local padrão (`npm run dev`) agora inicia o Axum como porta pública
+(:3000), o Express em porta interna (:3001) para domínios ainda adiados e o
+`frontend-server` em :5174. O runtime Tauri também inicia a topologia frontdoor
+por padrão; `CALMON_AXUM_FRONTDOOR=0` mantém o modo Node de compatibilidade.
+O bundle Tauri é o único release desktop mantido. A camada Express continua
+empacotada apenas como serviço interno de fallback até os domínios adiados
+migrarem para o Axum.

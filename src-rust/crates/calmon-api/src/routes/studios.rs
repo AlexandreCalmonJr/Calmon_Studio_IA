@@ -409,13 +409,9 @@ async fn list_mock_endpoints(
         })
         .await
         .map_err(|err| {
-            ApiError::internal(format!(
-                "Tarefa de leitura de mock endpoints falhou: {err}"
-            ))
+            ApiError::internal(format!("Tarefa de leitura de mock endpoints falhou: {err}"))
         })?
-        .map_err(|err| {
-            ApiError::internal(format!("Falha ao ler mock_endpoints: {err}"))
-        })?;
+        .map_err(|err| ApiError::internal(format!("Falha ao ler mock_endpoints: {err}")))?;
     Ok(Json(endpoints))
 }
 

@@ -2,13 +2,12 @@
 //!
 //! ## Topologia
 //!
-//! - **Flag desligada** (`CALMON_AXUM_FRONTDOOR` ausente ou diferente de `1`):
-//!   só o Node escuta a porta pública `127.0.0.1:<pública>` (comportamento
-//!   anterior, sem processo Axum).
-//! - **Flag ligada**: o Axum (`calmon-api`, externalBin) escuta a porta
+//! - **Padrão** (flag ausente) ou flag `1`: o Axum (`calmon-api`, externalBin) escuta a porta
 //!   pública (`CALMON_AXUM_PORT`) e o Node escuta `127.0.0.1` na porta interna
 //!   (`CALMON_EXPRESS_INTERNAL_PORT`). O Axum é a porta de entrada e proxia o
 //!   que ainda não migrou para o Express.
+//! - Flag diferente de `1` (`CALMON_AXUM_FRONTDOOR=0`): só o Node escuta a
+//!   porta pública (modo de compatibilidade).
 //!
 //! O Node também recebe `CALMON_AXUM_FRONTDOOR=1` junto da porta interna: é o
 //! `server.ts` que troca o `listen` para a porta interna. Nesse modo o próprio
@@ -16,9 +15,8 @@
 //! Express (evita proxiar de volta ao Axum); o shell já envia esses dois valores
 //! vazios e as escritas sob flag pertencem somente ao processo Axum.
 //!
-//! A flag é lida do ambiente do processo Tauri: no app empacotado é preciso
-//! defini-la antes de abrir o app. O modo `tauri dev` reutiliza o backend do
-//! `beforeDevCommand`, então a flag só vale para o caminho de produção.
+//! A flag é lida do ambiente do processo Tauri. O modo frontdoor é padrão; use
+//! `CALMON_AXUM_FRONTDOOR=0` apenas para voltar ao modo Node de compatibilidade.
 //!
 //! ## Python (ADR-007)
 //!
@@ -38,9 +36,9 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 
-use crate::runtime::health::{wait_for_readiness, READY_TIMEOUT_TOTAL};
+use crate::runtime::health::{READY_TIMEOUT_TOTAL, wait_for_readiness};
 use crate::runtime::ports::{find_free_port, pick_distinct_port};
-use crate::runtime::python::{bundled_python_home, resolve, PYTHON_BIN_ENV, PYTHON_HOME_ENV};
+use crate::runtime::python::{PYTHON_BIN_ENV, PYTHON_HOME_ENV, bundled_python_home, resolve};
 
 pub const DEV_DEFAULT_URL: &str = "http://127.0.0.1:3000";
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
@@ -85,9 +83,12 @@ pub fn flag_enabled(raw: Option<&str>) -> bool {
     raw.map(str::trim) == Some("1")
 }
 
-/// Lê a flag do ambiente do processo Tauri.
+/// Axum é o backend público padrão; `0` (ou outro valor diferente de `1`)
+/// mantém o modo Node de compatibilidade.
 pub fn frontdoor_requested() -> bool {
-    flag_enabled(std::env::var(FRONTDOOR_ENV).ok().as_deref())
+    std::env::var(FRONTDOOR_ENV)
+        .map(|raw| flag_enabled(Some(&raw)))
+        .unwrap_or(true)
 }
 
 /// Segredos de runtime gerados/persistidos no Rust. Nunca são logados.
@@ -272,7 +273,10 @@ pub enum SidecarError {
 impl fmt::Display for SidecarError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NodeNotFound { resource_dir, tried } => write!(
+            Self::NodeNotFound {
+                resource_dir,
+                tried,
+            } => write!(
                 f,
                 "runtime Node não encontrado (procurei ao lado do executável e em {}: {}). Gere com `npm run desktop:tauri:prepare-sidecar` (`calmon-node` como externalBin).",
                 resource_dir.display(),
@@ -283,7 +287,10 @@ impl fmt::Display for SidecarError {
                 "binário Axum (`{AXUM_BINARY_NAME}`) não encontrado (procurei: {}). Gere com `cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml` e rode `npm run desktop:tauri:prepare-sidecar` (`calmon-api` como externalBin).",
                 tried.join(", ")
             ),
-            Self::ScriptNotFound { resource_dir, tried } => write!(
+            Self::ScriptNotFound {
+                resource_dir,
+                tried,
+            } => write!(
                 f,
                 "bundle do servidor Node não encontrado em {} (procurei: {}). Gere com `npm run build:server:standalone` e empacote como recurso.",
                 resource_dir.display(),
@@ -343,7 +350,10 @@ pub fn resolve_production_paths_from(
         tried_scripts.push(relative.display().to_string());
         let candidate = resource_dir.join(&relative);
         if candidate.is_file() {
-            return Ok((simplify_windows_path(node), simplify_windows_path(candidate)));
+            return Ok((
+                simplify_windows_path(node),
+                simplify_windows_path(candidate),
+            ));
         }
     }
     Err(SidecarError::ScriptNotFound {
@@ -492,7 +502,10 @@ impl ShutdownTarget for ManagedChild {
                 _ => std::thread::sleep(Duration::from_millis(100)),
             }
         }
-        log::error!("{} pode continuar em execução após o encerramento forçado.", self.name);
+        log::error!(
+            "{} pode continuar em execução após o encerramento forçado.",
+            self.name
+        );
     }
 }
 
@@ -536,8 +549,15 @@ pub fn prepare_log_file(path: &Path) -> std::io::Result<()> {
         let _ = fs::remove_file(&rotated);
         let _ = fs::rename(path, &rotated);
     }
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(file, "\n=== backend iniciado em unix {} ===", unix_timestamp())?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    writeln!(
+        file,
+        "\n=== backend iniciado em unix {} ===",
+        unix_timestamp()
+    )?;
     Ok(())
 }
 
@@ -608,7 +628,10 @@ fn spawn_managed(
     let mut command = Command::from(command);
     command.kill_on_drop(true);
     let mut child = command.spawn().map_err(|err| {
-        SidecarError::Spawn(format!("não foi possível executar {}: {err}", binary.display()))
+        SidecarError::Spawn(format!(
+            "não foi possível executar {}: {err}",
+            binary.display()
+        ))
     })?;
 
     if let Some(stdout) = child.stdout.take() {
@@ -657,10 +680,7 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
     // `resource_dir()/python` (o `server.mjs` mora na raiz de resources).
     // Só injetamos `CALMON_PYTHON_HOME` quando o usuário não definiu
     // `CALMON_PYTHON_HOME`/`PYTHON_BIN`: o env do usuário continua na frente.
-    let bundled_python = options
-        .server_script
-        .parent()
-        .and_then(bundled_python_home);
+    let bundled_python = options.server_script.parent().and_then(bundled_python_home);
     let python_runtime = resolve(
         std::env::var(PYTHON_HOME_ENV).ok().as_deref(),
         std::env::var(PYTHON_BIN_ENV).ok().as_deref(),
@@ -696,14 +716,14 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
             )));
         }
 
-        let axum_binary = match resolve_axum_binary_from(&options.node_binary, &options.server_script)
-        {
-            Ok(binary) => binary,
-            Err(err) => {
-                runtime.shutdown_blocking(SHUTDOWN_GRACE);
-                return Err(err);
-            }
-        };
+        let axum_binary =
+            match resolve_axum_binary_from(&options.node_binary, &options.server_script) {
+                Ok(binary) => binary,
+                Err(err) => {
+                    runtime.shutdown_blocking(SHUTDOWN_GRACE);
+                    return Err(err);
+                }
+            };
         let rust_writes = std::env::var("CALMON_RUST_WRITES").ok();
         let axum = match spawn_managed(
             &axum_binary,
@@ -844,7 +864,10 @@ mod tests {
         );
         assert_eq!(find(&pairs, "SQLITE_DATA_DIR"), Some("C:/data/brain"));
         assert_eq!(find(&pairs, "NODE_ENV"), Some("production"));
-        assert_eq!(find(&pairs, "CALMON_RUST_WRITES"), Some("skills, notebooks"));
+        assert_eq!(
+            find(&pairs, "CALMON_RUST_WRITES"),
+            Some("skills, notebooks")
+        );
         // Segredos do Node nunca chegam ao Axum.
         assert_eq!(find(&pairs, "JWT_SECRET"), None);
         assert_eq!(find(&pairs, "KEYVAULT_MASTER_KEY"), None);
@@ -857,10 +880,7 @@ mod tests {
     #[test]
     fn axum_log_is_a_sibling_of_the_node_log() {
         let log = PathBuf::from("C:/data/logs/sidecar.log");
-        assert_eq!(
-            axum_log_path(&log),
-            PathBuf::from("C:/data/logs/axum.log")
-        );
+        assert_eq!(axum_log_path(&log), PathBuf::from("C:/data/logs/axum.log"));
     }
 
     #[test]

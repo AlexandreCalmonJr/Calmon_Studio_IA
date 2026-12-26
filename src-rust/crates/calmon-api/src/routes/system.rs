@@ -1510,7 +1510,9 @@ async fn test_webhooks(State(state): State<AppState>) -> Json<Value> {
                     "detail": error.to_string().chars().take(140).collect::<String>(),
                 }),
             },
-            None => json!({ "provider": provider, "ok": false, "detail": "cliente HTTP indisponível" }),
+            None => {
+                json!({ "provider": provider, "ok": false, "detail": "cliente HTTP indisponível" })
+            }
         };
         results.push(outcome);
     }
@@ -1546,11 +1548,7 @@ fn webhook_deliveries(config: &Value, message: &str) -> Vec<(String, String, Val
     let mut deliveries: Vec<(String, String, Value)> = Vec::new();
     let discord = text("discord_url");
     if !discord.is_empty() {
-        deliveries.push((
-            "discord".to_owned(),
-            discord,
-            json!({ "content": message }),
-        ));
+        deliveries.push(("discord".to_owned(), discord, json!({ "content": message })));
     }
     let slack = text("slack_url");
     if !slack.is_empty() {

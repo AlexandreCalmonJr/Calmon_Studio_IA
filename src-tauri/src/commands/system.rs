@@ -1,9 +1,9 @@
 //! Integrações de sistema: bandeja (tray) e notificações nativas.
 
+use tauri::AppHandle;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
 use crate::commands::updater;
@@ -119,9 +119,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         None
     };
     let menu = match &update {
-        Some(update) => {
-            Menu::with_items(app, &[&open, &spotlight, update, &separator, &quit])?
-        }
+        Some(update) => Menu::with_items(app, &[&open, &spotlight, update, &separator, &quit])?,
         None => Menu::with_items(app, &[&open, &spotlight, &separator, &quit])?,
     };
 
@@ -206,12 +204,16 @@ mod tests {
         let title = "a".repeat(MAX_TITLE_CHARS + 1);
         assert!(matches!(
             validate_notification(&title, "corpo"),
-            Err(NotificationError::TitleTooLong { max: MAX_TITLE_CHARS })
+            Err(NotificationError::TitleTooLong {
+                max: MAX_TITLE_CHARS
+            })
         ));
         let body = "b".repeat(MAX_BODY_CHARS + 1);
         assert!(matches!(
             validate_notification("título", &body),
-            Err(NotificationError::BodyTooLong { max: MAX_BODY_CHARS })
+            Err(NotificationError::BodyTooLong {
+                max: MAX_BODY_CHARS
+            })
         ));
     }
 

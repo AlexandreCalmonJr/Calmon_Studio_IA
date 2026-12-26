@@ -1,6 +1,6 @@
 [package]
 name = "calmon-desktop"
-version = "0.1.0"
+version = "3.2.0"
 description = "Shell desktop Tauri 2 do Calmon Studio IA"
 authors = ["Alexandre Calmon"]
 license = ""

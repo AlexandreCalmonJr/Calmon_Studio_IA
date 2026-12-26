@@ -68,7 +68,10 @@ pub enum Readiness {
 pub enum ReadinessError {
     Endpoint(String),
     Io(String),
-    Http { status: u16, detail: String },
+    Http {
+        status: u16,
+        detail: String,
+    },
     Malformed(String),
     Timeout,
     Exhausted {
@@ -257,10 +260,7 @@ mod tests {
     fn rejects_http_error_and_garbage() {
         let error =
             parse_readyz_response("HTTP/1.1 500 Internal Server Error\r\n\r\nboom").unwrap_err();
-        assert!(matches!(
-            error,
-            ReadinessError::Http { status: 500, .. }
-        ));
+        assert!(matches!(error, ReadinessError::Http { status: 500, .. }));
 
         let malformed = parse_readyz_response("not-http").unwrap_err();
         assert!(matches!(malformed, ReadinessError::Malformed(_)));

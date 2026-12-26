@@ -236,7 +236,7 @@ export interface MaestroHudResponse {
   };
   timerSeconds?: number;
   routineTargetTab?: string;
-  electronAction?: {
+  desktopAction?: {
     type: 'openApp' | 'volume' | 'lockWorkstation' | 'mediaKey' | 'wingetInstall' | 'uacRepair';
     target?: string;
     direction?: 'up' | 'down' | 'mute';
@@ -418,8 +418,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [pendingApproval, setPendingApproval] = useState<MaestroHudResponse['pendingApproval'] | null>(
     null
   );
-  const [pendingElectronAction, setPendingElectronAction] = useState<
-    MaestroHudResponse['electronAction'] | null
+  const [pendingDesktopAction, setPendingDesktopAction] = useState<
+    MaestroHudResponse['desktopAction'] | null
   >(null);
   const [controlAction, setControlAction] = useState<MaestroHudResponse['control'] | null>(null);
   const [pairingCodeBox, setPairingCodeBox] = useState<{ code: string; url: string } | null>(null);
@@ -1683,10 +1683,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             if (result.control) setControlAction(result.control);
             if (result.pendingApproval) {
               setPendingApproval(result.pendingApproval);
-              setPendingElectronAction(result.electronAction || null);
+              setPendingDesktopAction(result.desktopAction || null);
               setCoreState('WAITING_APPROVAL');
             } else {
-              if (result.electronAction) {
+              if (result.desktopAction) {
                 const bridge = getCalmonDesktopBridge();
                 if (!bridge) {
                   // Navegador puro: não finge execução; avisa e marca o cartão.
@@ -1694,7 +1694,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     JSON.stringify({
                       event: 'assistant.desktop_unavailable',
                       reason: 'direct_action',
-                      action: result.electronAction.type,
+                      action: result.desktopAction.type,
                     })
                   );
                   setLiveAssistantCaption(DESKTOP_ONLY_MESSAGE);
@@ -1711,12 +1711,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   setCoreState('IDLE');
                   return;
                 }
-                if (result.electronAction.type === 'openApp' && result.electronAction.target) {
-                  void bridge.openAllowedApp?.(result.electronAction.target);
-                } else if (result.electronAction.type === 'volume' && result.electronAction.direction) {
-                  void bridge.setSystemVolume?.(result.electronAction.direction);
-                } else if (result.electronAction.type === 'mediaKey' && result.electronAction.key) {
-                  void bridge.sendMediaKey?.(result.electronAction.key);
+                if (result.desktopAction.type === 'openApp' && result.desktopAction.target) {
+                  void bridge.openAllowedApp?.(result.desktopAction.target);
+                } else if (result.desktopAction.type === 'volume' && result.desktopAction.direction) {
+                  void bridge.setSystemVolume?.(result.desktopAction.direction);
+                } else if (result.desktopAction.type === 'mediaKey' && result.desktopAction.key) {
+                  void bridge.sendMediaKey?.(result.desktopAction.key);
                 }
               }
               setCoreState('SPEAKING');
@@ -2768,30 +2768,30 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                         const data = (await resp.json()) as { messagePt?: string };
                         setPendingApproval((p) => (p ? { ...p, status: 'approved' } : null));
                         const bridge = getDesktopBridge();
-                        if (pendingElectronAction && !bridge.isDesktop) {
+                        if (pendingDesktopAction && !bridge.isDesktop) {
                           // Sem desktop: a outbox executa quando o app abrir.
                           console.info(
                             JSON.stringify({
                               event: 'assistant.desktop_unavailable',
                               reason: 'approval_pending',
-                              action: pendingElectronAction.type,
+                              action: pendingDesktopAction.type,
                             })
                           );
-                          setPendingElectronAction(null);
+                          setPendingDesktopAction(null);
                           setLiveAssistantCaption(DESKTOP_PENDING_MESSAGE);
                           setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
                           return;
                         }
-                        if (pendingElectronAction?.type === 'lockWorkstation') {
+                        if (pendingDesktopAction?.type === 'lockWorkstation') {
                           void bridge.lockWorkstation().catch(() => undefined);
-                        } else if (pendingElectronAction?.type === 'wingetInstall' && pendingElectronAction.target) {
-                          void bridge.runWingetInstall(pendingElectronAction.target).catch(() => undefined);
-                        } else if (pendingElectronAction?.type === 'uacRepair' && pendingElectronAction.target) {
+                        } else if (pendingDesktopAction?.type === 'wingetInstall' && pendingDesktopAction.target) {
+                          void bridge.runWingetInstall(pendingDesktopAction.target).catch(() => undefined);
+                        } else if (pendingDesktopAction?.type === 'uacRepair' && pendingDesktopAction.target) {
                           void bridge
-                            .runUacUpdate(pendingElectronAction.target as UacUpdateAction)
+                            .runUacUpdate(pendingDesktopAction.target as UacUpdateAction)
                             .catch(() => undefined);
                         }
-                        setPendingElectronAction(null);
+                        setPendingDesktopAction(null);
                         setLiveAssistantCaption(data.messagePt || 'Ação autorizada.');
                         setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
                       } catch {

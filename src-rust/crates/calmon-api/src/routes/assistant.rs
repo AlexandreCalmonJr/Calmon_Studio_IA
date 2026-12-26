@@ -1524,7 +1524,10 @@ fn ensure_pin_vault(repo: &AssistantRepository) -> Result<(), StorageError> {
             updated_at TEXT NOT NULL
         )",
     )?;
-    let _ = conn.execute("ALTER TABLE assistant_pin_vault ADD COLUMN dpapi_blob TEXT", ());
+    let _ = conn.execute(
+        "ALTER TABLE assistant_pin_vault ADD COLUMN dpapi_blob TEXT",
+        (),
+    );
     Ok(())
 }
 
@@ -1545,7 +1548,8 @@ fn read_pin_vault_record(
     if table_exists == 0 {
         return Ok(None);
     }
-    let mut statement = conn.prepare("SELECT hash, salt FROM assistant_pin_vault WHERE user_id = ?1")?;
+    let mut statement =
+        conn.prepare("SELECT hash, salt FROM assistant_pin_vault WHERE user_id = ?1")?;
     let mut rows = statement.query([user_id])?;
     match rows.next()? {
         Some(row) => Ok(Some((row.get(0)?, row.get(1)?))),
@@ -3738,14 +3742,7 @@ mod tests {
                 "Too big: expected string to have <=32 characters",
             ),
         ] {
-            let response = send(
-                state.clone(),
-                Method::POST,
-                uri,
-                &auth,
-                Some(body.as_str()),
-            )
-            .await;
+            let response = send(state.clone(), Method::POST, uri, &auth, Some(body.as_str())).await;
             assert_eq!(
                 response.status,
                 StatusCode::UNPROCESSABLE_ENTITY,

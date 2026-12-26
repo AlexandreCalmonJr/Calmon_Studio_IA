@@ -198,19 +198,19 @@ export function buildGeminiFunctionDeclarations(options: {
   return filterDeclarationsByPolicy(declarations, options.agentPolicy);
 }
 
-function filterDeclarationsByPolicy<T extends { name: string }>(
+function filterDeclarationsByPolicy<T extends { name?: string }>(
   declarations: T[],
   agentPolicy?: AgentToolPolicy
 ): T[] {
   if (!agentPolicy) return declarations;
-  return declarations.filter(
-    (declaration) =>
-      evaluateAgentToolAccess(agentPolicy, {
-        kind: 'native',
-        toolName: declaration.name,
-        risk: classifyNativeToolRisk(declaration.name),
-      }).allowed
-  );
+  return declarations.filter((declaration) => {
+    const name = declaration.name || '';
+    return evaluateAgentToolAccess(agentPolicy, {
+      kind: 'native',
+      toolName: name,
+      risk: classifyNativeToolRisk(name),
+    }).allowed;
+  });
 }
 
 /**
@@ -375,7 +375,7 @@ export async function executeNativeToolCall(
       toolName,
       risk: classifyNativeToolRisk(toolName, args),
     });
-    if (!access.allowed) {
+    if (access.allowed === false) {
       return {
         tool: toolName,
         ok: false,

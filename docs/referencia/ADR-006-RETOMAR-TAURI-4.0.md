@@ -1,6 +1,11 @@
 # ADR-006 — Retomar Tauri 2 como alvo do Calmon Studio IA 4.0
 
-**Status:** Aceito · 2026-12-15 · **Substitui o ADR-005**
+**Status:** Superado em 2026-12-26 pela decisão de usar exclusivamente Tauri · **Substitui o ADR-005**
+
+> A decisão registrada em 2026-12-26 escolhe Tauri como único shell desktop do
+> produto. As seções abaixo registram o contexto histórico e não mantêm o
+> Electron como alternativa suportada. A pasta, dependências e releases Electron
+> foram removidas.
 
 ## Contexto
 
@@ -8,20 +13,20 @@ O ADR-005 havia decidido manter o Electron após as medições mostrarem Tauri c
 
 ## Decisão
 
-Prosseguir com **Tauri 2 + Rust** como alvo do 4.0, seguindo as Fases 3 (Rust core) e 4 (backend Axum por domínio). O **Electron permanece funcional como referência e alternativa** até a auditoria final aprovar a troca.
+Prosseguir com **Tauri 2 + Rust** como alvo do 4.0, seguindo as Fases 3 (Rust core) e 4 (backend Axum por domínio). *(A decisão posterior de 2026-12-26 removeu o Electron; ver nota de status acima.)*
 
-## Regras
+## Regras históricas (superadas em 2026-12-26)
 
 - Nenhuma remoção do Electron antes da paridade funcional comprovada.
 - Cada domínio migrado para Axum mantém os contratos HTTP/JSON/WS/SSE e testes de contrato; rotas não migradas continuam no Express.
 - O banco não migra simultaneamente ao backend (SQLite permanece até a fase própria).
 - Toda etapa é medida com o harness da Fase 1; sem evidência não se declara ganho.
 
-## Consequências
+## Consequências históricas
 
 - O shell Tauri (`src-tauri/`) volta a ser caminho principal, com o Electron como linha de base.
 - O custo de RAM/startup atual é um ponto de partida a ser reduzido pela migração gradual, não um veredito.
-- Reverter continua possível: a árvore Electron está intacta.
+- À época, reverter era possível porque a árvore Electron permanecia intacta; ela foi removida após a decisão de usar só Tauri.
 
 ## Critérios de reavaliação
 

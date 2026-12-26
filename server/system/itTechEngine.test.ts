@@ -70,10 +70,15 @@ test('Fase 6: integridade SHA-256/Authenticode, UAC, apps naturais e diagnóstic
 });
 
 test('DPAPI do Windows cifra e decifra segredo do cofre em memória local', async () => {
-  const sealed = await protectSecretWithWindowsDpapi('pin-calmon-2026');
-  assert.ok(sealed.protectedBase64 === null || sealed.protectedBase64.length > 10);
-  if (sealed.supported && sealed.protectedBase64) {
-    const plain = await unprotectSecretWithWindowsDpapi(sealed.protectedBase64);
-    assert.equal(plain, 'pin-calmon-2026');
+  if (process.platform !== 'win32') {
+    assert.deepEqual(await protectSecretWithWindowsDpapi('pin-calmon-2026'), { ok: false });
+    assert.equal(await unprotectSecretWithWindowsDpapi(''), null);
+    return;
   }
+
+  const sealed = await protectSecretWithWindowsDpapi('pin-calmon-2026');
+  assert.equal(sealed.ok, true);
+  assert.ok(sealed.protectedBase64 && sealed.protectedBase64.length > 10);
+  const plain = await unprotectSecretWithWindowsDpapi(sealed.protectedBase64!);
+  assert.equal(plain, 'pin-calmon-2026');
 });
