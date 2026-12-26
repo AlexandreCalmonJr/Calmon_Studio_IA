@@ -60,8 +60,10 @@ jobs:
           New-Item -ItemType File -Force -Path binaries/calmon-node-x86_64-pc-windows-msvc.exe | Out-Null
           New-Item -ItemType File -Force -Path binaries/calmon-api-x86_64-pc-windows-msvc.exe | Out-Null
           New-Item -ItemType Directory -Force -Path resources/python | Out-Null
+          New-Item -ItemType Directory -Force -Path resources/services/python-worker | Out-Null
           New-Item -ItemType File -Force -Path resources/server.mjs | Out-Null
           New-Item -ItemType File -Force -Path resources/python/.keep | Out-Null
+          New-Item -ItemType File -Force -Path resources/services/python-worker/.keep | Out-Null
       - name: cargo fmt
         run: cargo fmt -- --check
       - name: cargo clippy

@@ -43,11 +43,6 @@ test('sem bridge desktop: outbox não executa nada e avisa que o desktop falta',
 
 test('getCalmonDesktopBridge usa a ponte tipada e devolve null fora do desktop', () => {
   assert.equal(getCalmonDesktopBridge({}), null);
-  const electron = getCalmonDesktopBridge({
-    calmonDesktop: { isDesktop: true, platform: 'win32', appVersion: '3.2.0' },
-  });
-  assert.equal(electron?.runtime, 'electron');
-  assert.equal(electron?.platform, 'win32');
   const tauri = getCalmonDesktopBridge({
     __TAURI_INTERNALS__: { invoke: async <T,>() => null as T },
   });

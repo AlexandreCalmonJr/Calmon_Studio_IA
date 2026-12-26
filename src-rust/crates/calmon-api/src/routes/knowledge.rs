@@ -1851,7 +1851,8 @@ mod tests {
         std::fs::write(folder.join("b.json"), "{\"x\":1}").unwrap();
         std::fs::write(folder.join("ignorado.bin"), "nope").unwrap();
         std::fs::write(folder.join("grande.txt"), vec![b'x'; 150_001]).unwrap();
-        let files = super::scan_knowledge_folder(dir.path(), "docs", "projeto").unwrap();
+        let mut files = super::scan_knowledge_folder(dir.path(), "docs", "projeto").unwrap();
+        files.sort_by(|a, b| a.rel_name.cmp(&b.rel_name));
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].rel_name, "docs/a.md");
         assert_eq!(files[0].file_type, "md");

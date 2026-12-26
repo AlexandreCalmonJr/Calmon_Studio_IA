@@ -38,19 +38,17 @@ test('normalizeBackendOrigin aceita apenas http/https em 127.0.0.1', () => {
   assert.equal(normalizeBackendOrigin(42), null);
 });
 
-test('bootstrapBackendEndpoint mantém base relativa no web e no Electron', async () => {
-  for (const runtime of ['web', 'electron'] as const) {
-    let called = false;
-    const origin = await bootstrapBackendEndpoint({
-      runtime,
-      getBackendEndpoint: async () => {
-        called = true;
-        return { url: 'http://127.0.0.1:4317', status: 'ready' };
-      },
-    });
-    assert.equal(origin, '');
-    assert.equal(called, false);
-  }
+test('bootstrapBackendEndpoint mantém base relativa no web', async () => {
+  let called = false;
+  const origin = await bootstrapBackendEndpoint({
+    runtime: 'web',
+    getBackendEndpoint: async () => {
+      called = true;
+      return { url: 'http://127.0.0.1:4317', status: 'ready' };
+    },
+  });
+  assert.equal(origin, '');
+  assert.equal(called, false);
 });
 
 test('bootstrapBackendEndpoint aplica a origem no Tauri de produção', async () => {
