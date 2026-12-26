@@ -180,7 +180,7 @@ Add-Type -AssemblyName System.Windows.Forms
 
 export function createRemoteControlRouter(deps?: { store?: LocalSqliteBrainStore }): Router {
   const router = express.Router();
-  void deps;
+  const store = deps?.store;
 
   // Controle remoto executa PowerShell/entrada no host. Sem esta barreira, o
   // auto-registro público criaria uma conta `developer` capaz de controlar a
@@ -315,17 +315,20 @@ public class calmonMediaKey {
 
       if (!approvedEntry) {
         const approvalId = `apr_remote_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
-        recordApprovalEntry({
-          id: approvalId,
-          task_id: `remote_${action}`,
-          agent_role: 'system_admin',
-          action_type: action,
-          target: os.hostname(),
-          reason: `Solicitação remota de ${actor}: ${action}`,
-          risk_level: 'high',
-          status: 'pending',
-          created_at: nowIso(),
-        });
+        recordApprovalEntry(
+          {
+            id: approvalId,
+            task_id: `remote_${action}`,
+            agent_role: 'system_admin',
+            action_type: action,
+            target: os.hostname(),
+            reason: `Solicitação remota de ${actor}: ${action}`,
+            risk_level: 'high',
+            status: 'pending',
+            created_at: nowIso(),
+          },
+          store
+        );
         broadcastRealtimeEvent('approval_requested', { id: approvalId, action, actor });
         res.status(202).json({
           ok: false,
@@ -340,13 +343,16 @@ public class calmonMediaKey {
       // Consome a aprovação para impedir replay
       approvedEntry.status = 'executed';
 
-      recordAuditEntry({
-        actor,
-        action: `remote.admin.${action}`,
-        resource: os.hostname(),
-        status: 'success',
-        details: `Executado por ${actor} via aprovação ${approvedEntry.id}`,
-      });
+      recordAuditEntry(
+        {
+          actor,
+          action: `remote.admin.${action}`,
+          resource: os.hostname(),
+          status: 'success',
+          details: `Executado por ${actor} via aprovação ${approvedEntry.id}`,
+        },
+        store
+      );
 
       if (action === 'power_sleep') {
         const out = await runWindowsPowershell(
