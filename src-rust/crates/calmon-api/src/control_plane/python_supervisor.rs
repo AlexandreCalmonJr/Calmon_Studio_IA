@@ -507,7 +507,10 @@ pub fn resolve_sidecar_command(app_root: &Path, url: &str) -> (Vec<String>, Path
             return (parts, app_root.to_path_buf());
         }
     }
-    let Some(entry) = resolve_sidecar_entry(app_root) else {
+    let worker_root = env_non_empty("CALMON_PYTHON_WORKER_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app_root.to_path_buf());
+    let Some(entry) = resolve_sidecar_entry(&worker_root) else {
         // Sem entrada nem comando explícito: `start` responde `unavailable`,
         // como o Node quando o sidecar não existe no projeto.
         return (Vec::new(), app_root.to_path_buf());

@@ -36,7 +36,8 @@
     ],
     "resources": {
       "resources/server.mjs": "server.mjs",
-      "resources/python": "python"
+      "resources/python": "python",
+      "resources/services/python-worker": "services/python-worker"
     },
     "icon": [
       "icons/32x32.png",

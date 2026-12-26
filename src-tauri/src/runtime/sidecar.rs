@@ -203,6 +203,13 @@ impl SidecarEnv {
         pairs.push((AXUM_PORT_ENV.to_string(), self.port.to_string()));
         pairs.push(("CALMON_USE_AXUM".to_string(), "0".to_string()));
         pairs.push(("CALMON_RUST_WRITES".to_string(), String::new()));
+        // No frontdoor mode, o worker Python é dono do Axum. O Node continua
+        // lendo o token compartilhado, mas não tenta subir uma segunda cópia.
+        pairs.push((
+            "CALMON_APP_ROOT".to_string(),
+            self.sqlite_data_dir.to_string_lossy().into_owned(),
+        ));
+        pairs.push(("CALMON_ENABLE_PYTHON_WORKER".to_string(), "0".to_string()));
         pairs
     }
 
@@ -227,6 +234,18 @@ impl SidecarEnv {
             (
                 "SQLITE_DATA_DIR".to_string(),
                 self.sqlite_data_dir.to_string_lossy().into_owned(),
+            ),
+            (
+                "CALMON_APP_ROOT".to_string(),
+                self.sqlite_data_dir.to_string_lossy().into_owned(),
+            ),
+            (
+                "PYTHON_WORKER_DATA_DIR".to_string(),
+                self.sqlite_data_dir
+                    .join(".calmon-brain")
+                    .join("python-worker")
+                    .to_string_lossy()
+                    .into_owned(),
             ),
             ("NODE_ENV".to_string(), "production".to_string()),
             (
@@ -725,10 +744,29 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
                 }
             };
         let rust_writes = std::env::var("CALMON_RUST_WRITES").ok();
+        let resource_dir = options.server_script.parent().ok_or_else(|| {
+            SidecarError::Spawn("diretório de recursos do backend indisponível".to_owned())
+        })?;
+        let mut axum_env = options.env.axum_pairs(internal, rust_writes.as_deref());
+        axum_env.push((
+            "CALMON_PYTHON_WORKER_ROOT".to_owned(),
+            resource_dir
+                .join("services")
+                .join("python-worker")
+                .to_string_lossy()
+                .into_owned(),
+        ));
+        let bundled_worker_python = resource_dir.join("python").join("python.exe");
+        if bundled_worker_python.is_file() {
+            axum_env.push((
+                "CALMON_PYTHON_BIN".to_owned(),
+                bundled_worker_python.to_string_lossy().into_owned(),
+            ));
+        }
         let axum = match spawn_managed(
             &axum_binary,
             &[],
-            options.env.axum_pairs(internal, rust_writes.as_deref()),
+            axum_env,
             axum_log_path(&options.log_path),
             "Axum/calmon-api",
         ) {

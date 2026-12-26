@@ -24,6 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
+  cpSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -293,6 +294,48 @@ async function preparePythonRuntime() {
   );
 }
 
+/** Empacota o código do worker no mesmo app root que o Axum usa em produção. */
+function preparePythonWorkerSource() {
+  const source = path.join(repoRoot, 'services', 'python-worker', 'app');
+  const destination = path.join(resourcesDir, 'services', 'python-worker', 'app');
+  if (!existsSync(path.join(source, 'main.py'))) {
+    throw new Error(`entrada do worker Python não encontrada: ${path.join(source, 'main.py')}`);
+  }
+  rmSync(destination, { recursive: true, force: true });
+  mkdirSync(path.dirname(destination), { recursive: true });
+  cpSync(source, destination, {
+    recursive: true,
+    filter: (entry) => !entry.includes('__pycache__') && !entry.endsWith('.pyc'),
+  });
+  console.log(`[prepare-sidecar] código do worker Python: ${path.relative(repoRoot, destination)}`);
+}
+
+/** Instala o perfil core no interpretador empacotado para o worker subir sem .venv externo. */
+function installBundledPythonWorker() {
+  if (process.platform !== 'win32' || process.arch !== 'x64') return;
+  const python = path.join(pythonDestination, 'python.exe');
+  const requirements = path.join(repoRoot, 'services', 'python-worker', 'requirements-core.txt');
+  if (!existsSync(python)) {
+    const skipped = ['1', 'true', 'yes'].includes(
+      (process.env.CALMON_SKIP_PYTHON_RUNTIME || '').trim().toLowerCase()
+    );
+    if (skipped) {
+      console.warn('[prepare-sidecar] runtime Python ignorado; worker ficará indisponível neste bundle');
+      return;
+    }
+    throw new Error(`Python empacotado não encontrado: ${python}`);
+  }
+  const result = spawnSync(
+    python,
+    ['-m', 'pip', 'install', '--disable-pip-version-check', '-r', requirements],
+    { cwd: repoRoot, stdio: 'inherit', env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1' } }
+  );
+  if (result.error || result.status !== 0) {
+    throw new Error(`falha ao instalar dependências core no Python empacotado: ${result.error?.message ?? result.status}`);
+  }
+  console.log('[prepare-sidecar] dependências core instaladas no Python empacotado');
+}
+
 const triple = hostTriple();
 const nodeSource = process.execPath;
 const executableExtension = process.platform === 'win32' ? '.exe' : '';
@@ -346,6 +389,10 @@ if (!copyIfChanged(serverSource, serverDestination, 'servidor standalone')) {
 let pythonReady = true;
 try {
   await preparePythonRuntime();
+  preparePythonWorkerSource();
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    installBundledPythonWorker();
+  }
 } catch (error) {
   pythonReady = false;
   ensurePythonPlaceholder(error.message);
