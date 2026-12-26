@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import {
   Boxes,
   CalendarDays,
-  Check,
+  CheckCircle2,
   ChevronDown,
   FileText,
   Filter,
@@ -16,6 +24,7 @@ import {
   Plug,
   Plus,
   Settings2,
+  ShieldCheck,
   Trash2,
   Users,
   type LucideIcon,
@@ -57,9 +66,9 @@ import {
   type OAuthCredentialStatus,
 } from '../lib/integrationsStore';
 
-type StatusFilter = 'Todos' | 'Instalados' | 'Disponíveis';
+type StatusFilter = 'Todos' | 'Ativos' | 'Disponíveis';
 
-const STATUS_FILTERS: StatusFilter[] = ['Todos', 'Instalados', 'Disponíveis'];
+const STATUS_FILTERS: StatusFilter[] = ['Todos', 'Ativos', 'Disponíveis'];
 
 const CONNECTOR_ICON: Record<string, LucideIcon> = {
   github: GitBranch,
@@ -81,6 +90,78 @@ const errorMessage = (reason: unknown, fallback: string): string =>
 
 const connectorIcon = (connector: IntegrationConnector): LucideIcon =>
   CONNECTOR_ICON[connector.id] ?? Plug;
+
+interface ConnectorMeta {
+  developer: string;
+  authLabel: string;
+  /** Sugestões do "Experimente" do detalhe do conector. */
+  examples: string[];
+}
+
+const CONNECTOR_META: Record<string, ConnectorMeta> = {
+  github: {
+    developer: 'GitHub',
+    authLabel: 'OAuth (app próprio) ou token',
+    examples: [
+      'Resuma os pull requests abertos do meu repositório',
+      'Revise este diff antes de eu publicar',
+    ],
+  },
+  figma: {
+    developer: 'Figma',
+    authLabel: 'Token de acesso pessoal',
+    examples: ['Exporte o frame atual como especificação', 'Liste os componentes do arquivo'],
+  },
+  huggingface: {
+    developer: 'Hugging Face',
+    authLabel: 'Token de acesso',
+    examples: ['Encontre um modelo de embedding leve', 'Explique o card deste modelo'],
+  },
+  google: {
+    developer: 'Google',
+    authLabel: 'OAuth (app próprio)',
+    examples: ['Quais reuniões tenho amanhã?', 'Resuma meus e-mails não lidos'],
+  },
+  gmail: {
+    developer: 'Google',
+    authLabel: 'OAuth com a conta Google',
+    examples: ['Resuma os e-mails não lidos de hoje', 'Redija uma resposta para o último e-mail'],
+  },
+  google_drive: {
+    developer: 'Google',
+    authLabel: 'OAuth com a conta Google',
+    examples: ['Encontre o contrato mais recente no Drive', 'Resuma esta planilha do Drive'],
+  },
+  google_calendar: {
+    developer: 'Google',
+    authLabel: 'OAuth com a conta Google',
+    examples: ['O que tenho na agenda amanhã?', 'Crie um evento de 30 min amanhã às 10h'],
+  },
+  slack: {
+    developer: 'Slack',
+    authLabel: 'OAuth do workspace',
+    examples: ['Resuma os canais que me mencionaram', 'Envie um aviso para #geral'],
+  },
+  notion: {
+    developer: 'Notion',
+    authLabel: 'OAuth do workspace',
+    examples: ['Busque a página de roadmap no Notion', 'Crie uma nota a partir desta conversa'],
+  },
+  outlook: {
+    developer: 'Microsoft',
+    authLabel: 'OAuth da conta Microsoft',
+    examples: ['Resuma os e-mails de hoje', 'Quais compromissos tenho esta semana?'],
+  },
+};
+
+const CONNECTOR_META_FALLBACK: ConnectorMeta = {
+  developer: 'Calmon Studio',
+  authLabel: 'Token de acesso',
+  examples: [],
+};
+
+const connectorMeta = (connector: IntegrationConnector): ConnectorMeta =>
+  CONNECTOR_META[connector.id] ?? CONNECTOR_META_FALLBACK;
 
 /**
  * Loja de extensões: conectores de integração reais (`/integrations`) e
@@ -144,7 +225,7 @@ export function StorePage() {
     () => Array.from(new Set(connectors.map(categoryOf))),
     [connectors]
   );
-  const tabs = useMemo(() => ['Todos', ...categories, 'Instalados'], [categories]);
+  const tabs = useMemo(() => ['Todos', ...categories, 'Ativos'], [categories]);
 
   const filtered = useMemo(
     () =>
@@ -152,13 +233,13 @@ export function StorePage() {
         const matchesTab =
           activeTab === 'Todos'
             ? true
-            : activeTab === 'Instalados'
+            : activeTab === 'Ativos'
               ? connector.connected
               : categoryOf(connector) === activeTab;
         const matchesStatus =
           statusFilter === 'Todos'
             ? true
-            : statusFilter === 'Instalados'
+            : statusFilter === 'Ativos'
               ? connector.connected
               : !connector.connected;
         return matchesTab && matchesStatus && matchesConnectorQuery(connector, search);
@@ -167,6 +248,21 @@ export function StorePage() {
   );
 
   const installedCount = connectors.filter((connector) => connector.connected).length;
+
+  // "Seus plugins" + grupos por categoria para os disponíveis.
+  const installedConnectors = useMemo(
+    () => filtered.filter((connector) => connector.connected),
+    [filtered]
+  );
+  const availableGroups = useMemo(() => {
+    const groups = new Map<string, IntegrationConnector[]>();
+    for (const connector of filtered) {
+      if (connector.connected) continue;
+      const category = categoryOf(connector);
+      groups.set(category, [...(groups.get(category) ?? []), connector]);
+    }
+    return Array.from(groups.entries());
+  }, [filtered]);
 
   const handleToggleInstall = async (connector: IntegrationConnector) => {
     if (busyId) return;
@@ -293,7 +389,7 @@ export function StorePage() {
               const count =
                 tab === 'Todos'
                   ? connectors.length
-                  : tab === 'Instalados'
+                  : tab === 'Ativos'
                     ? installedCount
                     : connectors.filter((connector) => categoryOf(connector) === tab).length;
               return (
@@ -357,19 +453,40 @@ export function StorePage() {
               }
             />
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {filtered.map((connector) => (
-                <ConnectorCard
-                  key={connector.id}
-                  connector={connector}
-                  busy={busyId === connector.id}
-                  onToggle={() =>
-                    oauthProviderOfConnector(connector)
-                      ? setConnectTarget(connector)
-                      : void handleToggleInstall(connector)
-                  }
-                  onConfigure={() => setConfigTarget(connector)}
-                />
+            <div className="flex flex-col gap-6 pb-2">
+              {installedConnectors.length > 0 ? (
+                <StoreSection title="Seus plugins" count={installedConnectors.length}>
+                  {installedConnectors.map((connector) => (
+                    <ConnectorRow
+                      key={connector.id}
+                      connector={connector}
+                      busy={busyId === connector.id}
+                      onToggle={() =>
+                        oauthProviderOfConnector(connector)
+                          ? setConnectTarget(connector)
+                          : void handleToggleInstall(connector)
+                      }
+                      onOpen={() => setConfigTarget(connector)}
+                    />
+                  ))}
+                </StoreSection>
+              ) : null}
+              {availableGroups.map(([category, items]) => (
+                <StoreSection key={category} title={category} count={items.length}>
+                  {items.map((connector) => (
+                    <ConnectorRow
+                      key={connector.id}
+                      connector={connector}
+                      busy={busyId === connector.id}
+                      onToggle={() =>
+                        oauthProviderOfConnector(connector)
+                          ? setConnectTarget(connector)
+                          : void handleToggleInstall(connector)
+                      }
+                      onOpen={() => setConfigTarget(connector)}
+                    />
+                  ))}
+                </StoreSection>
               ))}
             </div>
           )}
@@ -537,65 +654,95 @@ export function StorePage() {
   );
 }
 
-function ConnectorCard({
+function StoreSection({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <h2 className="m-0 text-[12.5px] font-semibold text-[#1E1D1B]">{title}</h2>
+        <span className="rounded-full border border-[#E5E0D6] bg-[#F3F0EA] px-1.5 py-0.5 text-[10px] font-medium text-[#7A756C]">
+          {count}
+        </span>
+      </div>
+      <div className="flex flex-col gap-2">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Linha de plugin no estilo da referência (ChatGPT/Claude): ícone, nome com
+ * selo de verificação, categoria e a ação rápida (instalar) ou "Gerenciar".
+ */
+function ConnectorRow({
   connector,
   busy,
   onToggle,
-  onConfigure,
+  onOpen,
 }: {
   connector: IntegrationConnector;
   busy: boolean;
   onToggle: () => void;
-  onConfigure: () => void;
+  onOpen: () => void;
 }) {
   const Icon = connectorIcon(connector);
+  // `connected` é o conector ativo no backend; conta vinculada exige credencial.
+  const linked = connector.connected && Boolean(connector.masked_token);
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-5 shadow-[0_1px_2px_rgba(30,29,27,0.02)] transition-colors hover:border-[#D6CFC3]">
-      <div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#EAE6DF] bg-[#F6F3EC]">
-          <Icon className="h-[18px] w-[18px] stroke-[1.7] text-[#4A4640]" aria-hidden="true" />
-        </div>
-
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <h2 className="text-[13.5px] font-semibold leading-snug text-[#1E1D1B]">
-            {connector.name}
-          </h2>
-          <Badge tone="neutral">{categoryOf(connector)}</Badge>
-        </div>
-
-        <p className="mt-2 line-clamp-2 text-[12px] leading-[1.48] text-[#4A4640]">
-          {connector.tagline}
-        </p>
-        {connector.masked_token ? (
-          <p className="m-0 mt-1 text-[10.5px] text-[#8C877E]">
-            Token: {connector.masked_token}
-          </p>
-        ) : null}
+    <div className="flex items-center gap-3 rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] px-4 py-3 transition-colors hover:border-[#D6CFC3]">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#EAE6DF] bg-[#F6F3EC]">
+        <Icon className="h-4 w-4 stroke-[1.7] text-[#4A4640]" aria-hidden="true" />
       </div>
 
-      <div className="mt-5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          {connector.connected ? (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-[#C9E0CE] bg-[#EAF3EC] px-2 py-1 text-[11.5px] font-medium text-[#3A7D52]">
-              <Check className="h-3 w-3" aria-hidden="true" /> Instalado
-            </span>
-          ) : (
-            <Button variant="secondary" size="sm" onClick={onToggle} disabled={busy}>
-              {busy ? 'Conectando…' : 'Instalar'}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onConfigure}
-            aria-label={`Configurar ${connector.name}`}
-            title="Configurar extensão"
-            icon={<Settings2 className="h-3.5 w-3.5" />}
-          />
-        </div>
-        <span className="shrink-0 text-[11px] text-[#7A756C]">
-          {formatSyncDate(connector.last_synced_at)}
+      <button
+        type="button"
+        onClick={onOpen}
+        className="min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D98A6C]/60"
+      >
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-[13px] font-semibold text-[#1E1D1B]">
+            {connector.name}
+          </span>
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#8C877E]" aria-hidden="true" />
+          <Badge tone="neutral">{categoryOf(connector)}</Badge>
+          {linked ? (
+            <Badge tone="success">Conectado</Badge>
+          ) : connector.connected ? (
+            <Badge tone="warning">Ativo · sem conta</Badge>
+          ) : null}
         </span>
+        <span className="mt-0.5 line-clamp-2 block text-[11.5px] leading-snug text-[#7A756C]">
+          {connector.tagline}
+        </span>
+      </button>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        {connector.connected ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Settings2 className="h-3.5 w-3.5" />}
+            onClick={onOpen}
+          >
+            {linked ? 'Gerenciar' : 'Conectar'}
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`Instalar ${connector.name}`}
+            title={`Instalar ${connector.name}`}
+            icon={<Plus className="h-3.5 w-3.5" />}
+            onClick={onToggle}
+            disabled={busy}
+          />
+        )}
       </div>
     </div>
   );
@@ -782,6 +929,7 @@ function ConnectorConfigModal({
   const [oauthError, setOauthError] = useState('');
   const [oauthWaiting, setOauthWaiting] = useState(false);
   const oauthPollRef = useRef<number | null>(null);
+  const [agentsExpanded, setAgentsExpanded] = useState(false);
 
   const stopOAuthPolling = () => {
     if (oauthPollRef.current !== null) {
@@ -907,9 +1055,29 @@ function ConnectorConfigModal({
     }
   };
 
+  const Icon = connectorIcon(connector);
+  const meta = connectorMeta(connector);
+
   return (
     <Modal
-      title={`Configurar ${connector.name}`}
+      size="lg"
+      className="max-w-[880px]"
+      title={
+        <span className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#EAE6DF] bg-[#F6F3EC]">
+            <Icon className="h-4 w-4 text-[#4A4640]" aria-hidden="true" />
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="flex items-center gap-1.5 text-[15px] font-semibold text-[#1E1D1B]">
+              {connector.name}
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#8C877E]" aria-hidden="true" />
+            </span>
+            <span className="text-[11px] font-normal text-[#7A756C]">
+              {meta.developer} · {categoryOf(connector)}
+            </span>
+          </span>
+        </span>
+      }
       description={connector.tagline}
       onClose={() => {
         if (!saving) onClose();
@@ -925,12 +1093,98 @@ function ConnectorConfigModal({
         </div>
       }
     >
-      <form id="connector-config-form" onSubmit={submit} className="flex flex-col gap-3">
-        {error ? <Alert tone="danger">{error}</Alert> : null}
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[12px] text-[#2C2A27]">Extensão conectada</span>
-          <Switch checked={connected} onChange={setConnected} label="Extensão conectada" disabled={saving} />
-        </div>
+      <form
+        id="connector-config-form"
+        onSubmit={submit}
+        className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_230px]"
+      >
+        <div className="flex min-w-0 flex-col gap-4">
+          {error ? <Alert tone="danger">{error}</Alert> : null}
+          <p className="m-0 text-[12px] leading-relaxed text-[#4A4640]">{connector.tagline}</p>
+
+          <div className="rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8C877E]">
+                Conector
+              </span>
+              <Badge
+                tone={
+                  connected
+                    ? token.trim() || connector.masked_token
+                      ? 'success'
+                      : 'warning'
+                    : 'neutral'
+                }
+              >
+                {connected
+                  ? token.trim() || connector.masked_token
+                    ? 'Conectado'
+                    : 'Ativo · sem conta'
+                  : 'Não conectado'}
+              </Badge>
+            </div>
+
+            <dl className="m-0 mt-3 flex flex-col gap-2.5 text-[11.5px]">
+              <div className="flex items-start gap-3">
+                <dt className="w-[86px] shrink-0 text-[#8C877E]">URL</dt>
+                <dd className="m-0 min-w-0 flex-1 break-all font-mono text-[11px] text-[#2C2A27]">
+                  {targetRef.trim() || 'Não definida'}
+                </dd>
+              </div>
+              <div className="flex items-start gap-3">
+                <dt className="w-[86px] shrink-0 text-[#8C877E]">Ferramentas</dt>
+                <dd className="m-0 flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                  {allowedAgents.length === 0 ? (
+                    <span className="text-[#8C877E]">Todos os agentes</span>
+                  ) : (
+                    (agentsExpanded ? allowedAgents : allowedAgents.slice(0, 4)).map((role) => (
+                      <Badge key={role} tone="neutral">
+                        {role}
+                      </Badge>
+                    ))
+                  )}
+                  {allowedAgents.length > 4 ? (
+                    <button
+                      type="button"
+                      onClick={() => setAgentsExpanded((value) => !value)}
+                      className="cursor-pointer text-[10.5px] font-medium text-[#B4765A] hover:underline"
+                    >
+                      {agentsExpanded
+                        ? 'Mostrar menos'
+                        : `Mostrar tudo (${allowedAgents.length})`}
+                    </button>
+                  ) : null}
+                </dd>
+              </div>
+              <div className="flex items-start gap-3">
+                <dt className="w-[86px] shrink-0 text-[#8C877E]">Login</dt>
+                <dd className="m-0 min-w-0 flex-1 text-[#2C2A27]">
+                  {token.trim() || connector.masked_token ? 'Obrigatório' : 'Opcional'}
+                </dd>
+              </div>
+              <div className="flex items-start gap-3">
+                <dt className="w-[86px] shrink-0 text-[#8C877E]">Última sync</dt>
+                <dd className="m-0 min-w-0 flex-1 text-[#2C2A27]">
+                  {formatSyncDate(connector.last_synced_at)}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#EAE6DF] pt-3">
+              <span className="text-[12px] text-[#2C2A27]">Extensão conectada</span>
+              <Switch
+                checked={connected}
+                onChange={setConnected}
+                label="Extensão conectada"
+                disabled={saving}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8C877E]">
+              Configuração
+            </span>
         {oauthProvider ? null : (
           <Field
             label="Token / segredo"
@@ -1066,6 +1320,63 @@ function ConnectorConfigModal({
             )}
           </div>
         </Field>
+          </div>
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-4 text-[11.5px]">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[#8C877E]">Desenvolvedor</span>
+            <span className="flex items-center gap-1 font-medium text-[#1E1D1B]">
+              {meta.developer}
+              <CheckCircle2 className="h-3 w-3 text-[#8C877E]" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[#8C877E]">Autorização</span>
+            <span className="text-[#2C2A27]">{meta.authLabel}</span>
+            {oauthProvider ? (
+              <span className="text-[10.5px] text-[#8C877E]">
+                {oauthLoading
+                  ? 'verificando…'
+                  : oauthStatus?.configured
+                    ? 'OAuth configurado'
+                    : 'OAuth não configurado'}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[#8C877E]">Categoria</span>
+            <span>
+              <Badge tone="neutral">{categoryOf(connector)}</Badge>
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[#8C877E]">Agentes autorizados</span>
+            <span className="text-[#2C2A27]">
+              {allowedAgents.length === 0 ? 'Todos' : `${allowedAgents.length} selecionado(s)`}
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[#8C877E]">Segurança e acesso</span>
+            <span className="flex items-start gap-1 text-[#2C2A27]">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#7A756C]" aria-hidden="true" />
+              Token fica no servidor local e nunca é devolvido pela API.
+            </span>
+          </div>
+          {meta.examples.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[#8C877E]">Experimente</span>
+              {meta.examples.map((example) => (
+                <span
+                  key={example}
+                  className="rounded-lg border border-[#EAE6DF] bg-[#F6F3EC] px-2 py-1.5 text-[10.5px] leading-snug text-[#4A4640]"
+                >
+                  “{example}”
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </aside>
       </form>
     </Modal>
   );

@@ -957,8 +957,12 @@ export function IntegrationMcpPage() {
                       }
                     >
                       <p className="m-0 text-[10.5px] text-[#8C877E]">
-                        {connector.connected ? 'Conectado' : 'Desconectado'} •{' '}
-                        {connector.masked_token || 'sem token'} • {connector.target_ref}
+                        {connector.connected
+                          ? connector.masked_token
+                            ? 'Conectado'
+                            : 'Ativo · sem conta'
+                          : 'Desconectado'}{' '}
+                        • {connector.masked_token || 'sem token'} • {connector.target_ref}
                       </p>
                       {openConnectorId === connector.id ? (
                         <div className="rounded-xl border border-[#EAE6DF] bg-white/70 p-2 text-[10.5px] text-[#57534E]">
