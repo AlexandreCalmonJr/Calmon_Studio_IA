@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use axum::body::{Body, Bytes};
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version};
 use axum::middleware::Next;
@@ -32,6 +32,10 @@ pub(crate) const UPSTREAM_MARKER: &str = "x-calmon-frontdoor-upstream";
 pub(crate) const DEBUG_HEADER: &str = "x-calmon-frontdoor";
 /// Teto do cabeçalho HTTP de resposta do Express (headers reais ficam em KB).
 const MAX_HEAD_BYTES: usize = 64 * 1024;
+/// Teto do corpo de requisição bufferizado para permitir repetir um POST/PUT/
+/// PATCH/DELETE local no Express quando o handler local responde 503 de
+/// dependência ausente (ex.: sem writer Rust ou sem runtime de IA).
+const FALLBACK_BODY_LIMIT: usize = 24 * 1024 * 1024;
 
 fn is_hop_by_hop(name: &str) -> bool {
     matches!(
@@ -61,10 +65,13 @@ fn content_length(headers: &HeaderMap) -> Option<u64> {
 /// Middleware mais externo do frontdoor: decide entre a resposta local e o
 /// fallback para o Express e remove o marcador interno.
 ///
-/// Fallback só para 503 de rotas locais em métodos sem corpo (GET/HEAD/
-/// OPTIONS); o 405 global é tratado pelo `method_not_allowed_fallback`, que já
-/// encaminha qualquer método ao proxy com o corpo intacto. 401/403/400/404
-/// locais nunca caem no Express.
+/// Fallback para 503 de rotas locais: GET/HEAD/OPTIONS são sempre repetíveis;
+/// POST/PUT/PATCH/DELETE só caem no Express quando o corpo pôde ser bufferizado
+/// (Content-Length conhecido e dentro de [`FALLBACK_BODY_LIMIT`]). 503 de
+/// coordenação de escrita (`writer_busy`/`writer_lease_error`) não é repetido
+/// para não duplicar escrita fora do lease. O 405 global é tratado pelo
+/// `method_not_allowed_fallback`, que já encaminha qualquer método ao proxy com
+/// o corpo intacto. 401/403/400/404 locais nunca caem no Express.
 pub(crate) async fn dispatch(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let Some(config) = state.frontdoor.clone() else {
         return next.run(req).await;
@@ -78,16 +85,63 @@ pub(crate) async fn dispatch(State(state): State<AppState>, req: Request, next: 
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|info| info.0);
+    let declared_length = content_length(req.headers());
+    // DELETE/POST sem corpo declarado (fetch sem Content-Length) também podem
+    // ser repetidos com corpo vazio; uploads com corpo desconhecido continuam
+    // em streaming e só caem no fallback quando o handler local devolve 503
+    // sem precisar do corpo (GET/HEAD/OPTIONS).
+    let replayable = matches!(method, Method::GET | Method::HEAD | Method::OPTIONS)
+        || (declared_length.is_none() && req.body().size_hint().exact() == Some(0));
+    let mut replay_body: Option<Bytes> = None;
+    let req = if !replayable
+        && matches!(declared_length, Some(len) if len <= FALLBACK_BODY_LIMIT as u64)
+    {
+        let (parts, body) = req.into_parts();
+        match axum::body::to_bytes(body, FALLBACK_BODY_LIMIT).await {
+            Ok(bytes) => {
+                replay_body = Some(bytes.clone());
+                Request::from_parts(parts, Body::from(bytes))
+            }
+            Err(_) => {
+                let mut response = (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(serde_json::json!({
+                        "detail": "Corpo da requisição inválido ou acima do limite de fallback.",
+                        "code": "bad_request",
+                    })),
+                )
+                    .into_response();
+                if config.debug_headers {
+                    response
+                        .headers_mut()
+                        .insert(DEBUG_HEADER, HeaderValue::from_static("axum"));
+                }
+                return response;
+            }
+        }
+    } else {
+        req
+    };
 
     let mut response = next.run(req).await;
     let proxied = response.headers_mut().remove(UPSTREAM_MARKER).is_some();
 
-    let replayable = matches!(method, Method::GET | Method::HEAD | Method::OPTIONS);
-    let should_fallback =
-        !proxied && replayable && response.status() == StatusCode::SERVICE_UNAVAILABLE;
+    let coordinator_503 = matches!(
+        response.extensions().get::<crate::error::ApiErrorCode>(),
+        Some(crate::error::ApiErrorCode("writer_busy" | "writer_lease_error"))
+    );
+    let should_fallback = !proxied
+        && response.status() == StatusCode::SERVICE_UNAVAILABLE
+        && !coordinator_503
+        && (replayable || replay_body.is_some());
 
     if should_fallback {
-        response = forward(&config, method, uri, version, headers, Body::empty(), peer).await;
+        let body = if replayable {
+            Body::empty()
+        } else {
+            Body::from(replay_body.clone().unwrap_or_default())
+        };
+        response = forward(&config, method, uri, version, headers, body, peer).await;
         // O marcador do upstream nunca vaza para o cliente.
         response.headers_mut().remove(UPSTREAM_MARKER);
     }

@@ -2,6 +2,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
+/// Código estável do erro preservado nas extensões da resposta. O frontdoor usa
+/// isso para distinguir um 503 de dependência ausente (que pode cair no Express)
+/// de um 503 de coordenação de escrita (`writer_busy`), que não deve ser
+/// repetido no upstream.
+#[derive(Debug, Clone, Copy)]
+pub struct ApiErrorCode(pub &'static str);
+
 /// Erro de API no envelope do Express: `{ detail, error, code }`.
 #[derive(Debug)]
 pub struct ApiError {
@@ -87,7 +94,9 @@ impl IntoResponse for ApiError {
                 "code": self.code,
             })
         };
-        (self.status, Json(body)).into_response()
+        let mut response = (self.status, Json(body)).into_response();
+        response.extensions_mut().insert(ApiErrorCode(self.code));
+        response
     }
 }
 

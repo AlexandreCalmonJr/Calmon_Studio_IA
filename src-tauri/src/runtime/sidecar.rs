@@ -879,6 +879,10 @@ mod tests {
         assert_eq!(find(&pairs, AXUM_PORT_ENV), Some("43210"));
         assert_eq!(find(&pairs, "CALMON_USE_AXUM"), Some("0"));
         assert_eq!(find(&pairs, "CALMON_RUST_WRITES"), Some(""));
+        // O fallback de IA/WS/escritas fica com o Express; o launcher não força
+        // o runtime nativo do Axum no modo padrão.
+        assert_eq!(find(&pairs, "CALMON_RUST_WS"), None);
+        assert_eq!(find(&pairs, "CALMON_RUST_ASSISTANT_LOOP"), None);
         assert_eq!(find(&pairs, "JWT_SECRET").map(str::len), Some(64));
 
         // Nenhuma chave duplicada (env do processo é um mapa).
@@ -910,6 +914,8 @@ mod tests {
         assert_eq!(find(&pairs, "JWT_SECRET"), None);
         assert_eq!(find(&pairs, "KEYVAULT_MASTER_KEY"), None);
         assert_eq!(find(&pairs, "PORT"), None);
+        assert_eq!(find(&pairs, "CALMON_RUST_WS"), None);
+        assert_eq!(find(&pairs, "CALMON_RUST_ASSISTANT_LOOP"), None);
 
         let without_writes = env.axum_pairs(43211, None);
         assert_eq!(find(&without_writes, "CALMON_RUST_WRITES"), Some(""));

@@ -150,6 +150,7 @@ mod tests {
 
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use axum::Router;
     use http_body_util::BodyExt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -325,6 +326,94 @@ mod tests {
         assert_eq!(&body[..], b"{\"fallback\":true}");
         let raw = String::from_utf8_lossy(&captured.lock().unwrap()).to_string();
         assert!(raw.starts_with("GET /api/v1/skills HTTP/1.1\r\n"), "{raw}");
+    }
+
+    #[tokio::test]
+    async fn local_503_post_replays_body_to_express() {
+        // Handler local sem writer devolve 503 de dependência; o corpo do POST
+        // precisa ser reenviado ao Express (não pode chegar vazio).
+        let (port, captured) = fake_upstream(|| {
+            b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 17\r\n\r\n{\"fallback\":true}"
+                .to_vec()
+        })
+        .await;
+        let state = frontdoor_state(port);
+        let app = Router::new()
+            .route(
+                "/api/v1/test-write",
+                axum::routing::post(|| async {
+                    crate::error::ApiError::service_unavailable("Escritor Rust ausente")
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                proxy::dispatch,
+            ))
+            .with_state(state);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/test-write")
+                    .header("content-type", "application/json")
+                    .header("content-length", "12")
+                    .body(Body::from("{\"name\":\"x\"}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["x-calmon-frontdoor"], "express");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], b"{\"fallback\":true}");
+        let raw = String::from_utf8_lossy(&captured.lock().unwrap()).to_string();
+        assert!(
+            raw.starts_with("POST /api/v1/test-write HTTP/1.1\r\n"),
+            "{raw}"
+        );
+        assert!(
+            raw.contains("{\"name\":\"x\"}"),
+            "corpo não chegou ao Express: {raw:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn writer_busy_503_is_not_replayed_to_express() {
+        let (port, captured) =
+            fake_upstream(|| b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n".to_vec()).await;
+        let state = frontdoor_state(port);
+        let app = Router::new()
+            .route(
+                "/api/v1/test-write",
+                axum::routing::post(|| async {
+                    crate::error::ApiError::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "writer_busy",
+                        "Escritor ocupado",
+                    )
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                proxy::dispatch,
+            ))
+            .with_state(state);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/test-write")
+                    .header("content-length", "2")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()["x-calmon-frontdoor"], "axum");
+        assert!(captured.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

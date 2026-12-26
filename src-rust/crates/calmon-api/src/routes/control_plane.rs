@@ -192,25 +192,35 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/control-plane/autonomy",
             get(autonomy_list).post(autonomy_set),
-        )
-        .route("/api/v1/control-plane/live/session", post(live_open))
-        .route("/api/v1/control-plane/live/sessions", get(live_sessions))
-        .route(
-            "/api/v1/control-plane/live/session/{id}",
-            get(live_session).delete(live_close),
-        )
-        .route(
-            "/api/v1/control-plane/live/session/{id}/interrupt",
-            post(live_interrupt),
-        )
-        .route(
-            "/api/v1/control-plane/live/session/{id}/mute",
-            post(live_mute),
-        )
-        .route(
-            "/api/v1/control-plane/live/session/{id}/mode",
-            post(live_mode),
-        )
+        );
+    // O estado Live vive no processo que é dono do `/ws`: com o servidor WS
+    // nativo (`CALMON_RUST_WS=1`) é o Axum; sem ele o `/ws` vai tunelado ao
+    // Express e as rotas REST do Live precisam cair no mesmo processo via
+    // fallback do frontdoor. Fora do frontdoor (testes/standalone) as rotas
+    // continuam locais.
+    let mut session_routes = session_routes;
+    if state.native_ws || state.frontdoor.is_none() {
+        session_routes = session_routes
+            .route("/api/v1/control-plane/live/session", post(live_open))
+            .route("/api/v1/control-plane/live/sessions", get(live_sessions))
+            .route(
+                "/api/v1/control-plane/live/session/{id}",
+                get(live_session).delete(live_close),
+            )
+            .route(
+                "/api/v1/control-plane/live/session/{id}/interrupt",
+                post(live_interrupt),
+            )
+            .route(
+                "/api/v1/control-plane/live/session/{id}/mute",
+                post(live_mute),
+            )
+            .route(
+                "/api/v1/control-plane/live/session/{id}/mode",
+                post(live_mode),
+            );
+    }
+    let session_routes = session_routes
         .route("/api/v1/control-plane/proactivity", get(proactivity_status))
         .route(
             "/api/v1/control-plane/proactivity/suggest",
