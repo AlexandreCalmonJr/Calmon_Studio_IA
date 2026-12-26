@@ -8,8 +8,9 @@ Contagens de rotas são aproximadas: mudam a cada grupo migrado.
 
 Os totais antigos de rotas e testes divergem entre os arquivos de referência;
 por isso, as pendências abaixo são descritas por grupo e comprovadas pelos
-scripts `contract:*`. A suíte Node passou 999/999 em 2026-12-25. O contrato do
-worker Python precisa das dependências de `services/python-worker/requirements-dev.txt`.
+scripts `contract:*`. A suíte Node passou 999/999 em 2026-12-26. O contrato do
+worker Python precisa das dependências de `services/python-worker/requirements-dev.txt`
+(`python-docx` incluído para o gerador de documentos).
 
 ## O que falta por grupo
 

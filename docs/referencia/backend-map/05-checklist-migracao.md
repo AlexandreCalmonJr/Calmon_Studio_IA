@@ -1,6 +1,6 @@
 # Checklist da migração Node → Rust
 
-**Atualizado:** 2026-12-25 · **Fonte:** `ADR-017`, `backend-map/01-node.md`, `02-rust.md`, `04-pendencias.md`, scripts `contract:*` do `package.json`.
+**Atualizado:** 2026-12-26 · **Fonte:** `ADR-017`, `backend-map/01-node.md`, `02-rust.md`, `04-pendencias.md`, scripts `contract:*` do `package.json`.
 
 Este documento é o checklist vivo da retirada do Express. Ele responde: **onde estamos, o que falta e o que fazer a seguir**. Os números são sempre citados com a fonte; contagem escrita à mão envelhece.
 
@@ -12,7 +12,8 @@ Este documento é o checklist vivo da retirada do Express. Ele responde: **onde 
 |---|---|---|
 | TypeScript frontend | passa | `npm run typecheck` |
 | TypeScript backend | passa | `npm run typecheck:server` |
-| Testes Node | 999/999 passam (2026-12-25) | `npm test` |
+| Testes Node | 999/999 passam (2026-12-26) | `npm test` |
+| Rust Quality | verde em `934aeda` (Axum `cargo fmt`/`clippy`/`test` + shell Tauri) | workflow `rust-quality.yml` |
 | Build frontend | passa; o bundler ainda reporta avisos de CSS e chunks grandes | `npm run build` |
 | Build do bundle Node | passa | `npm run build:server` |
 | Rotas por domínio | sem total agregado confiável; conferir cada contrato | `package.json` (`contract:axum:*`, `contract:sqlite:*`, `contract:rust-writes:*`) |
