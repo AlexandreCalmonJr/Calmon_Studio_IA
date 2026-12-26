@@ -6,6 +6,7 @@ Mapa do que existe em `docs/` e do que é fonte de verdade.
 |---|---|---|
 | [`modulos/`](./modulos/README.md) | Mapa dos 14 módulos, fichas-mãe, regras de negócio (`RN-*`) e subfichas por superfície | **Sim**, para arquitetura modular |
 | [`referencia/`](./referencia/) | ADRs (004–018), `backend-map/`, `ARCHITECTURE.md`, contrato de design system, `security_spec.md` e planos ainda vivos | **Sim**, para decisões de arquitetura |
+| [`referencia/integracoes/`](./referencia/integracoes/README.md) | Tutoriais de conexão de cada integração (Google/Gmail/Drive/Calendar, GitHub, Slack, Notion, Outlook, Figma, Hugging Face) | **Sim**, para configurar credenciais e OAuth |
 | [`referencia/backend-map/`](./referencia/backend-map/00-visao-geral.md) | Documentação viva dos runtimes Node, Rust e Python | **Sim**, para o estado da migração |
 | [`guias/`](./guias/) | Instalação, release, runbook operacional, rotação de segredos e segurança/admin | **Sim**, para operação |
 | [`documentacao/`](./documentacao/README.md) | Visão por camada da versão 3.2.0 | Visão geral; não substitui `referencia/` |
