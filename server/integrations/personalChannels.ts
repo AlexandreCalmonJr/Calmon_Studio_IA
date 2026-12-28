@@ -2,9 +2,10 @@
  * Credenciais dos canais pessoais do assistente (Google/Gmail, WhatsApp Cloud
  * API e Telegram) persistidas de forma criptografada no cérebro SQLite.
  *
- * A configuração principal é pela interface (Configurações → Integrações →
- * “Google, WhatsApp & Telegram”). Variáveis de ambiente continuam aceitas
- * como fallback para instalações antigas, mas a interface tem precedência.
+ * A configuração principal é pela interface (Loja & Integrações →
+ * Integrações & MCP → “Google, WhatsApp & Telegram”). Variáveis de ambiente
+ * continuam aceitas como fallback para instalações antigas, mas a interface
+ * tem precedência.
  *
  * Valores nunca voltam em texto puro nas APIs: o status expõe apenas `masked`.
  */

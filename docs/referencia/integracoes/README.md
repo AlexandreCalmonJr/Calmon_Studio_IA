@@ -14,11 +14,17 @@ O que a UI mostra: Loja → plugin → **Conectar** (modal) → página do prove
   A própria tela de credenciais da Loja mostra a URI do conector aberto.
 - **Onde ficam as credenciais:** você cola Client ID/Secret na Loja
   (memória do servidor, nunca persistidas) ou define as variáveis de ambiente
-  abaixo. O token obtido é guardado no servidor local e nunca é devolvido pela
-  API.
+  abaixo. O token obtido é guardado criptografado no SQLite local (com o
+  refresh token e a expiração, quando o provedor os fornece) e nunca é
+  devolvido pela API. Google e Microsoft renovam o access token pelo refresh
+  token; para o token sobreviver a reinícios use um `KEYVAULT_MASTER_KEY` (ou
+  `JWT_SECRET`) estável no ambiente.
 - **Token x OAuth:** Gmail, Drive, Calendar, Google, GitHub, Slack, Notion e
   Outlook usam OAuth. Figma e Hugging Face usam token pessoal colado na
   configuração do conector.
+- **Canais pessoais do assistente** (Google/Gmail & Agenda, WhatsApp Cloud API
+  e Telegram): Loja & Integrações → **Integrações & MCP** → aba
+  **Google, WhatsApp & Telegram** (credenciais cifradas no SQLite local).
 
 ## Índice
 
@@ -35,6 +41,7 @@ O que a UI mostra: Loja → plugin → **Conectar** (modal) → página do prove
 ## Onde fica no código
 
 - Rotas e fluxo OAuth: `server/routes/integrationsRouter.ts`
+- Tokens OAuth cifrados e renovação (refresh): `server/integrations/oauthTokens.ts`
 - Catálogo padrão dos conectores: `server/state/serverState.ts`
 - Equivalente Rust das rotas de dados: `src-rust/crates/calmon-api/src/routes/integrations.rs`
   (no modo frontdoor o Axum serializa o estado do Node; OAuth continua no Node)

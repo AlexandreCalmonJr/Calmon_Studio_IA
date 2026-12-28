@@ -75,4 +75,4 @@ GOOGLE_CLIENT_SECRET=...
 | “Acesso bloqueado” / erro 403 | Sua conta não está em **Test users** do consent screen. |
 | `invalid_client` | Client ID não existe (ou foi apagado) no projeto. |
 | Botão “Conectar” desabilitado | Credenciais ainda não configuradas na Loja (ou no ambiente). |
-| Funciona e depois para | O token de acesso do Google expira em ~1 h; hoje o servidor guarda só o access token (sem refresh). Reconecte até o refresh token ser implementado. |
+| Funciona e depois para | O access token do Google expira em ~1 h. O fluxo pede `access_type=offline` + `prompt=consent`, guarda o refresh token criptografado no SQLite e renova o access token sob demanda. Se o refresh token não foi salvo (ex.: consentimento antigo), clique **Conectar** de novo. Sem `KEYVAULT_MASTER_KEY`/`JWT_SECRET` estável o token não é decifrado após reiniciar — reconecte ou defina a chave. |

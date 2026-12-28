@@ -49,6 +49,7 @@ import {
   Switch,
   TextInput,
 } from './ui';
+import { PersonalChannelsPanel } from './PersonalChannelsPanel';
 
 type FilterId =
   | 'todos'
@@ -56,7 +57,8 @@ type FilterId =
   | 'conectores'
   | 'chaves'
   | 'webhooks'
-  | 'instalados';
+  | 'instalados'
+  | 'pessoais';
 
 const FILTERS: Array<{ id: FilterId; label: string }> = [
   { id: 'todos', label: 'Todos' },
@@ -65,6 +67,7 @@ const FILTERS: Array<{ id: FilterId; label: string }> = [
   { id: 'chaves', label: 'Chaves de API' },
   { id: 'webhooks', label: 'Webhooks & Gatilhos' },
   { id: 'instalados', label: 'Instalados' },
+  { id: 'pessoais', label: 'Google, WhatsApp & Telegram' },
 ];
 
 interface McpServerView {
@@ -567,6 +570,7 @@ export function IntegrationMcpPage() {
       conectores: filter === 'todos' || filter === 'conectores' || filter === 'instalados',
       chaves: filter === 'todos' || filter === 'chaves',
       webhooks: filter === 'todos' || filter === 'webhooks',
+      pessoais: filter === 'pessoais',
     }),
     [filter]
   );
@@ -1057,6 +1061,13 @@ export function IntegrationMcpPage() {
                 )
               ) : null}
             </div>
+          </section>
+        ) : null}
+
+        {show.pessoais ? (
+          <section className="flex flex-col gap-2 pb-4">
+            <h2 className={sectionTitle}>Canais pessoais do assistente</h2>
+            <PersonalChannelsPanel />
           </section>
         ) : null}
 

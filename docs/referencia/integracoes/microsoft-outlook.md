@@ -44,6 +44,11 @@ MICROSOFT_CLIENT_SECRET=...
 
 `offline_access openid email profile User.Read Mail.Read Calendars.Read Files.Read`
 
+O callback guarda o access token e o refresh token criptografados no SQLite; o
+access token da Microsoft expira em ~1 h e é renovado pelo refresh token sob
+demanda. Para o token sobreviver a reinícios use um `KEYVAULT_MASTER_KEY` (ou
+`JWT_SECRET`) estável no ambiente.
+
 ## Problemas comuns
 
 | Sintoma | Causa / solução |

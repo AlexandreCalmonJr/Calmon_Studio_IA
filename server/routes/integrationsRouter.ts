@@ -23,6 +23,11 @@ import {
   syncFigmaDesignTokens,
 } from '../integrations/integrationsEngine.ts';
 import {
+  loadOAuthToken,
+  saveOAuthToken,
+  type StoreOAuthProvider,
+} from '../integrations/oauthTokens.ts';
+import {
   CURATED_GITHUB_EXAMPLES,
   GitHubIncorporationMode,
   GitHubRepoInspection,
@@ -158,6 +163,15 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
           'context_sets'
         );
         if (Array.isArray(contextSets)) serverState.contextSets = contextSets;
+        // Recarrega na memória os tokens OAuth persistidos (cifrados) que ainda
+        // não estejam carregados neste processo, ex.: depois de reiniciar.
+        for (const connector of serverState.integrationConnectors) {
+          if (serverState.integrationSecrets.has(connector.id)) continue;
+          const saved = loadOAuthToken(store, connector.id);
+          if (saved?.accessToken) {
+            serverState.integrationSecrets.set(connector.id, saved.accessToken);
+          }
+        }
       } catch {
         // Banco indisponível: mantém a memória atual.
       }
@@ -675,7 +689,7 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
   // --- OAuth (GitHub, Google, Slack, Notion e Microsoft) ---
   const oauthStates = new Map<
     string,
-    { provider: OAuthProvider; connectorId?: string; createdAt: number }
+    { provider: OAuthProvider; connectorId?: string; scopes?: string; createdAt: number }
   >();
   /** Credenciais OAuth informadas pelo usuário na UI (só em memória, nunca persistidas). */
   const oauthClientCredentials = new Map<
@@ -715,9 +729,52 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
     google_calendar: 'https://www.googleapis.com/auth/calendar',
   };
 
-  /** Grava o token do OAuth no conector e persiste a Loja. */
-  const finishOAuthConnection = (connectorId: IntegrationProviderId, accessToken: string) => {
+  const oauthProviderOfConnector = (connectorId: IntegrationProviderId): StoreOAuthProvider => {
+    if (connectorId === 'gmail' || connectorId === 'google_drive' || connectorId === 'google_calendar') {
+      return 'google';
+    }
+    if (connectorId === 'outlook') return 'microsoft';
+    if (connectorId === 'github' || connectorId === 'google' || connectorId === 'slack' || connectorId === 'notion') {
+      return connectorId;
+    }
+    return 'google';
+  };
+
+  /**
+   * Grava o token do OAuth no conector e persiste a Loja. O access token fica
+   * em memória para uso imediato e é guardado cifrado no SQLite junto com o
+   * refresh token e a expiração (quando o provedor devolve).
+   */
+  const finishOAuthConnection = (
+    connectorId: IntegrationProviderId,
+    token: {
+      accessToken: string;
+      refreshToken?: string;
+      expiresIn?: number;
+      provider?: OAuthProvider;
+      scopes?: string;
+    }
+  ) => {
+    const accessToken = token.accessToken;
     serverState.integrationSecrets.set(connectorId, accessToken);
+    try {
+      saveOAuthToken(store, {
+        connectorId,
+        provider: token.provider || oauthProviderOfConnector(connectorId),
+        accessToken,
+        refreshToken: token.refreshToken,
+        expiresAt:
+          typeof token.expiresIn === 'number' && token.expiresIn > 0
+            ? Date.now() + token.expiresIn * 1000
+            : null,
+        scopes: token.scopes,
+      });
+    } catch (err) {
+      console.warn(
+        '[OAuth] Falha ao persistir token cifrado do conector:',
+        err instanceof Error ? err.message : err
+      );
+    }
     const conn = serverState.integrationConnectors.find((c) => c.id === connectorId);
     if (conn) {
       conn.connected = true;
@@ -823,14 +880,7 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         res.status(400).send('Falha ao obter token do GitHub.');
         return;
       }
-      serverState.integrationSecrets.set('github', accessToken);
-      const conn = serverState.integrationConnectors.find((c) => c.id === 'github');
-      if (conn) {
-        conn.connected = true;
-        conn.masked_token = maskSecret(accessToken);
-        conn.last_synced_at = nowIso();
-        persistIntegrations();
-      }
+      finishOAuthConnection('github', { accessToken, provider: 'github', scopes: 'repo' });
       res.redirect('/?oauth=github');
     } catch (err) {
       console.error('[OAuth] GitHub callback failed:', err);
@@ -854,7 +904,12 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
     const extraScope = GOOGLE_CONNECTOR_SCOPES[connectorId] || '';
     const scope = `openid email profile${extraScope ? ` ${extraScope}` : ''}`;
     const state = crypto.randomUUID();
-    oauthStates.set(state, { provider: 'google', connectorId, createdAt: Date.now() });
+    oauthStates.set(state, {
+      provider: 'google',
+      connectorId,
+      scopes: scope,
+      createdAt: Date.now(),
+    });
     const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/google/callback`;
     const url =
       'https://accounts.google.com/o/oauth2/v2/auth' +
@@ -862,6 +917,10 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       `&redirect_uri=${encodeURIComponent(redirectUri)}` +
       '&response_type=code' +
       '&access_type=offline' +
+      // `prompt=consent` garante que o Google devolva refresh_token também em
+      // reconexões (sem ele o refresh só vem no primeiro consentimento).
+      '&prompt=consent' +
+      '&include_granted_scopes=true' +
       '&scope=' + encodeURIComponent(scope) +
       `&state=${state}`;
     res.redirect(url);
@@ -893,14 +952,24 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
           redirect_uri: `${getBaseUrl(req)}/api/v1/integrations/oauth/google/callback`,
         }).toString(),
       });
-      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      const tokenJson = (await tokenRes.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+        expires_in?: number;
+      };
       const accessToken = tokenJson.access_token;
       if (!accessToken) {
         res.status(400).send('Falha ao obter token do Google.');
         return;
       }
       const connectorId = (entry.connectorId || 'google') as IntegrationProviderId;
-      finishOAuthConnection(connectorId, accessToken);
+      finishOAuthConnection(connectorId, {
+        accessToken,
+        refreshToken: tokenJson.refresh_token,
+        expiresIn: tokenJson.expires_in,
+        provider: 'google',
+        scopes: entry.scopes,
+      });
       res.redirect(`/?oauth=${connectorId}`);
     } catch (err) {
       console.error('[OAuth] Google callback failed:', err);
@@ -964,7 +1033,11 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         res.status(400).send('Falha ao obter token do Slack.');
         return;
       }
-      finishOAuthConnection('slack', accessToken);
+      finishOAuthConnection('slack', {
+        accessToken,
+        provider: 'slack',
+        scopes: 'channels:read,chat:write,users:read',
+      });
       res.redirect('/?oauth=slack');
     } catch (err) {
       console.error('[OAuth] Slack callback failed:', err);
@@ -1026,7 +1099,7 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         res.status(400).send('Falha ao obter token do Notion.');
         return;
       }
-      finishOAuthConnection('notion', accessToken);
+      finishOAuthConnection('notion', { accessToken, provider: 'notion' });
       res.redirect('/?oauth=notion');
     } catch (err) {
       console.error('[OAuth] Notion callback failed:', err);
@@ -1044,9 +1117,14 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       return;
     }
     const state = crypto.randomUUID();
-    oauthStates.set(state, { provider: 'microsoft', connectorId: 'outlook', createdAt: Date.now() });
-    const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/microsoft/callback`;
     const scope = 'offline_access openid email profile User.Read Mail.Read Calendars.Read Files.Read';
+    oauthStates.set(state, {
+      provider: 'microsoft',
+      connectorId: 'outlook',
+      scopes: scope,
+      createdAt: Date.now(),
+    });
+    const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/microsoft/callback`;
     const url =
       'https://login.microsoftonline.com/common/oauth2/v2.0/authorize' +
       `?client_id=${encodeURIComponent(clientId)}` +
@@ -1083,13 +1161,23 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
           redirect_uri: `${getBaseUrl(req)}/api/v1/integrations/oauth/microsoft/callback`,
         }).toString(),
       });
-      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      const tokenJson = (await tokenRes.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+        expires_in?: number;
+      };
       const accessToken = tokenJson.access_token;
       if (!accessToken) {
         res.status(400).send('Falha ao obter token da Microsoft.');
         return;
       }
-      finishOAuthConnection('outlook', accessToken);
+      finishOAuthConnection('outlook', {
+        accessToken,
+        refreshToken: tokenJson.refresh_token,
+        expiresIn: tokenJson.expires_in,
+        provider: 'microsoft',
+        scopes: entry.scopes,
+      });
       res.redirect('/?oauth=outlook');
     } catch (err) {
       console.error('[OAuth] Microsoft callback failed:', err);

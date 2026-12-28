@@ -887,10 +887,6 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
     page,
   }) => {
     test.setTimeout(180_000);
-    test.skip(
-      true,
-      'PersonalChannelsPanel não está montado no frontend novo; a UI de canais pessoais não é alcançável.'
-    );
     if (!(await openFrontendApp(page))) {
       test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
       return;
@@ -910,9 +906,9 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
         .first()
         .getByRole('button', { name: 'Loja & Integrações', exact: true })
         .click();
-      await page.getByRole('tab', { name: 'Integrações & MCP' }).click();
       const integrations = waitForApi(page, 'GET', '/api/v1/integrations');
       const webhooks = waitForApi(page, 'GET', '/api/v1/system/webhooks');
+      await page.getByRole('tab', { name: 'Integrações & MCP' }).click();
       expect((await integrations).status(), 'GET /integrations').toBe(200);
       expect((await webhooks).status(), 'GET /system/webhooks').toBe(200);
 
