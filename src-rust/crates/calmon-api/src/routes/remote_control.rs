@@ -1,94 +1,79 @@
-//! Domínio `remote-control` (server/routes/remoteControlRouter.ts) — Lote K
-//! e reabertura "execução no SO" (ADR-017).
-//!
-//! ## Enumeração das 13 rotas
-//!
-//! Todas passam por `router.use('/remote', requireAuth, requireRole('admin'))`
-//! no Express (sessão válida + perfil `admin`).
-//!
-//! | # | Rota | Estado / SQLite / disco | Corpo / resposta | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /remote/status` | `os.*` + `serverState.pairedDevicesList` + cache de clipboard do router | JSON com 9 campos | **migrada sob a flag + ponte** (host nativo; dispositivos lidos do SQLite; cache no `AppState`) |
-//! | 2 | `POST /remote/media` | `keybd_event` | `{ok, action, detail}` | **migrada sob a flag** (Win32 nativo + allowlist) |
-//! | 3 | `POST /remote/input` | mouse/teclado | `{ok, kind}` | **migrada sob a flag** (Win32 nativo + limites do Express) |
-//! | 4 | `GET /remote/clipboard` | `Get-Clipboard` + cache | `{text, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo) |
-//! | 5 | `POST /remote/clipboard` | `Set-Clipboard` + cache + WS `clipboard_sync` | `{ok, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo, limite 16000) |
-//! | 6 | `POST /remote/system-action` | allowlist + `app_state_snapshots['approvals']` + `audit_logs` + host + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403/423/429 | **migrada sob a flag** (allowlist, aprovação persistida sob lease e evento pela ponte) |
-//! | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | **migrada sob a flag + ponte** |
-//! | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/429/500 | **migrada sob a flag + ponte** |
-//! | 9 | `GET /remote/screen-peek` | captura de tela + rate limit | `{ok, mime_type, image_base64}`; 500 | **migrada sob a flag** (script fixo, timeout 6 s) |
-//! | 10 | `POST /remote/slides` | `SendKeys` | `{ok, action}`; 400 | **migrada sob a flag** (Win32 nativo + allowlist) |
-//! | 11 | `POST /remote/wol` | nenhum estado do Node; socket UDP | `{ok, mac}`; 400/500 | **migrada sob a flag** |
-//! | 12 | `POST /remote/ring` | só memória (WS `ring_phone`) | `{ok, message}` | **migrada sob a flag** (evento best-effort) |
-//! | 13 | `POST /remote/battery` | só memória (WS `mobile_battery_updated`) | `{ok, level, charging}` | **migrada sob a flag** (evento best-effort) |
-//!
-//! ## Fronteira declarada
-//!
-//! `ring`/`battery` não têm estado persistente: o evento sai pelo hub nativo
-//! (`CALMON_RUST_WS=1`) ou pela ponte e, sem destino, é descartado como o
-//! `broadcastRealtimeEvent` do Node sem clientes (a rota responde igual).
-//!
-//! ## `POST /remote/system-action`
-//!
-//! Allowlist idêntica ao Express: `admin_command` responde 403
-//! (`{ok:false, detail}`); `lock_screen` e `list_services` são de nível 1 e
-//! executam direto no host; `power_sleep`, `restart_service` e `winget_list` são
-//! de nível 2 e exigem uma aprovação com `status: "approved"` para a MESMA
-//! `action_type`. Sem aprovação válida a rota cria o pedido no formato do Node
-//! (`apr_remote_<base36(ms)>_<6 hex>`, `task_id`, `agent_role`,
-//! `action_type`, `target`, `reason`, `risk_level`, `status`, `created_at`) e
-//! responde 202. A aprovação é consumida (`status: "executed"`) antes da
-//! execução, impedindo replay.
-//!
-//! O Node guarda os pedidos em `serverState.approvals` (memória) e o router
-//! nem persiste a criação (`recordApprovalEntry` sem store); no Axum o
-//! snapshot durável é `app_state_snapshots['approvals']`
-//! ([`calmon_storage::APPROVALS_NAMESPACE`], o mesmo lido por `GET /approvals`
-//! e decidido por `POST /approvals/:id/decide`) e a trilha vai para
-//! `audit_logs`. Leitura, transição e auditoria acontecem numa única transação
-//! `BEGIN IMMEDIATE` sob o lease de `remote-control`; sem lease a rota responde
-//! 503 como as demais escritas do domínio. Enquanto Node e Axum rodam juntos,
-//! uma aprovação criada aqui não aparece na memória do Express (e vice-versa):
-//! é a fronteira declarada do split.
-//!
-//! O evento `approval_requested` (`{id, action, actor}`) sai pela ponte quando
-//! ela existe; sem a ponte o pedido continua registrado e decidível por HTTP.
-//! O Kill Switch é lido do header interno `X-Calmon-Kill-Switch` (convenção das
-//! rotas migradas; o Express não contém `remote-control` hoje) e responde 423
-//! `{detail, code: "kill_switch_active"}`. O rate limit é 15/min por sessão.
-//!
-//! As ações executam processos FIXOS: scripts PowerShell constantes
-//! (`list_services`, `power_sleep`, `restart_service` com o nome já saneado em
-//! `[A-Za-z0-9_.-]`) e executáveis com argumentos fixos (`rundll32.exe
-//! user32.dll,LockWorkStation` e `winget list --count 15`), com timeout de 6 s
-//! e sem shell. Em SO não-Windows elas respondem `ok:false` (mesmas mensagens).
-//!
-//! As operações no SO rodam por [`crate::platform::HostControl`]: Win32 nativo
-//! (`keybd_event`, `mouse_event`, `SendInput`, cursor e clipboard) sem shell
-//! genérico nem interpolação de entrada do usuário. `screen-peek` usa o MESMO
-//! script PowerShell fixo do Express (sem nenhum valor da requisição) porque o
-//! workspace não tem encoder JPEG em Rust; o processo tem timeout de 6 s.
-//! Em SO não-Windows as operações respondem o texto do Express
-//! ("Controle Win32 disponível apenas no Windows.") preservando os envelopes.
-//!
-//! O cache de clipboard (`latestClipboardText`/`UpdatedAt`, antes variáveis de
-//! MÓDULO do router) vive no `AppState` e é compartilhado por `status` e
-//! `clipboard`: as três rotas migram juntas (com a ponte) para não dessincronizar
-//! o preview. `paired_devices_count` do status lê a tabela `paired_devices` do
-//! SQLite (a mesma que hidrata a lista do Node) em modo somente leitura.
-//!
-//! ## Escrita
-//!
-//! Tudo que executa no host só existe no Axum com `CALMON_RUST_WRITES`
-//! contendo `remote-control` (posse do domínio, ADR-008). Os POSTs adquirem o
-//! lease (`media`, `input`, `slides`, `clipboard`, `wol`, `upload`); em
-//! `system-action` o lease cobre só a gravação de aprovação/auditoria (as ações
-//! de nível 1 e a execução depois da aprovação rodam fora dele). As leituras
-//! (`status`, `clipboard`, `screen-peek`) não. `status`/`clipboard`/`upload`/
-//! `notification` também exigem a ponte de eventos; `system-action` só a usa
-//! para o evento `approval_requested` quando ela existe. Sem a flag as rotas
-//! não existem aqui e o Express atende como hoje.
-
+// Domínio `remote-control` (server/routes/remoteControlRouter.ts) — Lote K
+// e reabertura "execução no SO" (ADR-017).
+// ## Enumeração das 13 rotas
+// Todas passam por `router.use('/remote', requireAuth, requireRole('admin'))`
+// no Express (sessão válida + perfil `admin`).
+// | # | Rota | Estado / SQLite / disco | Corpo / resposta | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /remote/status` | `os.*` + `serverState.pairedDevicesList` + cache de clipboard do router | JSON com 9 campos | **migrada sob a flag + ponte** (host nativo; dispositivos lidos do SQLite; cache no `AppState`) |
+// | 2 | `POST /remote/media` | `keybd_event` | `{ok, action, detail}` | **migrada sob a flag** (Win32 nativo + allowlist) |
+// | 3 | `POST /remote/input` | mouse/teclado | `{ok, kind}` | **migrada sob a flag** (Win32 nativo + limites do Express) |
+// | 4 | `GET /remote/clipboard` | `Get-Clipboard` + cache | `{text, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo) |
+// | 5 | `POST /remote/clipboard` | `Set-Clipboard` + cache + WS `clipboard_sync` | `{ok, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo, limite 16000) |
+// | 6 | `POST /remote/system-action` | allowlist + `app_state_snapshots['approvals']` + `audit_logs` + host + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403/423/429 | **migrada sob a flag** (allowlist, aprovação persistida sob lease e evento pela ponte) |
+// | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | **migrada sob a flag + ponte** |
+// | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/429/500 | **migrada sob a flag + ponte** |
+// | 9 | `GET /remote/screen-peek` | captura de tela + rate limit | `{ok, mime_type, image_base64}`; 500 | **migrada sob a flag** (script fixo, timeout 6 s) |
+// | 10 | `POST /remote/slides` | `SendKeys` | `{ok, action}`; 400 | **migrada sob a flag** (Win32 nativo + allowlist) |
+// | 11 | `POST /remote/wol` | nenhum estado do Node; socket UDP | `{ok, mac}`; 400/500 | **migrada sob a flag** |
+// | 12 | `POST /remote/ring` | só memória (WS `ring_phone`) | `{ok, message}` | **migrada sob a flag** (evento best-effort) |
+// | 13 | `POST /remote/battery` | só memória (WS `mobile_battery_updated`) | `{ok, level, charging}` | **migrada sob a flag** (evento best-effort) |
+// ## Fronteira declarada
+// `ring`/`battery` não têm estado persistente: o evento sai pelo hub nativo
+// (`CALMON_RUST_WS=1`) ou pela ponte e, sem destino, é descartado como o
+// `broadcastRealtimeEvent` do Node sem clientes (a rota responde igual).
+// ## `POST /remote/system-action`
+// Allowlist idêntica ao Express: `admin_command` responde 403
+// (`{ok:false, detail}`); `lock_screen` e `list_services` são de nível 1 e
+// executam direto no host; `power_sleep`, `restart_service` e `winget_list` são
+// de nível 2 e exigem uma aprovação com `status: "approved"` para a MESMA
+// `action_type`. Sem aprovação válida a rota cria o pedido no formato do Node
+// (`apr_remote_<base36(ms)>_<6 hex>`, `task_id`, `agent_role`,
+// `action_type`, `target`, `reason`, `risk_level`, `status`, `created_at`) e
+// responde 202. A aprovação é consumida (`status: "executed"`) antes da
+// execução, impedindo replay.
+// O Node guarda os pedidos em `serverState.approvals` (memória) e o router
+// nem persiste a criação (`recordApprovalEntry` sem store); no Axum o
+// snapshot durável é `app_state_snapshots['approvals']`
+// ([`calmon_storage::APPROVALS_NAMESPACE`], o mesmo lido por `GET /approvals`
+// e decidido por `POST /approvals/:id/decide`) e a trilha vai para
+// `audit_logs`. Leitura, transição e auditoria acontecem numa única transação
+// `BEGIN IMMEDIATE` sob o lease de `remote-control`; sem lease a rota responde
+// 503 como as demais escritas do domínio. Enquanto Node e Axum rodam juntos,
+// uma aprovação criada aqui não aparece na memória do Express (e vice-versa):
+// é a fronteira declarada do split.
+// O evento `approval_requested` (`{id, action, actor}`) sai pela ponte quando
+// ela existe; sem a ponte o pedido continua registrado e decidível por HTTP.
+// O Kill Switch é lido do header interno `X-Calmon-Kill-Switch` (convenção das
+// rotas migradas; o Express não contém `remote-control` hoje) e responde 423
+// `{detail, code: "kill_switch_active"}`. O rate limit é 15/min por sessão.
+// As ações executam processos FIXOS: scripts PowerShell constantes
+// (`list_services`, `power_sleep`, `restart_service` com o nome já saneado em
+// `[A-Za-z0-9_.-]`) e executáveis com argumentos fixos (`rundll32.exe
+// user32.dll,LockWorkStation` e `winget list --count 15`), com timeout de 6 s
+// e sem shell. Em SO não-Windows elas respondem `ok:false` (mesmas mensagens).
+// As operações no SO rodam por [`crate::platform::HostControl`]: Win32 nativo
+// (`keybd_event`, `mouse_event`, `SendInput`, cursor e clipboard) sem shell
+// genérico nem interpolação de entrada do usuário. `screen-peek` usa o MESMO
+// script PowerShell fixo do Express (sem nenhum valor da requisição) porque o
+// workspace não tem encoder JPEG em Rust; o processo tem timeout de 6 s.
+// Em SO não-Windows as operações respondem o texto do Express
+// ("Controle Win32 disponível apenas no Windows.") preservando os envelopes.
+// O cache de clipboard (`latestClipboardText`/`UpdatedAt`, antes variáveis de
+// MÓDULO do router) vive no `AppState` e é compartilhado por `status` e
+// `clipboard`: as três rotas migram juntas (com a ponte) para não dessincronizar
+// o preview. `paired_devices_count` do status lê a tabela `paired_devices` do
+// SQLite (a mesma que hidrata a lista do Node) em modo somente leitura.
+// ## Escrita
+// Tudo que executa no host só existe no Axum com `CALMON_RUST_WRITES`
+// contendo `remote-control` (posse do domínio, ADR-008). Os POSTs adquirem o
+// lease (`media`, `input`, `slides`, `clipboard`, `wol`, `upload`); em
+// `system-action` o lease cobre só a gravação de aprovação/auditoria (as ações
+// de nível 1 e a execução depois da aprovação rodam fora dele). As leituras
+// (`status`, `clipboard`, `screen-peek`) não. `status`/`clipboard`/`upload`/
+// `notification` também exigem a ponte de eventos; `system-action` só a usa
+// para o evento `approval_requested` quando ela existe. Sem a flag as rotas
+// não existem aqui e o Express atende como hoje.
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::net::UdpSocket;
@@ -96,7 +81,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -111,7 +95,6 @@ use calmon_storage::{
 };
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
@@ -120,13 +103,10 @@ use crate::error::ApiError;
 use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
 use crate::platform::{HostControl, HostError};
 use crate::state::AppState;
-
-/// `requireRole('admin')` do Express: só o perfil `admin` acessa `/remote/*`.
+// `requireRole('admin')` do Express: só o perfil `admin` acessa `/remote/*`.
 pub const ADMIN_ONLY: &[Role] = &[Role::Admin];
-
-/// MAC inválido: mesmo texto do handler Express.
+// MAC inválido: mesmo texto do handler Express.
 pub const INVALID_MAC_DETAIL: &str = "MAC Address inválido (esperado AA:BB:CC:DD:EE:FF).";
-
 pub fn router(state: AppState) -> Router<AppState> {
     // As operações do domínio só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `remote-control`).
@@ -163,15 +143,13 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(routes)
 }
-
-/// `requireRole('admin')` com o corpo observável do Express.
+// `requireRole('admin')` com o corpo observável do Express.
 ///
-/// O `requireRole` responde `{detail}` e o wrapper da API acrescenta
-/// `code: "forbidden"`; o `role_guard` compartilhado usa o envelope completo
-/// (`{detail, error, code}`), então o domínio mantém aqui a forma literal.
+// O `requireRole` responde `{detail}` e o wrapper da API acrescenta
+// `code: "forbidden"`; o `role_guard` compartilhado usa o envelope completo
+// (`{detail, error, code}`), então o domínio mantém aqui a forma literal.
 async fn require_admin(request: Request, next: Next) -> Response {
     match request
         .extensions()
@@ -200,9 +178,8 @@ async fn require_admin(request: Request, next: Next) -> Response {
             .into_response(),
     }
 }
-
-/// Erro local: 400/500 de handler saem `{detail, code}` como no wrapper do
-/// Express; [`ApiError`] cobre 401/403/503/500 do lease.
+// Erro local: 400/500 de handler saem `{detail, code}` como no wrapper do
+// Express; [`ApiError`] cobre 401/403/503/500 do lease.
 #[derive(Debug)]
 enum RemoteError {
     Api(ApiError),
@@ -217,13 +194,11 @@ enum RemoteError {
         body: Value,
     },
 }
-
 impl From<ApiError> for RemoteError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for RemoteError {
     fn into_response(self) -> Response {
         match self {
@@ -244,9 +219,8 @@ impl IntoResponse for RemoteError {
         }
     }
 }
-
-/// Corpo JSON da API: sem Content-Type vira vazio (o Express não parseia);
-/// sintaxe/limite viram os envelopes do `payloadErrorHandler`.
+// Corpo JSON da API: sem Content-Type vira vazio (o Express não parseia);
+// sintaxe/limite viram os envelopes do `payloadErrorHandler`.
 fn json_body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, RemoteError> {
     match body {
         Ok(Json(value)) => Ok(value),
@@ -280,21 +254,18 @@ fn json_body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, RemoteEr
         }),
     }
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn string_or(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// Executa o envio sob o lease do domínio (`spawn_blocking`: a espera pelo
-/// lease e o socket são síncronos).
+// Executa o envio sob o lease do domínio (`spawn_blocking`: a espera pelo
+// lease e o socket são síncronos).
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<T, RemoteError>
 where
     T: Send + 'static,
@@ -313,9 +284,8 @@ where
         })?
         .map_err(|err| RemoteError::Api(err.into_api_error(domain)))
 }
-
-/// Magic packet: 6 × `0xff` + 16 × MAC (o mesmo `Buffer.alloc(6 + 16*6, 0xff)`
-/// do Express com o MAC copiado em `6 + i*6`).
+// Magic packet: 6 × `0xff` + 16 × MAC (o mesmo `Buffer.alloc(6 + 16*6, 0xff)`
+// do Express com o MAC copiado em `6 + i*6`).
 pub fn magic_packet(mac: &[u8; 6]) -> Vec<u8> {
     let mut packet = vec![0xff_u8; 6 + 16 * 6];
     for index in 0..16 {
@@ -323,8 +293,7 @@ pub fn magic_packet(mac: &[u8; 6]) -> Vec<u8> {
     }
     packet
 }
-
-/// `Buffer.from(macClean, 'hex')` para 12 dígitos hex já validados.
+// `Buffer.from(macClean, 'hex')` para 12 dígitos hex já validados.
 pub fn parse_mac(mac_clean: &str) -> Option<[u8; 6]> {
     if mac_clean.len() != 12 {
         return None;
@@ -337,16 +306,14 @@ pub fn parse_mac(mac_clean: &str) -> Option<[u8; 6]> {
     }
     Some(out)
 }
-
-/// `dgram` do Express: socket UDP com broadcast para `255.255.255.255:9`.
+// `dgram` do Express: socket UDP com broadcast para `255.255.255.255:9`.
 fn send_magic_packet(mac: &[u8; 6]) -> std::io::Result<()> {
     let socket = UdpSocket::bind("0.0.0.0:0")?;
     socket.set_broadcast(true)?;
     socket.send_to(&magic_packet(mac), "255.255.255.255:9")?;
     Ok(())
 }
-
-/// 11. `POST /remote/wol`.
+// 11. `POST /remote/wol`.
 async fn wake_on_lan(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -360,7 +327,6 @@ async fn wake_on_lan(
         detail: INVALID_MAC_DETAIL.to_owned(),
         code: "api_error",
     })?;
-
     // O envio roda dentro do lease; o resultado do socket é decidido depois
     // para não confundir falha de rede (500 do handler) com falha do lease.
     let sent = run_write(&state, move |_db_path| Ok(send_magic_packet(&mac))).await?;
@@ -378,10 +344,8 @@ async fn wake_on_lan(
         }),
     }
 }
-
 // ------------------------------------------------ execução no SO (Win32)
-
-/// Allowlist de mídia: o mesmo `MEDIA_VK_MAP` do Express (ação → VK).
+// Allowlist de mídia: o mesmo `MEDIA_VK_MAP` do Express (ação → VK).
 pub const MEDIA_VK_MAP: &[(&str, u8)] = &[
     ("play_pause", 0xb3),
     ("next", 0xb0),
@@ -391,40 +355,35 @@ pub const MEDIA_VK_MAP: &[(&str, u8)] = &[
     ("volume_down", 0xae),
     ("volume_mute", 0xad),
 ];
-
-/// Allowlist de apresentação: `{F5}`, `{RIGHT}`, `{LEFT}`, `{ESC}`.
+// Allowlist de apresentação: `{F5}`, `{RIGHT}`, `{LEFT}`, `{ESC}`.
 pub const SLIDES_VK_MAP: &[(&str, u8)] = &[
     ("start", 0x74), // VK_F5
     ("next", 0x27),  // VK_RIGHT
     ("prev", 0x25),  // VK_LEFT
     ("exit", 0x1b),  // VK_ESCAPE
 ];
-
-/// Limite de `GET /remote/screen-peek` por sessão/janela (`expressRateLimit`).
+// Limite de `GET /remote/screen-peek` por sessão/janela (`expressRateLimit`).
 pub const SCREEN_PEEK_LIMIT: u32 = 12;
-/// Janela do rate limit em milissegundos.
+// Janela do rate limit em milissegundos.
 pub const REMOTE_WINDOW_MS: u64 = 60_000;
-/// `text` do clipboard é cortado em 16000 unidades UTF-16 (Express).
+// `text` do clipboard é cortado em 16000 unidades UTF-16 (Express).
 pub const MAX_CLIPBOARD_UNITS: usize = 16_000;
-/// `text` do input é cortado em 200 unidades UTF-16 (Express).
+// `text` do input é cortado em 200 unidades UTF-16 (Express).
 pub const MAX_INPUT_TEXT_UNITS: usize = 200;
-
 pub fn media_vk(action: &str) -> Option<u8> {
     MEDIA_VK_MAP
         .iter()
         .find(|(name, _)| *name == action)
         .map(|(_, vk)| *vk)
 }
-
 pub fn slides_vk(action: &str) -> Option<u8> {
     SLIDES_VK_MAP
         .iter()
         .find(|(name, _)| *name == action)
         .map(|(_, vk)| *vk)
 }
-
-/// `Number(value)`: número, string numérica (inclusive hex/Infinity), boolean
-/// 1/0, null/ausente 0 e o resto NaN.
+// `Number(value)`: número, string numérica (inclusive hex/Infinity), boolean
+// 1/0, null/ausente 0 e o resto NaN.
 pub fn js_number(value: Option<&Value>) -> f64 {
     match value {
         Some(Value::Number(number)) => number.as_f64().unwrap_or(f64::NAN),
@@ -440,7 +399,6 @@ pub fn js_number(value: Option<&Value>) -> f64 {
         Some(_) => f64::NAN,
     }
 }
-
 fn parse_js_number(raw: &str) -> f64 {
     let text = raw.trim();
     if text.is_empty() {
@@ -457,8 +415,7 @@ fn parse_js_number(raw: &str) -> f64 {
         _ => text.parse::<f64>().unwrap_or(f64::NAN),
     }
 }
-
-/// `Number(value) || 0` seguido de `Math.round` e do clamp `[min, max]`.
+// `Number(value) || 0` seguido de `Math.round` e do clamp `[min, max]`.
 pub fn bounded_int(value: Option<&Value>, min: i64, max: i64) -> i32 {
     let number = js_number(value);
     let number = if number.is_nan() { 0.0 } else { number };
@@ -472,8 +429,7 @@ pub fn bounded_int(value: Option<&Value>, min: i64, max: i64) -> i32 {
     };
     clamped as i32
 }
-
-/// `Math.round` do JS: `floor(x + 0.5)` (metade para +∞, não para longe do 0).
+// `Math.round` do JS: `floor(x + 0.5)` (metade para +∞, não para longe do 0).
 pub fn js_round(value: f64) -> f64 {
     if value.is_finite() {
         (value + 0.5).floor()
@@ -481,9 +437,8 @@ pub fn js_round(value: f64) -> f64 {
         value
     }
 }
-
-/// Executa uma operação no SO fora do runtime assíncrono (o processo de captura
-/// de tela e as chamadas Win32 podem bloquear).
+// Executa uma operação no SO fora do runtime assíncrono (o processo de captura
+// de tela e as chamadas Win32 podem bloquear).
 async fn run_host<T, F>(state: &AppState, op: F) -> Result<Result<T, HostError>, RemoteError>
 where
     T: Send + 'static,
@@ -495,8 +450,7 @@ where
         .map_err(|err| ApiError::internal(format!("Tarefa de execução no SO falhou: {err}")))?;
     Ok(result)
 }
-
-/// 2. `POST /remote/media`: allowlist → tecla de mídia.
+// 2. `POST /remote/media`: allowlist → tecla de mídia.
 async fn remote_media(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -520,8 +474,7 @@ async fn remote_media(
         json!({ "ok": ok, "action": action, "detail": detail }),
     ))
 }
-
-/// 3. `POST /remote/input`: mesmos limites/allowlist do `executeRemoteInput`.
+// 3. `POST /remote/input`: mesmos limites/allowlist do `executeRemoteInput`.
 async fn remote_input(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -542,7 +495,6 @@ async fn remote_input(
             code: "api_error",
         });
     }
-
     // `Math.max(-250, Math.min(250, Math.round(Number(dx) || 0)))`.
     let dx = bounded_int(body.get("dx"), -250, 250);
     let dy = bounded_int(body.get("dy"), -250, 250);
@@ -552,7 +504,6 @@ async fn remote_input(
     let right = string_or(body.get("button"), "left") == "right";
     // `String(payload.text || '').slice(0, 200)` em unidades UTF-16.
     let text = js_slice(&string_or(body.get("text"), ""), MAX_INPUT_TEXT_UNITS);
-
     let text_is_empty = text.is_empty();
     let host = state.host.clone();
     let kind_for_task = kind.clone();
@@ -571,8 +522,7 @@ async fn remote_input(
     let ok = outcome.is_ok() && !(kind == "text" && text_is_empty);
     Ok(Json(json!({ "ok": ok, "kind": kind })))
 }
-
-/// 10. `POST /remote/slides`: allowlist → tecla fixa.
+// 10. `POST /remote/slides`: allowlist → tecla fixa.
 async fn remote_slides(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -590,8 +540,7 @@ async fn remote_slides(
     let outcome = run_write(&state, move |_db_path| Ok(host.send_keys(vk))).await?;
     Ok(Json(json!({ "ok": outcome.is_ok(), "action": action })))
 }
-
-/// 9. `GET /remote/screen-peek`: captura de tela em JPEG/base64.
+// 9. `GET /remote/screen-peek`: captura de tela em JPEG/base64.
 async fn screen_peek(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -631,8 +580,7 @@ async fn screen_peek(
         }),
     }
 }
-
-/// 4. `GET /remote/clipboard`: lê o SO e atualiza o cache (só se não vazio).
+// 4. `GET /remote/clipboard`: lê o SO e atualiza o cache (só se não vazio).
 async fn remote_clipboard_get(State(state): State<AppState>) -> Result<Json<Value>, RemoteError> {
     let read = run_host(&state, |host| host.clipboard_read()).await?;
     if let Ok(text) = read {
@@ -655,9 +603,8 @@ async fn remote_clipboard_get(State(state): State<AppState>) -> Result<Json<Valu
         json!({ "text": cache.text, "updated_at": cache.updated_at }),
     ))
 }
-
-/// 5. `POST /remote/clipboard`: grava no SO, atualiza o cache e emite
-/// `clipboard_sync` pela ponte (o alvo mantém `sessionId`/`username`).
+// 5. `POST /remote/clipboard`: grava no SO, atualiza o cache e emite
+// `clipboard_sync` pela ponte (o alvo mantém `sessionId`/`username`).
 async fn remote_clipboard_post(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -702,9 +649,8 @@ async fn remote_clipboard_post(
     }
     Ok(Json(json!({ "ok": true, "updated_at": updated_at })))
 }
-
-/// 1. `GET /remote/status`: host nativo, dispositivos pareados do SQLite e
-/// preview do cache de clipboard.
+// 1. `GET /remote/status`: host nativo, dispositivos pareados do SQLite e
+// preview do cache de clipboard.
 async fn remote_status(State(state): State<AppState>) -> Result<Json<Value>, RemoteError> {
     let paired_devices_count = count_paired_devices(&state).await;
     let cache = state
@@ -725,9 +671,8 @@ async fn remote_status(State(state): State<AppState>) -> Result<Json<Value>, Rem
         "capabilities": ["touchpad", "keyboard", "media", "clipboard", "admin_actions"],
     })))
 }
-
-/// `serverState.pairedDevicesList.length` sem duplicar a lista em memória: a
-/// tabela `paired_devices` é a fonte durável hidratada pelo Node (só leitura).
+// `serverState.pairedDevicesList.length` sem duplicar a lista em memória: a
+// tabela `paired_devices` é a fonte durável hidratada pelo Node (só leitura).
 async fn count_paired_devices(state: &AppState) -> i64 {
     let Some(storage) = state.storage.as_ref() else {
         return 0;
@@ -743,48 +688,45 @@ async fn count_paired_devices(state: &AppState) -> i64 {
         _ => 0,
     }
 }
-
 // ---------------------------------------------- ação de sistema (allowlist)
-
-/// Teto do snapshot de aprovações (`MAX_MEMORY_APPROVALS` do Node).
+// Teto do snapshot de aprovações (`MAX_MEMORY_APPROVALS` do Node).
 pub const MAX_REMOTE_APPROVALS: usize = 500;
-/// Limite de `POST /remote/system-action` por sessão/janela.
+// Limite de `POST /remote/system-action` por sessão/janela.
 pub const SYSTEM_ACTION_LIMIT: u32 = 15;
-/// Janela do rate limit em milissegundos.
+// Janela do rate limit em milissegundos.
 pub const SYSTEM_ACTION_WINDOW_MS: u64 = 60_000;
-/// Timeout de cada processo de controle (o `execFile` do Express usa 6000 ms).
+// Timeout de cada processo de controle (o `execFile` do Express usa 6000 ms).
 pub const SYSTEM_PROCESS_TIMEOUT: Duration = Duration::from_secs(6);
-/// Ações de nível 1: executam direto no host, sem aprovação.
+// Ações de nível 1: executam direto no host, sem aprovação.
 pub const TIER1_ACTIONS: &[&str] = &["lock_screen", "list_services"];
-/// Ações de nível 2: exigem aprovação aprovada e consumida.
+// Ações de nível 2: exigem aprovação aprovada e consumida.
 pub const TIER2_ACTIONS: &[&str] = &["power_sleep", "restart_service", "winget_list"];
-/// Ação administrativa livre: recusada por segurança (texto do Express).
+// Ação administrativa livre: recusada por segurança (texto do Express).
 pub const ADMIN_COMMAND_DETAIL: &str =
     "Execução de comando administrativo livre desativada por segurança. Utilize apenas ações permitidas.";
-/// Ação fora da allowlist (texto do Express).
+// Ação fora da allowlist (texto do Express).
 pub const UNSUPPORTED_ACTION_DETAIL: &str = "Ação de sistema não suportada.";
-/// `service_name` vazio depois do saneamento (texto do Express).
+// `service_name` vazio depois do saneamento (texto do Express).
 pub const INVALID_SERVICE_DETAIL: &str = "Informe service_name válido.";
-/// Detalhe de sucesso do `restart_service` (`out.error || 'Serviço reiniciado.'`).
+// Detalhe de sucesso do `restart_service` (`out.error || 'Serviço reiniciado.'`).
 pub const SERVICE_RESTARTED_DETAIL: &str = "Serviço reiniciado.";
-/// Rótulo da contenção pelo Kill Switch (convenção das rotas migradas).
+// Rótulo da contenção pelo Kill Switch (convenção das rotas migradas).
 pub const KILL_SWITCH_LABEL: &str = "execução de ação de sistema remota";
-/// Script FIXO de listagem de serviços: idêntico ao do Express.
+// Script FIXO de listagem de serviços: idêntico ao do Express.
 pub const LIST_SERVICES_SCRIPT: &str =
     "Get-Service | Select-Object -First 25 Name, DisplayName, Status | ConvertTo-Json";
-/// Script FIXO de suspensão: idêntico ao do Express.
+// Script FIXO de suspensão: idêntico ao do Express.
 pub const POWER_SLEEP_SCRIPT: &str = "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState(\"Suspend\", $false, $false)";
-/// `out.stderr` vazio no Node vira esta mensagem genérica do `execFile`.
+// `out.stderr` vazio no Node vira esta mensagem genérica do `execFile`.
 pub const GENERIC_PROCESS_ERROR: &str = "Falha ao executar comando de controle.";
-/// Timeout do `execFile` do Express.
+// Timeout do `execFile` do Express.
 pub const PROCESS_TIMEOUT_ERROR: &str = "Tempo limite ao executar comando de controle.";
-
-/// Executor das ações de sistema do host.
+// Executor das ações de sistema do host.
 ///
-/// O [`HostControl`] de [`crate::platform`] cobre entrada/clipboard/captura; as
-/// ações administrativas do Express precisam de processos fixos (PowerShell
-/// sem interpolação arbitrária ou executáveis com argumentos fixos), então o
-/// executor fica aqui atrás de um trait que os testes substituem por um dublê.
+// O [`HostControl`] de [`crate::platform`] cobre entrada/clipboard/captura; as
+// ações administrativas do Express precisam de processos fixos (PowerShell
+// sem interpolação arbitrária ou executáveis com argumentos fixos), então o
+// executor fica aqui atrás de um trait que os testes substituem por um dublê.
 pub trait SystemActionRunner: std::fmt::Debug + Send + Sync {
     /// Bloqueia a estação de trabalho (`rundll32 user32.dll,LockWorkStation`).
     fn lock_screen(&self) -> Result<(), HostError>;
@@ -797,29 +739,23 @@ pub trait SystemActionRunner: std::fmt::Debug + Send + Sync {
     /// Reinicia um serviço já saneado (`Restart-Service -Name '<svc>' -Force`).
     fn restart_service(&self, service: &str) -> Result<String, HostError>;
 }
-
-/// Executor real: processos fixos no Windows, `Unsupported` no restante (a
-/// mesma mensagem do Express).
+// Executor real: processos fixos no Windows, `Unsupported` no restante (a
+// mesma mensagem do Express).
 #[derive(Debug, Default)]
 pub struct NativeSystemActions;
-
 impl SystemActionRunner for NativeSystemActions {
     fn lock_screen(&self) -> Result<(), HostError> {
         run_fixed_process("rundll32.exe", &["user32.dll,LockWorkStation"]).map(|_| ())
     }
-
     fn list_services(&self) -> Result<String, HostError> {
         run_powershell_script(LIST_SERVICES_SCRIPT)
     }
-
     fn power_sleep(&self) -> Result<(), HostError> {
         run_powershell_script(POWER_SLEEP_SCRIPT).map(|_| ())
     }
-
     fn winget_list(&self) -> Result<String, HostError> {
         run_fixed_process("winget", &["list", "--count", "15"])
     }
-
     fn restart_service(&self, service: &str) -> Result<String, HostError> {
         if !is_safe_service_name(service) {
             return Err(HostError::Failed(INVALID_SERVICE_DETAIL.to_owned()));
@@ -828,9 +764,8 @@ impl SystemActionRunner for NativeSystemActions {
         run_powershell_script(&format!("Restart-Service -Name '{service}' -Force"))
     }
 }
-
-/// Executa um processo com argumentos FIXOS e timeout, devolvendo o stdout
-/// aparado como o `execFile` do Express.
+// Executa um processo com argumentos FIXOS e timeout, devolvendo o stdout
+// aparado como o `execFile` do Express.
 fn run_fixed_process(program: &str, args: &[&str]) -> Result<String, HostError> {
     if !cfg!(windows) {
         return Err(HostError::Unsupported);
@@ -839,8 +774,7 @@ fn run_fixed_process(program: &str, args: &[&str]) -> Result<String, HostError> 
     command.args(args);
     run_process_with_timeout(command)
 }
-
-/// Executa um script PowerShell FIXO (sem entrada do usuário interpolada).
+// Executa um script PowerShell FIXO (sem entrada do usuário interpolada).
 fn run_powershell_script(script: &str) -> Result<String, HostError> {
     if !cfg!(windows) {
         return Err(HostError::Unsupported);
@@ -849,9 +783,8 @@ fn run_powershell_script(script: &str) -> Result<String, HostError> {
     command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
     run_process_with_timeout(command)
 }
-
-/// `spawn` + espera com timeout: mata o processo e responde o mesmo erro do
-/// `execFile` quando ele estoura os 6 s.
+// `spawn` + espera com timeout: mata o processo e responde o mesmo erro do
+// `execFile` quando ele estoura os 6 s.
 fn run_process_with_timeout(mut command: Command) -> Result<String, HostError> {
     let mut child = command
         .stdin(Stdio::null())
@@ -897,29 +830,24 @@ fn run_process_with_timeout(mut command: Command) -> Result<String, HostError> {
         }
     }
 }
-
-/// `String(service_name || '').replace(/[^a-zA-Z0-9_.-]/g, '')`.
+// `String(service_name || '').replace(/[^a-zA-Z0-9_.-]/g, '')`.
 pub fn sanitize_service_name(raw: &str) -> String {
     raw.chars().filter(|ch| is_safe_service_char(*ch)).collect()
 }
-
 fn is_safe_service_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-')
 }
-
-/// Nome já saneado e não vazio (nenhum metacaractere chega ao PowerShell).
+// Nome já saneado e não vazio (nenhum metacaractere chega ao PowerShell).
 fn is_safe_service_name(service: &str) -> bool {
     !service.is_empty() && service.chars().all(is_safe_service_char)
 }
-
-/// `crypto.randomBytes(bytes).toString('hex')`.
+// `crypto.randomBytes(bytes).toString('hex')`.
 pub fn random_hex(bytes: usize) -> String {
     let mut buffer = vec![0_u8; bytes];
     let _ = getrandom::getrandom(&mut buffer);
     buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
-/// Pedido de aprovação no formato do `recordApprovalEntry` do Express.
+// Pedido de aprovação no formato do `recordApprovalEntry` do Express.
 pub fn new_approval_entry(
     action: &str,
     actor: &str,
@@ -939,8 +867,7 @@ pub fn new_approval_entry(
         "created_at": created_at,
     })
 }
-
-/// Resultado da passagem pelo snapshot de aprovações.
+// Resultado da passagem pelo snapshot de aprovações.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ApprovalStep {
     /// Pedido criado (202).
@@ -948,8 +875,7 @@ enum ApprovalStep {
     /// Aprovação aprovada encontrada e consumida (executa a ação).
     Approved { approval_id: String },
 }
-
-/// Executa uma ação de host fora do runtime assíncrono.
+// Executa uma ação de host fora do runtime assíncrono.
 async fn execute_system<T, F>(
     runner: Arc<dyn SystemActionRunner>,
     op: F,
@@ -964,8 +890,7 @@ where
             ApiError::internal(format!("Tarefa de ação de sistema falhou: {err}")).into()
         })
 }
-
-/// 6. `POST /remote/system-action`.
+// 6. `POST /remote/system-action`.
 async fn system_action(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -981,8 +906,7 @@ async fn system_action(
     )
     .await
 }
-
-/// Núcleo testável do handler: o executor de processos é injetado.
+// Núcleo testável do handler: o executor de processos é injetado.
 async fn perform_system_action(
     state: &AppState,
     session: &SessionUser,
@@ -1006,7 +930,6 @@ async fn perform_system_action(
             code: "rate_limited",
         });
     }
-
     // Contenção: o estado do Kill Switch vive no Express e chega pelo header
     // interno (mesma convenção de `chat`/`workspace`).
     let killed = crate::routes::chat::kill_switch(headers).map_err(|_| RemoteError::Express {
@@ -1021,7 +944,6 @@ async fn perform_system_action(
             code: "kill_switch_active",
         });
     }
-
     let body = json_body(body)?;
     let action = js_trim(&string_or(body.get("action"), "")).to_owned();
     // `typeof req.body?.approval_id === 'string' ? ...trim() : ''`.
@@ -1037,14 +959,12 @@ async fn perform_system_action(
     } else {
         session.username.clone()
     };
-
     if action == "admin_command" {
         return Ok((
             StatusCode::FORBIDDEN,
             Json(json!({ "ok": false, "detail": ADMIN_COMMAND_DETAIL })),
         ));
     }
-
     if action == "lock_screen" {
         let outcome = execute_system(runner, |runner| runner.lock_screen()).await?;
         return Ok((
@@ -1052,7 +972,6 @@ async fn perform_system_action(
             Json(json!({ "ok": outcome.is_ok(), "action": action, "tier": 1 })),
         ));
     }
-
     if action == "list_services" {
         let outcome = execute_system(runner, |runner| runner.list_services()).await?;
         let ok = outcome.is_ok();
@@ -1068,7 +987,6 @@ async fn perform_system_action(
             Json(json!({ "ok": ok, "action": action, "tier": 1, "services": services })),
         ));
     }
-
     if TIER2_ACTIONS.contains(&action.as_str()) {
         let now_iso = crate::routes::auth::now_iso();
         let epoch_ms = now_ms();
@@ -1078,7 +996,6 @@ async fn perform_system_action(
         let approval_for_write = approval_id_from_body.clone();
         // `user?.role === 'admin'` do Express (o middleware já garante no HTTP).
         let can_use_approval = session.role == Role::Admin;
-
         // Leitura + transição + auditoria numa transação sob o lease do domínio.
         let step = run_write(state, move |db_path| {
             let repo = StudiosRepository::writable(db_path)?;
@@ -1153,7 +1070,6 @@ async fn perform_system_action(
             }
         })
         .await?;
-
         match step {
             ApprovalStep::Pending { approval_id } => {
                 if state.realtime_available() {
@@ -1185,7 +1101,6 @@ async fn perform_system_action(
             }
             ApprovalStep::Approved { .. } => {}
         }
-
         return match action.as_str() {
             "power_sleep" => {
                 let outcome = execute_system(runner, |runner| runner.power_sleep()).await?;
@@ -1242,21 +1157,19 @@ async fn perform_system_action(
             }),
         };
     }
-
     Err(RemoteError::Express {
         status: StatusCode::BAD_REQUEST,
         detail: UNSUPPORTED_ACTION_DETAIL.to_owned(),
         code: "api_error",
     })
 }
-
-/// 7. `POST /remote/notification` (flag do domínio + destino de eventos).
+// 7. `POST /remote/notification` (flag do domínio + destino de eventos).
 ///
-/// Mesmo corpo observável do Express: `title` (120), `body` (500) e
-/// `app_name` (60) são `String(...).slice(...)` em unidades UTF-16 e o evento
-/// `mobile_notification` carrega `received_at` ISO. O envio vai ao hub local
-/// com `CALMON_RUST_WS=1` ou à ponte do Express; uma falha vira 502 (nunca 200
-/// sem o evento).
+// Mesmo corpo observável do Express: `title` (120), `body` (500) e
+// `app_name` (60) são `String(...).slice(...)` em unidades UTF-16 e o evento
+// `mobile_notification` carrega `received_at` ISO. O envio vai ao hub local
+// com `CALMON_RUST_WS=1` ou à ponte do Express; uma falha vira 502 (nunca 200
+// sem o evento).
 async fn mobile_notification(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -1292,11 +1205,10 @@ async fn mobile_notification(
     })?;
     Ok(Json(json!({ "ok": true })))
 }
-
-/// 12. `POST /remote/ring`: sem estado persistente, só o evento `ring_phone`.
+// 12. `POST /remote/ring`: sem estado persistente, só o evento `ring_phone`.
 ///
-/// O `broadcastRealtimeEvent` do Node nunca falha sem clientes; aqui o evento
-/// é best-effort (hub nativo ou ponte) e a resposta é sempre a mesma.
+// O `broadcastRealtimeEvent` do Node nunca falha sem clientes; aqui o evento
+// é best-effort (hub nativo ou ponte) e a resposta é sempre a mesma.
 async fn ring_phone(State(state): State<AppState>) -> Result<Json<Value>, RemoteError> {
     let event = RealtimeEvent::broadcast(
         "ring_phone",
@@ -1309,9 +1221,8 @@ async fn ring_phone(State(state): State<AppState>) -> Result<Json<Value>, Remote
         json!({ "ok": true, "message": "Sinal enviado para tocar o celular." }),
     ))
 }
-
-/// 13. `POST /remote/battery`: `level` é `Number(...)||0` arredondado e
-/// limitado a 0–100; `charging` é a truthiness do JS.
+// 13. `POST /remote/battery`: `level` é `Number(...)||0` arredondado e
+// limitado a 0–100; `charging` é a truthiness do JS.
 async fn mobile_battery(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -1334,33 +1245,28 @@ async fn mobile_battery(
         json!({ "ok": true, "level": level, "charging": charging }),
     ))
 }
-
 // ------------------------------------------------------ upload remoto (disco)
-
-/// Teto de `content_base64` aceito pelo handler (10 MB de caracteres).
+// Teto de `content_base64` aceito pelo handler (10 MB de caracteres).
 pub const MAX_REMOTE_BASE64_CHARS: usize = 10 * 1024 * 1024;
-/// Limite de `POST /remote/upload` por sessão/janela (`expressRateLimit`).
+// Limite de `POST /remote/upload` por sessão/janela (`expressRateLimit`).
 pub const REMOTE_UPLOAD_LIMIT: u32 = 20;
-/// Janela do rate limit em milissegundos.
+// Janela do rate limit em milissegundos.
 pub const REMOTE_UPLOAD_WINDOW_MS: u64 = 60_000;
-
 fn now_ms() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
 }
-
-/// Quatro dígitos hex aleatórios (o `crypto.randomBytes(2)` do Express).
+// Quatro dígitos hex aleatórios (o `crypto.randomBytes(2)` do Express).
 pub fn random_hex_4() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u128(now_ms());
     format!("{:04x}", (hasher.finish() & 0xffff) as u16)
 }
-
-/// `Buffer.from(raw, 'base64')` do Node: ignora caracteres fora do alfabeto,
-/// para em `=` e aceita grupos finais parciais.
+// `Buffer.from(raw, 'base64')` do Node: ignora caracteres fora do alfabeto,
+// para em `=` e aceita grupos finais parciais.
 pub fn node_base64_decode(raw: &str) -> Vec<u8> {
     let mut sextets: Vec<u8> = Vec::new();
     for byte in raw.bytes() {
@@ -1393,9 +1299,8 @@ pub fn node_base64_decode(raw: &str) -> Vec<u8> {
     }
     out
 }
-
-/// `home` do processo: `os.homedir()` (USERPROFILE → HOMEDRIVE+HOMEPATH no
-/// Windows; HOME no restante).
+// `home` do processo: `os.homedir()` (USERPROFILE → HOMEDRIVE+HOMEPATH no
+// Windows; HOME no restante).
 pub fn home_dir() -> Option<PathBuf> {
     let non_empty =
         |value: Option<std::ffi::OsString>| value.filter(|raw| !raw.is_empty()).map(PathBuf::from);
@@ -1414,8 +1319,7 @@ pub fn home_dir() -> Option<PathBuf> {
         non_empty(std::env::var_os("HOME"))
     }
 }
-
-/// `String.replace(/[^a-zA-Z0-9._-]/g, '_')` por código de caractere.
+// `String.replace(/[^a-zA-Z0-9._-]/g, '_')` por código de caractere.
 pub fn sanitize_component(value: &str) -> String {
     value
         .chars()
@@ -1428,8 +1332,7 @@ pub fn sanitize_component(value: &str) -> String {
         })
         .collect()
 }
-
-/// `path.basename` do Node (Windows separa por `/` e `\`).
+// `path.basename` do Node (Windows separa por `/` e `\`).
 pub fn js_basename(text: &str) -> String {
     let cut = text
         .char_indices()
@@ -1441,8 +1344,7 @@ pub fn js_basename(text: &str) -> String {
         None => text.to_owned(),
     }
 }
-
-/// `path.extname` (algoritmo do Node).
+// `path.extname` (algoritmo do Node).
 pub fn js_extname(text: &str) -> String {
     let base = js_basename(text);
     match base.rfind('.') {
@@ -1450,18 +1352,16 @@ pub fn js_extname(text: &str) -> String {
         Some(index) => base[index..].to_owned(),
     }
 }
-
-/// Arquivo já gravado no disco.
+// Arquivo já gravado no disco.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedFile {
     pub filename: String,
     pub size_bytes: usize,
     pub path: PathBuf,
 }
-
-/// Grava `bytes` em `<home>/Downloads/CalmonReceive/<actor>` como o Express:
-/// nome saneado, renomeio com timestamp + 4 hex se já existir, `wx` (sem
-/// sobrescrever) e `mkdir -p` do diretório.
+// Grava `bytes` em `<home>/Downloads/CalmonReceive/<actor>` como o Express:
+// nome saneado, renomeio com timestamp + 4 hex se já existir, `wx` (sem
+// sobrescrever) e `mkdir -p` do diretório.
 pub fn write_received_file(
     home: &Path,
     actor: &str,
@@ -1470,7 +1370,6 @@ pub fn write_received_file(
 ) -> std::io::Result<ReceivedFile> {
     let receive_dir = home.join("Downloads").join("CalmonReceive").join(actor);
     std::fs::create_dir_all(&receive_dir)?;
-
     let safe_base = sanitize_component(&js_basename(requested_name));
     let extension = js_extname(&safe_base);
     let stem = {
@@ -1494,7 +1393,6 @@ pub fn write_received_file(
             "nome de arquivo fora do diretório de recebimento",
         ));
     }
-
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1507,13 +1405,12 @@ pub fn write_received_file(
         path: target,
     })
 }
-
-/// 8. `POST /remote/upload`: JSON base64 → arquivo no disco + evento WS.
+// 8. `POST /remote/upload`: JSON base64 → arquivo no disco + evento WS.
 ///
-/// O rate limit (20/min por sessão) roda no Axum quando a rota está migrada,
-/// com o mesmo bucket/janela do Express. A escrita do arquivo acontece sob o
-/// lease do domínio (posse), e o evento `mobile_file_received` sai pela ponte
-/// com o mesmo alvo por usuário do `sendRealtimeEventToTarget`.
+// O rate limit (20/min por sessão) roda no Axum quando a rota está migrada,
+// com o mesmo bucket/janela do Express. A escrita do arquivo acontece sob o
+// lease do domínio (posse), e o evento `mobile_file_received` sai pela ponte
+// com o mesmo alvo por usuário do `sendRealtimeEventToTarget`.
 async fn remote_upload(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1535,7 +1432,6 @@ async fn remote_upload(
             code: "rate_limited",
         });
     }
-
     let body = json_body(body)?;
     let requested_name = match body.get("filename") {
         Some(value) if js_truthy(value) => js_string(value),
@@ -1562,7 +1458,6 @@ async fn remote_upload(
         detail: "Falha ao salvar arquivo recebido.".to_owned(),
         code: "internal_error",
     })?;
-
     let requested = requested_name.clone();
     let actor_for_write = actor.clone();
     // `Ok(io::Result<_>)` separa falha do lease (503/409) de falha do disco (500).
@@ -1586,7 +1481,6 @@ async fn remote_upload(
             });
         }
     };
-
     if state.realtime_available() {
         let event = RealtimeEvent::targeted(
             "mobile_file_received",
@@ -1602,7 +1496,6 @@ async fn remote_upload(
             tracing::warn!(error = %err, "destino de eventos indisponível em POST /remote/upload");
         }
     }
-
     let mut out = Map::new();
     out.insert("ok".to_owned(), Value::Bool(true));
     out.insert("filename".to_owned(), Value::String(received.filename));
@@ -1613,12 +1506,10 @@ async fn remote_upload(
     );
     Ok((StatusCode::CREATED, Json(Value::Object(out))))
 }
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
     use std::time::Duration;
-
     use axum::body::Body;
     use axum::http::{header, HeaderMap, Method, Request, StatusCode};
     use axum::response::IntoResponse;
@@ -1629,24 +1520,19 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tower::ServiceExt;
-
     use calmon_storage::js_len;
-
     use super::{perform_system_action, SystemActionRunner, MAX_CLIPBOARD_UNITS};
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::event_bridge::{EventBridge, InternalToken};
     use crate::platform::{HostControl, HostError, UNSUPPORTED_DETAIL};
     use crate::{build_app, state::AppState};
-
     const ADMIN: &str = "sess-ana";
     const AUDITOR: &str = "sess-carla";
     const PENDING_PASSWORD: &str = "sess-dora-troca";
-
     struct Response {
         status: StatusCode,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -1672,7 +1558,6 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
     }
-
     async fn remote_app() -> (AppState, Fixture) {
         let fixture = FixtureBuilder::new().await.finish().await;
         (
@@ -1680,7 +1565,6 @@ mod tests {
             fixture,
         )
     }
-
     fn remote_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -1697,7 +1581,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     /// "Express" mínimo da ponte: captura a requisição crua e responde `status`.
     async fn fake_event_endpoint(status: u16) -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -1744,7 +1627,6 @@ mod tests {
         });
         (port, handle)
     }
-
     fn bridge_to(port: u16) -> Arc<EventBridge> {
         Arc::new(EventBridge::new(
             "127.0.0.1",
@@ -1753,12 +1635,10 @@ mod tests {
             Duration::from_millis(500),
         ))
     }
-
     const WOL: &str = "/api/v1/remote/wol";
     const NOTIFICATION: &str = "/api/v1/remote/notification";
     const RING: &str = "/api/v1/remote/ring";
     const BATTERY: &str = "/api/v1/remote/battery";
-
     #[tokio::test]
     async fn wol_sem_sessao_responde_401() {
         let (state, fixture) = remote_app().await;
@@ -1776,7 +1656,6 @@ mod tests {
         assert_eq!(response.json["code"], "unauthorized");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn papel_nao_admin_responde_403_no_corpo_do_express() {
         let (state, fixture) = remote_app().await;
@@ -1799,7 +1678,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn troca_de_senha_pendente_bloqueia_antes_do_papel() {
         let (state, fixture) = remote_app().await;
@@ -1817,7 +1695,6 @@ mod tests {
         assert_eq!(response.json["code"], "password_change_required");
         assert_eq!(response.json["must_change_password"], true);
     }
-
     #[tokio::test]
     async fn sem_a_flag_as_escritas_nao_existem_e_as_adiadas_continuam_404() {
         let (state, _fixture) = remote_app().await;
@@ -1849,7 +1726,6 @@ mod tests {
         let read = send(state, Method::GET, WOL, &auth, None).await;
         assert_eq!(read.status, StatusCode::METHOD_NOT_ALLOWED);
     }
-
     #[tokio::test]
     async fn wol_valido_responde_ok_e_preserva_o_mac() {
         let (state, fixture) = remote_app().await;
@@ -1865,7 +1741,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json, json!({"ok": true, "mac": "aabbccddeeff"}));
-
         // O lease é liberado ao fim de cada operação: a próxima passa.
         let again = send(
             state,
@@ -1878,7 +1753,6 @@ mod tests {
         assert_eq!(again.status, StatusCode::OK);
         assert_eq!(again.json, json!({"ok": true, "mac": "AABBCCDDEEFF"}));
     }
-
     #[tokio::test]
     async fn mac_invalido_responde_400_do_wrapper() {
         let (state, fixture) = remote_app().await;
@@ -1909,7 +1783,6 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = remote_app().await;
@@ -1936,7 +1809,6 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     #[tokio::test]
     async fn notification_sem_ponte_continua_404_mesmo_com_a_flag() {
         let (state, fixture) = remote_app().await;
@@ -1952,7 +1824,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn notification_sem_sessao_responde_401() {
         let (state, fixture) = remote_app().await;
@@ -1965,7 +1836,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn notification_papel_nao_admin_responde_403() {
         let (state, fixture) = remote_app().await;
@@ -1991,7 +1861,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn notification_admin_emite_o_evento_na_ponte() {
         let (state, fixture) = remote_app().await;
@@ -2010,7 +1879,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
         assert_eq!(response.json, json!({"ok": true}));
-
         let raw = captured.await.unwrap();
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
@@ -2032,7 +1900,6 @@ mod tests {
         );
         assert!(event.get("target").is_none());
     }
-
     #[tokio::test]
     async fn notification_admin_entrega_no_hub_nativo_sem_ponte() {
         let (state, fixture) = remote_app().await;
@@ -2042,7 +1909,6 @@ mod tests {
             .with_remote_control_writer(writer)
             .with_native_ws(true);
         state.realtime.register(Some("admin".into()), None, tx);
-
         let response = send(
             state,
             Method::POST,
@@ -2053,7 +1919,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
         assert_eq!(response.json, json!({"ok": true}));
-
         let frame: Value =
             serde_json::from_str(&rx.try_recv().expect("evento entregue no hub")).unwrap();
         assert_eq!(frame["type"], "mobile_notification");
@@ -2061,7 +1926,6 @@ mod tests {
         assert_eq!(frame["payload"]["body"], "hub");
         assert!(frame.get("target").is_none());
     }
-
     #[tokio::test]
     async fn notification_com_ponte_indisponivel_responde_502() {
         let (state, fixture) = remote_app().await;
@@ -2083,7 +1947,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::BAD_GATEWAY);
         assert_eq!(response.json["code"], "bad_gateway");
     }
-
     #[tokio::test]
     async fn ring_e_battery_entregam_no_hub_nativo() {
         let (state, fixture) = remote_app().await;
@@ -2094,7 +1957,6 @@ mod tests {
             .with_native_ws(true);
         state.realtime.register(None, None, tx);
         let auth = [("x-calmon-session", ADMIN)];
-
         let ring = send(state.clone(), Method::POST, RING, &auth, None).await;
         assert_eq!(ring.status, StatusCode::OK);
         assert_eq!(
@@ -2107,7 +1969,6 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with('Z'));
-
         let battery = send(
             state.clone(),
             Method::POST,
@@ -2129,7 +1990,6 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with('Z'));
-
         // `Number(...)||0` arredonda e limita; truthiness do JS para charging.
         let clamped = send(
             state,
@@ -2144,7 +2004,6 @@ mod tests {
             json!({"ok": true, "level": 0, "charging": false})
         );
     }
-
     #[tokio::test]
     async fn ring_e_battery_sem_destino_de_eventos_continuam_200() {
         // O `broadcastRealtimeEvent` do Node não falha sem clientes.
@@ -2168,7 +2027,6 @@ mod tests {
             json!({"ok": true, "level": 56, "charging": true})
         );
     }
-
     #[test]
     fn magic_packet_replica_o_buffer_do_express() {
         let mac = [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff];
@@ -2186,7 +2044,6 @@ mod tests {
         assert_eq!(super::parse_mac("aabbccddee"), None);
         assert_eq!(super::parse_mac("aabbccddeefg"), None);
     }
-
     #[test]
     fn base64_do_node_ignora_invalidos_e_aceita_grupos_parciais() {
         assert_eq!(super::node_base64_decode("QUJD"), b"ABC");
@@ -2196,7 +2053,6 @@ mod tests {
         assert_eq!(super::node_base64_decode("@@@"), b"");
         assert_eq!(super::node_base64_decode(""), b"");
     }
-
     #[test]
     fn nomes_de_arquivo_sao_saneados_e_renomeados_sem_sobrescrever() {
         let home = tempfile::tempdir().unwrap();
@@ -2222,7 +2078,6 @@ mod tests {
                 .join("CalmonReceive")
                 .join("admin")
         ));
-
         // Mesmo nome saneado de novo: renomeia com timestamp + hex e `wx`,
         // sem sobrescrever o arquivo anterior.
         let stem = first.filename.trim_end_matches(".PDF");
@@ -2234,7 +2089,6 @@ mod tests {
         assert_eq!(std::fs::read(&second.path).unwrap(), b"def");
         assert_eq!(std::fs::read(&first.path).unwrap(), b"abc");
     }
-
     #[tokio::test]
     async fn upload_sem_ponte_continua_404_mesmo_com_a_flag() {
         let (state, fixture) = remote_app().await;
@@ -2250,7 +2104,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn upload_com_ponte_sem_sessao_401_e_nao_admin_403() {
         let (state, fixture) = remote_app().await;
@@ -2279,7 +2132,6 @@ mod tests {
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
         assert_eq!(forbidden.json["code"], "forbidden");
     }
-
     #[tokio::test]
     async fn upload_400_do_handler_e_413_do_parser() {
         let (state, fixture) = remote_app().await;
@@ -2289,7 +2141,6 @@ mod tests {
             .with_remote_control_writer(writer)
             .with_event_bridge(bridge_to(port));
         let auth = [("x-calmon-session", ADMIN)];
-
         let no_content = send(
             state.clone(),
             Method::POST,
@@ -2306,7 +2157,6 @@ mod tests {
                 "code": "api_error",
             })
         );
-
         let oversized = format!(r#"{{"content_base64":"{}"}}"#, "A".repeat(3 * 1024 * 1024));
         let too_large = send(
             state,
@@ -2327,9 +2177,7 @@ mod tests {
             })
         );
     }
-
     // ------------------------------------------------ execução no SO (dublê)
-
     /// Host gravador: registra as chamadas em vez de tocar no SO real.
     #[derive(Debug)]
     struct FakeHost {
@@ -2337,7 +2185,6 @@ mod tests {
         clipboard: std::sync::Mutex<String>,
         screen: Result<String, HostError>,
     }
-
     impl Default for FakeHost {
         fn default() -> Self {
             Self {
@@ -2347,91 +2194,73 @@ mod tests {
             }
         }
     }
-
     impl FakeHost {
         fn with_clipboard(text: &str) -> Self {
             let host = Self::default();
             *host.clipboard.lock().unwrap() = text.to_owned();
             host
         }
-
         fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
         }
-
         fn record(&self, call: String) {
             self.calls.lock().unwrap().push(call);
         }
     }
-
     impl HostControl for FakeHost {
         fn media_key(&self, vk: u8) -> Result<(), HostError> {
             self.record(format!("media:{vk}"));
             Ok(())
         }
-
         fn mouse_move(&self, dx: i32, dy: i32) -> Result<(), HostError> {
             self.record(format!("move:{dx},{dy}"));
             Ok(())
         }
-
         fn mouse_wheel(&self, delta: i32) -> Result<(), HostError> {
             self.record(format!("wheel:{delta}"));
             Ok(())
         }
-
         fn mouse_click(&self, right: bool) -> Result<(), HostError> {
             self.record(format!("click:{}", if right { "right" } else { "left" }));
             Ok(())
         }
-
         fn send_text(&self, text: &str) -> Result<(), HostError> {
             self.record(format!("text:{text}"));
             Ok(())
         }
-
         fn send_keys(&self, vk: u8) -> Result<(), HostError> {
             self.record(format!("keys:{vk}"));
             Ok(())
         }
-
         fn clipboard_read(&self) -> Result<String, HostError> {
             self.record("clipboard:read".to_owned());
             Ok(self.clipboard.lock().unwrap().clone())
         }
-
         fn clipboard_write(&self, text: &str) -> Result<(), HostError> {
             self.record(format!("clipboard:write:{}", js_len(text)));
             *self.clipboard.lock().unwrap() = text.to_owned();
             Ok(())
         }
-
         fn screen_jpeg_base64(&self) -> Result<String, HostError> {
             self.record("screen".to_owned());
             self.screen.clone()
         }
-
         fn hostname(&self) -> String {
             "fake-host".to_owned()
         }
-
         fn platform(&self) -> String {
             "win32".to_owned()
         }
-
         fn arch(&self) -> String {
             "x64".to_owned()
         }
-
         fn uptime_seconds(&self) -> u64 {
             42
         }
     }
-
     /// Host sem suporte (simula SO não-Windows): mesmas mensagens do Express.
     #[derive(Debug)]
     struct UnsupportedHost;
-
     impl HostControl for UnsupportedHost {
         fn media_key(&self, _vk: u8) -> Result<(), HostError> {
             Err(HostError::Unsupported)
@@ -2473,7 +2302,6 @@ mod tests {
             1
         }
     }
-
     async fn app_with_host(host: std::sync::Arc<dyn HostControl>) -> (AppState, Fixture) {
         let fixture = FixtureBuilder::new().await.finish().await;
         (
@@ -2483,14 +2311,12 @@ mod tests {
             fixture,
         )
     }
-
     const MEDIA: &str = "/api/v1/remote/media";
     const INPUT: &str = "/api/v1/remote/input";
     const SLIDES: &str = "/api/v1/remote/slides";
     const CLIPBOARD: &str = "/api/v1/remote/clipboard";
     const STATUS: &str = "/api/v1/remote/status";
     const SCREEN: &str = "/api/v1/remote/screen-peek";
-
     #[tokio::test]
     async fn media_valida_executa_a_tecla_e_responde_o_corpo_do_express() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2512,7 +2338,6 @@ mod tests {
         );
         assert_eq!(host.calls(), vec!["media:179"]);
     }
-
     #[tokio::test]
     async fn media_invalida_responde_400_sem_tocar_no_host() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2537,7 +2362,6 @@ mod tests {
         }
         assert!(host.calls().is_empty());
     }
-
     #[tokio::test]
     async fn input_move_arredonda_e_limita_como_o_express() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2564,7 +2388,6 @@ mod tests {
             assert_eq!(host.calls().last().unwrap(), expected, "{body}");
         }
     }
-
     #[tokio::test]
     async fn input_scroll_click_e_texto_seguem_os_limites_do_express() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2572,7 +2395,6 @@ mod tests {
         let (writer, _lease) = remote_writer(fixture.db.path(), 500);
         let state = state.with_remote_control_writer(writer);
         let auth = [("x-calmon-session", ADMIN)];
-
         let scroll = send(
             state.clone(),
             Method::POST,
@@ -2610,7 +2432,6 @@ mod tests {
         )
         .await;
         assert_eq!(text.json, json!({"ok": true, "kind": "text"}));
-
         assert_eq!(
             host.calls(),
             vec![
@@ -2621,7 +2442,6 @@ mod tests {
             ]
         );
     }
-
     #[tokio::test]
     async fn input_invalido_e_texto_vazio_responde_400_sem_tocar_no_host() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2651,7 +2471,6 @@ mod tests {
         }
         assert!(host.calls().is_empty());
     }
-
     #[tokio::test]
     async fn slides_mapeia_apenas_as_acoes_da_allowlist() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2686,7 +2505,6 @@ mod tests {
             json!({"detail": "Ação de apresentação inválida.", "code": "api_error"})
         );
     }
-
     #[tokio::test]
     async fn sem_suporte_no_so_preserva_os_envelopes_do_express() {
         let host = std::sync::Arc::new(UnsupportedHost);
@@ -2697,7 +2515,6 @@ mod tests {
             .with_remote_control_writer(writer)
             .with_event_bridge(bridge_to(port));
         let auth = [("x-calmon-session", ADMIN)];
-
         let media = send(
             state.clone(),
             Method::POST,
@@ -2711,7 +2528,6 @@ mod tests {
             media.json,
             json!({"ok": false, "action": "next", "detail": UNSUPPORTED_DETAIL})
         );
-
         let slides = send(
             state.clone(),
             Method::POST,
@@ -2721,7 +2537,6 @@ mod tests {
         )
         .await;
         assert_eq!(slides.json, json!({"ok": false, "action": "start"}));
-
         let input = send(
             state.clone(),
             Method::POST,
@@ -2731,11 +2546,9 @@ mod tests {
         )
         .await;
         assert_eq!(input.json, json!({"ok": false, "kind": "click"}));
-
         let clipboard = send(state.clone(), Method::GET, CLIPBOARD, &auth, None).await;
         assert_eq!(clipboard.status, StatusCode::OK);
         assert_eq!(clipboard.json, json!({"text": "", "updated_at": null}));
-
         let screen = send(state, Method::GET, SCREEN, &auth, None).await;
         assert_eq!(screen.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(
@@ -2743,7 +2556,6 @@ mod tests {
             json!({"detail": UNSUPPORTED_DETAIL, "code": "internal_error"})
         );
     }
-
     #[tokio::test]
     async fn screen_peek_responde_jpeg_e_limita_12_por_minuto_por_sessao() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2767,7 +2579,6 @@ mod tests {
             .unwrap()
             .starts_with("Limite de requisições atingido em remote/screen-peek."));
     }
-
     #[tokio::test]
     async fn clipboard_le_grava_com_limite_e_emite_evento_com_alvo() {
         let host = std::sync::Arc::new(FakeHost::with_clipboard("  do SO  "));
@@ -2778,12 +2589,10 @@ mod tests {
             .with_remote_control_writer(writer)
             .with_event_bridge(bridge_to(port));
         let auth = [("x-calmon-session", ADMIN)];
-
         let read = send(state.clone(), Method::GET, CLIPBOARD, &auth, None).await;
         assert_eq!(read.status, StatusCode::OK);
         assert_eq!(read.json["text"], "do SO");
         assert!(read.json["updated_at"].as_str().unwrap().ends_with('Z'));
-
         let long_text = "a".repeat(20_000);
         let written = send(
             state,
@@ -2799,7 +2608,6 @@ mod tests {
         assert_eq!(written.json["ok"], true);
         assert!(written.json["updated_at"].as_str().unwrap().ends_with('Z'));
         assert_eq!(host.clipboard.lock().unwrap().len(), MAX_CLIPBOARD_UNITS);
-
         let raw = captured.await.unwrap();
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let event: Value = serde_json::from_slice(&raw[split..]).unwrap();
@@ -2811,7 +2619,6 @@ mod tests {
         assert_eq!(event["target"]["sessionId"], "sess-1");
         assert_eq!(event["target"]["username"], "ana");
     }
-
     #[tokio::test]
     async fn status_usa_host_nativo_e_preview_de_120() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2860,7 +2667,6 @@ mod tests {
             ])
         );
     }
-
     #[tokio::test]
     async fn status_e_clipboard_sem_ponte_continuam_404_mesmo_com_a_flag() {
         let host = std::sync::Arc::new(FakeHost::default());
@@ -2877,7 +2683,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
         }
     }
-
     #[test]
     fn clamp_e_arredondamento_replicam_o_math_do_js() {
         assert_eq!(super::js_round(2.5), 3.0);
@@ -2893,7 +2698,6 @@ mod tests {
         assert_eq!(super::media_vk("Volume_Mute"), None);
         assert_eq!(super::slides_vk("next"), Some(0x27));
     }
-
     #[tokio::test]
     async fn upload_rate_limit_de_20_por_minuto_por_sessao() {
         let (state, fixture) = remote_app().await;
@@ -2933,9 +2737,7 @@ mod tests {
             .unwrap()
             .starts_with("Limite de requisições atingido em remote/upload."));
     }
-
     // ------------------------------------------------ ação de sistema (dublê)
-
     /// Executor dublê: registra as chamadas em vez de tocar no SO real.
     #[derive(Debug)]
     struct FakeSystemActions {
@@ -2945,7 +2747,6 @@ mod tests {
         restart_error: Option<HostError>,
         lock_error: Option<HostError>,
     }
-
     impl Default for FakeSystemActions {
         fn default() -> Self {
             Self {
@@ -2957,17 +2758,14 @@ mod tests {
             }
         }
     }
-
     impl FakeSystemActions {
         fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
         }
-
         fn record(&self, call: impl Into<String>) {
             self.calls.lock().unwrap().push(call.into());
         }
     }
-
     impl SystemActionRunner for FakeSystemActions {
         fn lock_screen(&self) -> Result<(), HostError> {
             self.record("lock_screen");
@@ -2976,22 +2774,18 @@ mod tests {
                 None => Ok(()),
             }
         }
-
         fn list_services(&self) -> Result<String, HostError> {
             self.record("list_services");
             Ok(self.services.clone())
         }
-
         fn power_sleep(&self) -> Result<(), HostError> {
             self.record("power_sleep");
             Ok(())
         }
-
         fn winget_list(&self) -> Result<String, HostError> {
             self.record("winget_list");
             Ok(self.winget.clone())
         }
-
         fn restart_service(&self, service: &str) -> Result<String, HostError> {
             self.record(format!("restart_service:{service}"));
             match &self.restart_error {
@@ -3000,7 +2794,6 @@ mod tests {
             }
         }
     }
-
     fn admin_session() -> crate::auth::SessionUser {
         crate::auth::SessionUser {
             session_id: ADMIN.to_owned(),
@@ -3010,7 +2803,6 @@ mod tests {
             must_change_password: false,
         }
     }
-
     fn approved_entry(id: &str, action: &str, status: &str) -> Value {
         json!({
             "id": id,
@@ -3024,7 +2816,6 @@ mod tests {
             "created_at": "2026-01-01T00:00:00.000Z",
         })
     }
-
     /// Fixture com as tabelas de estado/auditoria do Node e, opcionalmente,
     /// aprovações já persistidas no namespace `approvals`.
     async fn app_with_state_tables(approvals: Option<Value>) -> (AppState, Fixture) {
@@ -3064,7 +2855,6 @@ mod tests {
             fixture,
         )
     }
-
     async fn read_namespace(fixture: &Fixture, namespace: &str) -> Value {
         let row = fixture
             .db
@@ -3077,9 +2867,7 @@ mod tests {
             .expect("namespace presente");
         serde_json::from_str(&row.get::<String, _>("payload_json")).unwrap()
     }
-
     const SYSTEM_ACTION: &str = "/api/v1/remote/system-action";
-
     #[tokio::test]
     async fn system_action_sem_sessao_responde_401() {
         let (state, fixture) = remote_app().await;
@@ -3089,7 +2877,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn system_action_papel_nao_admin_responde_403() {
         let (state, fixture) = remote_app().await;
@@ -3106,14 +2893,12 @@ mod tests {
         assert_eq!(response.status, StatusCode::FORBIDDEN);
         assert_eq!(response.json["code"], "forbidden");
     }
-
     #[tokio::test]
     async fn system_action_allowlist_bloqueia_admin_command_e_acao_desconhecida() {
         let (state, fixture) = remote_app().await;
         let (writer, _lease) = remote_writer(fixture.db.path(), 500);
         let state = state.with_remote_control_writer(writer);
         let auth = [("x-calmon-session", ADMIN)];
-
         let admin_command = send(
             state.clone(),
             Method::POST,
@@ -3127,7 +2912,6 @@ mod tests {
             admin_command.json,
             json!({"ok": false, "detail": super::ADMIN_COMMAND_DETAIL})
         );
-
         for body in [r#"{"action":"shutdown"}"#, "{}", r#"{"action":123}"#] {
             let unknown = send(
                 state.clone(),
@@ -3145,7 +2929,6 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn system_action_acao_permitida_com_host_duble() {
         let (state, fixture) = app_with_state_tables(None).await;
@@ -3153,7 +2936,6 @@ mod tests {
         let state = state.with_remote_control_writer(writer);
         let session = admin_session();
         let headers = HeaderMap::new();
-
         let fake = Arc::new(FakeSystemActions::default());
         let (status, Json(body)) = perform_system_action(
             &state,
@@ -3170,7 +2952,6 @@ mod tests {
             json!({"ok": true, "action": "lock_screen", "tier": 1})
         );
         assert_eq!(fake.calls(), vec!["lock_screen"]);
-
         let fake = Arc::new(FakeSystemActions {
             services: r#"[{"Name":"Spooler","Status":"Running"}]"#.to_owned(),
             ..Default::default()
@@ -3191,7 +2972,6 @@ mod tests {
         assert_eq!(body["services"][0]["Name"], "Spooler");
         assert_eq!(fake.calls(), vec!["list_services"]);
     }
-
     #[tokio::test]
     async fn system_action_nivel_2_cria_aprovacao_pendente_e_emite_evento() {
         let (state, fixture) = app_with_state_tables(None).await;
@@ -3218,7 +2998,6 @@ mod tests {
         );
         let approval_id = response.json["approval_id"].as_str().unwrap().to_owned();
         assert!(approval_id.starts_with("apr_remote_"));
-
         let raw = captured.await.unwrap();
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let event: Value = serde_json::from_slice(&raw[split..]).unwrap();
@@ -3226,7 +3005,6 @@ mod tests {
         assert_eq!(event["payload"]["id"], approval_id);
         assert_eq!(event["payload"]["action"], "power_sleep");
         assert_eq!(event["payload"]["actor"], "ana");
-
         let saved = read_namespace(&fixture, "approvals").await;
         assert_eq!(saved[0]["id"], approval_id);
         assert_eq!(saved[0]["task_id"], "remote_power_sleep");
@@ -3238,7 +3016,6 @@ mod tests {
         assert_eq!(saved[0]["status"], "pending");
         assert!(saved[0]["created_at"].as_str().unwrap().ends_with('Z'));
     }
-
     #[tokio::test]
     async fn system_action_aprovacao_aprovada_executa_uma_vez_e_audita() {
         let id = "apr_remote_teste_abcdef";
@@ -3250,7 +3027,6 @@ mod tests {
         let session = admin_session();
         let headers = HeaderMap::new();
         let fake = Arc::new(FakeSystemActions::default());
-
         let (status, Json(body)) = perform_system_action(
             &state,
             &session,
@@ -3266,10 +3042,8 @@ mod tests {
             json!({"ok": true, "action": "power_sleep", "tier": 2})
         );
         assert_eq!(fake.calls(), vec!["power_sleep"]);
-
         let saved = read_namespace(&fixture, "approvals").await;
         assert_eq!(saved[0]["status"], "executed");
-
         let row = fixture
             .db
             .fetch_optional(
@@ -3286,7 +3060,6 @@ mod tests {
             row.get::<String, _>("detail"),
             format!("Executado por ana via aprovação {id}")
         );
-
         // Replay: a aprovação já consumida não executa de novo; o pedido é
         // recriado como pendente (mesmo comportamento do Express).
         let (status, Json(body)) = perform_system_action(
@@ -3303,13 +3076,11 @@ mod tests {
         assert_ne!(body["approval_id"], id);
         assert_eq!(fake.calls(), vec!["power_sleep"]);
     }
-
     #[tokio::test]
     async fn system_action_kill_switch_responde_423_e_header_invalido_400() {
         let (state, fixture) = remote_app().await;
         let (writer, _lease) = remote_writer(fixture.db.path(), 500);
         let state = state.with_remote_control_writer(writer);
-
         let contained = send(
             state.clone(),
             Method::POST,
@@ -3326,7 +3097,6 @@ mod tests {
                 "code": "kill_switch_active",
             })
         );
-
         let invalid = send(
             state,
             Method::POST,
@@ -3338,7 +3108,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_kill_switch_header");
     }
-
     #[tokio::test]
     async fn system_action_rate_limit_de_15_por_minuto_por_sessao() {
         let (state, fixture) = remote_app().await;
@@ -3375,7 +3144,6 @@ mod tests {
             .unwrap()
             .starts_with("Limite de requisições atingido em remote/system-action."));
     }
-
     #[tokio::test]
     async fn system_action_sem_writer_responde_503_no_handler() {
         let (state, _fixture) = remote_app().await;
@@ -3397,7 +3165,6 @@ mod tests {
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["code"], "service_unavailable");
     }
-
     #[test]
     fn nome_de_servico_e_saneado_como_o_express() {
         assert_eq!(

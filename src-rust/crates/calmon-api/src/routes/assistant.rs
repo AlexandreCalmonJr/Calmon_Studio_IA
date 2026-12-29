@@ -1,94 +1,83 @@
-//! Domínio `assistant` (`server/routes/assistantRouter.ts` + `assistantAutomationRoutes.ts`)
-//! — Lote S da Fase 4.
-//!
-//! ## Enumeração das 46 rotas
-//!
-//! | # | Rota | Auth | Estado / banco / IA / SO | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /assistant/playbooks` | sessão | constante estática | **migrada** |
-//! | 2 | `GET /assistant/metrics` | sessão + admin | métricas em memória (`AssistantMetrics` no `AppState`) | **migrada** |
-//! | 3 | `POST /assistant/command` | sessão/companion + rate limit | IA + ferramentas + memória | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
-//! | 4 | `POST /assistant/command/stream` | idem + gate | SSE | **migrada sob flag** (eventos `token`/`tool`/`final`/`error`) |
-//! | 5 | `GET /assistant/sessions` | sessão | lê `assistant_sessions`/mensagens | **migrada** |
-//! | 6 | `GET /assistant/sessions/:sessionId` | sessão | lê as mesmas tabelas | **migrada** |
-//! | 7 | `DELETE /assistant/sessions/:sessionId` | sessão | apaga as mesmas tabelas | **migrada sob flag** |
-//! | 8 | `POST /assistant/excel-dashboard` | sessão | rows JSON ou xlsx (exceljs) | adiada (binário xlsx) |
-//! | 9 | `GET /assistant/governance` | sessão | lê `assistant_governance_prefs` | **migrada** |
-//! | 10 | `PUT /assistant/governance` | sessão | grava prefs + auditoria | **migrada sob flag** |
-//! | 11 | `GET /assistant/brain/memories` | sessão | lê `offline_semantic_cache` | **migrada** |
-//! | 12 | `DELETE /assistant/brain/memories` | sessão | apaga cache + auditoria | **migrada sob flag** |
-//! | 13 | `GET /assistant/brain/audit` | sessão | lê `assistant_privacy_audit` | **migrada** |
-//! | 14 | `GET /assistant/brain/backup` | sessão | lê cache + SHA-256 | **migrada** |
-//! | 15 | `POST /assistant/brain/restore` | sessão | valida SHA-256 e grava cache | **migrada sob flag** |
-//! | 16 | `GET /assistant/offline/queue` | sessão | lê `offline_sync_queue` | **migrada** |
-//! | 17 | `POST /assistant/offline/queue` | sessão | grava `offline_sync_queue` | **migrada sob flag** |
-//! | 18 | `POST /assistant/offline/sync` | sessão | atualiza `offline_sync_queue` | **migrada sob flag** |
-//! | 19 | `GET /assistant/meta/support` | sessão | função pura | **migrada** |
-//! | 20 | `POST /assistant/connectors/home-assistant` | sessão | rede externa | adiada (rede) |
-//! | 21 | `POST /assistant/connectors/youtube-search` | sessão | rede externa | adiada (rede) |
-//! | 22 | `POST /assistant/system/app-check` | sessão | allowlist estática | **migrada** |
-//! | 23 | `POST /assistant/system/volume-clamp` | sessão | função pura | **migrada** |
-//! | 24 | `POST /assistant/system/winget-validate` | sessão | lock em memória do Node | adiada (estado do Node) |
-//! | 25 | `GET /assistant/system/lock-command` | sessão | constante | **migrada** |
-//! | 26 | `GET /assistant/system/diagnostics` | sessão/companion | executa diagnóstico no SO | adiada (SO) |
-//! | 27 | `GET /assistant/system/winget-search` | sessão | executa winget no SO | adiada (SO) |
-//! | 28 | `GET /assistant/briefing/live` | sessão | Google APIs (rede) | adiada (rede) |
-//! | 29 | `POST /assistant/security/pin` | sessão | `assistant_pin_vault` (scrypt + DPAPI opcional) | **migrada sob flag** (`security`) |
-//! | 30 | `POST /assistant/security/pin/verify` | sessão | lê `assistant_pin_vault` | **migrada sob flag** (`security`) |
-//! | 31 | `GET /assistant/notifications` | sessão | lê `assistant_intent_notifications` | **migrada** |
-//! | 32 | `POST /assistant/notifications/ack` | sessão | grava a mesma tabela | **migrada sob flag** |
-//! | 33 | `POST /assistant/notifications/ack-all` | sessão | grava a mesma tabela | **migrada sob flag** |
-//! | 34 | `POST /assistant/mobile/pair/ticket` | sessão | bilhete efêmero em memória | adiada (estado do Node) |
-//! | 35 | `POST /assistant/mobile/pair/exchange` | pública + rate limit | pareamento em memória | adiada (estado do Node) |
-//! | 36 | `GET /assistant/mobile/devices` | sessão | store de pareamento do Node | adiada (estado do Node) |
-//! | 37 | `POST /assistant/mobile/devices/revoke` | sessão | muta o store de pareamento | adiada (estado do Node) |
-//! | 38 | `POST /assistant/mobile/upload-to-folder` | sessão/companion | grava notebooks + auth companion | adiada (cross-domain + companion) |
-//! | 39 | `POST /assistant/mobile/action-card` | sessão | função pura | **migrada** |
-//! | 40 | `POST /assistant/automations/webhook/:id` | HMAC público | executa automação com efeitos externos | **migrada** |
-//! | 41 | `GET /assistant/automations` | sessão | lê `assistant_automations` | **migrada** |
-//! | 42 | `GET /assistant/automations/runs` | sessão | lê `assistant_automation_runs` | **migrada** |
-//! | 43 | `POST /assistant/automations/:id/run` | sessão | executa automação | **migrada sob flag** |
-//! | 44 | `GET /assistant/automations/outbox` | sessão | lê `assistant_automation_outbox` | **migrada** |
-//! | 45 | `POST /assistant/automations/outbox/:id/ack` | sessão | grava o outbox | **migrada sob flag** |
-//! | 46 | `POST /assistant/automations/decide` | sessão/companion | grava `assistant_automations` | **migrada sob flag** |
-//!
-//! ## Fronteira
-//!
-//! As 12 adiadas dependem de xlsx binário (`excel-dashboard`), rede externa
-//! (`connectors/*`, `briefing/live`), execução no SO (`system/*`), estado
-//! efêmero do Node (`winget-validate`, `mobile/pair*`, `mobile/devices*`) ou
-//! auth de companion + escrita do domínio notebooks (`upload-to-folder`).
-//!
-//! ## Cofre PIN
-//!
-//! `security/pin` e `security/pin/verify` entram JUNTAS só com o lease
-//! `security` (`CALMON_RUST_WRITES` contendo `security`); sem a flag o Express
-//! atende as duas como hoje. O PIN é selado com scrypt nos mesmos parâmetros do
-//! `crypto.scryptSync` do Node (`N=16384`, `r=8`, `p=1`, 32 bytes; o salt é o
-//! texto UTF-8 dos 32 caracteres hex, não os bytes decodificados) e, no
-//! Windows, o blob DPAPI do PIN acompanha a linha (`dpapi_blob`); fora do
-//! Windows `dpapiProtected` é `false`, como o `{ok:false}` do Node. A escrita
-//! garante `assistant_pin_vault` (mesma DDL e o mesmo `ALTER` tolerante do
-//! Node) e faz o upsert por `user_id` em `BEGIN IMMEDIATE`; a verificação lê
-//! `hash`/`salt` do dono e responde `{unlocked}` ou 404 `PIN_NOT_SET`.
-//! As mensagens de 422 reproduzem o zod por aproximação (mesma forma
-//! `{error:{code,fields}}`), como nas demais rotas deste arquivo.
-//!
-//! O webhook de automação é público (HMAC opcional via `CALMON_WEBHOOK_SECRET`,
-//! header `x-calmon-signature`) e por isso é registrado fora das camadas de
-//! sessão/CSRF; a execução manual `/automations/:id/run` segue protegida e só
-//! existe com a flag de escrita `assistant`.
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `assistant`: lease → epoch → conexão
-//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
-//! rotas de escrita não existem aqui e o Express atende como hoje. O cofre PIN
-//! grava uma tabela de segurança e por isso usa o lease `security`, com a
-//! mesma sequência.
-
+// Domínio `assistant` (`server/routes/assistantRouter.ts` + `assistantAutomationRoutes.ts`)
+// — Lote S da Fase 4.
+// ## Enumeração das 46 rotas
+// | # | Rota | Auth | Estado / banco / IA / SO | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /assistant/playbooks` | sessão | constante estática | **migrada** |
+// | 2 | `GET /assistant/metrics` | sessão + admin | métricas em memória (`AssistantMetrics` no `AppState`) | **migrada** |
+// | 3 | `POST /assistant/command` | sessão/companion + rate limit | IA + ferramentas + memória | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
+// | 4 | `POST /assistant/command/stream` | idem + gate | SSE | **migrada sob flag** (eventos `token`/`tool`/`final`/`error`) |
+// | 5 | `GET /assistant/sessions` | sessão | lê `assistant_sessions`/mensagens | **migrada** |
+// | 6 | `GET /assistant/sessions/:sessionId` | sessão | lê as mesmas tabelas | **migrada** |
+// | 7 | `DELETE /assistant/sessions/:sessionId` | sessão | apaga as mesmas tabelas | **migrada sob flag** |
+// | 8 | `POST /assistant/excel-dashboard` | sessão | rows JSON ou xlsx (exceljs) | adiada (binário xlsx) |
+// | 9 | `GET /assistant/governance` | sessão | lê `assistant_governance_prefs` | **migrada** |
+// | 10 | `PUT /assistant/governance` | sessão | grava prefs + auditoria | **migrada sob flag** |
+// | 11 | `GET /assistant/brain/memories` | sessão | lê `offline_semantic_cache` | **migrada** |
+// | 12 | `DELETE /assistant/brain/memories` | sessão | apaga cache + auditoria | **migrada sob flag** |
+// | 13 | `GET /assistant/brain/audit` | sessão | lê `assistant_privacy_audit` | **migrada** |
+// | 14 | `GET /assistant/brain/backup` | sessão | lê cache + SHA-256 | **migrada** |
+// | 15 | `POST /assistant/brain/restore` | sessão | valida SHA-256 e grava cache | **migrada sob flag** |
+// | 16 | `GET /assistant/offline/queue` | sessão | lê `offline_sync_queue` | **migrada** |
+// | 17 | `POST /assistant/offline/queue` | sessão | grava `offline_sync_queue` | **migrada sob flag** |
+// | 18 | `POST /assistant/offline/sync` | sessão | atualiza `offline_sync_queue` | **migrada sob flag** |
+// | 19 | `GET /assistant/meta/support` | sessão | função pura | **migrada** |
+// | 20 | `POST /assistant/connectors/home-assistant` | sessão | rede externa | adiada (rede) |
+// | 21 | `POST /assistant/connectors/youtube-search` | sessão | rede externa | adiada (rede) |
+// | 22 | `POST /assistant/system/app-check` | sessão | allowlist estática | **migrada** |
+// | 23 | `POST /assistant/system/volume-clamp` | sessão | função pura | **migrada** |
+// | 24 | `POST /assistant/system/winget-validate` | sessão | lock em memória do Node | adiada (estado do Node) |
+// | 25 | `GET /assistant/system/lock-command` | sessão | constante | **migrada** |
+// | 26 | `GET /assistant/system/diagnostics` | sessão/companion | executa diagnóstico no SO | adiada (SO) |
+// | 27 | `GET /assistant/system/winget-search` | sessão | executa winget no SO | adiada (SO) |
+// | 28 | `GET /assistant/briefing/live` | sessão | Google APIs (rede) | adiada (rede) |
+// | 29 | `POST /assistant/security/pin` | sessão | `assistant_pin_vault` (scrypt + DPAPI opcional) | **migrada sob flag** (`security`) |
+// | 30 | `POST /assistant/security/pin/verify` | sessão | lê `assistant_pin_vault` | **migrada sob flag** (`security`) |
+// | 31 | `GET /assistant/notifications` | sessão | lê `assistant_intent_notifications` | **migrada** |
+// | 32 | `POST /assistant/notifications/ack` | sessão | grava a mesma tabela | **migrada sob flag** |
+// | 33 | `POST /assistant/notifications/ack-all` | sessão | grava a mesma tabela | **migrada sob flag** |
+// | 34 | `POST /assistant/mobile/pair/ticket` | sessão | bilhete efêmero em memória | adiada (estado do Node) |
+// | 35 | `POST /assistant/mobile/pair/exchange` | pública + rate limit | pareamento em memória | adiada (estado do Node) |
+// | 36 | `GET /assistant/mobile/devices` | sessão | store de pareamento do Node | adiada (estado do Node) |
+// | 37 | `POST /assistant/mobile/devices/revoke` | sessão | muta o store de pareamento | adiada (estado do Node) |
+// | 38 | `POST /assistant/mobile/upload-to-folder` | sessão/companion | grava notebooks + auth companion | adiada (cross-domain + companion) |
+// | 39 | `POST /assistant/mobile/action-card` | sessão | função pura | **migrada** |
+// | 40 | `POST /assistant/automations/webhook/:id` | HMAC público | executa automação com efeitos externos | **migrada** |
+// | 41 | `GET /assistant/automations` | sessão | lê `assistant_automations` | **migrada** |
+// | 42 | `GET /assistant/automations/runs` | sessão | lê `assistant_automation_runs` | **migrada** |
+// | 43 | `POST /assistant/automations/:id/run` | sessão | executa automação | **migrada sob flag** |
+// | 44 | `GET /assistant/automations/outbox` | sessão | lê `assistant_automation_outbox` | **migrada** |
+// | 45 | `POST /assistant/automations/outbox/:id/ack` | sessão | grava o outbox | **migrada sob flag** |
+// | 46 | `POST /assistant/automations/decide` | sessão/companion | grava `assistant_automations` | **migrada sob flag** |
+// ## Fronteira
+// As 12 adiadas dependem de xlsx binário (`excel-dashboard`), rede externa
+// (`connectors/*`, `briefing/live`), execução no SO (`system/*`), estado
+// efêmero do Node (`winget-validate`, `mobile/pair*`, `mobile/devices*`) ou
+// auth de companion + escrita do domínio notebooks (`upload-to-folder`).
+// ## Cofre PIN
+// `security/pin` e `security/pin/verify` entram JUNTAS só com o lease
+// `security` (`CALMON_RUST_WRITES` contendo `security`); sem a flag o Express
+// atende as duas como hoje. O PIN é selado com scrypt nos mesmos parâmetros do
+// `crypto.scryptSync` do Node (`N=16384`, `r=8`, `p=1`, 32 bytes; o salt é o
+// texto UTF-8 dos 32 caracteres hex, não os bytes decodificados) e, no
+// Windows, o blob DPAPI do PIN acompanha a linha (`dpapi_blob`); fora do
+// Windows `dpapiProtected` é `false`, como o `{ok:false}` do Node. A escrita
+// garante `assistant_pin_vault` (mesma DDL e o mesmo `ALTER` tolerante do
+// Node) e faz o upsert por `user_id` em `BEGIN IMMEDIATE`; a verificação lê
+// `hash`/`salt` do dono e responde `{unlocked}` ou 404 `PIN_NOT_SET`.
+// As mensagens de 422 reproduzem o zod por aproximação (mesma forma
+// `{error:{code,fields}}`), como nas demais rotas deste arquivo.
+// O webhook de automação é público (HMAC opcional via `CALMON_WEBHOOK_SECRET`,
+// header `x-calmon-signature`) e por isso é registrado fora das camadas de
+// sessão/CSRF; a execução manual `/automations/:id/run` segue protegida e só
+// existe com a flag de escrita `assistant`.
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `assistant`: lease → epoch → conexão
+// gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
+// rotas de escrita não existem aqui e o Express atende como hoje. O cofre PIN
+// grava uma tabela de segurança e por isso usa o lease `security`, com a
+// mesma sequência.
 use std::collections::HashMap;
-
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -102,7 +91,6 @@ use calmon_storage::{
 };
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
@@ -114,11 +102,9 @@ use crate::control_plane::automation_executor::{
 use crate::control_plane::clock::{format_iso_ms, system_now_ms, FixedClock};
 use crate::error::ApiError;
 use crate::state::AppState;
-
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.assistant_writer.is_some();
     let security_writes_enabled = state.security_writer.is_some();
-
     let sessions_item = if writes_enabled {
         get(get_session).delete(delete_session)
     } else {
@@ -139,7 +125,6 @@ pub fn router(state: AppState) -> Router<AppState> {
     } else {
         get(offline_queue_get)
     };
-
     let mut routes = Router::new()
         .route("/api/v1/assistant/playbooks", get(playbooks))
         .route("/api/v1/assistant/metrics", get(metrics))
@@ -199,12 +184,10 @@ pub fn router(state: AppState) -> Router<AppState> {
                 post(assistant_command_stream),
             );
     }
-
     let protected = routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     // Webhook público (HMAC próprio): registrado depois das camadas de sessão,
     // CSRF e senha para não herdá-las, como o `router.post` público do Express.
     protected.route(
@@ -212,23 +195,19 @@ pub fn router(state: AppState) -> Router<AppState> {
         post(automation_webhook),
     )
 }
-
 // ------------------------------------------------------------------- erros
-
-/// Erro local do domínio: preserva as formas observáveis do Express
-/// (`{error,code}`, `{detail,code}`, `{error:{code,fields}}` e o 400 de JSON).
+// Erro local do domínio: preserva as formas observáveis do Express
+// (`{error,code}`, `{detail,code}`, `{error:{code,fields}}` e o 400 de JSON).
 enum AssistantError {
     Api(ApiError),
     InvalidJson,
     Validation(Map<String, Value>),
     Express { status: StatusCode, body: Value },
 }
-
 impl AssistantError {
     fn express(status: StatusCode, body: Value) -> Self {
         Self::Express { status, body }
     }
-
     /// `{key: message}` + o `code` que o wrapper do Express acrescenta.
     fn wrapped(status: StatusCode, key: &str, message: &str) -> Self {
         let code = match status.as_u16() {
@@ -245,13 +224,11 @@ impl AssistantError {
         Self::express(status, Value::Object(body))
     }
 }
-
 impl From<ApiError> for AssistantError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for AssistantError {
     fn into_response(self) -> Response {
         match self {
@@ -275,7 +252,6 @@ impl IntoResponse for AssistantError {
         }
     }
 }
-
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, AssistantError> {
     state
         .storage
@@ -285,13 +261,11 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, AssistantError> 
             ApiError::service_unavailable("Storage SQLite não configurado para assistant.").into()
         })
 }
-
 fn storage_error(err: StorageError) -> AssistantError {
     tracing::warn!(error = %err, "falha ao consultar assistant no SQLite");
     ApiError::internal("Falha ao consultar os dados do assistente.").into()
 }
-
-/// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
+// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
 async fn run_read<T, F>(state: &AppState, op: F) -> Result<T, AssistantError>
 where
     T: Send + 'static,
@@ -306,8 +280,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura do assistant falhou: {err}")))?
     .map_err(storage_error)
 }
-
-/// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
+// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<T, AssistantError>
 where
     T: Send + 'static,
@@ -329,10 +302,8 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita do assistant falhou: {err}")))?
     .map_err(|err| AssistantError::Api(err.into_api_error(domain)))
 }
-
 // -------------------------------------------------------------- corpo JSON
-
-/// `express.json()`: só interpreta `application/json`; JSON inválido → 400.
+// `express.json()`: só interpreta `application/json`; JSON inválido → 400.
 fn parse_json_body(headers: &HeaderMap, body: &Bytes) -> Result<Value, AssistantError> {
     let is_json = headers
         .get(header::CONTENT_TYPE)
@@ -352,32 +323,27 @@ fn parse_json_body(headers: &HeaderMap, body: &Bytes) -> Result<Value, Assistant
     }
     Ok(parsed)
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn string_or(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(value) if calmon_storage::js_truthy(value) => calmon_storage::js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
 fn field_error(fields: &mut Map<String, Value>, key: &str, message: impl Into<String>) {
     if !fields.contains_key(key) {
         fields.insert(key.to_owned(), Value::String(message.into()));
     }
 }
-
 // ------------------------------------------------------------------ leituras
-
-/// 1. `GET /assistant/playbooks` (constante estática, sem banco).
+// 1. `GET /assistant/playbooks` (constante estática, sem banco).
 async fn playbooks() -> Json<Value> {
     let mut out = Map::new();
     out.insert("playbooks".to_owned(), maestro_playbooks());
     Json(Value::Object(out))
 }
-
-/// 2. `GET /assistant/metrics` (sessão + admin): snapshot do Node com o texto
-/// Prometheus anexado (`{...snapshot, prometheus}`).
+// 2. `GET /assistant/metrics` (sessão + admin): snapshot do Node com o texto
+// Prometheus anexado (`{...snapshot, prometheus}`).
 async fn metrics(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -402,8 +368,7 @@ async fn metrics(
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// 5. `GET /assistant/sessions`.
+// 5. `GET /assistant/sessions`.
 async fn sessions_list(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -420,8 +385,7 @@ async fn sessions_list(
     out.insert("sessions".to_owned(), Value::Array(sessions));
     Ok(Json(Value::Object(out)))
 }
-
-/// 6. `GET /assistant/sessions/:sessionId`.
+// 6. `GET /assistant/sessions/:sessionId`.
 async fn get_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -449,8 +413,7 @@ async fn get_session(
         .map(Json)
         .ok_or_else(|| AssistantError::wrapped(StatusCode::NOT_FOUND, "error", "session_not_found"))
 }
-
-/// 9. `GET /assistant/governance`.
+// 9. `GET /assistant/governance`.
 async fn governance_get(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -459,8 +422,7 @@ async fn governance_get(
     let prefs = run_read(&state, move |repo| repo.get_governance(&owner)).await?;
     Ok(Json(prefs))
 }
-
-/// 11. `GET /assistant/brain/memories`.
+// 11. `GET /assistant/brain/memories`.
 async fn memories_get(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -471,8 +433,7 @@ async fn memories_get(
     out.insert("memories".to_owned(), Value::Array(memories));
     Ok(Json(Value::Object(out)))
 }
-
-/// 13. `GET /assistant/brain/audit`.
+// 13. `GET /assistant/brain/audit`.
 async fn brain_audit(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -483,8 +444,7 @@ async fn brain_audit(
     out.insert("audit".to_owned(), Value::Array(audit));
     Ok(Json(Value::Object(out)))
 }
-
-/// 14. `GET /assistant/brain/backup`.
+// 14. `GET /assistant/brain/backup`.
 async fn brain_backup(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -493,8 +453,7 @@ async fn brain_backup(
     let backup = run_read(&state, move |repo| repo.export_backup(&owner)).await?;
     Ok(Json(backup))
 }
-
-/// 16. `GET /assistant/offline/queue`.
+// 16. `GET /assistant/offline/queue`.
 async fn offline_queue_get(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -505,8 +464,7 @@ async fn offline_queue_get(
     out.insert("items".to_owned(), Value::Array(items));
     Ok(Json(Value::Object(out)))
 }
-
-/// 19. `GET /assistant/meta/support`.
+// 19. `GET /assistant/meta/support`.
 async fn meta_support(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
     let account_type = query
         .get("type")
@@ -514,15 +472,13 @@ async fn meta_support(Query(query): Query<HashMap<String, String>>) -> Json<Valu
         .unwrap_or_else(|| "pessoal".to_owned());
     Json(describe_meta_account_support(&account_type))
 }
-
-/// 22. `POST /assistant/system/app-check`.
+// 22. `POST /assistant/system/app-check`.
 async fn app_check(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, AssistantError> {
     let value = parse_json_body(&headers, &body)?;
     let app_name = string_or(value.get("app"), "");
     Ok(Json(resolve_allowed_app_launch(&app_name)))
 }
-
-/// 23. `POST /assistant/system/volume-clamp`.
+// 23. `POST /assistant/system/volume-clamp`.
 async fn volume_clamp(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, AssistantError> {
     let value = parse_json_body(&headers, &body)?;
     let mut fields = Map::new();
@@ -565,13 +521,11 @@ async fn volume_clamp(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, As
     }
     Ok(Json(json!({ "volume": clamp_system_volume(volume) })))
 }
-
-/// 25. `GET /assistant/system/lock-command`.
+// 25. `GET /assistant/system/lock-command`.
 async fn lock_command() -> Json<Value> {
     Json(build_lock_workstation_command())
 }
-
-/// 31. `GET /assistant/notifications`.
+// 31. `GET /assistant/notifications`.
 async fn notifications_list(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -588,8 +542,7 @@ async fn notifications_list(
     out.insert("notifications".to_owned(), Value::Array(notifications));
     Ok(Json(Value::Object(out)))
 }
-
-/// 39. `POST /assistant/mobile/action-card`.
+// 39. `POST /assistant/mobile/action-card`.
 async fn action_card(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, AssistantError> {
     let value = parse_json_body(&headers, &body)?;
     let id = string_or(value.get("id"), "");
@@ -607,8 +560,7 @@ async fn action_card(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, Ass
         &id, &title, &body_text,
     )))
 }
-
-/// 41. `GET /assistant/automations`.
+// 41. `GET /assistant/automations`.
 async fn automations_list(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -619,8 +571,7 @@ async fn automations_list(
     out.insert("automations".to_owned(), Value::Array(automations));
     Ok(Json(Value::Object(out)))
 }
-
-/// 42. `GET /assistant/automations/runs`.
+// 42. `GET /assistant/automations/runs`.
 async fn automation_runs(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -631,8 +582,7 @@ async fn automation_runs(
     out.insert("runs".to_owned(), Value::Array(runs));
     Ok(Json(Value::Object(out)))
 }
-
-/// 44. `GET /assistant/automations/outbox`.
+// 44. `GET /assistant/automations/outbox`.
 async fn outbox_list(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -649,10 +599,8 @@ async fn outbox_list(
     out.insert("actions".to_owned(), Value::Array(actions));
     Ok(Json(Value::Object(out)))
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// 7. `DELETE /assistant/sessions/:sessionId` (só com a flag `assistant`).
+// 7. `DELETE /assistant/sessions/:sessionId` (só com a flag `assistant`).
 async fn delete_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -680,8 +628,7 @@ async fn delete_session(
     }
     Ok(Json(json!({ "deleted": true, "sessionId": normalized })))
 }
-
-/// 10. `PUT /assistant/governance` (só com a flag `assistant`).
+// 10. `PUT /assistant/governance` (só com a flag `assistant`).
 async fn governance_put(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -746,8 +693,7 @@ async fn governance_put(
     .await?;
     Ok(Json(prefs))
 }
-
-/// 12. `DELETE /assistant/brain/memories` (só com a flag `assistant`).
+// 12. `DELETE /assistant/brain/memories` (só com a flag `assistant`).
 async fn memories_delete(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -756,8 +702,7 @@ async fn memories_delete(
     let cleared = run_write(&state, move |repo| repo.clear_memories(&owner)).await?;
     Ok(Json(json!({ "cleared": cleared })))
 }
-
-/// 15. `POST /assistant/brain/restore` (só com a flag `assistant`).
+// 15. `POST /assistant/brain/restore` (só com a flag `assistant`).
 async fn brain_restore(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -788,8 +733,7 @@ async fn brain_restore(
         }
     }
 }
-
-/// 17. `POST /assistant/offline/queue` (201, só com a flag `assistant`).
+// 17. `POST /assistant/offline/queue` (201, só com a flag `assistant`).
 async fn offline_queue_post(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -811,8 +755,7 @@ async fn offline_queue_post(
     out.insert("item".to_owned(), item);
     Ok((StatusCode::CREATED, Json(Value::Object(out))))
 }
-
-/// 18. `POST /assistant/offline/sync`.
+// 18. `POST /assistant/offline/sync`.
 async fn offline_sync(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -828,8 +771,7 @@ async fn offline_sync(
     let synced = run_write(&state, move |repo| repo.mark_synced(&owner, &ids)).await?;
     Ok(Json(json!({ "synced": synced })))
 }
-
-/// 32. `POST /assistant/notifications/ack`.
+// 32. `POST /assistant/notifications/ack`.
 async fn notifications_ack(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -856,8 +798,7 @@ async fn notifications_ack(
     }
     Ok(Json(json!({ "acked": true })))
 }
-
-/// 33. `POST /assistant/notifications/ack-all`.
+// 33. `POST /assistant/notifications/ack-all`.
 async fn notifications_ack_all(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -866,8 +807,7 @@ async fn notifications_ack_all(
     let cleared = run_write(&state, move |repo| repo.ack_all_notifications(&owner)).await?;
     Ok(Json(json!({ "cleared": cleared })))
 }
-
-/// 45. `POST /assistant/automations/outbox/:id/ack`.
+// 45. `POST /assistant/automations/outbox/:id/ack`.
 async fn outbox_ack(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -925,8 +865,7 @@ async fn outbox_ack(
     }
     Ok(Json(json!({ "id": id, "status": status })))
 }
-
-/// 46. `POST /assistant/automations/decide`.
+// 46. `POST /assistant/automations/decide`.
 async fn decide_automation(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -947,7 +886,6 @@ async fn decide_automation(
     let trigger_type = string_or(rule.and_then(|rule| rule.get("triggerType")), "cron");
     let rule_text = string_or(rule.and_then(|rule| rule.get("actionPt")), "");
     let owner = session.username;
-
     let decide_id = id.clone();
     let decide_owner = owner.clone();
     let decide_trigger = trigger_type.clone();
@@ -962,7 +900,6 @@ async fn decide_automation(
         )
     })
     .await?;
-
     let message_pt = if decision == "approved" {
         "Ação autorizada e registrada na trilha de execução."
     } else {
@@ -974,12 +911,11 @@ async fn decide_automation(
         "messagePt": message_pt,
     })))
 }
-
-/// 40. `POST /assistant/automations/webhook/:id` (público; HMAC opcional).
+// 40. `POST /assistant/automations/webhook/:id` (público; HMAC opcional).
 ///
-/// Sem `CALMON_WEBHOOK_SECRET` não há assinatura (como no `if (secret)` do
-/// Node). Com o segredo, o HMAC-SHA256 do corpo JSON compacto precisa bater com
-/// o header `x-calmon-signature` em tempo constante.
+// Sem `CALMON_WEBHOOK_SECRET` não há assinatura (como no `if (secret)` do
+// Node). Com o segredo, o HMAC-SHA256 do corpo JSON compacto precisa bater com
+// o header `x-calmon-signature` em tempo constante.
 async fn automation_webhook(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1004,7 +940,6 @@ async fn automation_webhook(
             ));
         }
     }
-
     let lookup_id = id.clone();
     let row = run_read(&state, move |repo| repo.get_automation(&lookup_id, None)).await?;
     let Some(row) = row else {
@@ -1015,12 +950,10 @@ async fn automation_webhook(
     }
     let owner = string_or(row.get("user_id"), "admin");
     let rule_text = string_or(row.get("rule_text"), "");
-
     let now_ms = i64::try_from(chrono_millis()).unwrap_or(i64::MAX);
     let now_iso = format_iso_ms(now_ms);
     let execution =
         run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
-
     Ok(Json(json!({
         "triggered": true,
         "id": id,
@@ -1028,8 +961,7 @@ async fn automation_webhook(
         "execution": execution,
     })))
 }
-
-/// 43. `POST /assistant/automations/:id/run` (sessão; só com a flag `assistant`).
+// 43. `POST /assistant/automations/:id/run` (sessão; só com a flag `assistant`).
 async fn run_automation_manual(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1061,23 +993,20 @@ async fn run_automation_manual(
         ));
     }
     let rule_text = string_or(row.get("rule_text"), "");
-
     let now_ms = i64::try_from(chrono_millis()).unwrap_or(i64::MAX);
     let now_iso = format_iso_ms(now_ms);
     let execution =
         run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
-
     Ok(Json(json!({
         "id": id,
         "executedAt": now_iso,
         "execution": execution,
     })))
 }
-
-/// Executa a regra sob o lease e grava `last_run_at` + `assistant_automation_runs`.
+// Executa a regra sob o lease e grava `last_run_at` + `assistant_automation_runs`.
 ///
-/// O `catch` do Node fica aqui: erro do executor vira `failed` com a mensagem
-/// cortada em 180 caracteres, e as duas escritas seguintes continuam.
+// O `catch` do Node fica aqui: erro do executor vira `failed` com a mensagem
+// cortada em 180 caracteres, e as duas escritas seguintes continuam.
 async fn run_automation(
     state: &AppState,
     automation_id: &str,
@@ -1103,7 +1032,6 @@ async fn run_automation(
             },
         )
         .unwrap_or_else(|err| failed_execution(err.message()));
-
         repo.mark_automation_run(&automation_id, &now_iso)?;
         repo.insert_automation_run(
             &automation_id,
@@ -1119,17 +1047,15 @@ async fn run_automation(
     })
     .await
 }
-
-/// 403 do webhook: automação ausente ou não aprovada.
+// 403 do webhook: automação ausente ou não aprovada.
 fn automation_not_authorized() -> AssistantError {
     AssistantError::express(
         StatusCode::FORBIDDEN,
         json!({ "detail": "Automação não encontrada ou não autorizada." }),
     )
 }
-
-/// `{status:'failed', actionKind:'desconhecida', summaryPt:'Falha ao executar: ...'}`
-/// do `catch` da rota do Node (mensagem cortada em 180 unidades UTF-16).
+// `{status:'failed', actionKind:'desconhecida', summaryPt:'Falha ao executar: ...'}`
+// do `catch` da rota do Node (mensagem cortada em 180 unidades UTF-16).
 fn failed_execution(message: &str) -> AutomationExecutionResult {
     AutomationExecutionResult {
         status: AutomationRunStatus::Failed,
@@ -1142,8 +1068,7 @@ fn failed_execution(message: &str) -> AutomationExecutionResult {
         payload: None,
     }
 }
-
-/// `^[A-Za-z0-9_.:-]{1,128}$` sobre o id da automação.
+// `^[A-Za-z0-9_.:-]{1,128}$` sobre o id da automação.
 fn valid_automation_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -1151,16 +1076,14 @@ fn valid_automation_id(id: &str) -> bool {
             character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | ':' | '-')
         })
 }
-
-/// Adapter da trait do executor sobre o repositório SQLite já aberto sob lease.
+// Adapter da trait do executor sobre o repositório SQLite já aberto sob lease.
 ///
-/// O `INSERT` do outbox e os `COUNT` do resumo vivem em
-/// `calmon_storage::AssistantRepository`; a fila offline é o
-/// `enqueue_offline_action` do mesmo repositório.
+// O `INSERT` do outbox e os `COUNT` do resumo vivem em
+// `calmon_storage::AssistantRepository`; a fila offline é o
+// `enqueue_offline_action` do mesmo repositório.
 struct SqliteAutomationDeps<'a> {
     repo: &'a AssistantRepository,
 }
-
 impl AutomationExecutorDeps for SqliteAutomationDeps<'_> {
     fn enqueue_offline_action(
         &mut self,
@@ -1173,7 +1096,6 @@ impl AutomationExecutorDeps for SqliteAutomationDeps<'_> {
             .map(|_| ())
             .map_err(executor_storage_error)
     }
-
     fn insert_outbox_item(
         &mut self,
         item: OutboxInsert<'_>,
@@ -1191,25 +1113,21 @@ impl AutomationExecutorDeps for SqliteAutomationDeps<'_> {
             )
             .map_err(executor_storage_error)
     }
-
     fn count_approved_automations(&self, user_id: &str) -> Result<u64, AutomationExecutorError> {
         self.repo
             .count_approved_automations(user_id)
             .map_err(executor_storage_error)
     }
-
     fn count_pending_outbox(&self, user_id: &str) -> Result<u64, AutomationExecutorError> {
         self.repo
             .count_pending_outbox(user_id)
             .map_err(executor_storage_error)
     }
-
     fn count_pending_offline_queue(&self, user_id: &str) -> Result<u64, AutomationExecutorError> {
         self.repo
             .count_pending_offline_queue(user_id)
             .map_err(executor_storage_error)
     }
-
     fn ack_outbox_item(
         &mut self,
         user_id: &str,
@@ -1224,14 +1142,12 @@ impl AutomationExecutorDeps for SqliteAutomationDeps<'_> {
             .map_err(executor_storage_error)
     }
 }
-
 fn executor_storage_error(error: StorageError) -> AutomationExecutorError {
     AutomationExecutorError::new(error.to_string())
 }
-
-/// `HMAC-SHA256(secret, message)` em hexadecimal minúsculo.
+// `HMAC-SHA256(secret, message)` em hexadecimal minúsculo.
 ///
-/// Implementação direta do RFC 2104 com o `Sha256` já usado no crate.
+// Implementação direta do RFC 2104 com o `Sha256` já usado no crate.
 fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
     const BLOCK_SIZE: usize = 64;
     let mut key = [0u8; BLOCK_SIZE];
@@ -1241,7 +1157,6 @@ fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
     } else {
         key[..secret.len()].copy_from_slice(secret);
     }
-
     let mut inner = Sha256::new();
     let mut outer = Sha256::new();
     for byte in key {
@@ -1253,7 +1168,6 @@ fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
     outer.update(inner_digest);
     hex_lower(&outer.finalize())
 }
-
 fn hex_lower(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -1261,11 +1175,10 @@ fn hex_lower(bytes: &[u8]) -> String {
     }
     out
 }
-
-/// Comparação em tempo constante (`crypto.timingSafeEqual` do Node).
+// Comparação em tempo constante (`crypto.timingSafeEqual` do Node).
 ///
-/// Comprimentos diferentes devolvem `false` imediatamente, como o Node checa
-/// antes de chamar o `timingSafeEqual`.
+// Comprimentos diferentes devolvem `false` imediatamente, como o Node checa
+// antes de chamar o `timingSafeEqual`.
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;
@@ -1276,47 +1189,39 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     }
     diff == 0
 }
-
-/// `Date.now()` (ms desde a época Unix).
+// `Date.now()` (ms desde a época Unix).
 fn chrono_millis() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
 }
-
 // ---------------------------------------------------------------- cofre PIN
-
 // `assistant_pin_vault`: tabela de segurança criada pelo Node no boot do
 // router do assistant e gravada aqui sob o lease `security`.
 const PIN_VAULT_UPSERT_SQL: &str = "INSERT INTO assistant_pin_vault \
      (user_id, hash, salt, dpapi_blob, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) \
      ON CONFLICT(user_id) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, \
      dpapi_blob = excluded.dpapi_blob, updated_at = excluded.updated_at";
-
-/// Parâmetros padrão do `crypto.scryptSync` do Node (`N=16384, r=8, p=1`).
+// Parâmetros padrão do `crypto.scryptSync` do Node (`N=16384, r=8, p=1`).
 const PIN_SCRYPT_N: u32 = 16_384;
 const PIN_SCRYPT_R: u32 = 8;
 const PIN_SCRYPT_P: u32 = 1;
-/// `scryptSync(..., 32)`: hash do PIN em bytes.
+// `scryptSync(..., 32)`: hash do PIN em bytes.
 const PIN_HASH_LEN: usize = 32;
-
-/// `{saltHex, hashHex}` de `sealCalmonVaultPin`.
+// `{saltHex, hashHex}` de `sealCalmonVaultPin`.
 struct SealedPinRecord {
     salt_hex: String,
     hash_hex: String,
 }
-
-/// `/^\d{4,12}$/`: só dígitos ASCII, 4 a 12.
+// `/^\d{4,12}$/`: só dígitos ASCII, 4 a 12.
 fn pin_digits_ok(text: &str) -> bool {
     (4..=12).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
 }
-
-/// `sealCalmonVaultPin(pin)`: salt de 16 bytes em hex (32 caracteres) e
-/// `scryptSync(clean, saltHex, 32)`.
+// `sealCalmonVaultPin(pin)`: salt de 16 bytes em hex (32 caracteres) e
+// `scryptSync(clean, saltHex, 32)`.
 fn seal_calmon_vault_pin(pin: &str) -> Result<SealedPinRecord, String> {
     use crate::control_plane::password_hash::scrypt;
-
     let clean = js_trim(pin);
     if !pin_digits_ok(clean) {
         return Err("O PIN deve conter de 4 a 12 dígitos numéricos.".to_owned());
@@ -1339,12 +1244,10 @@ fn seal_calmon_vault_pin(pin: &str) -> Result<SealedPinRecord, String> {
         hash_hex: hex_lower(&hash),
     })
 }
-
-/// `verifyCalmonVaultPin(pin, record)`: mesmo scrypt e comparação em tempo
-/// constante; hash armazenado é lido como `Buffer.from(hex, 'hex')`.
+// `verifyCalmonVaultPin(pin, record)`: mesmo scrypt e comparação em tempo
+// constante; hash armazenado é lido como `Buffer.from(hex, 'hex')`.
 fn verify_calmon_vault_pin(pin: &str, salt_hex: &str, hash_hex: &str) -> bool {
     use crate::control_plane::password_hash::scrypt;
-
     let clean = js_trim(pin);
     if !pin_digits_ok(clean) {
         return false;
@@ -1362,9 +1265,8 @@ fn verify_calmon_vault_pin(pin: &str, salt_hex: &str, hash_hex: &str) -> bool {
     let stored = hex_decode_lenient(hash_hex);
     candidate.len() == stored.len() && constant_time_eq(&candidate, &stored)
 }
-
-/// `Buffer.from(text, 'hex')`: para no primeiro par inválido e descarta o
-/// nibble ímpar final.
+// `Buffer.from(text, 'hex')`: para no primeiro par inválido e descarta o
+// nibble ímpar final.
 fn hex_decode_lenient(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
@@ -1379,7 +1281,6 @@ fn hex_decode_lenient(text: &str) -> Vec<u8> {
     }
     out
 }
-
 fn hex_nibble(byte: u8) -> Option<u8> {
     match byte {
         b'0'..=b'9' => Some(byte - b'0'),
@@ -1388,8 +1289,7 @@ fn hex_nibble(byte: u8) -> Option<u8> {
         _ => None,
     }
 }
-
-/// `AssistantPinSchema`: `{pin: string().trim().regex(/^\d{4,12}$/)}` estrito.
+// `AssistantPinSchema`: `{pin: string().trim().regex(/^\d{4,12}$/)}` estrito.
 fn validate_pin_body(value: &Value) -> Result<String, AssistantError> {
     let empty = Map::new();
     let object = match value {
@@ -1444,8 +1344,7 @@ fn validate_pin_body(value: &Value) -> Result<String, AssistantError> {
     }
     Ok(pin)
 }
-
-/// `AssistantPinVerifySchema`: aceita PIN legado, `min(4).max(32)`.
+// `AssistantPinVerifySchema`: aceita PIN legado, `min(4).max(32)`.
 fn validate_pin_verify_body(value: &Value) -> Result<String, AssistantError> {
     let empty = Map::new();
     let object = match value {
@@ -1511,9 +1410,8 @@ fn validate_pin_verify_body(value: &Value) -> Result<String, AssistantError> {
     }
     Ok(pin)
 }
-
-/// Garante `assistant_pin_vault` como o boot do Node: a DDL base e a coluna
-/// `dpapi_blob` (o `ALTER` do Node é tolerante quando a coluna já existe).
+// Garante `assistant_pin_vault` como o boot do Node: a DDL base e a coluna
+// `dpapi_blob` (o `ALTER` do Node é tolerante quando a coluna já existe).
 fn ensure_pin_vault(repo: &AssistantRepository) -> Result<(), StorageError> {
     let conn = repo.connection();
     conn.execute_batch(
@@ -1530,11 +1428,10 @@ fn ensure_pin_vault(repo: &AssistantRepository) -> Result<(), StorageError> {
     );
     Ok(())
 }
-
-/// `SELECT hash AS hashHex, salt AS saltHex FROM assistant_pin_vault WHERE user_id = ?`.
+// `SELECT hash AS hashHex, salt AS saltHex FROM assistant_pin_vault WHERE user_id = ?`.
 ///
-/// Tabela ausente (deploy só Rust antes do primeiro PIN) equivale a linha
-/// ausente: o Node responderia 404 `PIN_NOT_SET` com a tabela vazia.
+// Tabela ausente (deploy só Rust antes do primeiro PIN) equivale a linha
+// ausente: o Node responderia 404 `PIN_NOT_SET` com a tabela vazia.
 fn read_pin_vault_record(
     repo: &AssistantRepository,
     user_id: &str,
@@ -1556,8 +1453,7 @@ fn read_pin_vault_record(
         None => Ok(None),
     }
 }
-
-/// Executa uma escrita sob o lease `security` (tabela de segurança do PIN).
+// Executa uma escrita sob o lease `security` (tabela de segurança do PIN).
 async fn run_security_write<T, F>(state: &AppState, op: F) -> Result<T, AssistantError>
 where
     T: Send + 'static,
@@ -1579,8 +1475,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita do security falhou: {err}")))?
     .map_err(|err| AssistantError::Api(err.into_api_error(domain)))
 }
-
-/// 29. `POST /assistant/security/pin` (só com o lease `security`).
+// 29. `POST /assistant/security/pin` (só com o lease `security`).
 async fn pin_set(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1589,7 +1484,6 @@ async fn pin_set(
 ) -> Result<Json<Value>, AssistantError> {
     let value = parse_json_body(&headers, &body)?;
     let pin = validate_pin_body(&value)?;
-
     // scrypt e DPAPI são síncronos e caros: fora do runtime async, como no
     // `await protectSecretWithWindowsDpapi` do Node.
     let sealed = tokio::task::spawn_blocking({
@@ -1610,7 +1504,6 @@ async fn pin_set(
     })
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de DPAPI do PIN falhou: {err}")))?;
-
     let owner = session.username;
     let updated_at = format_iso_ms(system_now_ms());
     let hash_hex = sealed.hash_hex;
@@ -1643,14 +1536,12 @@ async fn pin_set(
         Ok(())
     })
     .await?;
-
     Ok(Json(json!({
         "configured": true,
         "dpapiProtected": dpapi.is_some(),
     })))
 }
-
-/// 30. `POST /assistant/security/pin/verify` (só com o lease `security`).
+// 30. `POST /assistant/security/pin/verify` (só com o lease `security`).
 async fn pin_verify(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1670,10 +1561,8 @@ async fn pin_verify(
     let unlocked = verify_calmon_vault_pin(&pin, &salt_hex, &hash_hex);
     Ok(Json(json!({ "unlocked": unlocked })))
 }
-
 // ------------------------------------------------------- funções puras (Node)
-
-/// `describeMetaAccountSupport(accountType)` de `domainConnectors.ts`.
+// `describeMetaAccountSupport(accountType)` de `domainConnectors.ts`.
 pub fn describe_meta_account_support(account_type: &str) -> Value {
     let mut out = Map::new();
     if account_type == "pessoal" {
@@ -1697,8 +1586,7 @@ pub fn describe_meta_account_support(account_type: &str) -> Value {
     }
     Value::Object(out)
 }
-
-/// `ALLOWED_LAUNCHER_APPS` na ordem de inserção do objeto do Node.
+// `ALLOWED_LAUNCHER_APPS` na ordem de inserção do objeto do Node.
 pub const ALLOWED_LAUNCHER_APPS: &[(&str, &str)] = &[
     ("calculadora", "calc.exe"),
     ("calc", "calc.exe"),
@@ -1709,8 +1597,7 @@ pub const ALLOWED_LAUNCHER_APPS: &[(&str, &str)] = &[
     ("spotify", "spotify:"),
     ("navegador", "https://www.google.com"),
 ];
-
-/// `resolveAllowedAppLaunch(appQuery)` de `itTechEngine.ts`.
+// `resolveAllowedAppLaunch(appQuery)` de `itTechEngine.ts`.
 pub fn resolve_allowed_app_launch(app_query: &str) -> Value {
     let normalized = normalize_cache_text(app_query).replace(' ', "_");
     let mut out = Map::new();
@@ -1744,21 +1631,18 @@ pub fn resolve_allowed_app_launch(app_query: &str) -> Value {
     );
     Value::Object(out)
 }
-
-/// `clampSystemVolume(level)` de `itTechEngine.ts`.
+// `clampSystemVolume(level)` de `itTechEngine.ts`.
 pub fn clamp_system_volume(level: f64) -> i64 {
     if !level.is_finite() {
         return 50;
     }
     level.round().clamp(0.0, 100.0) as i64
 }
-
-/// `buildLockWorkstationCommand()` de `itTechEngine.ts`.
+// `buildLockWorkstationCommand()` de `itTechEngine.ts`.
 pub fn build_lock_workstation_command() -> Value {
     json!({ "bin": "rundll32.exe", "args": ["user32.dll,LockWorkStation"] })
 }
-
-/// `buildActionableMobileNotification(id, title, body)` de `companionPairingEngine.ts`.
+// `buildActionableMobileNotification(id, title, body)` de `companionPairingEngine.ts`.
 pub fn build_actionable_mobile_notification(id: &str, title: &str, body: &str) -> Value {
     json!({
         "id": id,
@@ -1772,19 +1656,14 @@ pub fn build_actionable_mobile_notification(id: &str, title: &str, body: &str) -
         ],
     })
 }
-
 // ------------------------------------------------------- comando do assistente
-
 use std::convert::Infallible;
 use std::time::Instant;
-
 use axum::response::sse::{Event, Sse};
 use calmon_services::provider::ChatMessage;
 use tokio::sync::mpsc;
-
 use crate::routes::chat::ChatError;
-
-/// Entrada validada do `AssistantCommandSchema`.
+// Entrada validada do `AssistantCommandSchema`.
 #[derive(Debug, Clone)]
 pub(crate) struct AssistantCommandInput {
     prompt: String,
@@ -1798,13 +1677,11 @@ pub(crate) struct AssistantCommandInput {
     session_id: Option<String>,
     assistant_name: Option<String>,
 }
-
-/// Valida o corpo estrito do `AssistantCommandSchema`.
+// Valida o corpo estrito do `AssistantCommandSchema`.
 fn validate_assistant_command(body: &Value) -> Result<AssistantCommandInput, ChatError> {
     use crate::routes::chat::{
         json_type_name, optional_string, required_trimmed_string, strict_object, validation_error,
     };
-
     let object = strict_object(
         body,
         &[
@@ -1880,8 +1757,7 @@ fn validate_assistant_command(body: &Value) -> Result<AssistantCommandInput, Cha
         assistant_name,
     })
 }
-
-/// Resposta do comando do assistente (o mesmo payload no JSON e no evento `final`).
+// Resposta do comando do assistente (o mesmo payload no JSON e no evento `final`).
 pub(crate) struct AssistantCommandOutcome {
     route: Value,
     cascade_tier: String,
@@ -1889,7 +1765,6 @@ pub(crate) struct AssistantCommandOutcome {
     reply: String,
     llm: Value,
 }
-
 impl AssistantCommandOutcome {
     /// Objeto da resposta, na ordem do Node (`route`, `cascadeTier`, `reply`, ...).
     fn payload(&self) -> Map<String, Value> {
@@ -1905,12 +1780,11 @@ impl AssistantCommandOutcome {
         map
     }
 }
-
-/// Núcleo do `handleAssistantCommand` portado: orquestração + LLM.
+// Núcleo do `handleAssistantCommand` portado: orquestração + LLM.
 ///
-/// Os ramos determinísticos do Maestro (offline brain, intenções pessoais,
-/// conectores de domínio, mídia, notebooks, air-gapped) ainda não foram
-/// portados; o comando vai direto ao LLM com as ferramentas do gateway.
+// Os ramos determinísticos do Maestro (offline brain, intenções pessoais,
+// conectores de domínio, mídia, notebooks, air-gapped) ainda não foram
+// portados; o comando vai direto ao LLM com as ferramentas do gateway.
 pub(crate) async fn run_assistant_command(
     state: &AppState,
     session: &SessionUser,
@@ -1927,7 +1801,6 @@ pub(crate) async fn run_assistant_command(
     use crate::control_plane::turn_context::{
         build_turn_context, BuildTurnContextInput, HistoryMessage,
     };
-
     let runtime = state
         .assistant_loop
         .clone()
@@ -1942,7 +1815,6 @@ pub(crate) async fn run_assistant_command(
             .await
             .map_err(|error| error.to_string())?
             .map_err(|error| error.to_string())?;
-
     let assistant_name = input
         .assistant_name
         .clone()
@@ -1976,7 +1848,6 @@ pub(crate) async fn run_assistant_command(
         "steps": &plan.steps,
         "deliverable": plan.deliverable.map(|kind| kind.as_str()),
     });
-
     let history_value = input.history.clone().unwrap_or(Value::Array(Vec::new()));
     let history_messages: Vec<HistoryMessage> = history_value
         .as_array()
@@ -2015,7 +1886,6 @@ pub(crate) async fn run_assistant_command(
         &turn.runtime.resolved_model.requested_model,
         &runtime.model,
     );
-
     let ctx = crate::routes::control_plane::tool_context(
         state.gateway.as_ref(),
         session,
@@ -2059,7 +1929,6 @@ pub(crate) async fn run_assistant_command(
         )
         .await
     });
-
     let mut accumulated = String::new();
     while let Some(event) = event_receiver.recv().await {
         match event {
@@ -2154,18 +2023,17 @@ pub(crate) async fn run_assistant_command(
         }),
     })
 }
-
-/// Executa um turno de `live.text` no núcleo do comando do assistente.
+// Executa um turno de `live.text` no núcleo do comando do assistente.
 ///
-/// É o mesmo caminho do `POST /assistant/command` ([`run_assistant_command`]),
-/// com a sessão Live como `sessionId` e o usuário da sessão WS como ator. O
-/// Node devolve também `control`, `disambiguation`, `pendingApproval` e `card`;
-/// o núcleo Rust simplificado não os produz, então ficam ausentes (o
-/// `undefined` do `JSON.stringify`).
-/// Tenta os passos determinísticos do pipeline do assistente no Express
-/// (comandos do Studio + intenções pessoais do catálogo) quando o frontdoor
-/// tem um upstream configurado. `Ok(None)` quando não há upstream ou nenhuma
-/// intenção casou, permitindo o fallback ao runtime de IA do Rust.
+// É o mesmo caminho do `POST /assistant/command` ([`run_assistant_command`]),
+// com a sessão Live como `sessionId` e o usuário da sessão WS como ator. O
+// Node devolve também `control`, `disambiguation`, `pendingApproval` e `card`;
+// o núcleo Rust simplificado não os produz, então ficam ausentes (o
+// `undefined` do `JSON.stringify`).
+// Tenta os passos determinísticos do pipeline do assistente no Express
+// (comandos do Studio + intenções pessoais do catálogo) quando o frontdoor
+// tem um upstream configurado. `Ok(None)` quando não há upstream ou nenhuma
+// intenção casou, permitindo o fallback ao runtime de IA do Rust.
 async fn try_express_assistant_intent(
     state: &AppState,
     session: &SessionUser,
@@ -2212,7 +2080,6 @@ async fn try_express_assistant_intent(
         },
     ))
 }
-
 pub(crate) async fn live_assistant_reply(
     state: &AppState,
     session: &SessionUser,
@@ -2246,15 +2113,13 @@ pub(crate) async fn live_assistant_reply(
         ..Default::default()
     })
 }
-
-/// Duração em ms inteiros, como `Date.now() - start` do Node.
+// Duração em ms inteiros, como `Date.now() - start` do Node.
 fn elapsed_ms(started: Instant) -> f64 {
     started.elapsed().as_millis() as f64
 }
-
-/// Registra a requisição no formato do middleware de métricas do Node
-/// (`status` HTTP → `ok`/`error`/`rate_limited` + duração) e guarda um erro
-/// interno por rota/status para as respostas >= 400.
+// Registra a requisição no formato do middleware de métricas do Node
+// (`status` HTTP → `ok`/`error`/`rate_limited` + duração) e guarda um erro
+// interno por rota/status para as respostas >= 400.
 fn record_assistant_request(state: &AppState, route: &str, started: Instant, status: StatusCode) {
     let label = crate::control_plane::assistant_metrics::status_label(status.as_u16());
     state
@@ -2266,11 +2131,10 @@ fn record_assistant_request(state: &AppState, route: &str, started: Instant, sta
             .record_error(&format!("{route}:{label}"));
     }
 }
-
-/// `POST /assistant/command`.
+// `POST /assistant/command`.
 ///
-/// Mede a resposta inteira como o `measureAssistantCommand` do Node: conta por
-/// status HTTP e guarda a duração mesmo em 422/423/502.
+// Mede a resposta inteira como o `measureAssistantCommand` do Node: conta por
+// status HTTP e guarda a duração mesmo em 422/423/502.
 async fn assistant_command(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2282,8 +2146,7 @@ async fn assistant_command(
     record_assistant_request(&state, "assistant/command", started, response.status());
     response
 }
-
-/// Corpo de `POST /assistant/command` (sem a medição).
+// Corpo de `POST /assistant/command` (sem a medição).
 async fn assistant_command_response(
     state: &AppState,
     session: &SessionUser,
@@ -2291,7 +2154,6 @@ async fn assistant_command_response(
     body: Option<Json<Value>>,
 ) -> Response {
     use crate::routes::chat::{contain, ContainmentKind};
-
     if let Err(error) = contain(ContainmentKind::ChatInference, &headers) {
         return error.into_response();
     }
@@ -2311,8 +2173,7 @@ async fn assistant_command_response(
             .into_response(),
     }
 }
-
-/// `POST /assistant/command/stream` (SSE `token`/`tool`/`final`/`error`).
+// `POST /assistant/command/stream` (SSE `token`/`tool`/`final`/`error`).
 async fn assistant_command_stream(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2320,7 +2181,6 @@ async fn assistant_command_stream(
     body: Option<Json<Value>>,
 ) -> Response {
     use crate::routes::chat::{contain, ContainmentKind};
-
     let started = Instant::now();
     if let Err(error) = contain(ContainmentKind::ChatInference, &headers) {
         let response = error.into_response();
@@ -2348,7 +2208,6 @@ async fn assistant_command_stream(
             return response;
         }
     };
-
     // Como o portão de streams do Node: o gauge fica ativo enquanto a resposta
     // SSE existir e a métrica da rota fecha junto com o stream.
     let metrics = state.assistant_metrics.clone();
@@ -2382,7 +2241,6 @@ async fn assistant_command_stream(
         metrics.record_command("ok", elapsed_ms(started));
         metrics.stream_ended();
     });
-
     let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|event| {
             let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_owned());
@@ -2405,7 +2263,6 @@ async fn assistant_command_stream(
     );
     response
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -2413,15 +2270,11 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::auth::{Role, SessionUser};
     use crate::{build_app, state::AppState};
-
     use super::live_assistant_reply;
-
     const SESSION: &str = "sess-ana";
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE assistant_sessions (
             id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
@@ -2473,13 +2326,11 @@ mod tests {
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL
         )",
     ];
-
     struct Response {
         status: StatusCode,
         body: String,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -2508,14 +2359,11 @@ mod tests {
             body: text,
         }
     }
-
     // ---- provedor SSE falso para as rotas de comando ----
-
     #[derive(Clone)]
     struct FakeProvider {
         scripts: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
     }
-
     async fn provider_handler(
         axum::extract::State(fake): axum::extract::State<FakeProvider>,
         _body: axum::body::Bytes,
@@ -2532,7 +2380,6 @@ mod tests {
             .body(Body::from(script))
             .unwrap_or_default()
     }
-
     async fn spawn_fake(scripts: Vec<String>) -> (String, tokio::task::JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -2552,14 +2399,12 @@ mod tests {
         });
         (format!("http://{address}/v1"), task)
     }
-
     fn sse(payload: Value) -> String {
         format!(
             "data: {}\n\n",
             serde_json::to_string(&payload).unwrap_or_default()
         )
     }
-
     fn text_round(text: &str) -> String {
         [
             sse(serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
@@ -2568,7 +2413,6 @@ mod tests {
         ]
         .concat()
     }
-
     #[tokio::test]
     async fn comando_do_assistente_responde_e_streama() {
         let (state, _fixture) = assistant_app().await;
@@ -2588,7 +2432,6 @@ mod tests {
             },
         ));
         let auth = [("x-calmon-session", "sess-ana")];
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -2603,7 +2446,6 @@ mod tests {
         assert_eq!(response.json["orchestration"]["mode"], "single");
         assert_eq!(response.json["route"]["actionKind"], "chat");
         assert!(response.json["llm"]["latencyMs"].as_i64().unwrap() >= 1);
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -2617,7 +2459,6 @@ mod tests {
             invalid.json["error"]["fields"]["prompt"],
             "Invalid input: expected string, received undefined"
         );
-
         let contained = send(
             state.clone(),
             Method::POST,
@@ -2631,7 +2472,6 @@ mod tests {
         .await;
         assert_eq!(contained.status, StatusCode::LOCKED);
         assert_eq!(contained.json["code"], "kill_switch_active");
-
         let stream = send(
             state,
             Method::POST,
@@ -2656,7 +2496,6 @@ mod tests {
         assert_eq!(kinds.last(), Some(&"final"));
         assert_eq!(events.last().unwrap()["reply"], "Stream do assistente.");
     }
-
     #[tokio::test]
     async fn live_reply_usa_o_nucleo_do_comando() {
         let (state, _fixture) = assistant_app().await;
@@ -2689,7 +2528,6 @@ mod tests {
         assert!(reply.pending_approval.is_none());
         assert!(reply.card.is_none());
     }
-
     #[tokio::test]
     async fn metricas_incrementam_apos_command_e_stream() {
         let (state, _fixture) = assistant_app().await;
@@ -2705,7 +2543,6 @@ mod tests {
             },
         ));
         let auth = [("x-calmon-session", SESSION)];
-
         let command = send(
             state.clone(),
             Method::POST,
@@ -2715,7 +2552,6 @@ mod tests {
         )
         .await;
         assert_eq!(command.status, StatusCode::OK, "{}", command.body);
-
         let stream = send(
             state.clone(),
             Method::POST,
@@ -2726,7 +2562,6 @@ mod tests {
         .await;
         server.abort();
         assert_eq!(stream.status, StatusCode::OK);
-
         // A validação (422) também é medida, como no middleware do Node.
         let invalid = send(
             state.clone(),
@@ -2737,7 +2572,6 @@ mod tests {
         )
         .await;
         assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
-
         let snapshot = state.assistant_metrics.snapshot();
         assert_eq!(snapshot["commandTotal"]["ok"], 2);
         assert_eq!(snapshot["commandTotal"]["error"], 1);
@@ -2748,13 +2582,11 @@ mod tests {
         );
         assert!(state.assistant_metrics.tokens_total() >= 2);
         assert!(state.assistant_metrics.tool_calls_total().is_empty());
-
         let prometheus = state.assistant_metrics.render_prometheus();
         assert!(prometheus.contains("assistant_command_total{status=\"ok\"} 2"));
         assert!(prometheus.contains("assistant_command_total{status=\"error\"} 1"));
         assert!(prometheus.contains("assistant_stream_active 0"));
     }
-
     #[tokio::test]
     async fn metricas_respondem_snapshot_e_prometheus_do_node() {
         let (state, _fixture) = assistant_app().await;
@@ -2764,7 +2596,6 @@ mod tests {
         metrics.record_command("error", 500.0);
         metrics.record_rate_limited("assistant/command");
         metrics.stream_started();
-
         let response = send(
             state,
             Method::GET,
@@ -2813,16 +2644,13 @@ mod tests {
             )
         );
     }
-
     #[tokio::test]
     async fn metricas_exigem_sessao_e_perfil_admin() {
         let (state, _fixture) = assistant_app().await;
         let uri = "/api/v1/assistant/metrics";
-
         let anonymous = send(state.clone(), Method::GET, uri, &[], None).await;
         assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
         assert_eq!(anonymous.json["code"], "unauthorized");
-
         let forbidden = send(
             state.clone(),
             Method::GET,
@@ -2839,7 +2667,6 @@ mod tests {
                 "code": "forbidden",
             })
         );
-
         let allowed = send(
             state,
             Method::GET,
@@ -2862,11 +2689,9 @@ mod tests {
             )
         );
     }
-
     async fn assistant_app() -> (AppState, Fixture) {
         assistant_app_seeded(&[]).await
     }
-
     /// Fixture do assistant com linhas extras semeadas antes de abrir a conexão
     /// somente leitura da API.
     async fn assistant_app_seeded(extra_sql: &[&str]) -> (AppState, Fixture) {
@@ -2907,7 +2732,6 @@ mod tests {
             fixture,
         )
     }
-
     fn assistant_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -2924,7 +2748,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     #[tokio::test]
     async fn rotas_migradas_sem_sessao_respondem_401() {
         let (state, _fixture) = assistant_app().await;
@@ -2953,12 +2776,10 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn sessoes_listam_detalham_e_erros_do_express() {
         let (state, _fixture) = assistant_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -2970,7 +2791,6 @@ mod tests {
         assert_eq!(listed.status, StatusCode::OK);
         assert_eq!(listed.json["sessions"].as_array().unwrap().len(), 1);
         assert_eq!(listed.json["sessions"][0]["messageCount"], 2);
-
         let detail = send(
             state.clone(),
             Method::GET,
@@ -2982,7 +2802,6 @@ mod tests {
         assert_eq!(detail.status, StatusCode::OK);
         assert_eq!(detail.json["messages"].as_array().unwrap().len(), 2);
         assert_eq!(detail.json["session"]["lastMessagePreview"], "olá!");
-
         let invalid = send(
             state.clone(),
             Method::GET,
@@ -2994,7 +2813,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["error"], "invalid_session_id");
         assert_eq!(invalid.json["code"], "api_error");
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -3007,12 +2825,10 @@ mod tests {
         assert_eq!(missing.json["error"], "session_not_found");
         assert_eq!(missing.json["code"], "not_found");
     }
-
     #[tokio::test]
     async fn rotas_puras_respondem_como_o_express() {
         let (state, _fixture) = assistant_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let playbooks = send(
             state.clone(),
             Method::GET,
@@ -3023,7 +2839,6 @@ mod tests {
         .await;
         assert_eq!(playbooks.status, StatusCode::OK);
         assert_eq!(playbooks.json["playbooks"].as_array().unwrap().len(), 18);
-
         let meta = send(
             state.clone(),
             Method::GET,
@@ -3037,7 +2852,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Meta bloqueia"));
-
         let app = send(
             state.clone(),
             Method::POST,
@@ -3047,7 +2861,6 @@ mod tests {
         )
         .await;
         assert_eq!(app.json, json!({"allowed": true, "target": "code"}));
-
         let blocked = send(
             state.clone(),
             Method::POST,
@@ -3058,7 +2871,6 @@ mod tests {
         .await;
         assert_eq!(blocked.json["allowed"], false);
         assert!(blocked.json["reason"].as_str().unwrap().contains("\"cmd\""));
-
         let volume = send(
             state.clone(),
             Method::POST,
@@ -3068,7 +2880,6 @@ mod tests {
         )
         .await;
         assert_eq!(volume.json, json!({"volume": 34}));
-
         let volume_invalid = send(
             state.clone(),
             Method::POST,
@@ -3082,7 +2893,6 @@ mod tests {
         assert!(volume_invalid.json["error"]["fields"]
             .get("volume")
             .is_some());
-
         let lock = send(
             state.clone(),
             Method::GET,
@@ -3095,7 +2905,6 @@ mod tests {
             lock.json,
             json!({"bin": "rundll32.exe", "args": ["user32.dll,LockWorkStation"]})
         );
-
         let card = send(
             state,
             Method::POST,
@@ -3108,7 +2917,6 @@ mod tests {
         assert_eq!(card.json["severity"], "warning");
         assert_eq!(card.json["actions"].as_array().unwrap().len(), 3);
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = assistant_app().await;
@@ -3179,14 +2987,12 @@ mod tests {
             assert_eq!(response.status, expected, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn escritas_sob_lease_mutam_o_sqlite() {
         let (state, fixture) = assistant_app().await;
         let (writer, _lease_dir) = assistant_writer(fixture.db.path(), 500);
         let state = state.with_assistant_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let governance = send(
             state.clone(),
             Method::PUT,
@@ -3200,7 +3006,6 @@ mod tests {
             governance.json,
             json!({"autonomyLevel": "assisted", "privacyMode": "hybrid_redacted"})
         );
-
         let invalid = send(
             state.clone(),
             Method::PUT,
@@ -3211,7 +3016,6 @@ mod tests {
         .await;
         assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(invalid.json["error"]["fields"].get("_root").is_some());
-
         let ack = send(
             state.clone(),
             Method::POST,
@@ -3230,7 +3034,6 @@ mod tests {
         )
         .await;
         assert_eq!(ack_again.status, StatusCode::NOT_FOUND);
-
         let decide = send(
             state.clone(),
             Method::POST,
@@ -3250,7 +3053,6 @@ mod tests {
         )
         .await;
         assert_eq!(automations.json["automations"][0]["id"], "a1");
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -3270,15 +3072,12 @@ mod tests {
         .await;
         assert_eq!(deleted_again.status, StatusCode::NOT_FOUND);
     }
-
     /// Serializa os testes que leem `CALMON_WEBHOOK_SECRET` do processo.
     static WEBHOOK_SECRET: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     /// Trava a variável de ambiente do webhook e a limpa no início e no fim.
     struct WebhookSecretGuard {
         _lock: std::sync::MutexGuard<'static, ()>,
     }
-
     impl WebhookSecretGuard {
         fn new() -> Self {
             let lock = WEBHOOK_SECRET
@@ -3287,22 +3086,18 @@ mod tests {
             std::env::remove_var("CALMON_WEBHOOK_SECRET");
             Self { _lock: lock }
         }
-
         fn set(&self, secret: &str) {
             std::env::set_var("CALMON_WEBHOOK_SECRET", secret);
         }
-
         fn clear(&self) {
             std::env::remove_var("CALMON_WEBHOOK_SECRET");
         }
     }
-
     impl Drop for WebhookSecretGuard {
         fn drop(&mut self) {
             std::env::remove_var("CALMON_WEBHOOK_SECRET");
         }
     }
-
     #[test]
     fn hmac_sha256_bate_com_vetores_conhecidos() {
         assert_eq!(
@@ -3315,7 +3110,6 @@ mod tests {
             "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
         );
     }
-
     #[tokio::test]
     async fn webhook_executa_com_e_sem_assinatura_hmac() {
         let secret = WebhookSecretGuard::new();
@@ -3326,7 +3120,6 @@ mod tests {
         .await;
         let (writer, _lease_dir) = assistant_writer(fixture.db.path(), 500);
         let state = state.with_assistant_writer(writer);
-
         // Sem segredo configurado o webhook é público, como o `if (secret)` do Node.
         let response = send(
             state.clone(),
@@ -3342,7 +3135,6 @@ mod tests {
         assert_eq!(response.json["execution"]["status"], "executed");
         assert_eq!(response.json["execution"]["actionKind"], "lembrete");
         assert!(response.json["receivedAt"].as_str().unwrap().ends_with('Z'));
-
         // Ausente ou não aprovada → 403 com o detail do Express.
         for id in ["auto_rejected", "auto_missing"] {
             let forbidden = send(
@@ -3359,7 +3151,6 @@ mod tests {
                 json!({"detail": "Automação não encontrada ou não autorizada."})
             );
         }
-
         // Com segredo: sem assinatura e assinatura errada → 401; correta → 200.
         secret.set("segredo-de-teste");
         let unsigned = send(
@@ -3375,7 +3166,6 @@ mod tests {
             unsigned.json,
             json!({"detail": "Assinatura HMAC de webhook inválida."})
         );
-
         let wrong = send(
             state.clone(),
             Method::POST,
@@ -3385,7 +3175,6 @@ mod tests {
         )
         .await;
         assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
-
         let signature = super::hmac_sha256_hex(b"segredo-de-teste", b"{}");
         let signed = send(
             state.clone(),
@@ -3397,7 +3186,6 @@ mod tests {
         .await;
         assert_eq!(signed.status, StatusCode::OK, "{}", signed.body);
         secret.clear();
-
         // As duas execuções gravaram run e `last_run_at`.
         let auth = [("x-calmon-session", SESSION)];
         let runs = send(
@@ -3425,7 +3213,6 @@ mod tests {
             .unwrap();
         assert!(row["last_run_at"].is_string());
     }
-
     #[tokio::test]
     async fn execucao_manual_grava_run_last_run_e_outbox() {
         let (state, fixture) = assistant_app_seeded(&[
@@ -3437,7 +3224,6 @@ mod tests {
         let (writer, _lease_dir) = assistant_writer(fixture.db.path(), 500);
         let state = state.with_assistant_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let unauthorized = send(
             state.clone(),
             Method::POST,
@@ -3447,7 +3233,6 @@ mod tests {
         )
         .await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
-
         let ok = send(
             state.clone(),
             Method::POST,
@@ -3467,7 +3252,6 @@ mod tests {
         let outbox_id = ok.json["execution"]["outboxId"].as_str().unwrap();
         assert!(outbox_id.starts_with("aout_"));
         assert!(ok.json["executedAt"].as_str().unwrap().ends_with('Z'));
-
         let outbox = send(
             state.clone(),
             Method::GET,
@@ -3504,7 +3288,6 @@ mod tests {
             .find(|row| row["id"] == "auto_vol")
             .unwrap();
         assert!(row["last_run_at"].is_string());
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3515,7 +3298,6 @@ mod tests {
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json, json!({"error": "invalid_automation_id"}));
-
         let other_owner = send(
             state.clone(),
             Method::POST,
@@ -3526,7 +3308,6 @@ mod tests {
         .await;
         assert_eq!(other_owner.status, StatusCode::NOT_FOUND);
         assert_eq!(other_owner.json, json!({"error": "automation_not_found"}));
-
         let not_approved = send(
             state,
             Method::POST,
@@ -3541,7 +3322,6 @@ mod tests {
             json!({"error": "automation_not_approved"})
         );
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = assistant_app().await;
@@ -3568,9 +3348,7 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ---- cofre PIN (`security/pin`, `security/pin/verify`) ----
-
     fn security_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -3587,7 +3365,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     #[test]
     fn scrypt_do_pin_bate_com_o_vetor_do_node() {
         // Node 26: crypto.scryptSync('1234', 'abcdef0123456789abcdef0123456789', 32).toString('hex')
@@ -3597,7 +3374,6 @@ mod tests {
         assert!(!super::verify_calmon_vault_pin("1235", salt, hash));
         // Fora do 4–12 dígitos nunca verifica, mesmo com hash válido.
         assert!(!super::verify_calmon_vault_pin("123", salt, hash));
-
         let sealed = super::seal_calmon_vault_pin("9876").unwrap();
         assert_eq!(sealed.salt_hex.len(), 32, "salt de 16 bytes em hex");
         assert_eq!(sealed.hash_hex.len(), 64, "hash de 32 bytes em hex");
@@ -3612,14 +3388,12 @@ mod tests {
             &sealed.hash_hex
         ));
     }
-
     #[tokio::test]
     async fn pin_sela_verifica_e_troca() {
         let (state, fixture) = assistant_app().await;
         let (writer, _lease_dir) = security_writer(fixture.db.path(), 500);
         let state = state.with_security_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let configured = send(
             state.clone(),
             Method::POST,
@@ -3631,7 +3405,6 @@ mod tests {
         assert_eq!(configured.status, StatusCode::OK, "{}", configured.body);
         assert_eq!(configured.json["configured"], true);
         assert!(configured.json["dpapiProtected"].is_boolean());
-
         let unlocked = send(
             state.clone(),
             Method::POST,
@@ -3642,7 +3415,6 @@ mod tests {
         .await;
         assert_eq!(unlocked.status, StatusCode::OK, "{}", unlocked.body);
         assert_eq!(unlocked.json, json!({"unlocked": true}));
-
         let wrong = send(
             state.clone(),
             Method::POST,
@@ -3652,7 +3424,6 @@ mod tests {
         )
         .await;
         assert_eq!(wrong.json, json!({"unlocked": false}));
-
         // O schema apara espaços e o upsert troca o PIN do dono.
         let changed = send(
             state.clone(),
@@ -3682,7 +3453,6 @@ mod tests {
         .await;
         assert_eq!(new.json, json!({"unlocked": true}));
     }
-
     #[tokio::test]
     async fn pin_valida_o_corpo_como_o_zod() {
         let (state, fixture) = assistant_app().await;
@@ -3755,7 +3525,6 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn pin_sem_sessao_responde_401() {
         let (state, fixture) = assistant_app().await;
@@ -3770,7 +3539,6 @@ mod tests {
             assert_eq!(response.json["code"], "unauthorized", "{uri}");
         }
     }
-
     #[tokio::test]
     async fn pin_sem_o_escritor_security_nao_e_exposto() {
         let (state, _fixture) = assistant_app().await;
@@ -3789,7 +3557,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
         }
     }
-
     #[tokio::test]
     async fn pin_verify_sem_cofre_responde_404() {
         let (state, fixture) = assistant_app().await;
@@ -3809,7 +3576,6 @@ mod tests {
             json!({"detail": "PIN ainda não configurado.", "code": "PIN_NOT_SET"})
         );
     }
-
     #[tokio::test]
     async fn pin_recusa_escrita_com_o_lease_ocupado() {
         let (state, fixture) = assistant_app().await;

@@ -1,137 +1,118 @@
-//! Domínio `system` (`server/routes/systemRouter.ts`).
-//!
-//! ## Enumeração das 31 rotas (montadas em `/api/v1`)
-//!
-//! | # | Rota | Auth | Estado / dependência | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /system/health` | pública | kill-switch via header | **migrada** |
-//! | 2 | `GET /system/health/details` | sessão | auto-relato do processo Node: `BOOT_TIME`, `process.version`, métricas em memória do cliente do worker e `route_metrics` (só `platform`/`arch` e os headers de flags têm equivalente) | adiada (estado do processo Node) |
-//! | 3 | `GET /system/metrics` | sessão | o mesmo auto-relato + fila do worker (HTTP) e benchmark de leitura do SQLite | adiada (estado do processo Node; fila e benchmark isolados não fecham a rota) |
-//! | 4 | `GET /system/sidecar` | sessão | supervisor Rust quando injetado; senão estado via header | **migrada** |
-//! | 5 | `POST /system/sidecar/start` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
-//! | 6 | `POST /system/sidecar/stop` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
-//! | 7 | `GET /system/resources` | sessão | memória/CPU do SO + header `X-Calmon-Network-Isolated` | **migrada** (disco declarado) |
-//! | 8 | `GET /system/onboarding` | sessão | header `X-Calmon-Onboarding` | **migrada** |
-//! | 9 | `POST /system/onboarding/complete` | sessão | grava `security_flags` (flags via header) | **migrada sob flag** (`security`) |
-//! | 10 | `GET /system/discovery` | sessão | `Host`/`X-Forwarded-Proto` + `PORT` | **migrada** |
-//! | 11 | `GET /system/inference-telemetry` | sessão | `app_state_snapshots['telemetry_records']` | **migrada** |
-//! | 12 | `POST /system/inference-feedback` | sessão | grava `telemetry_records` | **migrada sob flag** (`chat`) |
-//! | 13 | `GET /system/server-logs` | sessão | buffer `serverState.serverLogs` em memória (máx. 250, mutado por todo o Express) | adiada (buffer em memória do Node) |
-//! | 14 | `POST /system/server-logs/clear` | sessão + admin | limpa o mesmo buffer `serverState.serverLogs` | adiada (buffer em memória do Node) |
-//! | 15 | `GET /system/server-logs/stream` | sessão | SSE de keepalive | **migrada** |
-//! | 16 | `POST /system/backup` | sessão + admin/developer | `VACUUM INTO` sob lease | **migrada sob flag** (`brain`) |
-//! | 17 | `POST /system/kill-switch` | sessão + admin | flags via header + grava `security_flags` | **migrada sob flag** (`security`) |
-//! | 18 | `GET /system/webhooks` | sessão | `app_state_snapshots['webhooks_config']` + defaults | **migrada** |
-//! | 19 | `POST /system/webhooks` | sessão | valida URLs e grava `webhooks_config` | **migrada sob flag** (`brain`) |
-//! | 20 | `POST /system/webhooks/test` | sessão | constante | **migrada** |
-//! | 21 | `GET /system/hardware-profile` | sessão | CPU/RAM do SO | **migrada** (modelo da CPU declarado) |
-//! | 22 | `POST /system/apply-hardware-optimizations` | sessão | constante | **migrada** |
-//! | 23 | `GET /hardware/performance-mode` | sessão | `app_state_snapshots['performance_mode']` + defaults | **migrada** |
-//! | 24 | `POST /hardware/performance-mode` | sessão | grava `performance_mode` | **migrada sob flag** (`brain`) |
-//! | 25 | `GET /approvals` | sessão | `app_state_snapshots['approvals']` + paginação | **migrada** |
-//! | 26 | `POST /approvals/:id/decide` | sessão + admin | grava `approvals` | **migrada sob flag** (`studios`) |
-//! | 27 | `GET /audit/logs` | sessão | `audit_logs` (SQLite) | **migrada** (sem logs de memória) |
-//! | 28 | `GET /system/diagnostics-bundle` | sessão | logs em memória, conectividade de provedores, perfil de hardware detectado e saúde do SQLite | adiada (estado do Node; só `database` seria portável) |
-//! | 29 | `GET /system/check-release` | sessão | `fetch` HTTPS a `api.github.com` com timeout de 4,5 s | adiada (rede externa) |
-//! | 30 | `GET /system/update-check` | pública | constante | **migrada** |
-//! | 31 | `POST /system/client-errors` | sessão | valida, redige e registra o erro | **migrada** (log via `tracing`, declarado) |
-//!
-//! ## Corte por dono (item aberto do Núcleo)
-//!
-//! O `systemRouter` mistura donos. O corte abaixo é só de propriedade: nenhuma
-//! rota mudou de lugar, e cada linha só aparece aqui porque tem prova (teste
-//! Rust e/ou contrato indicado). Onde o dono ainda não está decidido nos docs, a
-//! rota fica declarada como base do Núcleo.
-//!
-//! | Dono | Rotas | Prova |
-//! |---|---|---|
-//! | **1 Núcleo** (settings/auth básicos) | `sidecar` GET/start/stop, `onboarding` GET/complete, `discovery`, `webhooks` GET/POST/test | testes deste arquivo; `contract:axum:system:session` |
-//! | **9a** Segurança & Aprovações | `approvals` GET/decide, `audit/logs`, `system/kill-switch` | testes deste arquivo (os contratos de security cobrem `/security/*`, ainda não estas rotas) |
-//! | **9b** Observabilidade & Uso | `system/health` (+`health/details` adiada), `system/metrics` (adiada), `system/server-logs` (+`clear` adiadas, `stream` migrado), `system/inference-telemetry`, `system/inference-feedback`, `system/diagnostics-bundle` (adiada), `system/client-errors` | testes deste arquivo; `contract:axum:system:health` (só health) |
-//! | **9c** Automação & Manutenção | `system/backup`, `system/update-check`, `system/check-release` (adiada) | testes deste arquivo; `contract:axum:system` (só update-check) |
-//! | **5** Modelos & Voz (hardware) | `system/hardware-profile`, `system/apply-hardware-optimizations`, `hardware/performance-mode` GET/POST | testes deste arquivo |
-//! | Núcleo (base, dono não decidido) | `system/resources` | teste deste arquivo |
-//!
-//! ## Fronteira declarada
-//!
-//! As 6 rotas restantes são auto-relatos do processo Node e continuam lá:
-//!
-//! - `health/details` e `metrics`: `BOOT_TIME`, `process.version`, as métricas
-//!   em memória do cliente HTTP do worker e o `route_metrics` do Express não
-//!   têm fonte no processo Axum. `platform`/`arch` (`platform.rs`), a fila do
-//!   worker (cliente HTTP portado) e o benchmark de leitura do SQLite são
-//!   portáveis isoladamente, mas nenhum deles fecha o corpo da rota.
-//! - `server-logs` e `server-logs/clear`: `serverState.serverLogs` é um buffer
-//!   em memória mutado por todas as rotas do Express; o Axum não o possui (o
-//!   `stream` migrado só faz keepalive).
-//! - `diagnostics-bundle`: mistura esse buffer, a conectividade de provedores,
-//!   o perfil de hardware detectado no Node e a saúde do SQLite; só a última
-//!   tem equivalente (o `database_health` do `BrainRepository`).
-//! - `check-release`: consulta `api.github.com` com timeout de 4,5 s; é rede
-//!   externa e fica fora desta fatia.
-//!
-//! ## Leituras
-//!
-//! O estado persistido do Node é a fonte: `app_state_snapshots` é lido na
-//! conexão READ-ONLY (mesmos defaults e mescla `{...default, ...snapshot}` do
-//! `statePersistence.ts`) e `audit_logs` pela tabela relacional. O que vive só
-//! na memória do Express continua lá e é declarado rota a rota.
-//!
-//! `server-logs` e `server-logs/clear` ficam no Node porque o buffer não tem
-//! dono no `AppState`; `client-errors` valida e redige como o Express, mas
-//! registra via `tracing` em vez de `serverState.serverLogs` (declarado).
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo o domínio dono do estado: lease →
-//! epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera.
-//! Sem a flag as rotas de escrita não existem aqui e o Express atende: 404
-//! quando o caminho só tem escrita e 405 quando já há um GET no mesmo caminho.
-//!
-//! | Estado | Domínio (lease) | Repositório usado |
-//! |---|---|---|
-//! | `security_flags` (onboarding, kill-switch) | `security` | `AgentsRepository` (helper genérico de `app_state_snapshots`) |
-//! | `webhooks_config`, `performance_mode`, backup | `brain` | `AgentsRepository` / `BrainRepository` |
-//! | `telemetry_records` | `chat` (o mesmo dono usado por `chat.rs`) | `AgentsRepository` |
-//! | `approvals` | `studios` (o mesmo dono de `POST /coding/approvals/:id/decide`) | `StudiosRepository::decide_approval` |
-//!
-//! `security_flags` exige o header interno `X-Calmon-Security-Flags` (o objeto
-//! completo que o Express injeta em `securityRouter.ts`): ausente → 503,
-//! inválido/acima de 4 KB → 400. `/system/resources` exige
-//! `X-Calmon-Network-Isolated` pela mesma convenção. O proxy do Express ainda
-//! não encaminha essas rotas: enquanto isso, a chamada direta ao Axum responde
-//! 503 sem os headers. A memória do Express não é atualizada pela escrita do
-//! Axum: depois da escrita, o snapshot persistido é a fonte.
-//!
-//! ## Diferenças declaradas
-//!
-//! - `GET /system/resources` e `GET /system/hardware-profile`: disco em zeros
-//!   (não há `statfs` no std e o `windows-sys` desta crate não habilita
-//!   `Win32_Storage_FileSystem`) e, no Windows, o modelo da CPU vem do
-//!   `PROCESSOR_IDENTIFIER` em vez do registro lido por `os.cpus()`. Em SO sem
-//!   `GlobalMemoryStatusEx` nem `/proc/meminfo` a memória também cai em zeros.
-//! - `GET /audit/logs`: só as linhas de `audit_logs`; `serverState.auditLogs`
-//!   (memória do Node) não é mesclado.
-//! - `POST /system/backup`: o snapshot é idêntico (`VACUUM INTO` + auditoria),
-//!   mas a entrada em `serverState.serverLogs` não existe.
-//! - `POST /system/client-errors`: valida e redige como o Express; o registro
-//!   vai para o `tracing` em vez do buffer `serverLogs`.
-//! - `POST /approvals/:id/decide`: decide sobre o snapshot `approvals`
-//!   persistido (a memória do Node pode ter itens ainda não gravados).
-//! - `GET /system/sidecar`: com `AppState::python_supervisor` responde do
-//!   supervisor Rust; sem ele mantém a leitura do header interno
-//!   `X-Calmon-Sidecar-Status` (o Node devolve um estado `unavailable` default
-//!   quando não há supervisor registrado).
-//! - `POST /system/sidecar/start|stop`: só existem quando o supervisor foi
-//!   injetado (404 sem ele, pela convenção das rotas opcionais do Axum; o Node
-//!   responde 503 `sidecar_unavailable`). Com supervisor, as respostas são as
-//!   do Express: start devolve 200/503 com o status, stop devolve 200 com o
-//!   status. A configuração por ambiente do supervisor está documentada em
-//!   `control_plane/python_supervisor.rs`.
-
+// Domínio `system` (`server/routes/systemRouter.ts`).
+// ## Enumeração das 31 rotas (montadas em `/api/v1`)
+// | # | Rota | Auth | Estado / dependência | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /system/health` | pública | kill-switch via header | **migrada** |
+// | 2 | `GET /system/health/details` | sessão | auto-relato do processo Node: `BOOT_TIME`, `process.version`, métricas em memória do cliente do worker e `route_metrics` (só `platform`/`arch` e os headers de flags têm equivalente) | adiada (estado do processo Node) |
+// | 3 | `GET /system/metrics` | sessão | o mesmo auto-relato + fila do worker (HTTP) e benchmark de leitura do SQLite | adiada (estado do processo Node; fila e benchmark isolados não fecham a rota) |
+// | 4 | `GET /system/sidecar` | sessão | supervisor Rust quando injetado; senão estado via header | **migrada** |
+// | 5 | `POST /system/sidecar/start` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
+// | 6 | `POST /system/sidecar/stop` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
+// | 7 | `GET /system/resources` | sessão | memória/CPU do SO + header `X-Calmon-Network-Isolated` | **migrada** (disco declarado) |
+// | 8 | `GET /system/onboarding` | sessão | header `X-Calmon-Onboarding` | **migrada** |
+// | 9 | `POST /system/onboarding/complete` | sessão | grava `security_flags` (flags via header) | **migrada sob flag** (`security`) |
+// | 10 | `GET /system/discovery` | sessão | `Host`/`X-Forwarded-Proto` + `PORT` | **migrada** |
+// | 11 | `GET /system/inference-telemetry` | sessão | `app_state_snapshots['telemetry_records']` | **migrada** |
+// | 12 | `POST /system/inference-feedback` | sessão | grava `telemetry_records` | **migrada sob flag** (`chat`) |
+// | 13 | `GET /system/server-logs` | sessão | buffer `serverState.serverLogs` em memória (máx. 250, mutado por todo o Express) | adiada (buffer em memória do Node) |
+// | 14 | `POST /system/server-logs/clear` | sessão + admin | limpa o mesmo buffer `serverState.serverLogs` | adiada (buffer em memória do Node) |
+// | 15 | `GET /system/server-logs/stream` | sessão | SSE de keepalive | **migrada** |
+// | 16 | `POST /system/backup` | sessão + admin/developer | `VACUUM INTO` sob lease | **migrada sob flag** (`brain`) |
+// | 17 | `POST /system/kill-switch` | sessão + admin | flags via header + grava `security_flags` | **migrada sob flag** (`security`) |
+// | 18 | `GET /system/webhooks` | sessão | `app_state_snapshots['webhooks_config']` + defaults | **migrada** |
+// | 19 | `POST /system/webhooks` | sessão | valida URLs e grava `webhooks_config` | **migrada sob flag** (`brain`) |
+// | 20 | `POST /system/webhooks/test` | sessão | constante | **migrada** |
+// | 21 | `GET /system/hardware-profile` | sessão | CPU/RAM do SO | **migrada** (modelo da CPU declarado) |
+// | 22 | `POST /system/apply-hardware-optimizations` | sessão | constante | **migrada** |
+// | 23 | `GET /hardware/performance-mode` | sessão | `app_state_snapshots['performance_mode']` + defaults | **migrada** |
+// | 24 | `POST /hardware/performance-mode` | sessão | grava `performance_mode` | **migrada sob flag** (`brain`) |
+// | 25 | `GET /approvals` | sessão | `app_state_snapshots['approvals']` + paginação | **migrada** |
+// | 26 | `POST /approvals/:id/decide` | sessão + admin | grava `approvals` | **migrada sob flag** (`studios`) |
+// | 27 | `GET /audit/logs` | sessão | `audit_logs` (SQLite) | **migrada** (sem logs de memória) |
+// | 28 | `GET /system/diagnostics-bundle` | sessão | logs em memória, conectividade de provedores, perfil de hardware detectado e saúde do SQLite | adiada (estado do Node; só `database` seria portável) |
+// | 29 | `GET /system/check-release` | sessão | `fetch` HTTPS a `api.github.com` com timeout de 4,5 s | adiada (rede externa) |
+// | 30 | `GET /system/update-check` | pública | constante | **migrada** |
+// | 31 | `POST /system/client-errors` | sessão | valida, redige e registra o erro | **migrada** (log via `tracing`, declarado) |
+// ## Corte por dono (item aberto do Núcleo)
+// O `systemRouter` mistura donos. O corte abaixo é só de propriedade: nenhuma
+// rota mudou de lugar, e cada linha só aparece aqui porque tem prova (teste
+// Rust e/ou contrato indicado). Onde o dono ainda não está decidido nos docs, a
+// rota fica declarada como base do Núcleo.
+// | Dono | Rotas | Prova |
+// |---|---|---|
+// | **1 Núcleo** (settings/auth básicos) | `sidecar` GET/start/stop, `onboarding` GET/complete, `discovery`, `webhooks` GET/POST/test | testes deste arquivo; `contract:axum:system:session` |
+// | **9a** Segurança & Aprovações | `approvals` GET/decide, `audit/logs`, `system/kill-switch` | testes deste arquivo (os contratos de security cobrem `/security/*`, ainda não estas rotas) |
+// | **9b** Observabilidade & Uso | `system/health` (+`health/details` adiada), `system/metrics` (adiada), `system/server-logs` (+`clear` adiadas, `stream` migrado), `system/inference-telemetry`, `system/inference-feedback`, `system/diagnostics-bundle` (adiada), `system/client-errors` | testes deste arquivo; `contract:axum:system:health` (só health) |
+// | **9c** Automação & Manutenção | `system/backup`, `system/update-check`, `system/check-release` (adiada) | testes deste arquivo; `contract:axum:system` (só update-check) |
+// | **5** Modelos & Voz (hardware) | `system/hardware-profile`, `system/apply-hardware-optimizations`, `hardware/performance-mode` GET/POST | testes deste arquivo |
+// | Núcleo (base, dono não decidido) | `system/resources` | teste deste arquivo |
+// ## Fronteira declarada
+// As 6 rotas restantes são auto-relatos do processo Node e continuam lá:
+// - `health/details` e `metrics`: `BOOT_TIME`, `process.version`, as métricas
+//   em memória do cliente HTTP do worker e o `route_metrics` do Express não
+//   têm fonte no processo Axum. `platform`/`arch` (`platform.rs`), a fila do
+//   worker (cliente HTTP portado) e o benchmark de leitura do SQLite são
+//   portáveis isoladamente, mas nenhum deles fecha o corpo da rota.
+// - `server-logs` e `server-logs/clear`: `serverState.serverLogs` é um buffer
+//   em memória mutado por todas as rotas do Express; o Axum não o possui (o
+//   `stream` migrado só faz keepalive).
+// - `diagnostics-bundle`: mistura esse buffer, a conectividade de provedores,
+//   o perfil de hardware detectado no Node e a saúde do SQLite; só a última
+//   tem equivalente (o `database_health` do `BrainRepository`).
+// - `check-release`: consulta `api.github.com` com timeout de 4,5 s; é rede
+//   externa e fica fora desta fatia.
+// ## Leituras
+// O estado persistido do Node é a fonte: `app_state_snapshots` é lido na
+// conexão READ-ONLY (mesmos defaults e mescla `{...default, ...snapshot}` do
+// `statePersistence.ts`) e `audit_logs` pela tabela relacional. O que vive só
+// na memória do Express continua lá e é declarado rota a rota.
+// `server-logs` e `server-logs/clear` ficam no Node porque o buffer não tem
+// dono no `AppState`; `client-errors` valida e redige como o Express, mas
+// registra via `tracing` em vez de `serverState.serverLogs` (declarado).
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo o domínio dono do estado: lease →
+// epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera.
+// Sem a flag as rotas de escrita não existem aqui e o Express atende: 404
+// quando o caminho só tem escrita e 405 quando já há um GET no mesmo caminho.
+// | Estado | Domínio (lease) | Repositório usado |
+// |---|---|---|
+// | `security_flags` (onboarding, kill-switch) | `security` | `AgentsRepository` (helper genérico de `app_state_snapshots`) |
+// | `webhooks_config`, `performance_mode`, backup | `brain` | `AgentsRepository` / `BrainRepository` |
+// | `telemetry_records` | `chat` (o mesmo dono usado por `chat.rs`) | `AgentsRepository` |
+// | `approvals` | `studios` (o mesmo dono de `POST /coding/approvals/:id/decide`) | `StudiosRepository::decide_approval` |
+// `security_flags` exige o header interno `X-Calmon-Security-Flags` (o objeto
+// completo que o Express injeta em `securityRouter.ts`): ausente → 503,
+// inválido/acima de 4 KB → 400. `/system/resources` exige
+// `X-Calmon-Network-Isolated` pela mesma convenção. O proxy do Express ainda
+// não encaminha essas rotas: enquanto isso, a chamada direta ao Axum responde
+// 503 sem os headers. A memória do Express não é atualizada pela escrita do
+// Axum: depois da escrita, o snapshot persistido é a fonte.
+// ## Diferenças declaradas
+// - `GET /system/resources` e `GET /system/hardware-profile`: disco em zeros
+//   (não há `statfs` no std e o `windows-sys` desta crate não habilita
+//   `Win32_Storage_FileSystem`) e, no Windows, o modelo da CPU vem do
+//   `PROCESSOR_IDENTIFIER` em vez do registro lido por `os.cpus()`. Em SO sem
+//   `GlobalMemoryStatusEx` nem `/proc/meminfo` a memória também cai em zeros.
+// - `GET /audit/logs`: só as linhas de `audit_logs`; `serverState.auditLogs`
+//   (memória do Node) não é mesclado.
+// - `POST /system/backup`: o snapshot é idêntico (`VACUUM INTO` + auditoria),
+//   mas a entrada em `serverState.serverLogs` não existe.
+// - `POST /system/client-errors`: valida e redige como o Express; o registro
+//   vai para o `tracing` em vez do buffer `serverLogs`.
+// - `POST /approvals/:id/decide`: decide sobre o snapshot `approvals`
+//   persistido (a memória do Node pode ter itens ainda não gravados).
+// - `GET /system/sidecar`: com `AppState::python_supervisor` responde do
+//   supervisor Rust; sem ele mantém a leitura do header interno
+//   `X-Calmon-Sidecar-Status` (o Node devolve um estado `unavailable` default
+//   quando não há supervisor registrado).
+// - `POST /system/sidecar/start|stop`: só existem quando o supervisor foi
+//   injetado (404 sem ele, pela convenção das rotas opcionais do Axum; o Node
+//   responde 503 `sidecar_unavailable`). Com supervisor, as respostas são as
+//   do Express: start devolve 200/503 com o status, stop devolve 200 com o
+//   status. A configuração por ambiente do supervisor está documentada em
+//   `control_plane/python_supervisor.rs`.
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
-
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -145,46 +126,40 @@ use calmon_storage::{
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::writer::{DomainWriteError, DomainWriter};
-
-/// Header interno injetado pelo proxy do Express a partir de
-/// `serverState.killSwitchActive`.
+// Header interno injetado pelo proxy do Express a partir de
+// `serverState.killSwitchActive`.
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
-/// Estado do supervisor Python serializado pelo proxy (JSON em ASCII).
+// Estado do supervisor Python serializado pelo proxy (JSON em ASCII).
 const SIDECAR_STATUS_HEADER: &str = "x-calmon-sidecar-status";
-/// `1`/`0` para `serverState.onboardingCompleted`.
+// `1`/`0` para `serverState.onboardingCompleted`.
 const ONBOARDING_HEADER: &str = "x-calmon-onboarding";
-/// `1`/`0` para `serverState.networkIsolated`.
+// `1`/`0` para `serverState.networkIsolated`.
 const NETWORK_ISOLATED_HEADER: &str = "x-calmon-network-isolated";
-/// Objeto completo das flags de segurança (`serverState` no Express).
+// Objeto completo das flags de segurança (`serverState` no Express).
 const SECURITY_FLAGS_HEADER: &str = "x-calmon-security-flags";
-/// Mesmo limite adotado pelo proxy do Express ao serializar o estado.
+// Mesmo limite adotado pelo proxy do Express ao serializar o estado.
 const MAX_STATE_HEADER_BYTES: usize = 2048;
-/// Teto das flags de segurança (objeto pequeno, 7 campos).
+// Teto das flags de segurança (objeto pequeno, 7 campos).
 const MAX_SECURITY_FLAGS_HEADER_BYTES: usize = 4096;
-
-/// Namespaces de `app_state_snapshots` usados pelo `systemRouter.ts`.
+// Namespaces de `app_state_snapshots` usados pelo `systemRouter.ts`.
 const SECURITY_FLAGS_NAMESPACE: &str = "security_flags";
 const WEBHOOKS_CONFIG_NAMESPACE: &str = "webhooks_config";
 const PERFORMANCE_MODE_NAMESPACE: &str = "performance_mode";
 const TELEMETRY_RECORDS_NAMESPACE: &str = "telemetry_records";
 const APPROVALS_NAMESPACE: &str = "approvals";
-
-/// `loadStateNamespace` (`maintenanceRepo.ts:44-47`).
+// `loadStateNamespace` (`maintenanceRepo.ts:44-47`).
 const LOAD_STATE_SQL: &str = "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1";
-
 pub fn router(state: AppState) -> Router<AppState> {
     let brain_writes = state.brain_writer.is_some();
     let security_writes = state.security_writer.is_some();
     let chat_writes = state.chat_writer.is_some();
     let studios_writes = state.studios_writer.is_some();
-
     // Rotas com sessão e sem papel exigido (o papel é checado depois).
     let mut session_routes = Router::new()
         .route("/api/v1/system/sidecar", get(sidecar))
@@ -210,7 +185,6 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/approvals", get(list_approvals))
         .route("/api/v1/audit/logs", get(audit_logs))
         .route("/api/v1/system/client-errors", post(client_errors));
-
     if brain_writes {
         session_routes = session_routes
             .route("/api/v1/system/webhooks", post(update_webhooks))
@@ -225,7 +199,6 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(inference_feedback),
         );
     }
-
     // Rotas com papel: admin e admin/developer.
     let mut role_routes = Router::new();
     if state.python_supervisor.is_some() {
@@ -265,7 +238,6 @@ pub fn router(state: AppState) -> Router<AppState> {
                 .route_layer(middleware::from_fn(require_admin_role)),
         );
     }
-
     session_routes
         .merge(role_routes)
         // Ordem do requireAuth do Express: sessão → CSRF/Origin → senha → papel.
@@ -278,17 +250,13 @@ pub fn router(state: AppState) -> Router<AppState> {
                 .route("/api/v1/system/health", get(health)),
         )
 }
-
 // ------------------------------------------------------------------- papéis
-
 async fn require_admin_role(request: Request, next: Next) -> Response {
     require_role(&[Role::Admin], request, next).await
 }
-
 async fn require_admin_or_developer_role(request: Request, next: Next) -> Response {
     require_role(&[Role::Admin, Role::Developer], request, next).await
 }
-
 async fn require_role(allowed: &[Role], request: Request, next: Next) -> Response {
     let Some(session) = request.extensions().get::<SessionUser>().cloned() else {
         return ApiError::unauthorized("Sessão não autenticada. Faça login para continuar.")
@@ -311,12 +279,10 @@ async fn require_role(allowed: &[Role], request: Request, next: Next) -> Respons
     )
         .into_response()
 }
-
 // -------------------------------------------------------------------- erros
-
-/// Erro do domínio com os três envelopes observáveis do Express:
-/// [`ApiError`] (401/403/503/500), `fail()` (`{error:{code,message}}`) e o 422
-/// do `parseBody` (`{error:{code:'validation_error',fields}}`).
+// Erro do domínio com os três envelopes observáveis do Express:
+// [`ApiError`] (401/403/503/500), `fail()` (`{error:{code,message}}`) e o 422
+// do `parseBody` (`{error:{code:'validation_error',fields}}`).
 enum SystemRouteError {
     Api(ApiError),
     Fail {
@@ -328,13 +294,11 @@ enum SystemRouteError {
         fields: BTreeMap<String, String>,
     },
 }
-
 impl From<ApiError> for SystemRouteError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl From<StorageError> for SystemRouteError {
     fn from(value: StorageError) -> Self {
         match value {
@@ -353,7 +317,6 @@ impl From<StorageError> for SystemRouteError {
         }
     }
 }
-
 impl IntoResponse for SystemRouteError {
     fn into_response(self) -> Response {
         match self {
@@ -375,7 +338,6 @@ impl IntoResponse for SystemRouteError {
         }
     }
 }
-
 fn json_type_name(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
@@ -386,24 +348,19 @@ fn json_type_name(value: &Value) -> &'static str {
         Value::Object(_) => "object",
     }
 }
-
 // ---------------------------------------------------------------- validação
-//
 // Porte mínimo do `safeParse` do Zod v4 para os schemas do systemRouter:
 // `.strict()` (chave desconhecida em `_root`), tipos, trim, limites e enums com
 // as MESMAS mensagens do zod. Todos os campos são validados e o primeiro erro
 // de cada campo é mantido, como o `parseBody` (mapa `fields`).
-
 #[derive(Default)]
 struct FieldErrors(BTreeMap<String, String>);
-
 impl FieldErrors {
     fn add(&mut self, field: &str, message: impl Into<String>) {
         self.0
             .entry(field.to_owned())
             .or_insert_with(|| message.into());
     }
-
     fn finish(self) -> Result<(), SystemRouteError> {
         if self.0.is_empty() {
             Ok(())
@@ -412,8 +369,7 @@ impl FieldErrors {
         }
     }
 }
-
-/// `z.object(...)`: o corpo precisa ser um objeto (raiz `_root`).
+// `z.object(...)`: o corpo precisa ser um objeto (raiz `_root`).
 fn object_body(body: &Value) -> Result<Map<String, Value>, SystemRouteError> {
     match body.as_object() {
         Some(object) => Ok(object.clone()),
@@ -428,8 +384,7 @@ fn object_body(body: &Value) -> Result<Map<String, Value>, SystemRouteError> {
         }),
     }
 }
-
-/// `.strict()`: chaves fora do shape viram um único erro em `_root`.
+// `.strict()`: chaves fora do shape viram um único erro em `_root`.
 fn check_unknown_keys(object: &Map<String, Value>, allowed: &[&str], errors: &mut FieldErrors) {
     let unknown: Vec<&str> = object
         .keys()
@@ -453,7 +408,6 @@ fn check_unknown_keys(object: &Map<String, Value>, allowed: &[&str], errors: &mu
     };
     errors.add("_root", message);
 }
-
 fn check_optional_string(
     object: &Map<String, Value>,
     key: &str,
@@ -486,7 +440,6 @@ fn check_optional_string(
     }
     Some(text)
 }
-
 fn check_required_string(
     object: &Map<String, Value>,
     key: &str,
@@ -531,7 +484,6 @@ fn check_required_string(
     }
     Some(text)
 }
-
 fn check_optional_bool(
     object: &Map<String, Value>,
     key: &str,
@@ -552,7 +504,6 @@ fn check_optional_bool(
         }
     }
 }
-
 fn check_optional_int(
     object: &Map<String, Value>,
     key: &str,
@@ -586,7 +537,6 @@ fn check_optional_int(
     }
     Some(parsed as i64)
 }
-
 fn enum_message(options: &[&str]) -> String {
     format!(
         "Invalid option: expected one of {}",
@@ -597,7 +547,6 @@ fn enum_message(options: &[&str]) -> String {
             .join("|")
     )
 }
-
 fn check_optional_enum(
     object: &Map<String, Value>,
     key: &str,
@@ -623,7 +572,6 @@ fn check_optional_enum(
         }
     }
 }
-
 fn check_required_enum(
     object: &Map<String, Value>,
     key: &str,
@@ -648,14 +596,12 @@ fn check_required_enum(
         }
     }
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     match body.map(|Json(value)| value) {
         None | Some(Value::Null) => Value::Object(Map::new()),
         Some(value) => value,
     }
 }
-
 fn validate_kill_switch(body: &Value) -> Result<Option<String>, SystemRouteError> {
     let object = object_body(body)?;
     let mut errors = FieldErrors::default();
@@ -664,7 +610,6 @@ fn validate_kill_switch(body: &Value) -> Result<Option<String>, SystemRouteError
     errors.finish()?;
     Ok(target)
 }
-
 fn validate_inference_feedback(body: &Value) -> Result<(String, i64), SystemRouteError> {
     let object = object_body(body)?;
     let mut errors = FieldErrors::default();
@@ -683,7 +628,6 @@ fn validate_inference_feedback(body: &Value) -> Result<(String, i64), SystemRout
     errors.finish()?;
     Ok((inference_id.unwrap_or_default(), rating.unwrap_or_default()))
 }
-
 fn validate_webhooks_config(body: &Value) -> Result<Map<String, Value>, SystemRouteError> {
     let object = object_body(body)?;
     let mut errors = FieldErrors::default();
@@ -766,7 +710,6 @@ fn validate_webhooks_config(body: &Value) -> Result<Map<String, Value>, SystemRo
     errors.finish()?;
     Ok(parsed)
 }
-
 fn validate_performance_mode(body: &Value) -> Result<Map<String, Value>, SystemRouteError> {
     let object = object_body(body)?;
     let mut errors = FieldErrors::default();
@@ -793,7 +736,6 @@ fn validate_performance_mode(body: &Value) -> Result<Map<String, Value>, SystemR
     errors.finish()?;
     Ok(parsed)
 }
-
 fn validate_approval_decide(body: &Value) -> Result<String, SystemRouteError> {
     let object = object_body(body)?;
     let mut errors = FieldErrors::default();
@@ -802,7 +744,6 @@ fn validate_approval_decide(body: &Value) -> Result<String, SystemRouteError> {
     errors.finish()?;
     Ok(action.unwrap_or_default())
 }
-
 fn validate_client_error(
     body: &Value,
 ) -> Result<(Option<String>, String, Option<String>), SystemRouteError> {
@@ -815,10 +756,8 @@ fn validate_client_error(
     errors.finish()?;
     Ok((source, message.unwrap_or_default(), stack))
 }
-
 // ------------------------------------------------------------------ números
-
-/// `Number(raw)` para os valores que chegam na query string.
+// `Number(raw)` para os valores que chegam na query string.
 fn js_number_str(raw: &str) -> f64 {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -840,8 +779,7 @@ fn js_number_str(raw: &str) -> f64 {
         }
     }
 }
-
-/// `Math.min(max, Math.max(min, Number(raw) || fallback))`.
+// `Math.min(max, Math.max(min, Number(raw) || fallback))`.
 fn js_bounded_int(raw: Option<&String>, fallback: i64, min: i64, max: i64) -> i64 {
     let parsed = raw.map(|text| js_number_str(text)).unwrap_or(f64::NAN);
     let value = if parsed.is_nan() || parsed == 0.0 {
@@ -851,8 +789,7 @@ fn js_bounded_int(raw: Option<&String>, fallback: i64, min: i64, max: i64) -> i6
     };
     value.max(min as f64).min(max as f64) as i64
 }
-
-/// `Math.max(0, Number(raw) || 0)`.
+// `Math.max(0, Number(raw) || 0)`.
 fn js_offset(raw: Option<&String>) -> i64 {
     let parsed = raw.map(|text| js_number_str(text)).unwrap_or(f64::NAN);
     let value = if parsed.is_nan() || parsed == 0.0 {
@@ -862,37 +799,30 @@ fn js_offset(raw: Option<&String>) -> i64 {
     };
     value.max(0.0) as i64
 }
-
-/// `Math.round` para valores não negativos.
+// `Math.round` para valores não negativos.
 fn js_round(value: f64) -> f64 {
     value.round()
 }
-
 fn round1(value: f64) -> f64 {
     js_round(value * 10.0) / 10.0
 }
-
 fn round2(value: f64) -> f64 {
     js_round(value * 100.0) / 100.0
 }
-
 fn round4(value: f64) -> f64 {
     js_round(value * 10_000.0) / 10_000.0
 }
-
 // ---------------------------------------------------------------- SO / host
-
 fn cpu_count() -> usize {
     std::thread::available_parallelism()
         .map(|value| value.get())
         .unwrap_or(1)
 }
-
-/// `os.totalmem()`/`os.freemem()` em bytes.
+// `os.totalmem()`/`os.freemem()` em bytes.
 ///
-/// No Windows usa `GlobalMemoryStatusEx` (a mesma fonte do libuv/Node). No
-/// Linux lê `/proc/meminfo`; em outros SO devolve `None` (o handler cai nos
-/// zeros, como o `catch` do `statfsSync` no Express).
+// No Windows usa `GlobalMemoryStatusEx` (a mesma fonte do libuv/Node). No
+// Linux lê `/proc/meminfo`; em outros SO devolve `None` (o handler cai nos
+// zeros, como o `catch` do `statfsSync` no Express).
 fn memory_bytes() -> Option<(u64, u64)> {
     #[cfg(windows)]
     {
@@ -926,8 +856,7 @@ fn memory_bytes() -> Option<(u64, u64)> {
         Some((total_kb? * 1024, available_kb? * 1024))
     }
 }
-
-/// `os.loadavg()[0]`: no Windows o Node devolve `[0,0,0]` (mesmo valor aqui).
+// `os.loadavg()[0]`: no Windows o Node devolve `[0,0,0]` (mesmo valor aqui).
 fn load_average_1m() -> f64 {
     #[cfg(windows)]
     {
@@ -941,9 +870,8 @@ fn load_average_1m() -> f64 {
             .unwrap_or(0.0)
     }
 }
-
-/// `os.cpus()[0].model` aproximado: no Windows o Node lê o registro; aqui o
-/// `PROCESSOR_IDENTIFIER` do ambiente (declarado). No Linux, `/proc/cpuinfo`.
+// `os.cpus()[0].model` aproximado: no Windows o Node lê o registro; aqui o
+// `PROCESSOR_IDENTIFIER` do ambiente (declarado). No Linux, `/proc/cpuinfo`.
 fn cpu_model() -> String {
     #[cfg(windows)]
     {
@@ -967,27 +895,22 @@ fn cpu_model() -> String {
             .unwrap_or_else(|| "Host CPU".to_owned())
     }
 }
-
 // ------------------------------------------------------------ storage/headers
-
 fn storage(state: &AppState) -> Result<&ReadOnlyDb, SystemRouteError> {
     state.storage.as_deref().ok_or_else(|| {
         ApiError::service_unavailable("Storage SQLite não configurado para system.").into()
     })
 }
-
 fn storage_error(err: StorageError) -> SystemRouteError {
     tracing::warn!(error = %err, "falha ao consultar system no SQLite");
     ApiError::internal("Falha ao consultar os dados do sistema.").into()
 }
-
 fn row_error(err: sqlx::Error) -> SystemRouteError {
     tracing::warn!(error = %err, "falha ao ler estado de system no SQLite");
     ApiError::internal("Falha ao ler os dados do sistema.").into()
 }
-
-/// Lê um namespace de `app_state_snapshots` já parseado (`None` ausente ou
-/// JSON inválido, como o `loadStateNamespace` do Node).
+// Lê um namespace de `app_state_snapshots` já parseado (`None` ausente ou
+// JSON inválido, como o `loadStateNamespace` do Node).
 async fn read_namespace(
     storage: &ReadOnlyDb,
     namespace: &str,
@@ -1004,7 +927,6 @@ async fn read_namespace(
         None => Ok(None),
     }
 }
-
 async fn read_namespace_array(
     storage: &ReadOnlyDb,
     namespace: &str,
@@ -1014,7 +936,6 @@ async fn read_namespace_array(
         _ => Ok(Vec::new()),
     }
 }
-
 fn flag_header(
     headers: &HeaderMap,
     name: &str,
@@ -1035,8 +956,7 @@ fn flag_header(
         .into()),
     }
 }
-
-/// Objeto completo das flags de segurança injetado pelo proxy.
+// Objeto completo das flags de segurança injetado pelo proxy.
 fn security_flags_header(headers: &HeaderMap) -> Result<Value, SystemRouteError> {
     let value = headers.get(SECURITY_FLAGS_HEADER).ok_or_else(|| {
         ApiError::service_unavailable(format!(
@@ -1073,10 +993,8 @@ fn security_flags_header(headers: &HeaderMap) -> Result<Value, SystemRouteError>
     }
     Ok(parsed)
 }
-
 // ------------------------------------------------------------------ objetos
-
-/// `obj[key] = value` preservando a posição da chave existente.
+// `obj[key] = value` preservando a posição da chave existente.
 fn set_field(target: &mut Value, key: &str, value: Value) {
     match target {
         Value::Object(map) => {
@@ -1089,10 +1007,9 @@ fn set_field(target: &mut Value, key: &str, value: Value) {
         }
     }
 }
-
-/// `{...base, ...patch}`: chaves existentes mantêm a posição, novas entram na
-/// ordem do patch. Patch que não é objeto é ignorado (o spread do Node só
-/// recebe objetos persistidos).
+// `{...base, ...patch}`: chaves existentes mantêm a posição, novas entram na
+// ordem do patch. Patch que não é objeto é ignorado (o spread do Node só
+// recebe objetos persistidos).
 fn merge_object(base: Value, patch: Option<&Value>) -> Value {
     match base {
         Value::Object(mut map) => {
@@ -1106,9 +1023,7 @@ fn merge_object(base: Value, patch: Option<&Value>) -> Value {
         other => other,
     }
 }
-
 // ------------------------------------------------------------------- backups
-
 fn backup_error(err: BrainError) -> SystemRouteError {
     let message = match err {
         BrainError::Message(message) => message,
@@ -1120,9 +1035,8 @@ fn backup_error(err: BrainError) -> SystemRouteError {
         message,
     }
 }
-
-/// Executa uma escrita sob o lease do domínio; o retorno interno é o erro do
-/// handler (validação/404/...) e o externo cobre lease/epoch/join.
+// Executa uma escrita sob o lease do domínio; o retorno interno é o erro do
+// handler (validação/404/...) e o externo cobre lease/epoch/join.
 async fn run_lease<T, F>(writer: Arc<DomainWriter>, op: F) -> Result<T, SystemRouteError>
 where
     T: Send + 'static,
@@ -1137,10 +1051,8 @@ where
             DomainWriteError::Domain(err) => err,
         })
 }
-
 // --------------------------------------------------------------- redação
-
-/// Porte de `redactSecrets` (`server/security/redaction.ts`).
+// Porte de `redactSecrets` (`server/security/redaction.ts`).
 fn redact_secrets(input: &str) -> String {
     static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
@@ -1156,12 +1068,10 @@ fn redact_secrets(input: &str) -> String {
         .map(|pattern| Regex::new(pattern).expect("regex de redação válida"))
         .collect()
     });
-
     let mut text = input.to_owned();
     for pattern in patterns {
         text = pattern.replace_all(&text, "[REDACTED]").into_owned();
     }
-
     // O padrão de atribuição tem um backreference no JS (`\3`), que o regex do
     // Rust não suporta: aspas duplas, simples e sem aspas são aplicadas em
     // passes separados (o valor nunca contém aspas, então o resultado é o mesmo).
@@ -1180,19 +1090,15 @@ fn redact_secrets(input: &str) -> String {
     }
     text
 }
-
 // ================================================================ handlers
-
-/// `GET /system/server-logs/stream`: SSE de keepalive.
+// `GET /system/server-logs/stream`: SSE de keepalive.
 ///
-/// O Node não envia logs por aqui (eles trafegam pelo WebSocket): a rota abre
-/// o stream e escreve `: ping <ms>` a cada 20 s até o cliente desconectar.
+// O Node não envia logs por aqui (eles trafegam pelo WebSocket): a rota abre
+// o stream e escreve `: ping <ms>` a cada 20 s até o cliente desconectar.
 async fn server_logs_stream(State(state): State<AppState>) -> axum::response::Response {
     use std::convert::Infallible;
-
     use axum::response::sse::{Event, Sse};
     use axum::response::IntoResponse;
-
     let clock = state.gateway.clock_handle();
     let stream = futures_util::stream::unfold((), move |_| {
         let clock = clock.clone();
@@ -1214,8 +1120,7 @@ async fn server_logs_stream(State(state): State<AppState>) -> axum::response::Re
     );
     response
 }
-
-/// `GET /system/update-check`.
+// `GET /system/update-check`.
 async fn update_check(
     State(state): State<AppState>,
 ) -> Json<calmon_contracts::UpdateCheckResponse> {
@@ -1223,8 +1128,7 @@ async fn update_check(
         state.app_version,
     ))
 }
-
-/// `GET /system/health`.
+// `GET /system/health`.
 async fn health(headers: HeaderMap) -> Result<Json<calmon_contracts::HealthResponse>, ApiError> {
     let global_killed = match headers.get(KILL_SWITCH_HEADER) {
         None => false,
@@ -1243,8 +1147,7 @@ async fn health(headers: HeaderMap) -> Result<Json<calmon_contracts::HealthRespo
         global_killed,
     )))
 }
-
-/// Converte o status do supervisor no contrato da rota.
+// Converte o status do supervisor no contrato da rota.
 fn sidecar_status_response(
     status: crate::control_plane::python_supervisor::SidecarStatus,
 ) -> calmon_contracts::SidecarStatusResponse {
@@ -1256,11 +1159,10 @@ fn sidecar_status_response(
         last_error: status.last_error,
     }
 }
-
-/// `GET /system/sidecar`.
+// `GET /system/sidecar`.
 ///
-/// Com um supervisor injetado no `AppState`, responde do processo Rust. Sem
-/// ele, mantém a leitura do header interno preenchido pelo proxy do Express.
+// Com um supervisor injetado no `AppState`, responde do processo Rust. Sem
+// ele, mantém a leitura do header interno preenchido pelo proxy do Express.
 async fn sidecar(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1287,9 +1189,8 @@ async fn sidecar(
     })?;
     Ok(Json(status))
 }
-
-/// `POST /system/sidecar/start`: 200 com o status, ou 503 quando a subida
-/// falha (mesmo contrato do Express, inclusive o corpo).
+// `POST /system/sidecar/start`: 200 com o status, ou 503 quando a subida
+// falha (mesmo contrato do Express, inclusive o corpo).
 async fn start_sidecar(State(state): State<AppState>) -> Response {
     let Some(supervisor) = state.python_supervisor.clone() else {
         return SystemRouteError::Fail {
@@ -1307,8 +1208,7 @@ async fn start_sidecar(State(state): State<AppState>) -> Response {
     };
     (code, Json(sidecar_status_response(supervisor.status()))).into_response()
 }
-
-/// `POST /system/sidecar/stop`: encerra o processo e devolve o status.
+// `POST /system/sidecar/stop`: encerra o processo e devolve o status.
 async fn stop_sidecar(State(state): State<AppState>) -> Response {
     let Some(supervisor) = state.python_supervisor.clone() else {
         return SystemRouteError::Fail {
@@ -1321,8 +1221,7 @@ async fn stop_sidecar(State(state): State<AppState>) -> Response {
     supervisor.stop().await;
     Json(sidecar_status_response(supervisor.status())).into_response()
 }
-
-/// `GET /system/onboarding`.
+// `GET /system/onboarding`.
 async fn onboarding(
     headers: HeaderMap,
 ) -> Result<Json<calmon_contracts::OnboardingResponse>, ApiError> {
@@ -1339,7 +1238,6 @@ async fn onboarding(
     };
     Ok(Json(calmon_contracts::OnboardingResponse { completed }))
 }
-
 fn required_state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -1354,8 +1252,7 @@ fn required_state_header<'a>(
         ApiError::bad_request(invalid_code, format!("Header {name} inválido (não ASCII)."))
     })
 }
-
-/// `GET /system/discovery`: origem da requisição + porta do processo.
+// `GET /system/discovery`: origem da requisição + porta do processo.
 async fn discovery(headers: HeaderMap) -> Json<Value> {
     let forwarded = headers
         .get("x-forwarded-proto")
@@ -1378,15 +1275,13 @@ async fn discovery(headers: HeaderMap) -> Json<Value> {
         "port": json_number(port),
     }))
 }
-
-/// `GET /system/resources`.
+// `GET /system/resources`.
 async fn resources(headers: HeaderMap) -> Result<Json<Value>, SystemRouteError> {
     let offline_mode_active = flag_header(
         &headers,
         NETWORK_ISOLATED_HEADER,
         "invalid_network_isolated_header",
     )?;
-
     let (total_bytes, free_bytes) = memory_bytes().unwrap_or((0, 0));
     let total_mb = js_round(total_bytes as f64 / (1024.0 * 1024.0));
     let free_mb = js_round(free_bytes as f64 / (1024.0 * 1024.0));
@@ -1399,7 +1294,6 @@ async fn resources(headers: HeaderMap) -> Result<Json<Value>, SystemRouteError> 
     } else {
         0.0
     };
-
     // `fs.statfsSync('/')` não tem equivalente no std do Rust e o `windows-sys`
     // desta crate não habilita `Win32_Storage_FileSystem`: disco fica nos zeros
     // que o Express já devolve quando o statfs falha (diferença declarada).
@@ -1417,8 +1311,7 @@ async fn resources(headers: HeaderMap) -> Result<Json<Value>, SystemRouteError> 
         "offline_mode_active": offline_mode_active,
     })))
 }
-
-/// `GET /system/hardware-profile`.
+// `GET /system/hardware-profile`.
 async fn hardware_profile() -> Json<Value> {
     let (total_bytes, free_bytes) = memory_bytes().unwrap_or((0, 0));
     let cpus = cpu_count().max(1);
@@ -1433,7 +1326,6 @@ async fn hardware_profile() -> Json<Value> {
     } else {
         0.0
     };
-
     Json(json!({
         "specs": {
             "cpu": {
@@ -1461,18 +1353,16 @@ async fn hardware_profile() -> Json<Value> {
         },
     }))
 }
-
-/// `POST /system/apply-hardware-optimizations` (constante do Express).
+// `POST /system/apply-hardware-optimizations` (constante do Express).
 async fn apply_hardware_optimizations() -> Json<Value> {
     Json(json!({
         "status": "applied",
         "message": "Otimizações aplicadas ao perfil local.",
     }))
 }
-
-/// `POST /system/webhooks/test`: envia de verdade para os destinos
-/// configurados (Discord/Telegram/Slack/custom) e devolve o resultado por
-/// provedor. Sem destino configurado, mantém a resposta constante do Express.
+// `POST /system/webhooks/test`: envia de verdade para os destinos
+// configurados (Discord/Telegram/Slack/custom) e devolve o resultado por
+// provedor. Sem destino configurado, mantém a resposta constante do Express.
 async fn test_webhooks(State(state): State<AppState>) -> Json<Value> {
     let config = match storage(&state) {
         Ok(storage) => read_namespace(storage, WEBHOOKS_CONFIG_NAMESPACE)
@@ -1490,7 +1380,6 @@ async fn test_webhooks(State(state): State<AppState>) -> Json<Value> {
             "message": "Notificação de teste registrada com sucesso.",
         }));
     }
-
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(6))
         .build()
@@ -1533,9 +1422,8 @@ async fn test_webhooks(State(state): State<AppState>) -> Json<Value> {
         "results": results,
     }))
 }
-
-/// Destinos configurados para o teste de webhooks: `(provedor, url, corpo)`.
-/// O token do Telegram entra só na URL chamada; nunca é devolvido.
+// Destinos configurados para o teste de webhooks: `(provedor, url, corpo)`.
+// O token do Telegram entra só na URL chamada; nunca é devolvido.
 fn webhook_deliveries(config: &Value, message: &str) -> Vec<(String, String, Value)> {
     let text = |key: &str| {
         config
@@ -1573,8 +1461,7 @@ fn webhook_deliveries(config: &Value, message: &str) -> Vec<(String, String, Val
     }
     deliveries
 }
-
-/// `GET /system/webhooks`: `{...serverState.webhooksConfig, ...snapshot}`.
+// `GET /system/webhooks`: `{...serverState.webhooksConfig, ...snapshot}`.
 async fn get_webhooks(State(state): State<AppState>) -> Result<Json<Value>, SystemRouteError> {
     let storage = storage(&state)?;
     let saved = read_namespace(storage, WEBHOOKS_CONFIG_NAMESPACE).await?;
@@ -1583,7 +1470,6 @@ async fn get_webhooks(State(state): State<AppState>) -> Result<Json<Value>, Syst
         saved.as_ref(),
     )))
 }
-
 fn default_webhooks_config() -> Value {
     json!({
         "enabled": false,
@@ -1594,8 +1480,7 @@ fn default_webhooks_config() -> Value {
         "notify_on_failure": true,
     })
 }
-
-/// `GET /hardware/performance-mode`.
+// `GET /hardware/performance-mode`.
 async fn get_performance_mode(
     State(state): State<AppState>,
 ) -> Result<Json<Value>, SystemRouteError> {
@@ -1606,7 +1491,6 @@ async fn get_performance_mode(
         saved.as_ref(),
     )))
 }
-
 fn default_performance_mode() -> Value {
     let cpus = cpu_count();
     json!({
@@ -1616,15 +1500,13 @@ fn default_performance_mode() -> Value {
         "active_profile": "Balanceado",
     })
 }
-
-/// `GET /approvals`: snapshot `approvals` com a paginação do Express.
+// `GET /approvals`: snapshot `approvals` com a paginação do Express.
 async fn list_approvals(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, SystemRouteError> {
     let storage = storage(&state)?;
     let all = read_namespace_array(storage, APPROVALS_NAMESPACE).await?;
-
     let wants_pagination = params
         .get("paginated")
         .map(|value| value == "1")
@@ -1638,7 +1520,6 @@ async fn list_approvals(
             all.into_iter().take(200).collect::<Vec<_>>(),
         )));
     }
-
     let limit = js_bounded_int(params.get("limit"), 50, 1, 200);
     let offset = js_offset(params.get("offset"));
     let total = all.len() as i64;
@@ -1654,8 +1535,7 @@ async fn list_approvals(
         "approvals": approvals,
     })))
 }
-
-/// `GET /audit/logs`: `audit_logs` + (sem) logs em memória.
+// `GET /audit/logs`: `audit_logs` + (sem) logs em memória.
 async fn audit_logs(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
@@ -1663,7 +1543,6 @@ async fn audit_logs(
     let storage = storage(&state)?;
     let limit = js_bounded_int(params.get("limit"), 80, 1, 200);
     let offset = js_offset(params.get("offset"));
-
     let count_row = storage
         .fetch_optional("SELECT COUNT(*) AS total FROM audit_logs", &[])
         .await
@@ -1671,7 +1550,6 @@ async fn audit_logs(
     let total = count_row
         .and_then(|row| row.try_get::<i64, _>("total").ok())
         .unwrap_or(0);
-
     let rows = storage
         .fetch_all(
             "SELECT id, action, actor, resource, detail, created_at FROM audit_logs \
@@ -1680,7 +1558,6 @@ async fn audit_logs(
         )
         .await
         .map_err(storage_error)?;
-
     let mut db_audit = Vec::new();
     for row in rows {
         let id: Value = row
@@ -1713,7 +1590,6 @@ async fn audit_logs(
             "details": details,
         }));
     }
-
     if offset > 0 || total >= limit {
         return Ok(Json(json!({
             "total": total,
@@ -1722,7 +1598,6 @@ async fn audit_logs(
             "logs": db_audit,
         })));
     }
-
     // `serverState.auditLogs` vive só na memória do Node: o merge abaixo não o
     // enxerga e devolve apenas o que está no SQLite (diferença declarada).
     let merged = db_audit;
@@ -1733,16 +1608,14 @@ async fn audit_logs(
         "logs": merged,
     })))
 }
-
-/// `GET /system/inference-telemetry`: agregação em memória sobre
-/// `telemetry_records` (função pura do `systemRouter.ts`).
+// `GET /system/inference-telemetry`: agregação em memória sobre
+// `telemetry_records` (função pura do `systemRouter.ts`).
 async fn inference_telemetry(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, SystemRouteError> {
     let storage = storage(&state)?;
     let records = read_namespace_array(storage, TELEMETRY_RECORDS_NAMESPACE).await?;
-
     let raw_limit = params
         .get("limit")
         .filter(|value| !value.is_empty())
@@ -1766,13 +1639,11 @@ async fn inference_telemetry(
             .collect(),
         None => records.iter().take(limit).collect(),
     };
-
     let mut total_tokens = 0.0;
     let mut total_cost = 0.0;
     let mut latency_sum = 0.0;
     let mut successful = 0usize;
     let mut perf: Vec<(String, PerfEntry)> = Vec::new();
-
     for record in &filtered {
         let prompt = js_number(record.get("prompt_tokens").unwrap_or(&Value::Null));
         let completion = js_number(record.get("completion_tokens").unwrap_or(&Value::Null));
@@ -1788,7 +1659,6 @@ async fn inference_telemetry(
         if status_success {
             successful += 1;
         }
-
         let model_name = text_field(record, "model_name");
         let provider = text_field(record, "provider");
         let agent_role = text_field(record, "agent_role");
@@ -1826,13 +1696,11 @@ async fn inference_telemetry(
             }
         }
     }
-
     let average_latency = if filtered.is_empty() {
         0.0
     } else {
         js_round(latency_sum / filtered.len() as f64)
     };
-
     let mut model_performance = Vec::new();
     let mut model_quality = Vec::new();
     for (_, entry) in &perf {
@@ -1861,7 +1729,6 @@ async fn inference_telemetry(
             }));
         }
     }
-
     Ok(Json(json!({
         "summary": {
             "total_inferences": filtered.len(),
@@ -1876,7 +1743,6 @@ async fn inference_telemetry(
         "model_quality": model_quality,
     })))
 }
-
 #[derive(Default)]
 struct PerfEntry {
     model_name: String,
@@ -1891,7 +1757,6 @@ struct PerfEntry {
     rating_sum: f64,
     rating_count: usize,
 }
-
 fn text_field(record: &Value, key: &str) -> String {
     record
         .get(key)
@@ -1899,10 +1764,8 @@ fn text_field(record: &Value, key: &str) -> String {
         .unwrap_or_default()
         .to_owned()
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// `POST /system/onboarding/complete` sob o lease `security`.
+// `POST /system/onboarding/complete` sob o lease `security`.
 async fn complete_onboarding(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1923,8 +1786,7 @@ async fn complete_onboarding(
     .await?;
     Ok(Json(json!({ "completed": true })))
 }
-
-/// `POST /system/kill-switch` (admin) sob o lease `security`.
+// `POST /system/kill-switch` (admin) sob o lease `security`.
 async fn kill_switch(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1936,14 +1798,12 @@ async fn kill_switch(
         .get("killSwitchActive")
         .map(js_truthy)
         .unwrap_or(false);
-
     if target != "global" {
         return Ok(Json(json!({
             "status": if current { "triggered" } else { "reset" },
             "global_killed": current,
         })));
     }
-
     let next = !current;
     let mut next_flags = flags;
     set_field(&mut next_flags, "killSwitchActive", Value::Bool(next));
@@ -1963,8 +1823,7 @@ async fn kill_switch(
         "global_killed": next,
     })))
 }
-
-/// `POST /system/backup` (admin/developer) sob o lease `brain`.
+// `POST /system/backup` (admin/developer) sob o lease `brain`.
 async fn create_backup(State(state): State<AppState>) -> Result<Json<Value>, SystemRouteError> {
     let writer = state.brain_writer.clone().ok_or_else(|| {
         ApiError::service_unavailable(
@@ -1976,7 +1835,6 @@ async fn create_backup(State(state): State<AppState>) -> Result<Json<Value>, Sys
         repo.create_sqlite_backup().map_err(backup_error)
     })
     .await?;
-
     let mut out = Map::new();
     out.insert("status".to_owned(), Value::String("created".to_owned()));
     if let Value::Object(fields) = backup {
@@ -1986,14 +1844,12 @@ async fn create_backup(State(state): State<AppState>) -> Result<Json<Value>, Sys
     }
     Ok(Json(Value::Object(out)))
 }
-
-/// `POST /system/webhooks` sob o lease `brain`.
+// `POST /system/webhooks` sob o lease `brain`.
 async fn update_webhooks(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, SystemRouteError> {
     let input = validate_webhooks_config(&body_value(body))?;
-
     // `validateSafeExternalUrl` só para campos de URL não vazios.
     for key in ["discord_url", "slack_url", "custom_url", "webhook_url"] {
         let Some(Value::String(raw)) = input.get(key) else {
@@ -2010,7 +1866,6 @@ async fn update_webhooks(
             });
         }
     }
-
     let writer = state.brain_writer.clone().ok_or_else(|| {
         ApiError::service_unavailable(
             "Escritor Rust de brain não configurado (CALMON_RUST_WRITES=brain).",
@@ -2027,8 +1882,7 @@ async fn update_webhooks(
     .await?;
     Ok(Json(response))
 }
-
-/// `POST /hardware/performance-mode` sob o lease `brain`.
+// `POST /hardware/performance-mode` sob o lease `brain`.
 async fn update_performance_mode(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -2050,9 +1904,8 @@ async fn update_performance_mode(
     .await?;
     Ok(Json(response))
 }
-
-/// `POST /system/inference-feedback` sob o lease `chat` (dono de
-/// `telemetry_records` em `chat.rs`).
+// `POST /system/inference-feedback` sob o lease `chat` (dono de
+// `telemetry_records` em `chat.rs`).
 async fn inference_feedback(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -2087,8 +1940,7 @@ async fn inference_feedback(
     .await?;
     Ok(Json(json!({ "status": "recorded" })))
 }
-
-/// `POST /approvals/:id/decide` (admin) sob o lease `studios`.
+// `POST /approvals/:id/decide` (admin) sob o lease `studios`.
 async fn decide_approval(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2101,7 +1953,6 @@ async fn decide_approval(
     } else {
         "rejected"
     };
-
     // Pedido do gateway do control plane: aprovar reexecuta a capability com o
     // contexto original do solicitante (antes só o status era alterado).
     let gateway_outcome = if state.gateway.find_approval(&id).is_some() {
@@ -2119,7 +1970,6 @@ async fn decide_approval(
     } else {
         None
     };
-
     // Mantém o snapshot `approvals` coerente com a decisão (a central lê dele).
     let snapshot_status = status.to_owned();
     let id_for_write = id.clone();
@@ -2147,7 +1997,6 @@ async fn decide_approval(
         }
         None => {}
     }
-
     let executed = gateway_outcome.as_ref().map(|outcome| outcome.ok);
     let mut payload = serde_json::Map::new();
     payload.insert("status".to_owned(), Value::String(status.to_owned()));
@@ -2157,11 +2006,10 @@ async fn decide_approval(
     }
     Ok(Json(Value::Object(payload)))
 }
-
-/// `POST /system/client-errors`: valida, redige e registra o erro do cliente.
+// `POST /system/client-errors`: valida, redige e registra o erro do cliente.
 ///
-/// O buffer `serverState.serverLogs` não existe no Axum: o registro vai para o
-/// `tracing` (diferença declarada) e a resposta continua a do Express.
+// O buffer `serverState.serverLogs` não existe no Axum: o registro vai para o
+// `tracing` (diferença declarada) e a resposta continua a do Express.
 async fn client_errors(
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), SystemRouteError> {
@@ -2177,29 +2025,24 @@ async fn client_errors(
     tracing::error!(source = %source, message = %message, "erro reportado pelo cliente");
     Ok((StatusCode::CREATED, Json(json!({ "recorded": true }))))
 }
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
     use std::time::Duration;
-
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::control_plane::python_supervisor::testing::{test_config, FakeProbe, FakeSpawner};
     use crate::control_plane::python_supervisor::PythonSupervisor;
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
     const AUDITOR: &str = "sess-carla";
     const SIDECAR_JSON: &str = r#"{"state":"running","url":"http://127.0.0.1:8001","pid":4321,"restarts":2,"lastError":null}"#;
     const SECURITY_FLAGS: &str = r#"{"networkIsolated":false,"killSwitchActive":false,"vaultLocked":true,"piiShieldEnabled":true,"quarantinedAgents":[],"onboardingCompleted":false,"brainAutoDistill":true}"#;
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE app_state_snapshots (
             namespace TEXT PRIMARY KEY,
@@ -2215,15 +2058,12 @@ mod tests {
             created_at TEXT NOT NULL
         )",
     ];
-
     // ------------------------------------------------------ infraestrutura
-
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -2256,11 +2096,9 @@ mod tests {
             json,
         }
     }
-
     async fn system_app() -> (AppState, Fixture) {
         app_with_seed(&[]).await
     }
-
     /// App com sessão válida e as tabelas do sistema; `seed` roda antes de
     /// abrir a conexão READ-ONLY.
     async fn app_with_seed(seed: &[&str]) -> (AppState, Fixture) {
@@ -2277,7 +2115,6 @@ mod tests {
             fixture,
         )
     }
-
     /// App com os escritores dos domínios pedidos (leases independentes).
     async fn app_with_writers(
         domains: &[&'static str],
@@ -2303,19 +2140,15 @@ mod tests {
         }
         (state, fixture, leases)
     }
-
     fn seed_namespace(db: &std::path::Path, namespace: &str, value: &Value) {
         let repo = calmon_storage::AgentsRepository::writable(db).unwrap();
         repo.save_namespace(namespace, value).unwrap();
     }
-
     fn load_namespace(db: &std::path::Path, namespace: &str) -> Option<Value> {
         let repo = calmon_storage::AgentsRepository::read_only(db).unwrap();
         repo.load_namespace(namespace).unwrap()
     }
-
     // ------------------------------------------------------- testes antigos
-
     async fn get_with_state(
         state: AppState,
         uri: &str,
@@ -2338,18 +2171,15 @@ mod tests {
         let json = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
         (status, content_type, json)
     }
-
     async fn get_with_headers(
         uri: &str,
         headers: &[(&str, &str)],
     ) -> (StatusCode, Option<String>, serde_json::Value) {
         get_with_state(AppState::new("4.2.1"), uri, headers).await
     }
-
     async fn get(uri: &str) -> (StatusCode, Option<String>, serde_json::Value) {
         get_with_headers(uri, &[]).await
     }
-
     /// Estado com sessão válida. O `Fixture` precisa sobreviver ao teste para
     /// manter o banco temporário em disco.
     async fn authenticated_app() -> (AppState, Fixture) {
@@ -2357,7 +2187,6 @@ mod tests {
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
     }
-
     #[tokio::test]
     async fn stream_de_logs_exige_sessao_e_responde_sse() {
         let (state, _fixture) = authenticated_app().await;
@@ -2371,7 +2200,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
-
         let response = build_app(state)
             .oneshot(
                 Request::builder()
@@ -2393,11 +2221,9 @@ mod tests {
         );
         // O corpo é um keepalive infinito: não é consumido no teste.
     }
-
     #[tokio::test]
     async fn update_check_preserva_o_contrato_do_express() {
         let (status, content_type, json) = get("/api/v1/system/update-check").await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(
@@ -2411,22 +2237,18 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn rota_desconhecida_usa_o_envelope_de_erro() {
         let (status, content_type, json) = get("/api/v1/system/inexistente").await;
-
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(json["code"], "not_found");
         assert!(json["detail"].is_string());
         assert_eq!(json["detail"], json["error"]);
     }
-
     #[tokio::test]
     async fn health_sem_header_reporta_kill_switch_desligado() {
         let (status, content_type, json) = get("/api/v1/system/health").await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(
@@ -2443,12 +2265,10 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn health_com_header_um_reporta_kill_switch_ligado() {
         let (status, content_type, json) =
             get_with_headers("/api/v1/system/health", &[("X-Calmon-Kill-Switch", "1")]).await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(
@@ -2465,17 +2285,14 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn health_com_header_zero_reporta_kill_switch_desligado() {
         let (status, _content_type, json) =
             get_with_headers("/api/v1/system/health", &[("X-Calmon-Kill-Switch", "0")]).await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["status"], "healthy");
         assert_eq!(json["components"]["kill_switch"]["global_killed"], false);
     }
-
     #[tokio::test]
     async fn health_com_header_invalido_responde_400_no_envelope() {
         let (status, content_type, json) = get_with_headers(
@@ -2483,14 +2300,12 @@ mod tests {
             &[("X-Calmon-Kill-Switch", "talvez")],
         )
         .await;
-
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(json["code"], "invalid_kill_switch_header");
         assert!(json["detail"].is_string());
         assert_eq!(json["detail"], json["error"]);
     }
-
     #[tokio::test]
     async fn sidecar_sem_sessao_responde_401_mesmo_com_header_de_estado() {
         let (status, _content_type, json) = get_with_headers(
@@ -2498,12 +2313,10 @@ mod tests {
             &[("X-Calmon-Sidecar-Status", SIDECAR_JSON)],
         )
         .await;
-
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(json["code"], "unauthorized");
         assert!(json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn sidecar_com_sessao_invalida_responde_401() {
         let (state, _fixture) = authenticated_app().await;
@@ -2516,11 +2329,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn sidecar_com_sessao_valida_devolve_o_estado_do_node() {
         let (state, _fixture) = authenticated_app().await;
@@ -2533,7 +2344,6 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(
@@ -2547,7 +2357,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn sidecar_sem_header_de_estado_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -2557,7 +2366,6 @@ mod tests {
             &[("x-calmon-session", SESSION)],
         )
         .await;
-
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(json["code"], "service_unavailable");
         assert!(json["detail"]
@@ -2565,7 +2373,6 @@ mod tests {
             .unwrap()
             .contains("x-calmon-sidecar-status"));
     }
-
     #[tokio::test]
     async fn sidecar_com_header_json_invalido_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -2578,12 +2385,10 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(json["code"], "invalid_sidecar_status_header");
         assert_eq!(json["detail"], json["error"]);
     }
-
     #[tokio::test]
     async fn sidecar_com_header_grande_demais_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -2600,11 +2405,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(json["code"], "invalid_sidecar_status_header");
     }
-
     #[tokio::test]
     async fn sidecar_com_cookie_de_sessao_nao_exige_csrf_em_get() {
         let (state, _fixture) = authenticated_app().await;
@@ -2617,11 +2420,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["state"], "running");
     }
-
     #[tokio::test]
     async fn sidecar_com_troca_de_senha_pendente_responde_403() {
         let (state, _fixture) = authenticated_app().await;
@@ -2634,7 +2435,6 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(json["code"], "password_change_required");
         assert_eq!(json["must_change_password"], true);
@@ -2643,7 +2443,6 @@ mod tests {
             "Troca de senha inicial obrigatória antes de acessar o sistema."
         );
     }
-
     /// Supervisor com dublês de processo/sonda (nenhum processo real).
     fn sidecar_supervisor() -> (Arc<PythonSupervisor>, Arc<FakeSpawner>, Arc<FakeProbe>) {
         let spawner = Arc::new(FakeSpawner::new());
@@ -2652,7 +2451,6 @@ mod tests {
             PythonSupervisor::with_processes(test_config(), spawner.clone(), probe.clone());
         (Arc::new(supervisor), spawner, probe)
     }
-
     /// Sessão válida + supervisor injetado no `AppState`.
     async fn authenticated_app_with_supervisor() -> (AppState, Fixture, Arc<PythonSupervisor>) {
         let (state, fixture) = authenticated_app().await;
@@ -2663,7 +2461,6 @@ mod tests {
             supervisor,
         )
     }
-
     #[tokio::test]
     async fn sidecar_get_com_supervisor_ignora_o_header_do_node() {
         let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
@@ -2678,7 +2475,6 @@ mod tests {
             None,
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         // Estado inicial do supervisor Rust, não o JSON do header.
@@ -2688,11 +2484,9 @@ mod tests {
         assert_eq!(response.json["restarts"], 0);
         assert_eq!(response.json["lastError"], Value::Null);
     }
-
     #[tokio::test]
     async fn sidecar_start_e_stop_com_supervisor() {
         let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
-
         let started = send(
             state.clone(),
             Method::POST,
@@ -2705,7 +2499,6 @@ mod tests {
         assert_eq!(started.json["state"], "running");
         assert_eq!(started.json["pid"], 1_000);
         assert_eq!(started.json["restarts"], 0);
-
         let stopped = send(
             state,
             Method::POST,
@@ -2718,7 +2511,6 @@ mod tests {
         assert_eq!(stopped.json["state"], "stopped");
         assert_eq!(stopped.json["pid"], Value::Null);
     }
-
     #[tokio::test]
     async fn sidecar_start_e_stop_sem_sessao_respondem_401() {
         let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
@@ -2732,7 +2524,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{uri}");
         }
     }
-
     #[tokio::test]
     async fn sidecar_start_e_stop_com_papel_nao_admin_respondem_403() {
         let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
@@ -2759,16 +2550,13 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn onboarding_sem_sessao_responde_401() {
         let (status, _, json) =
             get_with_headers("/api/v1/system/onboarding", &[("X-Calmon-Onboarding", "1")]).await;
-
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn onboarding_com_sessao_valida_reflete_o_header() {
         let (state, _fixture) = authenticated_app().await;
@@ -2778,11 +2566,9 @@ mod tests {
             &[("x-calmon-session", SESSION), ("X-Calmon-Onboarding", "1")],
         )
         .await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(json, serde_json::json!({ "completed": true }));
-
         let (state, _fixture) = authenticated_app().await;
         let (status, _, json) = get_with_state(
             state,
@@ -2790,11 +2576,9 @@ mod tests {
             &[("x-calmon-session", SESSION), ("X-Calmon-Onboarding", "0")],
         )
         .await;
-
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json, serde_json::json!({ "completed": false }));
     }
-
     #[tokio::test]
     async fn onboarding_sem_header_de_estado_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -2804,11 +2588,9 @@ mod tests {
             &[("x-calmon-session", SESSION)],
         )
         .await;
-
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn onboarding_com_header_invalido_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -2821,13 +2603,10 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(json["code"], "invalid_onboarding_header");
     }
-
     // ------------------------------------------------------- testes novos
-
     #[tokio::test]
     async fn rotas_migradas_sem_sessao_respondem_401() {
         let (state, _fixture) = system_app().await;
@@ -2850,7 +2629,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn escritas_sem_sessao_respondem_401() {
         let (state, _fixture, _leases) =
@@ -2868,7 +2646,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn rotas_adiadas_nao_sao_expostas() {
         let (state, _fixture) = system_app().await;
@@ -2894,7 +2671,6 @@ mod tests {
             assert_eq!(response.json["code"], "not_found", "{method} {uri}");
         }
     }
-
     /// As 6 rotas restantes são auto-relatos do processo Node: nem a sessão
     /// admin nem os escritores de todos os domínios as registram no Axum.
     #[tokio::test]
@@ -2921,7 +2697,6 @@ mod tests {
             assert_eq!(response.json["code"], "not_found", "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_writer() {
         let (state, _fixture) = system_app().await;
@@ -2971,7 +2746,6 @@ mod tests {
             assert_eq!(response.status, expected, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn discovery_monta_origem_como_o_express() {
         let (state, _fixture) = system_app().await;
@@ -2987,7 +2761,6 @@ mod tests {
             None,
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["hub_name"], "Calmon Studio");
         assert_eq!(response.json["version"], "3.0.1");
@@ -3000,7 +2773,6 @@ mod tests {
             assert_eq!(response.json["port"], 3000);
         }
     }
-
     #[tokio::test]
     async fn resources_espelha_metricas_e_exige_header_de_rede() {
         let (state, _fixture) = system_app().await;
@@ -3023,7 +2795,6 @@ mod tests {
         assert_eq!(ok.json["disk_total_gb"], 0);
         assert_eq!(ok.json["inference_queue_active"], 0);
         assert_eq!(ok.json["is_throttled"], false);
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -3033,7 +2804,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let invalid = send(
             state,
             Method::GET,
@@ -3048,7 +2818,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_network_isolated_header");
     }
-
     #[tokio::test]
     async fn hardware_profile_tem_o_formato_do_express() {
         let (state, _fixture) = system_app().await;
@@ -3060,7 +2829,6 @@ mod tests {
             None,
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         let specs = &response.json["specs"];
         assert!(specs["cpu"]["threads"].as_u64().unwrap() >= 1);
@@ -3074,7 +2842,6 @@ mod tests {
             "qwen2.5-coder:7b"
         );
     }
-
     #[test]
     fn entregas_de_webhook_incluem_so_destinos_configurados() {
         let config = json!({
@@ -3096,7 +2863,6 @@ mod tests {
             super::webhook_deliveries(&json!({ "telegram_bot_token": "x" }), "teste").is_empty()
         );
     }
-
     #[tokio::test]
     async fn aprovacao_do_gateway_e_executada_pela_central() {
         let (state, _fixture, _leases) = app_with_writers(&["studios"]).await;
@@ -3119,7 +2885,6 @@ mod tests {
             .await;
         let approval_id = result.approval.expect("build_apk exige aprovação").id;
         assert!(state.gateway.find_approval(&approval_id).is_some());
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -3133,7 +2898,6 @@ mod tests {
         // A central delegou ao gateway (campo `executed` só existe nesse caminho).
         assert!(response.json.get("executed").is_some());
     }
-
     #[tokio::test]
     async fn webhooks_get_mescla_defaults_com_snapshot() {
         let (state, fixture) = system_app().await;
@@ -3142,7 +2906,6 @@ mod tests {
             "webhooks_config",
             &json!({"enabled": true, "discord_url": "https://discord.com/api/webhooks/1"}),
         );
-
         let response = send(
             state,
             Method::GET,
@@ -3151,7 +2914,6 @@ mod tests {
             None,
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["enabled"], true);
         assert_eq!(
@@ -3162,11 +2924,9 @@ mod tests {
         assert_eq!(response.json["slack_url"], "");
         assert_eq!(response.json["notify_on_approval"], true);
     }
-
     #[tokio::test]
     async fn webhooks_post_valida_url_e_persiste_sob_lease() {
         let (state, fixture, _leases) = app_with_writers(&["brain"]).await;
-
         let bad_url = send(
             state.clone(),
             Method::POST,
@@ -3182,7 +2942,6 @@ mod tests {
             .unwrap()
             .contains("locais"));
         assert!(load_namespace(fixture.db.path(), "webhooks_config").is_none());
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3197,7 +2956,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("foo"));
-
         let ok = send(
             state.clone(),
             Method::POST,
@@ -3210,10 +2968,8 @@ mod tests {
         assert_eq!(ok.json["enabled"], true);
         assert_eq!(ok.json["slack_url"], "https://hooks.slack.com/services/abc");
         assert_eq!(ok.json["discord_url"], "");
-
         let saved = load_namespace(fixture.db.path(), "webhooks_config").unwrap();
         assert_eq!(saved["enabled"], true);
-
         let read_back = send(
             state,
             Method::GET,
@@ -3227,7 +2983,6 @@ mod tests {
             "https://hooks.slack.com/services/abc"
         );
     }
-
     #[tokio::test]
     async fn webhooks_test_e_apply_hardware_sao_constantes() {
         let (state, _fixture) = system_app().await;
@@ -3244,7 +2999,6 @@ mod tests {
             test_hook.json,
             json!({"status": "sent", "message": "Notificação de teste registrada com sucesso."})
         );
-
         let applied = send(
             state,
             Method::POST,
@@ -3259,11 +3013,9 @@ mod tests {
             json!({"status": "applied", "message": "Otimizações aplicadas ao perfil local."})
         );
     }
-
     #[tokio::test]
     async fn performance_mode_get_default_e_post_persiste() {
         let (state, fixture, _leases) = app_with_writers(&["brain"]).await;
-
         let default = send(
             state.clone(),
             Method::GET,
@@ -3276,7 +3028,6 @@ mod tests {
         assert_eq!(default.json["mode"], "balanced");
         assert_eq!(default.json["active_profile"], "Balanceado");
         assert!(default.json["cpu_threads"].as_u64().unwrap() >= 2);
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3290,7 +3041,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("eco"));
-
         let updated = send(
             state.clone(),
             Method::POST,
@@ -3303,10 +3053,8 @@ mod tests {
         assert_eq!(updated.json["mode"], "turbo");
         assert_eq!(updated.json["max_concurrent_runs"], 8);
         assert_eq!(updated.json["eco_model"], "qwen2.5-coder:7b");
-
         let saved = load_namespace(fixture.db.path(), "performance_mode").unwrap();
         assert_eq!(saved["mode"], "turbo");
-
         let read_back = send(
             state,
             Method::GET,
@@ -3317,7 +3065,6 @@ mod tests {
         .await;
         assert_eq!(read_back.json["mode"], "turbo");
     }
-
     #[tokio::test]
     async fn inference_telemetry_agrega_como_o_express() {
         let (state, fixture) = system_app().await;
@@ -3330,7 +3077,6 @@ mod tests {
                 {"id":"inf_3","task_id":"t1","agent_role":"research_analyst","model_name":"m2","provider":"local","status":"success","duration_ms":200,"prompt_tokens":1,"completion_tokens":1,"cost_usd":0}
             ]),
         );
-
         let limited = send(
             state.clone(),
             Method::GET,
@@ -3350,7 +3096,6 @@ mod tests {
         assert_eq!(limited.json["model_performance"][0]["success_rate"], 50);
         assert_eq!(limited.json["model_quality"][0]["average_rating"], 3);
         assert_eq!(limited.json["model_quality"][0]["sample_sufficient"], false);
-
         let by_task = send(
             state,
             Method::GET,
@@ -3366,7 +3111,6 @@ mod tests {
             2
         );
     }
-
     #[tokio::test]
     async fn inference_feedback_atualiza_registro_sob_lease() {
         let (state, fixture, _leases) = app_with_writers(&["chat"]).await;
@@ -3375,7 +3119,6 @@ mod tests {
             "telemetry_records",
             &json!([{"id":"inf_1","model_name":"m1"}]),
         );
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3386,7 +3129,6 @@ mod tests {
         .await;
         assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(invalid.json["error"]["fields"]["inference_id"].is_string());
-
         let ok = send(
             state.clone(),
             Method::POST,
@@ -3397,12 +3139,10 @@ mod tests {
         .await;
         assert_eq!(ok.status, StatusCode::OK);
         assert_eq!(ok.json, json!({"status": "recorded"}));
-
         let saved: Vec<Value> =
             serde_json::from_value(load_namespace(fixture.db.path(), "telemetry_records").unwrap())
                 .unwrap();
         assert_eq!(saved[0]["feedback_rating"], 5);
-
         // Id desconhecido: responde igual e NÃO reescreve o snapshot.
         let unknown = send(
             state,
@@ -3418,11 +3158,9 @@ mod tests {
                 .unwrap();
         assert_eq!(saved[0]["feedback_rating"], 5);
     }
-
     #[tokio::test]
     async fn backup_cria_snapshot_e_responde_created() {
         let (state, _fixture, _leases) = app_with_writers(&["brain"]).await;
-
         let forbidden = send(
             state.clone(),
             Method::POST,
@@ -3432,7 +3170,6 @@ mod tests {
         )
         .await;
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
-
         let response = send(
             state,
             Method::POST,
@@ -3448,11 +3185,9 @@ mod tests {
         assert!(response.json["size_bytes"].as_u64().unwrap() > 0);
         assert!(std::path::Path::new(response.json["path"].as_str().unwrap()).exists());
     }
-
     #[tokio::test]
     async fn kill_switch_alterna_e_persiste_flags_sob_lease() {
         let (state, fixture, _leases) = app_with_writers(&["security"]).await;
-
         let forbidden = send(
             state.clone(),
             Method::POST,
@@ -3465,7 +3200,6 @@ mod tests {
         )
         .await;
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
-
         let missing_header = send(
             state.clone(),
             Method::POST,
@@ -3475,7 +3209,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing_header.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let invalid_header = send(
             state.clone(),
             Method::POST,
@@ -3489,7 +3222,6 @@ mod tests {
         .await;
         assert_eq!(invalid_header.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid_header.json["code"], "invalid_security_flags_header");
-
         let invalid_body = send(
             state.clone(),
             Method::POST,
@@ -3502,7 +3234,6 @@ mod tests {
         )
         .await;
         assert_eq!(invalid_body.status, StatusCode::UNPROCESSABLE_ENTITY);
-
         let triggered = send(
             state.clone(),
             Method::POST,
@@ -3522,7 +3253,6 @@ mod tests {
         let saved = load_namespace(fixture.db.path(), "security_flags").unwrap();
         assert_eq!(saved["killSwitchActive"], true);
         assert_eq!(saved["vaultLocked"], true);
-
         let updated_flags = serde_json::to_string(&saved).unwrap();
         let reset = send(
             state,
@@ -3540,11 +3270,9 @@ mod tests {
             json!({"status": "reset", "global_killed": false})
         );
     }
-
     #[tokio::test]
     async fn onboarding_complete_grava_flag_sob_lease() {
         let (state, fixture, _leases) = app_with_writers(&["security"]).await;
-
         let missing_header = send(
             state.clone(),
             Method::POST,
@@ -3554,7 +3282,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing_header.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let auditor_allowed = send(
             state.clone(),
             Method::POST,
@@ -3568,7 +3295,6 @@ mod tests {
         .await;
         // O Express não exige papel nesta rota (só requireAuth).
         assert_eq!(auditor_allowed.status, StatusCode::OK);
-
         let response = send(
             state,
             Method::POST,
@@ -3582,12 +3308,10 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json, json!({"completed": true}));
-
         let saved = load_namespace(fixture.db.path(), "security_flags").unwrap();
         assert_eq!(saved["onboardingCompleted"], true);
         assert_eq!(saved["vaultLocked"], true);
     }
-
     #[tokio::test]
     async fn approvals_lista_pagina_e_decide_sob_lease() {
         let (state, fixture, _leases) = app_with_writers(&["studios"]).await;
@@ -3600,7 +3324,6 @@ mod tests {
                 {"id":"a3","status":"pending","title":"C"}
             ]),
         );
-
         let plain = send(
             state.clone(),
             Method::GET,
@@ -3611,7 +3334,6 @@ mod tests {
         .await;
         assert_eq!(plain.status, StatusCode::OK);
         assert_eq!(plain.json.as_array().unwrap().len(), 3);
-
         let paginated = send(
             state.clone(),
             Method::GET,
@@ -3624,7 +3346,6 @@ mod tests {
         assert_eq!(paginated.json["limit"], 2);
         assert_eq!(paginated.json["offset"], 1);
         assert_eq!(paginated.json["approvals"][0]["id"], "a2");
-
         // `Number('0') || 50` → 50, como no Express.
         let fallback = send(
             state.clone(),
@@ -3635,7 +3356,6 @@ mod tests {
         )
         .await;
         assert_eq!(fallback.json["limit"], 50);
-
         let forbidden = send(
             state.clone(),
             Method::POST,
@@ -3645,7 +3365,6 @@ mod tests {
         )
         .await;
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3659,7 +3378,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("approve"));
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -3670,7 +3388,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["error"]["code"], "approval_not_found");
-
         let approved = send(
             state,
             Method::POST,
@@ -3681,13 +3398,11 @@ mod tests {
         .await;
         assert_eq!(approved.status, StatusCode::OK);
         assert_eq!(approved.json, json!({"status": "approved", "id": "a1"}));
-
         let saved: Vec<Value> =
             serde_json::from_value(load_namespace(fixture.db.path(), "approvals").unwrap())
                 .unwrap();
         assert_eq!(saved[0]["status"], "approved");
     }
-
     #[tokio::test]
     async fn audit_logs_mapeia_e_pagina() {
         let (state, _fixture) = app_with_seed(&[
@@ -3697,7 +3412,6 @@ mod tests {
              VALUES ('aud_2','brain.sqlite.backup','admin','brain-backup.db','','2026-01-01T00:00:02.000Z')",
         ])
         .await;
-
         let response = send(
             state.clone(),
             Method::GET,
@@ -3718,7 +3432,6 @@ mod tests {
         );
         assert_eq!(response.json["logs"][1]["status"], "recorded");
         assert_eq!(response.json["logs"][1]["severity"], "info");
-
         let page = send(
             state,
             Method::GET,
@@ -3731,11 +3444,9 @@ mod tests {
         assert_eq!(page.json["logs"].as_array().unwrap().len(), 1);
         assert_eq!(page.json["logs"][0]["id"], "aud_1");
     }
-
     #[tokio::test]
     async fn client_errors_valida_e_responde_201() {
         let (state, _fixture) = system_app().await;
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3750,7 +3461,6 @@ mod tests {
             invalid.json["error"]["fields"]["message"],
             "Invalid input: expected string, received undefined"
         );
-
         let ok = send(
             state,
             Method::POST,
@@ -3762,7 +3472,6 @@ mod tests {
         assert_eq!(ok.status, StatusCode::CREATED);
         assert_eq!(ok.json, json!({"recorded": true}));
     }
-
     #[test]
     fn redacao_espelha_o_express() {
         assert_eq!(
@@ -3783,14 +3492,12 @@ mod tests {
         );
         assert_eq!(super::redact_secrets("texto comum"), "texto comum");
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, _fixture, leases) = app_with_writers(&["security"]).await;
         let held = calmon_storage::WriterCoordinator::new(leases[0].path())
             .acquire(calmon_storage::WriterMode::Rust)
             .unwrap();
-
         let response = send(
             state,
             Method::POST,
@@ -3802,7 +3509,6 @@ mod tests {
             Some("{}"),
         )
         .await;
-
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();

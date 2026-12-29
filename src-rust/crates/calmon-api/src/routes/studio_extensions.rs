@@ -1,67 +1,58 @@
-//! Domínio `studio-extensions` (server/routes/studioExtensionsRouter.ts) —
-//! Lote M da Fase 4.
-//!
-//! ## Enumeração das 28 rotas (todas com `requireAuth`)
-//!
-//! | # | Rota | Estado Node / SQLite | Corpo/resposta | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /chat/folders` | lê `chat_folders` | `{folders}` | **migrada** |
-//! | 2 | `POST /chat/folders` | grava `chat_folders` | `{folder}`; 201/400 | **migrada sob flag** |
-//! | 3 | `PATCH /chat/folders/:id` | grava `chat_folders` | `{folder}`; 200/404 | **migrada sob flag** |
-//! | 4 | `DELETE /chat/folders/:id` | grava `chat_folders` + `chat_sessions` | `{deleted:true}`; 200/404 | **migrada sob flag** |
-//! | 5 | `GET /studio-projects` | lê `studio_projects` + contagem | `{projects}` | **migrada** |
-//! | 6 | `GET /studio-projects/:id` | lê projeto + documentos | `{project}`; 200/404 | **migrada** |
-//! | 7 | `POST /studio-projects` | grava `studio_projects` | `{project}`; 201/400 | **migrada sob flag** |
-//! | 8 | `PATCH /studio-projects/:id` | grava `studio_projects` | `{project}`; 200/404 | **migrada sob flag** |
-//! | 9 | `DELETE /studio-projects/:id` | grava `studio_projects` + `chat_sessions` | `{deleted:true}`; 200/404 | **migrada sob flag** |
-//! | 10 | `POST /studio-projects/:id/documents` | grava documento + chunks + reindex semântico pelo worker | `{document,chunks_indexed,embedding_model}`; 201/400/404 | **migrada sob flag** |
-//! | 11 | `POST /studio-projects/:id/documents/upload` | base64 + extração PDF/DOCX + IA + grava | idem + `extractor`; 201/400/404 | adiada (binário + IA) |
-//! | 12 | `DELETE /studio-projects/:id/documents/:docId` | grava `studio_project_documents` | `{deleted:true}`; 200/404 | **migrada sob flag** |
-//! | 13 | `GET /prompts` | lê `prompt_templates` (+ seed incidental) | `{prompts}` | **migrada (503 se seed pendente)** |
-//! | 14 | `POST /prompts` | grava `prompt_templates` + `prompt_versions` | `{prompt}`; 201/400 | **migrada sob flag** |
-//! | 15 | `PATCH /prompts/:id` | grava as duas tabelas | `{prompt}`; 200/404 | **migrada sob flag** |
-//! | 16 | `DELETE /prompts/:id` | grava `prompt_templates` | `{deleted:true}`; 200/404 | **migrada sob flag** |
-//! | 17 | `GET /prompts/:id/versions` | lê `prompt_versions` | `{versions}` | **migrada** |
-//! | 18 | `POST /prompts/:id/use` | grava `prompt_templates` | `{updated}` | **migrada sob flag** |
-//! | 19 | `GET /artifacts/:id/versions` | lê `artifact_versions` | `{versions}` | **migrada** |
-//! | 20 | `POST /artifacts/:id/versions` | grava `artifact_versions` | `{version}`; 201/400 | **migrada sob flag** |
-//! | 21 | `POST /artifacts/inline-edit` | IA + grava versões | `{version,updated_content,model_used,diff}`; 200/400/502 | **migrada sob flag** |
-//! | 22 | `POST /system/provider-diagnostics` | probes Gemini/Ollama + cofre | `{checked_at,active_default_model,providers}` | adiada (rede/IA + cofre) |
-//! | 23 | `GET /usage/quotas` | lê `user_quotas` + `usage_ledger` | `{quota,usage,evaluation,postgres,team_quotas?}` | **migrada** |
-//! | 24 | `PUT /usage/quotas` | grava `user_quotas` | idem | **migrada sob flag** |
-//! | 25 | `GET /usage/pgvector-schema` | nenhum (constantes) | `{version,sql,readiness}` | **migrada** |
-//! | 26 | `GET /studios/preferences` | lê `studio_module_usage` | `{preferences}` | **migrada** |
-//! | 27 | `POST /studios/preferences/visit` | grava `studio_module_usage` | `{preference}`; 200/400 | **migrada sob flag** |
-//! | 28 | `POST /studios/preferences/favorite` | grava `studio_module_usage` | `{preference}`; 200/400 | **migrada sob flag** |
-//!
-//! ## Fronteira
-//!
-//! - `POST /studio-projects/:id/documents` grava o documento e os chunks
-//!   locais (`chunkDocumentForRag` + `computeLocalHashEmbedding`) e, quando há
-//!   vetorização disponível, refaz os embeddings pelo worker Python
-//!   (`POST /embeddings`, até 24 chunks). Worker offline mantém o índice local,
-//!   como o `catch` do Node.
-//! - `.../documents/upload` recebe base64, extrai texto de PDF/DOCX e indexa.
-//! - `POST /system/provider-diagnostics` faz probes HTTP reais e lê o cofre.
-//! - `GET /prompts`: quando o owner ainda não tem prompts, o repositório Node
-//!   semeia 3 modelos (escrita incidental). O Axum não escreve em leitura:
-//!   responde **503** e o proxy cai no Express, que mantém o seed. Depois do
-//!   seed a leitura é servida pelo Axum.
-//!
-//! ## IA
-//!
-//! `inline-edit` usa o `AssistantRuntime` OpenAI-compatible injetado
-//! (`AppState.assistant_loop`) numa chamada única sem ferramentas, com a mesma
-//! instrução de sistema e o mesmo prompt do Node. Sem runtime a rota responde
-//! **502** com a mensagem do Node sem provedor; falhas do provedor viram 502
-//! com a mensagem redigida (`redactSecrets`).
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `studio-extensions`: lease → epoch →
-//! conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag
-//! as 17 rotas de escrita não existem aqui e o Express atende como hoje.
-
+// Domínio `studio-extensions` (server/routes/studioExtensionsRouter.ts) —
+// Lote M da Fase 4.
+// ## Enumeração das 28 rotas (todas com `requireAuth`)
+// | # | Rota | Estado Node / SQLite | Corpo/resposta | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /chat/folders` | lê `chat_folders` | `{folders}` | **migrada** |
+// | 2 | `POST /chat/folders` | grava `chat_folders` | `{folder}`; 201/400 | **migrada sob flag** |
+// | 3 | `PATCH /chat/folders/:id` | grava `chat_folders` | `{folder}`; 200/404 | **migrada sob flag** |
+// | 4 | `DELETE /chat/folders/:id` | grava `chat_folders` + `chat_sessions` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+// | 5 | `GET /studio-projects` | lê `studio_projects` + contagem | `{projects}` | **migrada** |
+// | 6 | `GET /studio-projects/:id` | lê projeto + documentos | `{project}`; 200/404 | **migrada** |
+// | 7 | `POST /studio-projects` | grava `studio_projects` | `{project}`; 201/400 | **migrada sob flag** |
+// | 8 | `PATCH /studio-projects/:id` | grava `studio_projects` | `{project}`; 200/404 | **migrada sob flag** |
+// | 9 | `DELETE /studio-projects/:id` | grava `studio_projects` + `chat_sessions` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+// | 10 | `POST /studio-projects/:id/documents` | grava documento + chunks + reindex semântico pelo worker | `{document,chunks_indexed,embedding_model}`; 201/400/404 | **migrada sob flag** |
+// | 11 | `POST /studio-projects/:id/documents/upload` | base64 + extração PDF/DOCX + IA + grava | idem + `extractor`; 201/400/404 | adiada (binário + IA) |
+// | 12 | `DELETE /studio-projects/:id/documents/:docId` | grava `studio_project_documents` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+// | 13 | `GET /prompts` | lê `prompt_templates` (+ seed incidental) | `{prompts}` | **migrada (503 se seed pendente)** |
+// | 14 | `POST /prompts` | grava `prompt_templates` + `prompt_versions` | `{prompt}`; 201/400 | **migrada sob flag** |
+// | 15 | `PATCH /prompts/:id` | grava as duas tabelas | `{prompt}`; 200/404 | **migrada sob flag** |
+// | 16 | `DELETE /prompts/:id` | grava `prompt_templates` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+// | 17 | `GET /prompts/:id/versions` | lê `prompt_versions` | `{versions}` | **migrada** |
+// | 18 | `POST /prompts/:id/use` | grava `prompt_templates` | `{updated}` | **migrada sob flag** |
+// | 19 | `GET /artifacts/:id/versions` | lê `artifact_versions` | `{versions}` | **migrada** |
+// | 20 | `POST /artifacts/:id/versions` | grava `artifact_versions` | `{version}`; 201/400 | **migrada sob flag** |
+// | 21 | `POST /artifacts/inline-edit` | IA + grava versões | `{version,updated_content,model_used,diff}`; 200/400/502 | **migrada sob flag** |
+// | 22 | `POST /system/provider-diagnostics` | probes Gemini/Ollama + cofre | `{checked_at,active_default_model,providers}` | adiada (rede/IA + cofre) |
+// | 23 | `GET /usage/quotas` | lê `user_quotas` + `usage_ledger` | `{quota,usage,evaluation,postgres,team_quotas?}` | **migrada** |
+// | 24 | `PUT /usage/quotas` | grava `user_quotas` | idem | **migrada sob flag** |
+// | 25 | `GET /usage/pgvector-schema` | nenhum (constantes) | `{version,sql,readiness}` | **migrada** |
+// | 26 | `GET /studios/preferences` | lê `studio_module_usage` | `{preferences}` | **migrada** |
+// | 27 | `POST /studios/preferences/visit` | grava `studio_module_usage` | `{preference}`; 200/400 | **migrada sob flag** |
+// | 28 | `POST /studios/preferences/favorite` | grava `studio_module_usage` | `{preference}`; 200/400 | **migrada sob flag** |
+// ## Fronteira
+// - `POST /studio-projects/:id/documents` grava o documento e os chunks
+//   locais (`chunkDocumentForRag` + `computeLocalHashEmbedding`) e, quando há
+//   vetorização disponível, refaz os embeddings pelo worker Python
+//   (`POST /embeddings`, até 24 chunks). Worker offline mantém o índice local,
+//   como o `catch` do Node.
+// - `.../documents/upload` recebe base64, extrai texto de PDF/DOCX e indexa.
+// - `POST /system/provider-diagnostics` faz probes HTTP reais e lê o cofre.
+// - `GET /prompts`: quando o owner ainda não tem prompts, o repositório Node
+//   semeia 3 modelos (escrita incidental). O Axum não escreve em leitura:
+//   responde **503** e o proxy cai no Express, que mantém o seed. Depois do
+//   seed a leitura é servida pelo Axum.
+// ## IA
+// `inline-edit` usa o `AssistantRuntime` OpenAI-compatible injetado
+// (`AppState.assistant_loop`) numa chamada única sem ferramentas, com a mesma
+// instrução de sistema e o mesmo prompt do Node. Sem runtime a rota responde
+// **502** com a mensagem do Node sem provedor; falhas do provedor viram 502
+// com a mensagem redigida (`redactSecrets`).
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `studio-extensions`: lease → epoch →
+// conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag
+// as 17 rotas de escrita não existem aqui e o Express atende como hoje.
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::middleware;
@@ -75,7 +66,6 @@ use calmon_storage::{
     PGVECTOR_MIGRATION_SQL, PGVECTOR_SCHEMA_VERSION,
 };
 use serde_json::{json, Map, Value};
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
@@ -83,16 +73,12 @@ use crate::control_plane::clock::system_now_ms;
 use crate::control_plane::redaction::redact_secrets;
 use crate::error::ApiError;
 use crate::state::AppState;
-
-/// Instrução de sistema do inline edit (mesma do Node).
+// Instrução de sistema do inline edit (mesma do Node).
 const INLINE_EDIT_SYSTEM: &str = "Você é o editor inline do Canvas do Calmon Studio. Retorne exclusivamente o código ou texto transformado, limpo e pronto para substituição direta.";
-
-/// Mensagem do `runHybridInference` do Node quando não há provedor de IA.
+// Mensagem do `runHybridInference` do Node quando não há provedor de IA.
 const NO_AI_PROVIDER: &str = "Nenhum provedor de IA disponível. Configure uma chave de API em Configurações > Chaves de API ou instale um modelo local no Ollama.";
-
-/// Fallback do `catch` de `POST /artifacts/inline-edit`.
+// Fallback do `catch` de `POST /artifacts/inline-edit`.
 const INLINE_EDIT_FALLBACK: &str = "Não foi possível aplicar edição inline com IA.";
-
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.studio_extensions_writer.is_some();
     let mut routes = Router::new()
@@ -151,13 +137,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(routes)
 }
-
-/// Erros do domínio: `Api` cobre 401/403/503/500 no envelope
-/// `{detail,error,code}`; `Detail` reproduz o `{detail, code}` do wrapper do
-/// Express quando o handler responde só `{detail}`.
+// Erros do domínio: `Api` cobre 401/403/503/500 no envelope
+// `{detail,error,code}`; `Detail` reproduz o `{detail, code}` do wrapper do
+// Express quando o handler responde só `{detail}`.
 enum StudioExtensionsError {
     Api(ApiError),
     Detail {
@@ -166,13 +150,11 @@ enum StudioExtensionsError {
         detail: String,
     },
 }
-
 impl From<ApiError> for StudioExtensionsError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for StudioExtensionsError {
     fn into_response(self) -> Response {
         match self {
@@ -185,7 +167,6 @@ impl IntoResponse for StudioExtensionsError {
         }
     }
 }
-
 fn bad_request(detail: impl Into<String>) -> StudioExtensionsError {
     StudioExtensionsError::Detail {
         status: StatusCode::BAD_REQUEST,
@@ -193,7 +174,6 @@ fn bad_request(detail: impl Into<String>) -> StudioExtensionsError {
         detail: detail.into(),
     }
 }
-
 fn not_found(detail: impl Into<String>) -> StudioExtensionsError {
     StudioExtensionsError::Detail {
         status: StatusCode::NOT_FOUND,
@@ -201,7 +181,6 @@ fn not_found(detail: impl Into<String>) -> StudioExtensionsError {
         detail: detail.into(),
     }
 }
-
 fn bad_gateway(detail: impl Into<String>) -> StudioExtensionsError {
     StudioExtensionsError::Detail {
         status: StatusCode::BAD_GATEWAY,
@@ -209,7 +188,6 @@ fn bad_gateway(detail: impl Into<String>) -> StudioExtensionsError {
         detail: detail.into(),
     }
 }
-
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, StudioExtensionsError> {
     state
         .storage
@@ -220,36 +198,31 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, StudioExtensions
                 .into()
         })
 }
-
 fn storage_error(err: StorageError) -> StudioExtensionsError {
     tracing::warn!(error = %err, "falha ao consultar studio-extensions no SQLite");
     ApiError::internal("Falha ao consultar os dados de studio-extensions.").into()
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     match body {
         Some(Json(value)) => value,
         None => Value::Object(Map::new()),
     }
 }
-
-/// `String(value)` do JS (null → "null").
+// `String(value)` do JS (null → "null").
 fn js_to_string(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),
         other => js_string(other),
     }
 }
-
-/// `String(value || '')`.
+// `String(value || '')`.
 fn string_or_empty(value: Option<&Value>) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => String::new(),
     }
 }
-
-/// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
+// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
 async fn run_read<T, F>(state: &AppState, op: F) -> Result<T, StudioExtensionsError>
 where
     T: Send + 'static,
@@ -268,8 +241,7 @@ where
     })?
     .map_err(storage_error)
 }
-
-/// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
+// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<T, StudioExtensionsError>
 where
     T: Send + 'static,
@@ -295,10 +267,8 @@ where
     })?
     .map_err(|err| StudioExtensionsError::Api(err.into_api_error(domain)))
 }
-
 // ------------------------------------------------------------------ leituras
-
-/// 1. `GET /chat/folders`.
+// 1. `GET /chat/folders`.
 async fn list_folders(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -307,8 +277,7 @@ async fn list_folders(
     let folders = run_read(&state, move |repo| repo.list_folders(&owner)).await?;
     Ok(Json(json!({ "folders": folders })))
 }
-
-/// 5. `GET /studio-projects`.
+// 5. `GET /studio-projects`.
 async fn list_projects(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -317,8 +286,7 @@ async fn list_projects(
     let projects = run_read(&state, move |repo| repo.list_projects(&owner)).await?;
     Ok(Json(json!({ "projects": projects })))
 }
-
-/// 6. `GET /studio-projects/:id`.
+// 6. `GET /studio-projects/:id`.
 async fn get_project(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -331,8 +299,7 @@ async fn get_project(
     };
     Ok(Json(json!({ "project": project })))
 }
-
-/// 13. `GET /prompts` (sem o seed incidental: 503 quando o seed está pendente).
+// 13. `GET /prompts` (sem o seed incidental: 503 quando o seed está pendente).
 async fn list_prompts(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -352,8 +319,7 @@ async fn list_prompts(
     }
     Ok(Json(json!({ "prompts": prompts })))
 }
-
-/// 17. `GET /prompts/:id/versions`.
+// 17. `GET /prompts/:id/versions`.
 async fn list_prompt_versions(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -363,8 +329,7 @@ async fn list_prompt_versions(
     let versions = run_read(&state, move |repo| repo.list_prompt_versions(&owner, &id)).await?;
     Ok(Json(json!({ "versions": versions })))
 }
-
-/// 19. `GET /artifacts/:id/versions`.
+// 19. `GET /artifacts/:id/versions`.
 async fn list_artifact_versions(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -374,8 +339,7 @@ async fn list_artifact_versions(
     let versions = run_read(&state, move |repo| repo.list_artifact_versions(&owner, &id)).await?;
     Ok(Json(json!({ "versions": versions })))
 }
-
-/// 23. `GET /usage/quotas`.
+// 23. `GET /usage/quotas`.
 async fn get_quotas(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -385,8 +349,7 @@ async fn get_quotas(
     let payload = run_read(&state, move |repo| quota_payload(repo, &owner, is_admin)).await?;
     Ok(Json(payload))
 }
-
-/// 25. `GET /usage/pgvector-schema` (constantes puras).
+// 25. `GET /usage/pgvector-schema` (constantes puras).
 async fn pgvector_schema() -> Json<Value> {
     Json(json!({
         "version": PGVECTOR_SCHEMA_VERSION,
@@ -394,8 +357,7 @@ async fn pgvector_schema() -> Json<Value> {
         "readiness": postgres_readiness()
     }))
 }
-
-/// 26. `GET /studios/preferences`.
+// 26. `GET /studios/preferences`.
 async fn list_preferences(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -404,8 +366,7 @@ async fn list_preferences(
     let preferences = run_read(&state, move |repo| repo.list_studio_preferences(&owner)).await?;
     Ok(Json(json!({ "preferences": preferences })))
 }
-
-/// Corpo comum de `GET`/`PUT /usage/quotas`: snapshot + postgres + equipe (admin).
+// Corpo comum de `GET`/`PUT /usage/quotas`: snapshot + postgres + equipe (admin).
 fn quota_payload(
     repo: &StudioExtensionsRepository,
     owner: &str,
@@ -419,10 +380,8 @@ fn quota_payload(
     }
     Ok(Value::Object(out))
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// 2. `POST /chat/folders` (201/400).
+// 2. `POST /chat/folders` (201/400).
 async fn create_folder(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -443,8 +402,7 @@ async fn create_folder(
     let folder = run_write(&state, move |repo| repo.create_folder(&owner, &input)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "folder": folder }))))
 }
-
-/// 3. `PATCH /chat/folders/:id` (200/404).
+// 3. `PATCH /chat/folders/:id` (200/404).
 async fn update_folder(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -469,8 +427,7 @@ async fn update_folder(
     };
     Ok(Json(json!({ "folder": folder })))
 }
-
-/// 4. `DELETE /chat/folders/:id` (200/404).
+// 4. `DELETE /chat/folders/:id` (200/404).
 async fn delete_folder(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -483,8 +440,7 @@ async fn delete_folder(
     }
     Ok(Json(json!({ "deleted": true })))
 }
-
-/// 7. `POST /studio-projects` (201/400).
+// 7. `POST /studio-projects` (201/400).
 async fn create_project(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -524,8 +480,7 @@ async fn create_project(
     let project = run_write(&state, move |repo| repo.create_project(&owner, &input)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "project": project }))))
 }
-
-/// 8. `PATCH /studio-projects/:id` (200/404).
+// 8. `PATCH /studio-projects/:id` (200/404).
 async fn update_project(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -554,8 +509,7 @@ async fn update_project(
     };
     Ok(Json(json!({ "project": project })))
 }
-
-/// 9. `DELETE /studio-projects/:id` (200/404).
+// 9. `DELETE /studio-projects/:id` (200/404).
 async fn delete_project(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -568,46 +522,40 @@ async fn delete_project(
     }
     Ok(Json(json!({ "deleted": true })))
 }
-
 // -------------------------------------------------- documentos de projeto (RAG)
-
-/// `LOCAL_EMBEDDING_DIMS` de `projectSemanticRag.ts` (embedding híbrido local).
+// `LOCAL_EMBEDDING_DIMS` de `projectSemanticRag.ts` (embedding híbrido local).
 const LOCAL_EMBEDDING_DIMS: usize = 256;
-/// `chunkDocumentForRag(text, 650, 100)`.
+// `chunkDocumentForRag(text, 650, 100)`.
 const DOCUMENT_CHUNK_SIZE: usize = 650;
 const DOCUMENT_CHUNK_OVERLAP: usize = 100;
-/// `maxRemoteChunks`: teto de chunks vetorizados pelo provedor por documento.
+// `maxRemoteChunks`: teto de chunks vetorizados pelo provedor por documento.
 const MAX_REMOTE_CHUNKS: usize = 24;
-/// Modelo do embedding híbrido local (`computeLocalHashEmbedding`).
+// Modelo do embedding híbrido local (`computeLocalHashEmbedding`).
 const LOCAL_EMBEDDING_MODEL: &str = "local-hybrid-256";
-
-/// Resultado da reindexação semântica (`reindexProjectDocumentSemantic`).
+// Resultado da reindexação semântica (`reindexProjectDocumentSemantic`).
 struct SemanticIndex {
     chunks_indexed: i64,
     embedding_model: String,
 }
-
-/// Chunk pronto para gravação em `studio_project_chunks`.
+// Chunk pronto para gravação em `studio_project_chunks`.
 struct ChunkRow {
     content: String,
     /// Vetor já no formato JSON (array de números).
     embedding: Value,
     model: String,
 }
-
-/// `crypto.randomBytes(bytes).toString('hex')`.
+// `crypto.randomBytes(bytes).toString('hex')`.
 fn random_hex(bytes: usize) -> String {
     let mut buffer = vec![0_u8; bytes];
     let _ = getrandom::getrandom(&mut buffer);
     buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
-/// 10. `POST /studio-projects/:id/documents` (201/400/404).
+// 10. `POST /studio-projects/:id/documents` (201/400/404).
 ///
-/// Porte fiel do handler do Node: valida título/conteúdo, grava o documento e
-/// os chunks locais sob o lease e, quando há vetorização disponível, refaz os
-/// embeddings pelo worker Python (`POST /embeddings`). Worker offline mantém o
-/// índice local já gravado, como o `catch` do Node.
+// Porte fiel do handler do Node: valida título/conteúdo, grava o documento e
+// os chunks locais sob o lease e, quando há vetorização disponível, refaz os
+// embeddings pelo worker Python (`POST /embeddings`). Worker offline mantém o
+// índice local já gravado, como o `catch` do Node.
 async fn add_project_document(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -625,7 +573,6 @@ async fn add_project_document(
         Some(value) if js_truthy(value) => js_string(value),
         _ => "markdown".to_owned(),
     };
-
     let owner = user.username;
     let write_owner = owner.clone();
     let write_project = project_id.clone();
@@ -644,7 +591,6 @@ async fn add_project_document(
     let Some(doc) = doc else {
         return Err(not_found("Projeto do Estúdio não encontrado."));
     };
-
     // `doc.chunk_count || 0` e `doc.embedding_model || 'local-hybrid-256'`.
     let mut chunks_indexed = doc.get("chunk_count").and_then(Value::as_i64).unwrap_or(0);
     let mut embedding_model = doc
@@ -652,7 +598,6 @@ async fn add_project_document(
         .and_then(Value::as_str)
         .unwrap_or(LOCAL_EMBEDDING_MODEL)
         .to_owned();
-
     if semantic_vectorization_available(&state) {
         let doc_id = doc
             .get("id")
@@ -673,7 +618,6 @@ async fn add_project_document(
             }
         }
     }
-
     let mut document = doc;
     if let Some(object) = document.as_object_mut() {
         object.insert("chunk_count".to_owned(), Value::from(chunks_indexed));
@@ -691,10 +635,9 @@ async fn add_project_document(
         })),
     ))
 }
-
-/// O Node tenta a reindexação semântica quando Gemini ou Ollama estão
-/// configurados. No Axum o vetorizador é o worker Python: tentamos quando ele
-/// está injetado/configurado (URL) ou quando há chave Gemini no ambiente.
+// O Node tenta a reindexação semântica quando Gemini ou Ollama estão
+// configurados. No Axum o vetorizador é o worker Python: tentamos quando ele
+// está injetado/configurado (URL) ou quando há chave Gemini no ambiente.
 fn semantic_vectorization_available(state: &AppState) -> bool {
     if state.python_worker.is_some() {
         return true;
@@ -708,13 +651,12 @@ fn semantic_vectorization_available(state: &AppState) -> bool {
         || configured("PYTHON_SIDECAR_URL")
         || configured("PYTHON_WORKER_URL")
 }
-
-/// `addProjectDocument(owner, projectId, {title, content, source_type})`:
-/// insere o documento, atualiza o projeto e indexa os chunks locais.
+// `addProjectDocument(owner, projectId, {title, content, source_type})`:
+// insere o documento, atualiza o projeto e indexa os chunks locais.
 ///
-/// O repositório de `calmon-storage` ainda não expõe métodos de escrita para
-/// documentos/chunks; esta migração usa a conexão gravável aberta sob o lease
-/// (mesmas consultas do repositório Node).
+// O repositório de `calmon-storage` ainda não expõe métodos de escrita para
+// documentos/chunks; esta migração usa a conexão gravável aberta sob o lease
+// (mesmas consultas do repositório Node).
 fn insert_project_document(
     repo: &StudioExtensionsRepository,
     owner: &str,
@@ -745,7 +687,6 @@ fn insert_project_document(
     let content = js_slice(content, 200_000);
     let size_bytes = content.len() as i64;
     let now = repo.now_iso()?;
-
     let conn = repo.connection();
     let tx = conn.unchecked_transaction()?;
     tx.execute(
@@ -767,7 +708,6 @@ fn insert_project_document(
         "UPDATE studio_projects SET updated_at = ? WHERE id = ? AND owner_user_id = ?",
         [now.clone(), project_id.clone(), owner.clone()],
     )?;
-
     // `indexProjectDocumentChunksSync`: apaga e regrava os chunks locais.
     let chunks = chunk_document_for_rag(&content);
     tx.execute(
@@ -796,7 +736,6 @@ fn insert_project_document(
         }
     }
     tx.commit()?;
-
     let mut document = Map::new();
     document.insert("id".to_owned(), Value::from(id));
     document.insert("project_id".to_owned(), Value::from(project_id));
@@ -813,11 +752,10 @@ fn insert_project_document(
     document.insert("created_at".to_owned(), Value::from(now));
     Ok(Some(Value::Object(document)))
 }
-
-/// `reindexProjectDocumentSemantic`: vetoriza até 24 chunks no worker e regrava
-/// todos (os demais continuam com o embedding híbrido local).
+// `reindexProjectDocumentSemantic`: vetoriza até 24 chunks no worker e regrava
+// todos (os demais continuam com o embedding híbrido local).
 ///
-/// `None` reproduz o `catch` do Node: nada é alterado e o índice local fica.
+// `None` reproduz o `catch` do Node: nada é alterado e o índice local fica.
 async fn reindex_project_document_semantic(
     state: &AppState,
     owner: &str,
@@ -832,7 +770,6 @@ async fn reindex_project_document_semantic(
             embedding_model: "none".to_owned(),
         });
     }
-
     let remote_count = chunks.len().min(MAX_REMOTE_CHUNKS);
     let remote_texts: Vec<String> = chunks[..remote_count].to_vec();
     let config = match state.python_worker.as_deref() {
@@ -854,7 +791,6 @@ async fn reindex_project_document_semantic(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-
     let mut rows: Vec<ChunkRow> = Vec::with_capacity(chunks.len());
     for (index, chunk) in chunks.iter().enumerate() {
         let remote = if index < remote_count {
@@ -878,14 +814,12 @@ async fn reindex_project_document_semantic(
             }),
         }
     }
-
     // `embeddedChunks[0]?.model || 'local-hybrid-256'`.
     let embedding_model = rows
         .first()
         .map(|row| row.model.clone())
         .unwrap_or_else(|| LOCAL_EMBEDDING_MODEL.to_owned());
     let chunks_indexed = rows.len() as i64;
-
     let owner = owner.to_owned();
     let project_id = project_id.to_owned();
     let doc_id = doc_id.to_owned();
@@ -929,14 +863,12 @@ async fn reindex_project_document_semantic(
         embedding_model,
     })
 }
-
-/// Vetor do worker só é aceito com pelo menos 64 dimensões (mesmo piso do
-/// `computeSemanticEmbedding` do Node para Gemini/Ollama).
+// Vetor do worker só é aceito com pelo menos 64 dimensões (mesmo piso do
+// `computeSemanticEmbedding` do Node para Gemini/Ollama).
 fn vector_is_usable(vector: &Value) -> bool {
     matches!(vector, Value::Array(items) if items.len() >= 64)
 }
-
-/// `chunkDocumentForRag(text, 650, 100)` de `projectSemanticRag.ts`.
+// `chunkDocumentForRag(text, 650, 100)` de `projectSemanticRag.ts`.
 fn chunk_document_for_rag(text: &str) -> Vec<String> {
     let clean = text.replace("\r\n", "\n");
     let clean = js_trim(&clean).to_owned();
@@ -948,7 +880,6 @@ fn chunk_document_for_rag(text: &str) -> Vec<String> {
         .map(js_trim)
         .filter(|paragraph| !paragraph.is_empty())
         .collect();
-
     let mut chunks: Vec<String> = Vec::new();
     let mut buffer = String::new();
     for paragraph in paragraphs {
@@ -991,8 +922,7 @@ fn chunk_document_for_rag(text: &str) -> Vec<String> {
     chunks.truncate(120);
     chunks
 }
-
-/// `clean.split(/\n{2,}/)`.
+// `clean.split(/\n{2,}/)`.
 fn split_blank_lines(text: &str) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -1015,8 +945,7 @@ fn split_blank_lines(text: &str) -> Vec<&str> {
     out.push(&text[start..]);
     out
 }
-
-/// `flushLong(block)`: corte de 650 com passo `max(120, 650 - 100)`.
+// `flushLong(block)`: corte de 650 com passo `max(120, 650 - 100)`.
 fn flush_long_paragraph(block: &str, chunks: &mut Vec<String>) {
     let step = DOCUMENT_CHUNK_SIZE
         .saturating_sub(DOCUMENT_CHUNK_OVERLAP)
@@ -1035,8 +964,7 @@ fn flush_long_paragraph(block: &str, chunks: &mut Vec<String>) {
         cursor += step;
     }
 }
-
-/// `normalizeForVector(text)` de `projectSemanticRag.ts`.
+// `normalizeForVector(text)` de `projectSemanticRag.ts`.
 fn normalize_for_vector(text: &str) -> String {
     let folded = fold_latin_diacritics(&text.to_lowercase());
     let mut cleaned = String::new();
@@ -1067,10 +995,9 @@ fn normalize_for_vector(text: &str) -> String {
     }
     js_trim(&collapsed).to_owned()
 }
-
-/// `toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')` aproximado:
-/// remove marcas combinantes e dobra letras latinas precompostas (mesma
-/// técnica dos outros domínios, sem `unicode-normalization` no workspace).
+// `toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')` aproximado:
+// remove marcas combinantes e dobra letras latinas precompostas (mesma
+// técnica dos outros domínios, sem `unicode-normalization` no workspace).
 fn fold_latin_diacritics(text: &str) -> String {
     text.chars()
         .filter(|character| !('\u{0300}'..='\u{036f}').contains(character))
@@ -1098,8 +1025,7 @@ fn fold_latin_diacritics(text: &str) -> String {
         })
         .collect()
 }
-
-/// FNV-1a de 32 bits sobre unidades UTF-16 (`fnv1aHash`).
+// FNV-1a de 32 bits sobre unidades UTF-16 (`fnv1aHash`).
 fn fnv1a_hash(text: &str) -> u32 {
     let mut hash: u32 = 2_166_136_261;
     for unit in text.encode_utf16() {
@@ -1108,10 +1034,9 @@ fn fnv1a_hash(text: &str) -> u32 {
     }
     hash
 }
-
-/// `computeLocalHashEmbedding(text, 256)`: unigramas, bigramas de palavras e
-/// trigramas de caracteres em 256 dimensões, L2-normalizado e arredondado a 6
-/// casas.
+// `computeLocalHashEmbedding(text, 256)`: unigramas, bigramas de palavras e
+// trigramas de caracteres em 256 dimensões, L2-normalizado e arredondado a 6
+// casas.
 fn compute_local_hash_embedding(text: &str) -> Vec<f64> {
     let mut vector = vec![0.0_f64; LOCAL_EMBEDDING_DIMS];
     let normalized = normalize_for_vector(text);
@@ -1126,14 +1051,12 @@ fn compute_local_hash_embedding(text: &str) -> Vec<f64> {
         let hash = fnv1a_hash(&format!("w:{token}"));
         let sign = if hash & 1 == 0 { 1.0 } else { -1.0 };
         vector[(hash as usize) % LOCAL_EMBEDDING_DIMS] += sign * 2.0;
-
         if let Some(next) = tokens.get(index + 1) {
             let bigram = format!("{token}_{next}");
             let hash = fnv1a_hash(&format!("b:{bigram}"));
             let sign = if hash & 1 == 0 { 1.0 } else { -1.0 };
             vector[(hash as usize) % LOCAL_EMBEDDING_DIMS] += sign * 1.4;
         }
-
         let padded: Vec<char> = format!("^{token}$").chars().collect();
         if padded.len() >= 3 {
             for start in 0..=(padded.len() - 3) {
@@ -1160,14 +1083,12 @@ fn compute_local_hash_embedding(text: &str) -> Vec<f64> {
         })
         .collect()
 }
-
-/// `JSON.stringify(vector)` com números no formato do JS.
+// `JSON.stringify(vector)` com números no formato do JS.
 fn embedding_json(vector: &[f64]) -> String {
     let value = Value::Array(vector.iter().copied().map(js_number_json).collect());
     serde_json::to_string(&value).unwrap_or_else(|_| "[]".to_owned())
 }
-
-/// Embedding local no formato JSON gravado em `embedding_json`.
+// Embedding local no formato JSON gravado em `embedding_json`.
 fn local_embedding_value(text: &str) -> Value {
     Value::Array(
         compute_local_hash_embedding(text)
@@ -1177,8 +1098,7 @@ fn local_embedding_value(text: &str) -> Value {
             .collect(),
     )
 }
-
-/// 12. `DELETE /studio-projects/:id/documents/:docId` (200/404).
+// 12. `DELETE /studio-projects/:id/documents/:docId` (200/404).
 async fn delete_project_document(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1194,8 +1114,7 @@ async fn delete_project_document(
     }
     Ok(Json(json!({ "deleted": true })))
 }
-
-/// 14. `POST /prompts` (201/400).
+// 14. `POST /prompts` (201/400).
 async fn create_prompt(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1243,8 +1162,7 @@ async fn create_prompt(
     let prompt = run_write(&state, move |repo| repo.create_prompt(&owner, &input)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "prompt": prompt }))))
 }
-
-/// 15. `PATCH /prompts/:id` (200/404).
+// 15. `PATCH /prompts/:id` (200/404).
 async fn update_prompt(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1272,8 +1190,7 @@ async fn update_prompt(
     };
     Ok(Json(json!({ "prompt": prompt })))
 }
-
-/// 16. `DELETE /prompts/:id` (200/404).
+// 16. `DELETE /prompts/:id` (200/404).
 async fn delete_prompt(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1286,8 +1203,7 @@ async fn delete_prompt(
     }
     Ok(Json(json!({ "deleted": true })))
 }
-
-/// 18. `POST /prompts/:id/use`.
+// 18. `POST /prompts/:id/use`.
 async fn use_prompt(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1297,8 +1213,7 @@ async fn use_prompt(
     let updated = run_write(&state, move |repo| repo.increment_prompt_usage(&owner, &id)).await?;
     Ok(Json(json!({ "updated": updated })))
 }
-
-/// 20. `POST /artifacts/:id/versions` (201/400).
+// 20. `POST /artifacts/:id/versions` (201/400).
 async fn save_artifact_version(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1340,20 +1255,18 @@ async fn save_artifact_version(
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "version": version }))))
 }
-
-/// 21. `POST /artifacts/inline-edit` (200/400/502).
+// 21. `POST /artifacts/inline-edit` (200/400/502).
 ///
-/// Porte fiel do handler do Node: normaliza o corpo, monta o prompt da ação,
-/// chama o modelo injetado uma vez, limpa cercas markdown, calcula o conteúdo
-/// atualizado (substituindo a seleção quando ela existe no original), grava a
-/// versão original (se for a primeira) e a editada, e devolve o diff LCS.
+// Porte fiel do handler do Node: normaliza o corpo, monta o prompt da ação,
+// chama o modelo injetado uma vez, limpa cercas markdown, calcula o conteúdo
+// atualizado (substituindo a seleção quando ela existe no original), grava a
+// versão original (se for a primeira) e a editada, e devolve o diff LCS.
 async fn inline_edit(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, StudioExtensionsError> {
     let body = body_value(body);
-
     // `String(req.body?.artifact_id || `art_${Date.now()}`).slice(0, 128)`.
     let raw_artifact_id = string_or_empty(body.get("artifact_id"));
     let raw_artifact_id = if raw_artifact_id.is_empty() {
@@ -1362,7 +1275,6 @@ async fn inline_edit(
         raw_artifact_id
     };
     let artifact_id = js_slice(&raw_artifact_id, 128);
-
     let full_content = string_or_empty(body.get("full_content"));
     let selection_text = js_trim(&string_or_empty(body.get("selection_text"))).to_owned();
     // `String(req.body?.action || 'refactor').trim().toLowerCase()`: o default
@@ -1398,11 +1310,9 @@ async fn inline_edit(
         32,
     );
     let session_id = js_slice(&string_or_empty(body.get("session_id")), 128);
-
     if js_trim(&full_content).is_empty() {
         return Err(bad_request("Conteúdo do artefato está vazio."));
     }
-
     let instruction = match action.as_str() {
         "shorten" => {
             "Encurte e torne mais direto sem perder clareza nem funcionalidade.".to_owned()
@@ -1419,7 +1329,6 @@ async fn inline_edit(
         _ => "Refatore para maior legibilidade, segurança e boas práticas, preservando o contrato."
             .to_owned(),
     };
-
     let target_excerpt = if selection_text.is_empty() {
         full_content.clone()
     } else {
@@ -1434,7 +1343,6 @@ async fn inline_edit(
             "Aplique a ação \"{instruction}\" APENAS no trecho selecionado abaixo (linguagem/formato: {language}).\nRetorne SOMENTE o trecho reescrito pronto para substituir a seleção, sem cercas markdown externas nem explicações extras.\n\nTRECHO SELECIONADO:\n{target_excerpt}"
         )
     };
-
     let runtime = state
         .assistant_loop
         .clone()
@@ -1448,7 +1356,6 @@ async fn inline_edit(
         "" | "auto" | "auto_hybrid" => runtime.model.clone(),
         requested => requested.to_owned(),
     };
-
     let text = crate::routes::chat::plain_inference(
         &runtime.client,
         &model,
@@ -1464,7 +1371,6 @@ async fn inline_edit(
         };
         bad_gateway(message)
     })?;
-
     // `.replace(/^```[a-zA-Z0-9_-]*\n/, '').replace(/\n```$/, '').trim()`.
     let cleaned_output = clean_model_output(&text);
     // `selectionText && fullContent.includes(selectionText)`: troca só a
@@ -1476,7 +1382,6 @@ async fn inline_edit(
     } else {
         cleaned_output
     };
-
     let owner = user.username;
     let edit_note = format!("Ajuste IA ({action}) · {model}");
     let saved_content = updated_content.clone();
@@ -1508,7 +1413,6 @@ async fn inline_edit(
         repo.save_artifact_version(&owner, &artifact_id, &Value::Object(edited))
     })
     .await?;
-
     let diff = compute_simple_line_diff(&full_content, &updated_content);
     Ok(Json(json!({
         "version": version,
@@ -1517,8 +1421,7 @@ async fn inline_edit(
         "diff": diff,
     })))
 }
-
-/// `.replace(/^```[a-zA-Z0-9_-]*\n/, '').replace(/\n```$/, '').trim()`.
+// `.replace(/^```[a-zA-Z0-9_-]*\n/, '').replace(/\n```$/, '').trim()`.
 fn clean_model_output(text: &str) -> String {
     let mut out = text;
     if let Some(rest) = out.strip_prefix("```") {
@@ -1539,10 +1442,9 @@ fn clean_model_output(text: &str) -> String {
     }
     js_trim(out).to_owned()
 }
-
-/// `String.prototype.replace(needle, replacement)` com `needle` string: só a
-/// primeira ocorrência e os padrões `$$`, `$&`, `` $` `` e `$'` do JS (sem
-/// grupos de captura, `$n` fica literal).
+// `String.prototype.replace(needle, replacement)` com `needle` string: só a
+// primeira ocorrência e os padrões `$$`, `$&`, `` $` `` e `$'` do JS (sem
+// grupos de captura, `$n` fica literal).
 fn js_replace_first(haystack: &str, needle: &str, replacement: &str) -> String {
     let Some(index) = haystack.find(needle) else {
         return haystack.to_owned();
@@ -1580,14 +1482,12 @@ fn js_replace_first(haystack: &str, needle: &str, replacement: &str) -> String {
     out.push_str(after);
     out
 }
-
-/// `computeSimpleLineDiff` do Node: LCS linha a linha com o mesmo desempate e o
-/// mesmo limite de segurança (250 mil pares → tudo remove, depois tudo add).
+// `computeSimpleLineDiff` do Node: LCS linha a linha com o mesmo desempate e o
+// mesmo limite de segurança (250 mil pares → tudo remove, depois tudo add).
 fn compute_simple_line_diff(before_text: &str, after_text: &str) -> Value {
     let a: Vec<&str> = before_text.split('\n').collect();
     let b: Vec<&str> = after_text.split('\n').collect();
     let mut items: Vec<Value> = Vec::new();
-
     if a.len() * b.len() > 250_000 {
         for (index, line) in a.iter().enumerate() {
             items.push(json!({
@@ -1605,7 +1505,6 @@ fn compute_simple_line_diff(before_text: &str, after_text: &str) -> Value {
         }
         return Value::Array(items);
     }
-
     let m = a.len();
     let n = b.len();
     let mut dp = vec![vec![0usize; n + 1]; m + 1];
@@ -1618,7 +1517,6 @@ fn compute_simple_line_diff(before_text: &str, after_text: &str) -> Value {
             };
         }
     }
-
     let (mut i, mut j) = (0, 0);
     while i < m && j < n {
         if a[i] == b[j] {
@@ -1664,8 +1562,7 @@ fn compute_simple_line_diff(before_text: &str, after_text: &str) -> Value {
     }
     Value::Array(items)
 }
-
-/// 24. `PUT /usage/quotas`.
+// 24. `PUT /usage/quotas`.
 async fn put_quotas(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1690,8 +1587,7 @@ async fn put_quotas(
     .await?;
     Ok(Json(payload))
 }
-
-/// 27. `POST /studios/preferences/visit` (200/400).
+// 27. `POST /studios/preferences/visit` (200/400).
 async fn visit_preference(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1709,8 +1605,7 @@ async fn visit_preference(
     .await?;
     Ok(Json(json!({ "preference": preference })))
 }
-
-/// 28. `POST /studios/preferences/favorite` (200/400).
+// 28. `POST /studios/preferences/favorite` (200/400).
 async fn favorite_preference(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1732,7 +1627,6 @@ async fn favorite_preference(
     .await?;
     Ok(Json(json!({ "preference": preference })))
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1740,13 +1634,10 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
     const SESSION_AUDITOR: &str = "sess-carla";
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE chat_folders (
             id TEXT PRIMARY KEY,
@@ -1860,12 +1751,10 @@ mod tests {
             PRIMARY KEY (owner_user_id, module_id)
         )",
     ];
-
     struct Response {
         status: StatusCode,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -1891,7 +1780,6 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
     }
-
     async fn studio_app_with(seed: &[&str]) -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
@@ -1912,11 +1800,9 @@ mod tests {
             fixture,
         )
     }
-
     async fn studio_app() -> (AppState, Fixture) {
         studio_app_with(&[]).await
     }
-
     fn studio_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -1933,7 +1819,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     #[tokio::test]
     async fn rotas_sem_sessao_respondem_401() {
         let (state, _fixture) = studio_app().await;
@@ -1955,7 +1840,6 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn leituras_do_sqlite_espelham_o_repositorio() {
         let (state, _fixture) = studio_app_with(&[
@@ -1982,7 +1866,6 @@ mod tests {
         ])
         .await;
         let auth = [("x-calmon-session", SESSION)];
-
         let folders = send(
             state.clone(),
             Method::GET,
@@ -1994,7 +1877,6 @@ mod tests {
         assert_eq!(folders.status, StatusCode::OK);
         assert_eq!(folders.json["folders"].as_array().unwrap().len(), 2);
         assert_eq!(folders.json["folders"][0]["id"], "f1");
-
         let projects = send(
             state.clone(),
             Method::GET,
@@ -2004,7 +1886,6 @@ mod tests {
         )
         .await;
         assert_eq!(projects.json["projects"][0]["document_count"], 1);
-
         let project = send(
             state.clone(),
             Method::GET,
@@ -2019,7 +1900,6 @@ mod tests {
             project.json["project"]["documents"][0]["embedding_model"],
             "local-hybrid-256"
         );
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -2031,10 +1911,8 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["code"], "not_found");
         assert_eq!(missing.json["detail"], "Projeto do Estúdio não encontrado.");
-
         let prompts = send(state.clone(), Method::GET, "/api/v1/prompts", &auth, None).await;
         assert_eq!(prompts.json["prompts"][0]["variables"], json!(["nome"]));
-
         let versions = send(
             state.clone(),
             Method::GET,
@@ -2053,7 +1931,6 @@ mod tests {
         )
         .await;
         assert_eq!(foreign.json["versions"], json!([]));
-
         let artifacts = send(
             state.clone(),
             Method::GET,
@@ -2063,7 +1940,6 @@ mod tests {
         )
         .await;
         assert_eq!(artifacts.json["versions"][0]["id"], "av1");
-
         let preferences = send(
             state.clone(),
             Method::GET,
@@ -2074,7 +1950,6 @@ mod tests {
         .await;
         assert_eq!(preferences.json["preferences"][0]["is_favorite"], true);
     }
-
     #[tokio::test]
     async fn prompts_sem_seed_respondem_503() {
         let (state, _fixture) = studio_app().await;
@@ -2089,7 +1964,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "state_unavailable");
     }
-
     #[tokio::test]
     async fn cotas_incluem_equipe_so_para_admin() {
         let (state, _fixture) = studio_app_with(&[
@@ -2103,7 +1977,6 @@ mod tests {
              VALUES ('u2', 'ana', 'gemini', 'm', 10, 5, 15, 1.5, '2099-01-02T00:00:00.000Z')",
         ])
         .await;
-
         let admin = send(
             state.clone(),
             Method::GET,
@@ -2121,7 +1994,6 @@ mod tests {
         assert_eq!(admin.json["evaluation"]["allowed"], true);
         assert_eq!(admin.json["team_quotas"].as_array().unwrap().len(), 2);
         assert!(admin.json["postgres"].is_object());
-
         let auditor = send(
             state,
             Method::GET,
@@ -2135,7 +2007,6 @@ mod tests {
         assert_eq!(auditor.json["evaluation"]["allowed"], true); // warn_only
         assert!(auditor.json.get("team_quotas").is_none());
     }
-
     #[tokio::test]
     async fn pgvector_schema_e_puro() {
         let (state, _fixture) = studio_app().await;
@@ -2155,7 +2026,6 @@ mod tests {
             .starts_with("-- Calmon Studio"));
         assert_eq!(response.json["readiness"]["tables_defined"], 9);
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = studio_app().await;
@@ -2256,14 +2126,12 @@ mod tests {
             assert_eq!(response.status, expected, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn escritas_sob_lease_gravam_e_liberam() {
         let (state, fixture) = studio_app().await;
         let (writer, _lease_dir) = studio_writer(fixture.db.path(), 500);
         let state = state.with_studio_extensions_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         // Pastas: create → list → patch → delete → 404.
         let created = send(
             state.clone(),
@@ -2277,7 +2145,6 @@ mod tests {
         assert_eq!(created.json["folder"]["name"], "Minha pasta");
         assert_eq!(created.json["folder"]["position"], 0);
         let folder_id = created.json["folder"]["id"].as_str().unwrap().to_owned();
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -2287,7 +2154,6 @@ mod tests {
         )
         .await;
         assert_eq!(listed.json["folders"][0]["id"], folder_id.as_str());
-
         let patched = send(
             state.clone(),
             Method::PATCH,
@@ -2299,7 +2165,6 @@ mod tests {
         assert_eq!(patched.status, StatusCode::OK);
         assert_eq!(patched.json["folder"]["name"], "Renomeada");
         assert_eq!(patched.json["folder"]["position"], 2);
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -2319,7 +2184,6 @@ mod tests {
         .await;
         assert_eq!(again.status, StatusCode::NOT_FOUND);
         assert_eq!(again.json["code"], "not_found");
-
         // Projetos: create → patch → delete.
         let project = send(
             state.clone(),
@@ -2351,7 +2215,6 @@ mod tests {
         )
         .await;
         assert_eq!(removed.json, json!({ "deleted": true }));
-
         // Prompt: create → versions → patch (nova versão) → use → delete.
         let prompt = send(
             state.clone(),
@@ -2365,7 +2228,6 @@ mod tests {
         assert_eq!(prompt.json["prompt"]["variables"], json!(["nome", "outro"]));
         assert_eq!(prompt.json["prompt"]["tags"], json!(["a", "null", "1"]));
         let prompt_id = prompt.json["prompt"]["id"].as_str().unwrap().to_owned();
-
         let versions = send(
             state.clone(),
             Method::GET,
@@ -2375,7 +2237,6 @@ mod tests {
         )
         .await;
         assert_eq!(versions.json["versions"].as_array().unwrap().len(), 1);
-
         let edited = send(
             state.clone(),
             Method::PATCH,
@@ -2394,7 +2255,6 @@ mod tests {
         )
         .await;
         assert_eq!(versions.json["versions"].as_array().unwrap().len(), 2);
-
         let used = send(
             state.clone(),
             Method::POST,
@@ -2413,7 +2273,6 @@ mod tests {
         )
         .await;
         assert_eq!(deleted_prompt.json, json!({ "deleted": true }));
-
         // Artefatos: 2 versões.
         let first = send(
             state.clone(),
@@ -2444,7 +2303,6 @@ mod tests {
         .await;
         assert_eq!(empty.status, StatusCode::BAD_REQUEST);
         assert_eq!(empty.json["code"], "api_error");
-
         // Cotas: PUT grava e relê.
         let quotas = send(
             state.clone(),
@@ -2458,7 +2316,6 @@ mod tests {
         assert_eq!(quotas.json["quota"]["daily_request_limit"], 7);
         assert_eq!(quotas.json["quota"]["monthly_cost_limit_usd"], 2.5);
         assert_eq!(quotas.json["quota"]["enforcement_mode"], "warn_only");
-
         // Preferências: visit duas vezes incrementa; favorite alterna.
         for _ in 0..2 {
             send(
@@ -2498,7 +2355,6 @@ mod tests {
         .await;
         assert_eq!(toggled.json["preference"]["is_favorite"], false);
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = studio_app().await;
@@ -2525,12 +2381,10 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ------------------------------------------------ inline-edit (IA)
     mod inline_edit {
         use std::collections::VecDeque;
         use std::sync::{Arc, Mutex};
-
         use axum::body::{Body, Bytes};
         use axum::extract::{Extension, State};
         use axum::http::{Method, StatusCode};
@@ -2541,19 +2395,16 @@ mod tests {
         use http_body_util::BodyExt;
         use serde_json::{json, Value};
         use tokio::net::TcpListener;
-
         use super::{send, studio_app, studio_writer, SESSION};
         use crate::auth::{Role, SessionUser};
         use crate::control_plane::assistant_loop::AssistantRuntime;
         use crate::routes::studio_extensions::inline_edit;
-
         /// Provedor SSE falso: devolve um roteiro por chamada e captura o corpo.
         #[derive(Clone)]
         struct FakeProvider {
             scripts: Arc<Mutex<VecDeque<String>>>,
             captured: Arc<Mutex<Vec<Value>>>,
         }
-
         async fn provider_handler(State(fake): State<FakeProvider>, body: Bytes) -> AxumResponse {
             fake.captured
                 .lock()
@@ -2573,7 +2424,6 @@ mod tests {
                 .body(Body::from(script))
                 .unwrap_or_default()
         }
-
         async fn spawn_fake(
             scripts: Vec<String>,
         ) -> (String, tokio::task::JoinHandle<()>, Arc<Mutex<Vec<Value>>>) {
@@ -2592,14 +2442,12 @@ mod tests {
             });
             (format!("http://{address}/v1"), task, captured)
         }
-
         fn sse(payload: Value) -> String {
             format!(
                 "data: {}\n\n",
                 serde_json::to_string(&payload).unwrap_or_default()
             )
         }
-
         fn text_round(text: &str) -> String {
             let mid = text
                 .char_indices()
@@ -2615,7 +2463,6 @@ mod tests {
             ]
             .concat()
         }
-
         fn runtime(base_url: String) -> Arc<AssistantRuntime> {
             let client = OpenAiClient::builder(base_url, "test")
                 .build()
@@ -2626,7 +2473,6 @@ mod tests {
                 max_steps: 1,
             })
         }
-
         fn user() -> SessionUser {
             SessionUser {
                 session_id: SESSION.to_owned(),
@@ -2636,7 +2482,6 @@ mod tests {
                 must_change_password: false,
             }
         }
-
         #[tokio::test]
         async fn inline_edit_com_provedor_falso_grava_versoes_e_diff() {
             let (state, fixture) = studio_app().await;
@@ -2650,7 +2495,6 @@ mod tests {
                 .with_studio_extensions_writer(writer)
                 .with_assistant_loop(runtime(base_url));
             let auth = [("x-calmon-session", SESSION)];
-
             // 1ª edição: sem versões → grava a original (v1) e a editada (v2).
             let first = send(
                 state.clone(),
@@ -2677,7 +2521,6 @@ mod tests {
                     { "type": "add", "line": "const b = 2;", "lineNumberAfter": 1 },
                 ])
             );
-
             // 2ª edição: já há versões → grava só a editada (v3).
             let second = send(
                 state.clone(),
@@ -2693,7 +2536,6 @@ mod tests {
             assert_eq!(second.status, StatusCode::OK, "{:?}", second.json);
             assert_eq!(second.json["updated_content"], "const c = 3;");
             assert_eq!(second.json["version"]["version_number"], 3);
-
             // Versões persistidas: v3, v2 e a única original v1.
             let listed = send(
                 state,
@@ -2709,7 +2551,6 @@ mod tests {
             assert_eq!(versions[1]["content"], "const b = 2;");
             assert_eq!(versions[2]["content"], "const a = 1;");
             assert_eq!(versions[2]["edit_note"], "Versão original");
-
             // O prompt foi o do Node: instrução de sistema exata e trecho.
             let requests = captured.lock().expect("captura").clone();
             assert_eq!(requests.len(), 2);
@@ -2729,7 +2570,6 @@ mod tests {
             assert!(second_prompt.contains("deixe mais claro"));
             assert!(!second_prompt.contains("  deixe mais claro  "));
         }
-
         #[tokio::test]
         async fn inline_edit_com_corpo_invalido_responde_400() {
             let (state, fixture) = studio_app().await;
@@ -2747,7 +2587,6 @@ mod tests {
             assert_eq!(response.json["detail"], "Conteúdo do artefato está vazio.");
             assert_eq!(response.json["code"], "api_error");
         }
-
         #[tokio::test]
         async fn inline_edit_sem_runtime_responde_502() {
             let (state, fixture) = studio_app().await;
@@ -2768,7 +2607,6 @@ mod tests {
             );
             assert_eq!(response.json["code"], "api_error");
         }
-
         #[tokio::test]
         async fn inline_edit_sem_sessao_responde_401() {
             let (state, fixture) = studio_app().await;
@@ -2786,7 +2624,6 @@ mod tests {
             assert_eq!(response.json["code"], "unauthorized");
             assert!(response.json.get("error").is_none());
         }
-
         /// Sem a flag de escrita a rota não existe no Axum (404). O handler do
         /// Node não tem 404 próprio: qualquer `artifact_id` cria a primeira versão.
         #[tokio::test]
@@ -2802,7 +2639,6 @@ mod tests {
             .await;
             assert_eq!(response.status, StatusCode::NOT_FOUND);
         }
-
         /// Com IA configurada mas sem o lease `studio-extensions`, a escrita
         /// responde 503 (a rota só é registrada com writer, então o handler é
         /// chamado diretamente, como nos testes de `notebooks.rs`).
@@ -2811,7 +2647,6 @@ mod tests {
             let (state, _fixture) = studio_app().await;
             let (base_url, server, _captured) = spawn_fake(vec![text_round("ok")]).await;
             let state = state.with_assistant_loop(runtime(base_url));
-
             let result = inline_edit(
                 State(state),
                 Extension(user()),
@@ -2829,11 +2664,9 @@ mod tests {
             assert_eq!(json["code"], "service_unavailable");
         }
     }
-
     // ------------------------------------------- documentos de projeto (RAG)
     mod project_documents {
         use std::sync::{Arc, Mutex};
-
         use axum::body::Bytes;
         use axum::extract::{Extension, Path, State};
         use axum::http::{Method, StatusCode};
@@ -2843,21 +2676,17 @@ mod tests {
         use http_body_util::BodyExt;
         use serde_json::{json, Value};
         use tokio::net::TcpListener;
-
         use super::{send, studio_app, studio_app_with, studio_writer, SESSION};
         use crate::auth::{Role, SessionUser};
         use crate::routes::studio_extensions::add_project_document;
-
         const PROJECT_P1: &str = "INSERT INTO studio_projects (id, owner_user_id, name, description, system_instructions, default_model, default_agent_role, color, created_at, updated_at)
              VALUES ('p1', 'ana', 'Projeto', 'desc', 'instruções', 'modelo', 'calmon_master', '#3b82f6', '2026-01-01', '2026-01-05')";
-
         /// Worker falso de embeddings: devolve um vetor de 384 dimensões por
         /// texto e captura o corpo recebido.
         #[derive(Clone)]
         struct FakeEmbeddings {
             captured: Arc<Mutex<Vec<Value>>>,
         }
-
         async fn embeddings_handler(
             State(fake): State<FakeEmbeddings>,
             body: Bytes,
@@ -2885,7 +2714,6 @@ mod tests {
                 .collect();
             Json(json!({ "model": "fake-embedding", "dimensions": 384, "vectors": vectors }))
         }
-
         async fn spawn_embeddings() -> (String, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>)
         {
             let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta");
@@ -2902,7 +2730,6 @@ mod tests {
             });
             (format!("http://{address}"), captured, task)
         }
-
         fn user() -> SessionUser {
             SessionUser {
                 session_id: SESSION.to_owned(),
@@ -2912,7 +2739,6 @@ mod tests {
                 must_change_password: false,
             }
         }
-
         /// Linhas `(embedding_model, embedding_json)` na ordem dos chunks.
         async fn stored_chunks(fixture: &super::Fixture) -> Vec<(String, String)> {
             let path = fixture.db.path().to_path_buf();
@@ -2935,7 +2761,6 @@ mod tests {
             .await
             .unwrap()
         }
-
         #[tokio::test]
         async fn documento_feliz_com_worker_falso_indexa_semanticamente() {
             let (state, fixture) = studio_app_with(&[PROJECT_P1]).await;
@@ -2946,7 +2771,6 @@ mod tests {
                 .with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(
                     base_url,
                 ));
-
             let response = send(
                 state,
                 Method::POST,
@@ -2958,7 +2782,6 @@ mod tests {
             )
             .await;
             server.abort();
-
             assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.json);
             assert_eq!(response.json["document"]["title"], "Especificação");
             assert_eq!(response.json["document"]["source_type"], "md");
@@ -2969,21 +2792,18 @@ mod tests {
             assert_eq!(response.json["document"]["chunk_count"], 1);
             assert_eq!(response.json["chunks_indexed"], 1);
             assert_eq!(response.json["embedding_model"], "fake-embedding");
-
             let requests = captured.lock().expect("captura").clone();
             assert_eq!(requests.len(), 1);
             assert_eq!(
                 requests[0]["texts"],
                 json!(["Primeiro parágrafo.\n\nSegundo parágrafo."])
             );
-
             let chunks = stored_chunks(&fixture).await;
             assert_eq!(chunks.len(), 1);
             assert_eq!(chunks[0].0, "fake-embedding");
             let vector: Value = serde_json::from_str(&chunks[0].1).unwrap();
             assert_eq!(vector.as_array().unwrap().len(), 384);
         }
-
         #[tokio::test]
         async fn documento_de_projeto_inexistente_responde_404() {
             let (state, fixture) = studio_app().await;
@@ -3004,7 +2824,6 @@ mod tests {
             );
             assert_eq!(response.json["code"], "not_found");
         }
-
         #[tokio::test]
         async fn documento_com_corpo_invalido_responde_400() {
             let (state, fixture) = studio_app_with(&[PROJECT_P1]).await;
@@ -3031,7 +2850,6 @@ mod tests {
                 assert_eq!(response.json["code"], "api_error");
             }
         }
-
         #[tokio::test]
         async fn worker_offline_mantem_o_indice_local() {
             let (state, fixture) = studio_app_with(&[PROJECT_P1]).await;
@@ -3056,7 +2874,6 @@ mod tests {
             assert_eq!(chunks.len(), 1);
             assert_eq!(chunks[0].0, "local-hybrid-256");
         }
-
         #[tokio::test]
         async fn documento_sem_sessao_responde_401() {
             let (state, fixture) = studio_app().await;
@@ -3074,7 +2891,6 @@ mod tests {
             assert_eq!(response.json["code"], "unauthorized");
             assert!(response.json.get("error").is_none());
         }
-
         /// Sem a flag de escrita a rota não é montada; o 503 defensivo do
         /// `run_write` é verificado chamando o handler diretamente.
         #[tokio::test]
@@ -3096,13 +2912,11 @@ mod tests {
             let json: Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(json["code"], "service_unavailable");
         }
-
         #[test]
         fn chunking_e_embedding_local_seguem_o_algoritmo_do_node() {
             use crate::routes::studio_extensions::{
                 chunk_document_for_rag, compute_local_hash_embedding,
             };
-
             assert!(chunk_document_for_rag("   ").is_empty());
             let long = "a".repeat(1_400);
             let chunks = chunk_document_for_rag(&long);
@@ -3111,7 +2925,6 @@ mod tests {
             // Sobreposição: o segundo chunk começa no passo 550, então os
             // últimos 100 caracteres do primeiro repetem o início do segundo.
             assert_eq!(&chunks[0][550..650], &chunks[1][0..100]);
-
             let vector = compute_local_hash_embedding("busca vetorial em PostgreSQL");
             assert_eq!(vector.len(), 256);
             let norm: f64 = vector.iter().map(|value| value * value).sum::<f64>().sqrt();
@@ -3128,7 +2941,6 @@ mod tests {
                 [0.0, 0.0, 0.0, 0.0, 0.0, -0.050696, 0.0, -0.050696, 0.101391, 0.0]
             );
             assert_eq!(compute_local_hash_embedding(""), vec![0.0; 256]);
-
             // Mesmo corte do Node para o texto composto (parágrafos + bloco longo).
             let sample = format!(
                 "Parágrafo um sobre autenticação OAuth2 e sessões.\n\nParágrafo dois, bem maior, que fala de PostgreSQL com pgvector, índices HNSW e busca vetorial rápida no dia a dia.\n\n{}",

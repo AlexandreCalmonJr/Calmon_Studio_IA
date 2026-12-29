@@ -1,155 +1,132 @@
-//! Domínio `models` (server/routes/modelsRouter.ts) — Lote Q da Fase 4.
-//!
-//! ## Enumeração das 26 rotas
-//!
-//! | # | Rota | Auth | Estado / banco / rede | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /models` | sessão | cofre (payload da sessão) + probe Ollama local + estado via header | **migrada** |
-//! | 2 | `GET /models/hardware` | sessão | estado via header/persistido + worker Python (`/hardware/scan`) | **migrada** (probe do Ollama adiado) |
-//! | 3 | `POST /models/detect-provider` | sessão | função pura (prefixo da chave) | **migrada** |
-//! | 4 | `PUT /models/hardware` | sessão | grava `app_state_snapshots['hardware_profile']` | **migrada sob flag** (`models`, lease) |
-//! | 5 | `PUT /models/providers` | sessão + admin | muta conectividade/config híbrida do Node | adiada (estado do Node) |
-//! | 6 | `POST /models/recommendations/apply` | sessão | muta `agentsList`/`agentVersions` + advisor | adiada (estado do Node + multi-namespace) |
-//! | 7 | `POST /models/arena` | sessão | IA (runtime OpenAI-compatible) + cofre/cookie/env | **migrada** (provedor injetado) |
-//! | 8 | `GET /models/hybrid-config` | sessão | header `X-Calmon-Hybrid-Config` + cofre/cookie/env | **migrada** (estado pelo header) |
-//! | 9 | `POST /models/hybrid-config` | sessão | grava cofre (cifra) + cookie; devolve a config mutada | **migrada sob flag** (`models`, lease) |
-//! | 10 | `POST /models/hybrid-config/test` | sessão | probes HTTP de provedores/Ollama | **migrada** |
-//! | 11 | `GET /models/huggingface/curated` | sessão | `huggingface_connected` + perfil ativo (headers) | **migrada** |
-//! | 12 | `GET /models/huggingface/search` | sessão | rede Hugging Face | adiada (rede externa) |
-//! | 13 | `POST /models/huggingface/install` | sessão + admin | SSE + download no Ollama | adiada (download/SSE) |
-//! | 14 | `GET /models/agent-recommendations` | sessão | advisor (probe Ollama) via header interno | **migrada** |
-//! | 15 | `GET /settings/provider-keys` | sessão | cofre + cookie selado + env; cotas do Node | **migrada** (cotas zeradas) |
-//! | 16 | `PUT /settings/provider-keys/:provider` | sessão | cifra chave, grava cofre, sela cookie; probe do modelo no Axum; limite diário no Node | **migrada sob flag** (`models`, lease) |
-//! | 17 | `POST /settings/provider-keys/:provider/test` | sessão | probe HTTP + grava resultado no cofre | **migrada** |
-//! | 18 | `POST /settings/provider-keys/health` | sessão | probes HTTP + grava cofre | **migrada** |
-//! | 19 | `POST /settings/provider-keys/:provider/default` | sessão | grava cofre + sela cookie | **migrada sob flag** (`models`, lease) |
-//! | 20 | `DELETE /settings/provider-keys/:provider` | sessão | apaga cofre + sela cookie | **migrada sob flag** (`models`, lease) |
-//! | 21 | `GET /models/vault` | sessão | `SELECT` de METADADOS em `provider_vault_keys` | **migrada** |
-//! | 22 | `POST /models/vault` | sessão | cifra chave, grava cofre, sela cookie | **migrada sob flag** (`models`, lease) |
-//! | 23 | `DELETE /models/vault/:keyId` | sessão | apaga cofre + sela cookie | **migrada sob flag** (`models`, lease) |
-//! | 24 | `POST /models/vault/:keyId/default` | sessão | grava cofre + sela cookie | **migrada sob flag** (`models`, lease) |
-//! | 25 | `POST /models/vault/:keyId/test` | sessão | decifra chave + probe HTTP | **migrada** |
-//! | 26 | `POST /models/calmon-ia/provision` | sessão + admin | cria modelo no Ollama (rede) | adiada (rede/download) |
-//!
-//! ## Fronteira
-//!
-//! A criptografia do cofre foi portada em `calmon-storage/src/vault_crypto.rs`
-//! (paridade com o Node provada por `contract:vault-crypto`). As rotas que
-//! cifram/decifram/selam usam `vault.rs` sob o lease do domínio `models`
-//! (`CALMON_RUST_WRITES=models`, lease/epoch do `DomainWriter`) ou apenas leem
-//! metadados pelo `ModelsRepository` READ-ONLY. Continuam no Express as rotas
-//! que dependem de `serverState` mutável, probes HTTP, IA nativa, SSE ou do PIN
-//! da Sentinela (1, 5, 6, 12, 13, 26). A rota 21 só faz `SELECT` de metadados (a
-//! coluna `encrypted_api_key` nem é lida).
-//!
-//! ## Estado via headers internos (o Node segue fonte da verdade)
-//!
-//! - `GET /models/huggingface/curated`: `X-Calmon-Hf-Connected` (`0|1`) e, se
-//!   conectado, `X-Calmon-Hardware-Profile` (JSON do perfil ativo, teto 2 KB).
-//! - `GET /models/agent-recommendations`: `X-Calmon-Agent-Recommendations`
-//!   (JSON de `[{agent_role, recommended_model, reason, execution_mode}]`,
-//!   teto 12 KB) — o advisor roda no proxy porque faz probe do Ollama.
-//! - `GET|POST /models/hybrid-config`: `X-Calmon-Hybrid-Config` (JSON do
-//!   `serverState.hybridConfig`, teto 2 KB). O `POST` devolve a configuração
-//!   mutada no corpo; o proxy recarrega o `serverState` depois do 2xx.
-//!
-//! Header ausente → 503 (o proxy cai no Express); inválido/acima do teto → 400.
-//! O estado grande é OMITIDO, nunca truncado.
-//!
-//! ## Hardware (`GET|PUT /models/hardware`)
-//!
-//! `hardwareProfiles`, `activeHardwareProfileId` e `providerConnectivity` são
-//! memória do processo Node (`docs/referencia/backend-map/01-node.md`: "Memória
-//! apenas"): não existe namespace no SQLite. Para a rota funcionar sem o Node,
-//! o Axum resolve o estado nesta ordem:
-//!
-//! 1. header interno `X-Calmon-Hardware-State`
-//!    (`{profiles, active_profile_id, provider_connectivity, ollama_probe}`),
-//!    que o proxy pode preencher a partir do `serverState`;
-//! 2. namespace `app_state_snapshots['hardware_profile']`, gravado pelo `PUT`;
-//! 3. defaults do boot do Express: `DEFAULT_HARDWARE_PROFILES` (sem a detecção
-//!    da máquina real, que depende de `os.cpus`/`nvidia-smi` do Node) e
-//!    conectividade `true/true/isGeminiApiConfigured()`.
-//!
-//! O `GET` chama o worker Python `POST /hardware/scan` e anexa
-//! `worker_hardware` ao advisor (sem worker, devolve o advisor puro, como o
-//! `null` do Node). O `hardware_scan` tipado usa o timeout longo do worker
-//! (30 s), não os 900 ms do Node; falha de rede vira `None` nos dois. O probe do
-//! Ollama (`/api/tags`) continua no Express porque `calmon-api` não tem cliente
-//! HTTP de rede: sem `ollama_probe` no estado, a resposta usa o fallback do Node
-//! `{reachable:false, latencyMs:0, models:[]}`.
-//! As recomendações são o porte fiel de `computeAgentRecommendations`
-//! (`hardwareAdvisor.ts`) sobre `agents_list` do SQLite (o Node usa o
-//! `serverState.agentsList` hidratado da mesma fonte; sem o namespace a lista
-//! sai vazia).
-//!
-//! O `PUT` reproduz a normalização do Express (trims, `ram_gb` 4–256,
-//! `vram_gb` 0–96, URL legada do Ollama) e grava o namespace sob o lease
-//! `models`; o Node não reinicia o Ollama nessa rota. Sem writer responde 503.
-//!
-//! ## Probes e cotas
-//!
-//! As sondas HTTP dos provedores migraram com o cliente `reqwest` do processo
-//! (`provider_probe.rs`): `POST /settings/provider-keys/:provider/test`,
-//! `POST /settings/provider-keys/health`, `POST /models/vault/:keyId/test` e
-//! `POST /models/hybrid-config/test` fazem as MESMAS chamadas do Node
-//! (`GET {base}/models`, completion mínima do modelo default, `/health` do
-//! Kokoro/worker, `/api/tags` do Ollama) e reproduzem as mensagens.
-//! O resultado do teste é gravado no cofre (`recordProviderVaultTestResult`)
-//! quando o processo tem o lease `models`; sem writer a resposta é a mesma,
-//! mas o último teste não persiste (diferença declarada).
-//!
-//! As cotas (`tokenQuotaManager`) continuam memória do processo Node: o
-//! payload de settings sai com `tokens_used_today=0`, `daily_token_limit=0`,
-//! `rate_limited_until=null` e `gemini_health=null` ("não configurado"), e o
-//! `daily_token_limit` do `PUT` não é aplicado aqui.
-//!
-//! ## Arena (`POST /models/arena`)
-//!
-//! O corpo é lido como o Express (`String(body?.prompt || '').trim()`, modelos
-//! com default `gemini-4-hydrogen`/`gemini-3.1-flash-lite`, coerção de
-//! `String(...)`); prompt vazio → **400** `{detail}`. Cada lado roda em paralelo
-//! (`Promise.all`/`tokio::join!`):
-//!
-//! - a credencial é resolvida na MESMA ordem do Node: provedor inferido do
-//!   modelo (cofre ativo → cookie selado → env), chave salva cujo
-//!   `default_model`/`enabled_models` casa com o modelo pedido (o balanceio por
-//!   tokens do Node é memória do processo: aqui vale a primeira na ordem do
-//!   cofre), default do cofre → default do cookie → primeira chave de env;
-//! - quando o Node usaria o provedor externo resolvido, o lado chama a base URL
-//!   OpenAI-compatible dele (`{base}/chat/completions`); a Anthropic nativa do
-//!   Node não é portada e cai no runtime;
-//! - sem credencial externa, o runtime OpenAI-compatible injetado substitui
-//!   Gemini/Ollama: modelo pedido quando concreto, `runtime.model` para
-//!   `gemini-*`/`auto`/vazio. Gemini, Ollama nativo e a busca web
-//!   (`enable_web_search`) do Node seguem no Express.
-//!
-//! A resposta é o mesmo `{left, right}` dos dois retornos do `runSide`, com os
-//! campos literais do Node: sucesso `{model_requested, model_used,
-//! execution_mode, provider, latency_ms, text, reasoning, routing_note?,
-//! sources}`; falha `{model_requested, model_used, execution_mode, provider,
-//! latency_ms: 0, text: '', error}` com `execution_mode`/`provider` inferidos do
-//! modelo (`gemini-*`/provedor externo → `ONLINE`). Sem runtime e sem
-//! credencial externa, os dois lados saem com o erro de "Nenhum provedor de IA
-//! disponível" (o Node responde 200, nunca 503, porque o `runSide` captura). Não
-//! há votação/pontuação no servidor: a escolha do vencedor é do frontend. A rota
-//! só lê o cofre, então não exige writer.
-//!
-//! ## Escrita sob flag
-//!
-//! `CALMON_RUST_WRITES=models` liga as escritas do cofre: `POST /models/vault`,
-//! `DELETE /models/vault/:keyId`, `POST /models/vault/:keyId/default`, `PUT|
-//! DELETE /settings/provider-keys/:provider`, `POST
-//! /settings/provider-keys/:provider/default`, `POST /models/hybrid-config` e
-//! `PUT /models/hardware` (namespace `hardware_profile`):
-//! lease → epoch → conexão gravável → `BEGIN IMMEDIATE`, com a mesma validação
-//! de provedor/URL, a mesma máscara, o mesmo envelope selado no cookie e a
-//! mesma auditoria do Express. Sem a chave mestre
-//! (`KEYVAULT_MASTER_KEY`/`JWT_SECRET`) a rota responde 503; o Node cairia num
-//! seed efêmero.
-
+// Domínio `models` (server/routes/modelsRouter.ts) — Lote Q da Fase 4.
+// ## Enumeração das 26 rotas
+// | # | Rota | Auth | Estado / banco / rede | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /models` | sessão | cofre (payload da sessão) + probe Ollama local + estado via header | **migrada** |
+// | 2 | `GET /models/hardware` | sessão | estado via header/persistido + worker Python (`/hardware/scan`) | **migrada** (probe do Ollama adiado) |
+// | 3 | `POST /models/detect-provider` | sessão | função pura (prefixo da chave) | **migrada** |
+// | 4 | `PUT /models/hardware` | sessão | grava `app_state_snapshots['hardware_profile']` | **migrada sob flag** (`models`, lease) |
+// | 5 | `PUT /models/providers` | sessão + admin | muta conectividade/config híbrida do Node | adiada (estado do Node) |
+// | 6 | `POST /models/recommendations/apply` | sessão | muta `agentsList`/`agentVersions` + advisor | adiada (estado do Node + multi-namespace) |
+// | 7 | `POST /models/arena` | sessão | IA (runtime OpenAI-compatible) + cofre/cookie/env | **migrada** (provedor injetado) |
+// | 8 | `GET /models/hybrid-config` | sessão | header `X-Calmon-Hybrid-Config` + cofre/cookie/env | **migrada** (estado pelo header) |
+// | 9 | `POST /models/hybrid-config` | sessão | grava cofre (cifra) + cookie; devolve a config mutada | **migrada sob flag** (`models`, lease) |
+// | 10 | `POST /models/hybrid-config/test` | sessão | probes HTTP de provedores/Ollama | **migrada** |
+// | 11 | `GET /models/huggingface/curated` | sessão | `huggingface_connected` + perfil ativo (headers) | **migrada** |
+// | 12 | `GET /models/huggingface/search` | sessão | rede Hugging Face | adiada (rede externa) |
+// | 13 | `POST /models/huggingface/install` | sessão + admin | SSE + download no Ollama | adiada (download/SSE) |
+// | 14 | `GET /models/agent-recommendations` | sessão | advisor (probe Ollama) via header interno | **migrada** |
+// | 15 | `GET /settings/provider-keys` | sessão | cofre + cookie selado + env; cotas do Node | **migrada** (cotas zeradas) |
+// | 16 | `PUT /settings/provider-keys/:provider` | sessão | cifra chave, grava cofre, sela cookie; probe do modelo no Axum; limite diário no Node | **migrada sob flag** (`models`, lease) |
+// | 17 | `POST /settings/provider-keys/:provider/test` | sessão | probe HTTP + grava resultado no cofre | **migrada** |
+// | 18 | `POST /settings/provider-keys/health` | sessão | probes HTTP + grava cofre | **migrada** |
+// | 19 | `POST /settings/provider-keys/:provider/default` | sessão | grava cofre + sela cookie | **migrada sob flag** (`models`, lease) |
+// | 20 | `DELETE /settings/provider-keys/:provider` | sessão | apaga cofre + sela cookie | **migrada sob flag** (`models`, lease) |
+// | 21 | `GET /models/vault` | sessão | `SELECT` de METADADOS em `provider_vault_keys` | **migrada** |
+// | 22 | `POST /models/vault` | sessão | cifra chave, grava cofre, sela cookie | **migrada sob flag** (`models`, lease) |
+// | 23 | `DELETE /models/vault/:keyId` | sessão | apaga cofre + sela cookie | **migrada sob flag** (`models`, lease) |
+// | 24 | `POST /models/vault/:keyId/default` | sessão | grava cofre + sela cookie | **migrada sob flag** (`models`, lease) |
+// | 25 | `POST /models/vault/:keyId/test` | sessão | decifra chave + probe HTTP | **migrada** |
+// | 26 | `POST /models/calmon-ia/provision` | sessão + admin | cria modelo no Ollama (rede) | adiada (rede/download) |
+// ## Fronteira
+// A criptografia do cofre foi portada em `calmon-storage/src/vault_crypto.rs`
+// (paridade com o Node provada por `contract:vault-crypto`). As rotas que
+// cifram/decifram/selam usam `vault.rs` sob o lease do domínio `models`
+// (`CALMON_RUST_WRITES=models`, lease/epoch do `DomainWriter`) ou apenas leem
+// metadados pelo `ModelsRepository` READ-ONLY. Continuam no Express as rotas
+// que dependem de `serverState` mutável, probes HTTP, IA nativa, SSE ou do PIN
+// da Sentinela (1, 5, 6, 12, 13, 26). A rota 21 só faz `SELECT` de metadados (a
+// coluna `encrypted_api_key` nem é lida).
+// ## Estado via headers internos (o Node segue fonte da verdade)
+// - `GET /models/huggingface/curated`: `X-Calmon-Hf-Connected` (`0|1`) e, se
+//   conectado, `X-Calmon-Hardware-Profile` (JSON do perfil ativo, teto 2 KB).
+// - `GET /models/agent-recommendations`: `X-Calmon-Agent-Recommendations`
+//   (JSON de `[{agent_role, recommended_model, reason, execution_mode}]`,
+//   teto 12 KB) — o advisor roda no proxy porque faz probe do Ollama.
+// - `GET|POST /models/hybrid-config`: `X-Calmon-Hybrid-Config` (JSON do
+//   `serverState.hybridConfig`, teto 2 KB). O `POST` devolve a configuração
+//   mutada no corpo; o proxy recarrega o `serverState` depois do 2xx.
+// Header ausente → 503 (o proxy cai no Express); inválido/acima do teto → 400.
+// O estado grande é OMITIDO, nunca truncado.
+// ## Hardware (`GET|PUT /models/hardware`)
+// `hardwareProfiles`, `activeHardwareProfileId` e `providerConnectivity` são
+// memória do processo Node (`docs/referencia/backend-map/01-node.md`: "Memória
+// apenas"): não existe namespace no SQLite. Para a rota funcionar sem o Node,
+// o Axum resolve o estado nesta ordem:
+// 1. header interno `X-Calmon-Hardware-State`
+//    (`{profiles, active_profile_id, provider_connectivity, ollama_probe}`),
+//    que o proxy pode preencher a partir do `serverState`;
+// 2. namespace `app_state_snapshots['hardware_profile']`, gravado pelo `PUT`;
+// 3. defaults do boot do Express: `DEFAULT_HARDWARE_PROFILES` (sem a detecção
+//    da máquina real, que depende de `os.cpus`/`nvidia-smi` do Node) e
+//    conectividade `true/true/isGeminiApiConfigured()`.
+// O `GET` chama o worker Python `POST /hardware/scan` e anexa
+// `worker_hardware` ao advisor (sem worker, devolve o advisor puro, como o
+// `null` do Node). O `hardware_scan` tipado usa o timeout longo do worker
+// (30 s), não os 900 ms do Node; falha de rede vira `None` nos dois. O probe do
+// Ollama (`/api/tags`) continua no Express porque `calmon-api` não tem cliente
+// HTTP de rede: sem `ollama_probe` no estado, a resposta usa o fallback do Node
+// `{reachable:false, latencyMs:0, models:[]}`.
+// As recomendações são o porte fiel de `computeAgentRecommendations`
+// (`hardwareAdvisor.ts`) sobre `agents_list` do SQLite (o Node usa o
+// `serverState.agentsList` hidratado da mesma fonte; sem o namespace a lista
+// sai vazia).
+// O `PUT` reproduz a normalização do Express (trims, `ram_gb` 4–256,
+// `vram_gb` 0–96, URL legada do Ollama) e grava o namespace sob o lease
+// `models`; o Node não reinicia o Ollama nessa rota. Sem writer responde 503.
+// ## Probes e cotas
+// As sondas HTTP dos provedores migraram com o cliente `reqwest` do processo
+// (`provider_probe.rs`): `POST /settings/provider-keys/:provider/test`,
+// `POST /settings/provider-keys/health`, `POST /models/vault/:keyId/test` e
+// `POST /models/hybrid-config/test` fazem as MESMAS chamadas do Node
+// (`GET {base}/models`, completion mínima do modelo default, `/health` do
+// Kokoro/worker, `/api/tags` do Ollama) e reproduzem as mensagens.
+// O resultado do teste é gravado no cofre (`recordProviderVaultTestResult`)
+// quando o processo tem o lease `models`; sem writer a resposta é a mesma,
+// mas o último teste não persiste (diferença declarada).
+// As cotas (`tokenQuotaManager`) continuam memória do processo Node: o
+// payload de settings sai com `tokens_used_today=0`, `daily_token_limit=0`,
+// `rate_limited_until=null` e `gemini_health=null` ("não configurado"), e o
+// `daily_token_limit` do `PUT` não é aplicado aqui.
+// ## Arena (`POST /models/arena`)
+// O corpo é lido como o Express (`String(body?.prompt || '').trim()`, modelos
+// com default `gemini-4-hydrogen`/`gemini-3.1-flash-lite`, coerção de
+// `String(...)`); prompt vazio → **400** `{detail}`. Cada lado roda em paralelo
+// (`Promise.all`/`tokio::join!`):
+// - a credencial é resolvida na MESMA ordem do Node: provedor inferido do
+//   modelo (cofre ativo → cookie selado → env), chave salva cujo
+//   `default_model`/`enabled_models` casa com o modelo pedido (o balanceio por
+//   tokens do Node é memória do processo: aqui vale a primeira na ordem do
+//   cofre), default do cofre → default do cookie → primeira chave de env;
+// - quando o Node usaria o provedor externo resolvido, o lado chama a base URL
+//   OpenAI-compatible dele (`{base}/chat/completions`); a Anthropic nativa do
+//   Node não é portada e cai no runtime;
+// - sem credencial externa, o runtime OpenAI-compatible injetado substitui
+//   Gemini/Ollama: modelo pedido quando concreto, `runtime.model` para
+//   `gemini-*`/`auto`/vazio. Gemini, Ollama nativo e a busca web
+//   (`enable_web_search`) do Node seguem no Express.
+// A resposta é o mesmo `{left, right}` dos dois retornos do `runSide`, com os
+// campos literais do Node: sucesso `{model_requested, model_used,
+// execution_mode, provider, latency_ms, text, reasoning, routing_note?,
+// sources}`; falha `{model_requested, model_used, execution_mode, provider,
+// latency_ms: 0, text: '', error}` com `execution_mode`/`provider` inferidos do
+// modelo (`gemini-*`/provedor externo → `ONLINE`). Sem runtime e sem
+// credencial externa, os dois lados saem com o erro de "Nenhum provedor de IA
+// disponível" (o Node responde 200, nunca 503, porque o `runSide` captura). Não
+// há votação/pontuação no servidor: a escolha do vencedor é do frontend. A rota
+// só lê o cofre, então não exige writer.
+// ## Escrita sob flag
+// `CALMON_RUST_WRITES=models` liga as escritas do cofre: `POST /models/vault`,
+// `DELETE /models/vault/:keyId`, `POST /models/vault/:keyId/default`, `PUT|
+// DELETE /settings/provider-keys/:provider`, `POST
+// /settings/provider-keys/:provider/default`, `POST /models/hybrid-config` e
+// `PUT /models/hardware` (namespace `hardware_profile`):
+// lease → epoch → conexão gravável → `BEGIN IMMEDIATE`, com a mesma validação
+// de provedor/URL, a mesma máscara, o mesmo envelope selado no cookie e a
+// mesma auditoria do Express. Sem a chave mestre
+// (`KEYVAULT_MASTER_KEY`/`JWT_SECRET`) a rota responde 503; o Node cairia num
+// seed efêmero.
 use std::time::Instant;
-
 use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Json, Path, State};
@@ -176,7 +153,6 @@ use calmon_storage::{
 };
 use serde_json::{Map, Value};
 use sqlx::Row;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
@@ -189,30 +165,27 @@ use crate::provider_probe::{
 };
 use crate::state::AppState;
 use crate::writer::DomainWriteError;
-
-/// `serverState.providerConnectivity.huggingface_connected` (`0|1`).
+// `serverState.providerConnectivity.huggingface_connected` (`0|1`).
 pub const HF_CONNECTED_HEADER: &str = "x-calmon-hf-connected";
-/// Perfil de hardware ativo serializado pelo proxy.
+// Perfil de hardware ativo serializado pelo proxy.
 pub const HARDWARE_PROFILE_HEADER: &str = "x-calmon-hardware-profile";
-/// Recomendações do advisor (projeção compacta) serializadas pelo proxy.
+// Recomendações do advisor (projeção compacta) serializadas pelo proxy.
 pub const AGENT_RECOMMENDATIONS_HEADER: &str = "x-calmon-agent-recommendations";
-
-/// Teto do perfil de hardware (um objeto pequeno de 9 campos).
+// Teto do perfil de hardware (um objeto pequeno de 9 campos).
 pub const MAX_HARDWARE_PROFILE_HEADER_BYTES: usize = 2_048;
-/// Teto das recomendações compactas (31 agentes × ~300 B).
+// Teto das recomendações compactas (31 agentes × ~300 B).
 pub const MAX_AGENT_RECOMMENDATIONS_HEADER_BYTES: usize = 12_288;
-/// Estado de hardware do `serverState` (perfis, perfil ativo, conectividade e
-/// resultado do probe do Ollama) serializado pelo proxy.
+// Estado de hardware do `serverState` (perfis, perfil ativo, conectividade e
+// resultado do probe do Ollama) serializado pelo proxy.
 pub const HARDWARE_STATE_HEADER: &str = "x-calmon-hardware-state";
-/// Teto do estado de hardware (perfis + conectividade + probe do Ollama).
+// Teto do estado de hardware (perfis + conectividade + probe do Ollama).
 pub const MAX_HARDWARE_STATE_HEADER_BYTES: usize = 16_384;
-/// Namespace de `app_state_snapshots` gravado por `PUT /models/hardware`.
+// Namespace de `app_state_snapshots` gravado por `PUT /models/hardware`.
 pub const HARDWARE_PROFILE_NAMESPACE: &str = "hardware_profile";
-/// Namespace do catálogo de agentes (mesma fonte do `serverState.agentsList`).
+// Namespace do catálogo de agentes (mesma fonte do `serverState.agentsList`).
 const AGENTS_LIST_NAMESPACE: &str = "agents_list";
-/// URL local padrão do Ollama (`normalizeOllamaProfileUrl`).
+// URL local padrão do Ollama (`normalizeOllamaProfileUrl`).
 const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
-
 pub fn router(state: AppState) -> Router<AppState> {
     // Leituras do cofre sempre; escritas só com o lease do domínio `models`
     // (CALMON_RUST_WRITES=models), como no Express sob flag.
@@ -236,7 +209,6 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(test_hybrid_config),
         )
         .route("/api/v1/models/vault/{keyId}/test", post(test_vault_key));
-
     if state.models_writer.is_some() {
         vault_routes = vault_routes
             .route("/api/v1/models/vault", post(create_vault_key))
@@ -255,7 +227,6 @@ pub fn router(state: AppState) -> Router<AppState> {
             )
             .route("/api/v1/models/hybrid-config", post(save_hybrid_config));
     }
-
     let session_routes = Router::new()
         .route("/api/v1/models", get(models_inventory))
         .route("/api/v1/models/detect-provider", post(detect_provider))
@@ -278,12 +249,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(session_routes)
 }
-
-/// Erro local do domínio: o parser de corpo do Express responde 400
-/// `{error, detail, code:"invalid_json", status}` antes do handler.
+// Erro local do domínio: o parser de corpo do Express responde 400
+// `{error, detail, code:"invalid_json", status}` antes do handler.
 enum ModelsError {
     Api(ApiError),
     InvalidJson,
@@ -292,13 +261,11 @@ enum ModelsError {
     /// Rotas do cofre de modelos respondem `{status:"error", detail}`.
     StatusError(StatusCode, String),
 }
-
 impl From<ApiError> for ModelsError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for ModelsError {
     fn into_response(self) -> Response {
         match self {
@@ -330,9 +297,8 @@ impl IntoResponse for ModelsError {
         }
     }
 }
-
-/// `code` que o wrapper do `/api` do Express acrescenta quando o handler não
-/// define um (`server.ts:155-168`).
+// `code` que o wrapper do `/api` do Express acrescenta quando o handler não
+// define um (`server.ts:155-168`).
 fn api_fallback_code(status: StatusCode) -> &'static str {
     match status.as_u16() {
         401 => "unauthorized",
@@ -343,8 +309,7 @@ fn api_fallback_code(status: StatusCode) -> &'static str {
         _ => "api_error",
     }
 }
-
-/// `POST /api/v1/models/detect-provider` (função pura do prefixo da chave).
+// `POST /api/v1/models/detect-provider` (função pura do prefixo da chave).
 async fn detect_provider(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<DetectProviderResponse>, ModelsError> {
@@ -355,7 +320,6 @@ async fn detect_provider(
         _ => String::new(),
     };
     let key = raw.trim().to_lowercase();
-
     let provider = if key.starts_with("sk-ant-") {
         Some("anthropic")
     } else if key.starts_with("sk-or-") {
@@ -371,21 +335,18 @@ async fn detect_provider(
     } else {
         None
     };
-
     Ok(Json(DetectProviderResponse {
         provider: provider.map(str::to_owned),
         detected: provider.is_some(),
     }))
 }
-
-/// `GET /api/v1/models/huggingface/curated`.
+// `GET /api/v1/models/huggingface/curated`.
 async fn curated_huggingface(headers: HeaderMap) -> Result<Json<Vec<CuratedHfModel>>, ApiError> {
     let connected = flag_header(&headers, HF_CONNECTED_HEADER, "invalid_hf_connected_header")?;
     if !connected {
         // O Express devolve `[]` antes de olhar o hardware.
         return Ok(Json(Vec::new()));
     }
-
     let raw = state_header(
         &headers,
         HARDWARE_PROFILE_HEADER,
@@ -404,13 +365,11 @@ async fn curated_huggingface(headers: HeaderMap) -> Result<Json<Vec<CuratedHfMod
             format!("Header {HARDWARE_PROFILE_HEADER} deve ser um objeto JSON."),
         ));
     }
-
     Ok(Json(curated_huggingface_for_hardware(
         &HardwareProfile::from_json(&profile),
     )))
 }
-
-/// `GET /api/v1/models/agent-recommendations`.
+// `GET /api/v1/models/agent-recommendations`.
 async fn agent_recommendations(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let raw = state_header(
         &headers,
@@ -430,7 +389,6 @@ async fn agent_recommendations(headers: HeaderMap) -> Result<Json<Value>, ApiErr
             format!("Header {AGENT_RECOMMENDATIONS_HEADER} deve ser um array JSON."),
         )
     })?;
-
     // `map[rec.agent_role] = {...}`: a ordem de inserção é a do array e uma
     // chave repetida mantém a posição original com o último valor (JS).
     let mut map = Map::new();
@@ -452,10 +410,8 @@ async fn agent_recommendations(headers: HeaderMap) -> Result<Json<Value>, ApiErr
             serde_json::to_value(summary).expect("summary serializa"),
         );
     }
-
     Ok(Json(Value::Object(map)))
 }
-
 fn recommendation_error() -> ApiError {
     ApiError::bad_request(
         "invalid_agent_recommendations_header",
@@ -465,10 +421,8 @@ fn recommendation_error() -> ApiError {
         ),
     )
 }
-
 // ---------------------------------------------------------------------------
 // Hardware (GET|PUT /models/hardware).
-//
 // `hardwareProfiles`, `activeHardwareProfileId` e `providerConnectivity` são
 // memória do processo Node (nada é persistido no SQLite). O estado chega pelo
 // header interno `X-Calmon-Hardware-State` quando o proxy o envia; senão o
@@ -476,15 +430,13 @@ fn recommendation_error() -> ApiError {
 // nenhum dos dois valem os defaults do boot do Express. O probe do Ollama fica
 // no Express (`fetchOllamaLocalModels`): o header pode trazê-lo pronto.
 // ---------------------------------------------------------------------------
-
-/// Probe do Ollama (`fetchOllamaLocalModels`) no subconjunto do advisor.
+// Probe do Ollama (`fetchOllamaLocalModels`) no subconjunto do advisor.
 #[derive(Debug, Clone, Default)]
 struct OllamaProbe {
     reachable: bool,
     latency_ms: f64,
     installed: Vec<String>,
 }
-
 impl OllamaProbe {
     fn from_json(value: Option<&Value>) -> Self {
         let Some(object) = value.and_then(Value::as_object) else {
@@ -508,8 +460,7 @@ impl OllamaProbe {
         }
     }
 }
-
-/// Estado de hardware resolvido (header do proxy, namespace ou defaults).
+// Estado de hardware resolvido (header do proxy, namespace ou defaults).
 #[derive(Debug, Clone)]
 struct HardwareState {
     profiles: Vec<Value>,
@@ -517,7 +468,6 @@ struct HardwareState {
     connectivity: Map<String, Value>,
     ollama_probe: OllamaProbe,
 }
-
 impl HardwareState {
     fn from_json(value: &Value) -> Self {
         Self {
@@ -539,8 +489,7 @@ impl HardwareState {
         }
     }
 }
-
-/// `serverState.providerConnectivity` no boot do Express.
+// `serverState.providerConnectivity` no boot do Express.
 fn default_provider_connectivity() -> Map<String, Value> {
     let mut connectivity = Map::new();
     connectivity.insert("ollama_connected".to_owned(), Value::Bool(true));
@@ -551,11 +500,10 @@ fn default_provider_connectivity() -> Map<String, Value> {
     );
     connectivity
 }
-
-/// `DEFAULT_HARDWARE_PROFILES` de `hardwareAdvisor.ts` (primeiro ativo).
+// `DEFAULT_HARDWARE_PROFILES` de `hardwareAdvisor.ts` (primeiro ativo).
 ///
-/// A detecção da máquina real (`detectRealMachineHardwareProfile`) depende de
-/// `os.cpus`/`nvidia-smi` do processo Node e não é portada.
+// A detecção da máquina real (`detectRealMachineHardwareProfile`) depende de
+// `os.cpus`/`nvidia-smi` do processo Node e não é portada.
 fn default_hardware_profiles() -> Vec<Value> {
     vec![
         hardware_profile_json(
@@ -582,8 +530,7 @@ fn default_hardware_profiles() -> Vec<Value> {
         ),
     ]
 }
-
-/// Objeto `NotebookHardwareProfile` na ordem dos campos do Node.
+// Objeto `NotebookHardwareProfile` na ordem dos campos do Node.
 #[allow(clippy::too_many_arguments)]
 fn hardware_profile_json(
     id: &str,
@@ -608,8 +555,7 @@ fn hardware_profile_json(
         "is_active": is_active,
     })
 }
-
-/// `X-Calmon-Hardware-State` como objeto (ausente → `None`, inválido → 400).
+// `X-Calmon-Hardware-State` como objeto (ausente → `None`, inválido → 400).
 fn hardware_state_header(headers: &HeaderMap) -> Result<Option<Value>, ModelsError> {
     let Some(value) = headers.get(HARDWARE_STATE_HEADER) else {
         return Ok(None);
@@ -642,8 +588,7 @@ fn hardware_state_header(headers: &HeaderMap) -> Result<Option<Value>, ModelsErr
     }
     Ok(Some(parsed))
 }
-
-/// Caminho do SQLite ou 503 (as rotas de hardware leem/escrevem `app_state_snapshots`).
+// Caminho do SQLite ou 503 (as rotas de hardware leem/escrevem `app_state_snapshots`).
 fn hardware_storage(state: &AppState) -> Result<std::sync::Arc<ReadOnlyDb>, ModelsError> {
     state.storage.clone().ok_or_else(|| {
         ModelsError::Api(ApiError::service_unavailable(
@@ -651,9 +596,8 @@ fn hardware_storage(state: &AppState) -> Result<std::sync::Arc<ReadOnlyDb>, Mode
         ))
     })
 }
-
-/// `loadStateNamespace`: lê um namespace já parseado (`None` ausente ou JSON
-/// inválido).
+// `loadStateNamespace`: lê um namespace já parseado (`None` ausente ou JSON
+// inválido).
 async fn read_app_state(
     storage: &ReadOnlyDb,
     namespace: &str,
@@ -675,8 +619,7 @@ async fn read_app_state(
     })?;
     Ok(serde_json::from_str(&raw).ok())
 }
-
-/// `callPythonWorkerRoute('/hardware/scan')`: `None` quando o worker está offline.
+// `callPythonWorkerRoute('/hardware/scan')`: `None` quando o worker está offline.
 async fn scan_worker_hardware(state: &AppState) -> Option<Value> {
     let config = match state.python_worker.as_deref() {
         Some(config) => config.clone(),
@@ -686,8 +629,7 @@ async fn scan_worker_hardware(state: &AppState) -> Option<Value> {
         .hardware_scan(&serde_json::json!({}))
         .await
 }
-
-/// Estado atual: header do proxy → namespace persistido → defaults do Express.
+// Estado atual: header do proxy → namespace persistido → defaults do Express.
 fn resolve_hardware_state(
     header_state: Option<&Value>,
     persisted: Option<&Value>,
@@ -700,7 +642,6 @@ fn resolve_hardware_state(
         }
         return Ok(hardware);
     }
-
     // Fallback do proxy atual: só o perfil ativo em `X-Calmon-Hardware-Profile`.
     let mut profiles = default_hardware_profiles();
     if let Some(value) = headers.get(HARDWARE_PROFILE_HEADER) {
@@ -737,8 +678,7 @@ fn resolve_hardware_state(
         ollama_probe: OllamaProbe::default(),
     })
 }
-
-/// `GET /api/v1/models/hardware`.
+// `GET /api/v1/models/hardware`.
 async fn hardware_advisor(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -757,7 +697,6 @@ async fn hardware_advisor(
     let agents = agents
         .and_then(|value| value.as_array().cloned())
         .unwrap_or_default();
-
     let mut payload = build_hardware_advisor_payload(&hardware, &agents);
     if let Some(worker_hardware) = worker_hardware {
         if let Some(object) = payload.as_object_mut() {
@@ -766,8 +705,7 @@ async fn hardware_advisor(
     }
     Ok(Json(payload))
 }
-
-/// `PUT /api/v1/models/hardware` (só com `CALMON_RUST_WRITES=models`).
+// `PUT /api/v1/models/hardware` (só com `CALMON_RUST_WRITES=models`).
 async fn save_hardware_profile(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -778,7 +716,6 @@ async fn save_hardware_profile(
     let storage = hardware_storage(&state)?;
     let agents = read_app_state(&storage, AGENTS_LIST_NAMESPACE).await?;
     drop(storage);
-
     // Estado lido, mutado e gravado sob o MESMO lease: dois PUTs concorrentes
     // não perdem atualização (o Express muta a memória de forma atômica).
     let hardware =
@@ -786,7 +723,6 @@ async fn save_hardware_profile(
             let persisted = read_app_state_sync(repo, HARDWARE_PROFILE_NAMESPACE)?;
             let mut hardware =
                 resolve_hardware_state(header_state.as_ref(), persisted.as_ref(), &headers)?;
-
             // `incomingProfile && typeof incomingProfile === 'object'` (array conta).
             let incoming_profile = body
                 .get("profile")
@@ -795,7 +731,6 @@ async fn save_hardware_profile(
                 Some(value) if js_truthy(value) => Some(js_string(value)),
                 _ => None,
             };
-
             if let Some(raw) = incoming_profile {
                 let normalized = normalize_hardware_profile(raw);
                 let id = normalized.get("id").map(js_string).unwrap_or_default();
@@ -813,7 +748,6 @@ async fn save_hardware_profile(
                     hardware.active_profile_id = active;
                 }
             }
-
             let to_persist = serde_json::json!({
                 "profiles": hardware.profiles.clone(),
                 "active_profile_id": hardware.active_profile_id.clone(),
@@ -823,15 +757,13 @@ async fn save_hardware_profile(
             Ok(hardware)
         })
         .await?;
-
     let agents = agents
         .and_then(|value| value.as_array().cloned())
         .unwrap_or_default();
     Ok(Json(build_hardware_advisor_payload(&hardware, &agents)))
 }
-
-/// Lê um namespace pela conexão gravável do lease (sem `OptionalExtension`,
-/// que não é dependência direta do `calmon-api`).
+// Lê um namespace pela conexão gravável do lease (sem `OptionalExtension`,
+// que não é dependência direta do `calmon-api`).
 fn read_app_state_sync(
     repo: &VaultRepository,
     namespace: &str,
@@ -864,8 +796,7 @@ fn read_app_state_sync(
     })?;
     Ok(serde_json::from_str(&raw).ok())
 }
-
-/// Grava um namespace em `app_state_snapshots` pela conexão do lease.
+// Grava um namespace em `app_state_snapshots` pela conexão do lease.
 fn save_app_state(
     repo: &VaultRepository,
     namespace: &str,
@@ -894,8 +825,7 @@ fn save_app_state(
         })?;
     Ok(())
 }
-
-/// `normalizeOllamaProfileUrl` (URL legada da LAN vira o Ollama local).
+// `normalizeOllamaProfileUrl` (URL legada da LAN vira o Ollama local).
 fn normalize_ollama_profile_url(value: Option<&Value>) -> String {
     let raw = match value {
         Some(value) if js_truthy(value) => js_string(value),
@@ -907,8 +837,7 @@ fn normalize_ollama_profile_url(value: Option<&Value>) -> String {
     }
     trimmed
 }
-
-/// `Date.now().toString(36)` do id default do perfil.
+// `Date.now().toString(36)` do id default do perfil.
 fn js_base36_timestamp() -> String {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -927,16 +856,14 @@ fn js_base36_timestamp() -> String {
     out.reverse();
     String::from_utf8(out).expect("dígitos base36 são ASCII")
 }
-
-/// `String(raw[field] || fallback)` do PUT.
+// `String(raw[field] || fallback)` do PUT.
 fn profile_text(raw: &Value, field: &str, fallback: &str) -> String {
     match raw.get(field) {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// Bloco `normalized` do `PUT /models/hardware` do Express.
+// Bloco `normalized` do `PUT /models/hardware` do Express.
 fn normalize_hardware_profile(raw: &Value) -> Value {
     let id = profile_text(raw, "id", &format!("nb-{}", js_base36_timestamp()));
     let label = js_trim(&profile_text(raw, "label", "Meu Notebook")).to_owned();
@@ -958,8 +885,7 @@ fn normalize_hardware_profile(raw: &Value) -> Value {
         "is_active": true,
     })
 }
-
-/// `GET /api/v1/models/vault` (metadados do cofre, sem decifrar nada).
+// `GET /api/v1/models/vault` (metadados do cofre, sem decifrar nada).
 async fn list_vault_keys(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -973,7 +899,6 @@ async fn list_vault_keys(
         })?;
     // `getOwnerUserId(req)`: no Axum a sessão é a única fonte do dono.
     let owner = session.username;
-
     let rows = tokio::task::spawn_blocking(move || {
         let repo = ModelsRepository::read_only(path)?;
         repo.list_provider_vault_keys(&owner)
@@ -981,7 +906,6 @@ async fn list_vault_keys(
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de models falhou: {err}")))?
     .map_err(storage_error)?;
-
     let keys = rows
         .into_iter()
         .map(|row| ProviderVaultKeyItem {
@@ -1001,25 +925,21 @@ async fn list_vault_keys(
             last_test_message: row.last_test_message,
         })
         .collect();
-
     Ok(Json(ProviderVaultKeysResponse { keys }))
 }
-
 // ---------------------------------------------------------------------------
 // Escrita do cofre (CALMON_RUST_WRITES=models): POST /models/vault e
 // DELETE /models/vault/:keyId. O Node continua dono das rotas de settings,
 // hybrid-config e testes de provedor (estado do Node/rede).
 // ---------------------------------------------------------------------------
-
-/// `String(body?.[field] || '')` do Express.
+// `String(body?.[field] || '')` do Express.
 fn body_string(body: &Value, field: &str) -> String {
     match body.get(field) {
         Some(value) if js_truthy(value) => js_string(value),
         _ => String::new(),
     }
 }
-
-/// `req.secure || req.headers['x-forwarded-proto'].includes('https')`.
+// `req.secure || req.headers['x-forwarded-proto'].includes('https')`.
 fn is_https_request(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
@@ -1027,9 +947,8 @@ fn is_https_request(headers: &HeaderMap) -> bool {
         .map(|value| value.to_ascii_lowercase().contains("https"))
         .unwrap_or(false)
 }
-
-/// `syncVaultHttpOnlyCookie`: decifra os registros ativos do dono, monta o
-/// envelope (ordem de inserção do objeto JS), sela e devolve o `Set-Cookie`.
+// `syncVaultHttpOnlyCookie`: decifra os registros ativos do dono, monta o
+// envelope (ordem de inserção do objeto JS), sela e devolve o `Set-Cookie`.
 fn sync_vault_cookie(
     repo: &VaultRepository,
     owner_user_id: &str,
@@ -1068,11 +987,9 @@ fn sync_vault_cookie(
         };
         entries.insert(provider.to_owned(), serde_json::to_value(entry)?);
     }
-
     if entries.is_empty() {
         return Ok(build_secure_vault_cookie_header("", is_https, 0));
     }
-
     let envelope = CookieVaultEnvelope {
         owner_user_id: owner_user_id.to_owned(),
         updated_at: repo.now_iso()?,
@@ -1086,7 +1003,6 @@ fn sync_vault_cookie(
         VAULT_COOKIE_MAX_AGE_SECONDS,
     ))
 }
-
 fn vault_write_error(err: VaultRepoError) -> ModelsError {
     match err {
         VaultRepoError::MissingSecret => ModelsError::Detail(
@@ -1104,7 +1020,6 @@ fn vault_write_error(err: VaultRepoError) -> ModelsError {
         )),
     }
 }
-
 fn json_with_cookie(status: StatusCode, payload: Value, cookie: &str) -> Response {
     let mut response = (status, Json(payload)).into_response();
     if let Ok(value) = HeaderValue::from_str(cookie) {
@@ -1112,8 +1027,7 @@ fn json_with_cookie(status: StatusCode, payload: Value, cookie: &str) -> Respons
     }
     response
 }
-
-/// `POST /api/v1/models/vault` (só com `CALMON_RUST_WRITES=models`).
+// `POST /api/v1/models/vault` (só com `CALMON_RUST_WRITES=models`).
 async fn create_vault_key(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1126,7 +1040,6 @@ async fn create_vault_key(
             "Escritor Rust de models não configurado (CALMON_RUST_WRITES=models).",
         )
     })?;
-
     let provider = normalize_provider_id(&body_string(&body, "provider")).ok_or_else(|| {
         ModelsError::Detail(
             StatusCode::BAD_REQUEST,
@@ -1134,7 +1047,6 @@ async fn create_vault_key(
         )
     })?;
     let meta = external_provider(provider).expect("provedor normalizado tem metadados");
-
     let raw_key = js_trim(&body_string(&body, "api_key")).to_owned();
     if raw_key.is_empty() {
         return Err(ModelsError::Detail(
@@ -1142,10 +1054,8 @@ async fn create_vault_key(
             "Informe uma chave de API válida.".to_owned(),
         ));
     }
-
     let base_url = validate_provider_base_url(provider, &body_string(&body, "base_url"))
         .map_err(|detail| ModelsError::Detail(StatusCode::BAD_REQUEST, detail.to_owned()))?;
-
     // `String(body?.key_id || 'session_<provider>').trim().toLowerCase()
     //  .replace(/[^a-z0-9_-]/g, '_').slice(0, 48)` (fallback quando vazio).
     let raw_key_id = match body.get("key_id") {
@@ -1175,7 +1085,6 @@ async fn create_vault_key(
             sliced
         }
     };
-
     let default_model = {
         let raw = match body.get("default_model") {
             Some(value) if js_truthy(value) => js_string(value),
@@ -1194,7 +1103,6 @@ async fn create_vault_key(
     };
     let is_active = !matches!(body.get("is_active"), Some(Value::Bool(false)));
     let is_default = body.get("is_default").map(js_truthy).unwrap_or(false);
-
     let key = vault_key_from_env().map_err(|_| {
         ApiError::service_unavailable(
             "Cofre sem segredo mestre: defina KEYVAULT_MASTER_KEY (ou JWT_SECRET) com 16+ caracteres.",
@@ -1205,7 +1113,6 @@ async fn create_vault_key(
     let masked = mask_api_key(&raw_key);
     let owner = session.username.clone();
     let is_https = is_https_request(&headers);
-
     let input = UpsertProviderVaultKeyInput {
         key_id,
         owner_user_id: owner.clone(),
@@ -1220,7 +1127,6 @@ async fn create_vault_key(
         is_active,
         is_default,
     };
-
     let owner_for_write = owner.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         writer.with_lease_domain(|db_path| {
@@ -1232,7 +1138,6 @@ async fn create_vault_key(
     })
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de models falhou: {err}")))?;
-
     let (saved, cookie) = match outcome {
         Ok(value) => value,
         Err(DomainWriteError::Write(err)) => {
@@ -1240,7 +1145,6 @@ async fn create_vault_key(
         }
         Err(DomainWriteError::Domain(err)) => return Err(vault_write_error(err)),
     };
-
     // `{...saved, provider_name, preferred_model}` na ordem do Express.
     let mut payload =
         serde_json::to_value(&saved).map_err(|err| ApiError::internal(err.to_string()))?;
@@ -1253,8 +1157,7 @@ async fn create_vault_key(
     }
     Ok(json_with_cookie(StatusCode::CREATED, payload, &cookie))
 }
-
-/// `DELETE /api/v1/models/vault/:keyId` (só com `CALMON_RUST_WRITES=models`).
+// `DELETE /api/v1/models/vault/:keyId` (só com `CALMON_RUST_WRITES=models`).
 async fn delete_vault_key(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1273,7 +1176,6 @@ async fn delete_vault_key(
     })?;
     let owner = session.username.clone();
     let is_https = is_https_request(&headers);
-
     let owner_for_write = owner.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         writer.with_lease_domain(|db_path| {
@@ -1285,7 +1187,6 @@ async fn delete_vault_key(
     })
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de models falhou: {err}")))?;
-
     let (deleted, cookie) = match outcome {
         Ok(value) => value,
         Err(DomainWriteError::Write(err)) => {
@@ -1293,18 +1194,15 @@ async fn delete_vault_key(
         }
         Err(DomainWriteError::Domain(err)) => return Err(vault_write_error(err)),
     };
-
     Ok(json_with_cookie(
         StatusCode::OK,
         serde_json::json!({ "deleted": deleted }),
         &cookie,
     ))
 }
-
 // ---------------------------------------------------------------------------
 // Cofre por provedor (`/settings/provider-keys`), defaults do cofre e
 // configuração híbrida.
-//
 // O Node continua dono das cotas (`tokenQuotaManager`), do
 // `serverState.hybridConfig` e dos probes HTTP. O Axum recebe a config atual
 // pelo header `X-Calmon-Hybrid-Config` e devolve a nova no corpo (o proxy
@@ -1313,22 +1211,19 @@ async fn delete_vault_key(
 // chave, nada configurado) respondem igual ao Node e o resto devolve 503
 // documentado.
 // ---------------------------------------------------------------------------
-
-/// `serverState.hybridConfig` serializado pelo proxy.
+// `serverState.hybridConfig` serializado pelo proxy.
 pub const HYBRID_CONFIG_HEADER: &str = "x-calmon-hybrid-config";
-/// Teto do objeto de configuração híbrida (mesmo do `sync`/`agents`).
+// Teto do objeto de configuração híbrida (mesmo do `sync`/`agents`).
 pub const MAX_HYBRID_CONFIG_HEADER_BYTES: usize = 2_048;
-/// Snapshot de cota vazio: o uso de tokens é memória do processo Node.
+// Snapshot de cota vazio: o uso de tokens é memória do processo Node.
 const EMPTY_QUOTA: (i64, i64) = (0, 0);
-
-/// `isGeminiApiConfigured()`: `Boolean((process.env.GEMINI_API_KEY || '').trim())`.
+// `isGeminiApiConfigured()`: `Boolean((process.env.GEMINI_API_KEY || '').trim())`.
 fn is_gemini_api_configured() -> bool {
     std::env::var("GEMINI_API_KEY")
         .map(|value| !js_trim(&value).is_empty())
         .unwrap_or(false)
 }
-
-/// Segredo mestre do cofre ou 503 (sem seed efêmero, diferença declarada).
+// Segredo mestre do cofre ou 503 (sem seed efêmero, diferença declarada).
 fn vault_key() -> Result<[u8; 32], ApiError> {
     vault_key_from_env().map_err(|_| {
         ApiError::service_unavailable(
@@ -1336,8 +1231,7 @@ fn vault_key() -> Result<[u8; 32], ApiError> {
         )
     })
 }
-
-/// Caminho do SQLite compartilhado ou 503.
+// Caminho do SQLite compartilhado ou 503.
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, ApiError> {
     state
         .storage
@@ -1345,9 +1239,8 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, ApiError> {
         .map(|storage| storage.path().to_path_buf())
         .ok_or_else(|| ApiError::service_unavailable("Storage SQLite não configurado para models."))
 }
-
-/// `decodeURIComponent` tolerante: `%XX` válido vira byte; `%` inválido fica
-/// literal (o Node lançaria e o Express responderia 500).
+// `decodeURIComponent` tolerante: `%XX` válido vira byte; `%` inválido fica
+// literal (o Node lançaria e o Express responderia 500).
 fn decode_uri_component(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
@@ -1367,8 +1260,7 @@ fn decode_uri_component(value: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-
-/// `parseCookieHeader`: a última ocorrência do nome vence (objeto do Node).
+// `parseCookieHeader`: a última ocorrência do nome vence (objeto do Node).
 fn cookie_value(raw: Option<&str>, name: &str) -> Option<String> {
     let raw = raw?;
     let mut found = None;
@@ -1387,8 +1279,7 @@ fn cookie_value(raw: Option<&str>, name: &str) -> Option<String> {
     }
     found
 }
-
-/// `readVaultCookieEnvelope(req, owner)`: cookie selado do dono, se válido.
+// `readVaultCookieEnvelope(req, owner)`: cookie selado do dono, se válido.
 fn read_vault_cookie_envelope(
     headers: &HeaderMap,
     owner_user_id: &str,
@@ -1400,15 +1291,13 @@ fn read_vault_cookie_envelope(
     let cookie = cookie_value(raw, VAULT_COOKIE_NAME)?;
     unseal_vault_cookie_envelope(Some(&cookie), owner_user_id, key)
 }
-
-/// Credencial de provedor vinda de variável de ambiente.
+// Credencial de provedor vinda de variável de ambiente.
 struct EnvCredential {
     api_key: String,
     base_url: String,
     model: String,
 }
-
-/// `getEnvProviderCredential(provider)` do providerEngine.
+// `getEnvProviderCredential(provider)` do providerEngine.
 fn get_env_provider_credential(provider: &str) -> Option<EnvCredential> {
     let meta = external_provider(provider)?;
     let api_key = std::env::var(meta.env_var).unwrap_or_default();
@@ -1439,21 +1328,18 @@ fn get_env_provider_credential(provider: &str) -> Option<EnvCredential> {
         model,
     })
 }
-
-/// Credencial resolvida (`ResolvedExternalCredential` do Node).
+// Credencial resolvida (`ResolvedExternalCredential` do Node).
 struct ResolvedCredential {
     provider: String,
     api_key: String,
     base_url: String,
     model: String,
 }
-
-/// Entrada do cookie selado para o provedor (`cookieEnv?.entries?.[prov]`).
+// Entrada do cookie selado para o provedor (`cookieEnv?.entries?.[prov]`).
 fn cookie_entry<'a>(cookie_env: Option<&'a Value>, provider: &str) -> Option<&'a Value> {
     cookie_env?.get("entries")?.get(provider)
 }
-
-/// `cookieMatch?.apiKey` quando truthy.
+// `cookieMatch?.apiKey` quando truthy.
 fn cookie_api_key(cookie_env: Option<&Value>, provider: &str) -> Option<String> {
     let entry = cookie_entry(cookie_env, provider)?;
     let api_key = entry.get("apiKey")?;
@@ -1462,16 +1348,14 @@ fn cookie_api_key(cookie_env: Option<&Value>, provider: &str) -> Option<String> 
     }
     Some(js_string(api_key))
 }
-
-/// `String(value)` quando truthy (o `||` do JS pula vazio/0/false/null).
+// `String(value)` quando truthy (o `||` do JS pula vazio/0/false/null).
 fn js_text(value: Option<&Value>) -> Option<String> {
     match value {
         Some(value) if js_truthy(value) => Some(js_string(value)),
         _ => None,
     }
 }
-
-/// Registro do cofre decifrado em credencial utilizável.
+// Registro do cofre decifrado em credencial utilizável.
 fn credential_from_record(
     provider: &str,
     record: &EncryptedVaultRecord,
@@ -1494,8 +1378,7 @@ fn credential_from_record(
         },
     })
 }
-
-/// Entrada do cookie em credencial (`provider` explícito ou `entry.provider`).
+// Entrada do cookie em credencial (`provider` explícito ou `entry.provider`).
 fn credential_from_cookie(entry: &Value, provider: Option<&str>) -> Option<ResolvedCredential> {
     let api_key = entry.get("apiKey")?;
     if !js_truthy(api_key) {
@@ -1517,8 +1400,7 @@ fn credential_from_cookie(entry: &Value, provider: Option<&str>) -> Option<Resol
             .unwrap_or_default(),
     })
 }
-
-/// Primeiro elo de `resolveFromProvider(prov)`: cofre ativo → cookie → env.
+// Primeiro elo de `resolveFromProvider(prov)`: cofre ativo → cookie → env.
 fn resolve_provider_credential(
     provider: &str,
     db_record: Option<&EncryptedVaultRecord>,
@@ -1542,9 +1424,8 @@ fn resolve_provider_credential(
         model: env.model,
     })
 }
-
-/// Cauda de `resolveExternalCredentialForRequest` sem modelo pedido:
-/// default do cofre → default do cookie → primeira chave de ambiente.
+// Cauda de `resolveExternalCredentialForRequest` sem modelo pedido:
+// default do cofre → default do cookie → primeira chave de ambiente.
 fn resolve_default_credential(
     default_db: Option<&EncryptedVaultRecord>,
     cookie_env: Option<&Value>,
@@ -1578,12 +1459,11 @@ fn resolve_default_credential(
         })
     })
 }
-
-/// `buildSessionProviderKeysPayload(req, store, owner)`.
+// `buildSessionProviderKeysPayload(req, store, owner)`.
 ///
-/// As cotas (`tokens_used_today`, `daily_token_limit`, `rate_limited_until`) são
-/// memória do processo Node: aqui sai o snapshot zerado ("não configurado") e
-/// `gemini_health` é `null` (o último health vive no `serverState`).
+// As cotas (`tokens_used_today`, `daily_token_limit`, `rate_limited_until`) são
+// memória do processo Node: aqui sai o snapshot zerado ("não configurado") e
+// `gemini_health` é `null` (o último health vive no `serverState`).
 fn build_session_provider_keys_payload(
     owner_user_id: &str,
     db_keys: &[ProviderVaultKeyRecord],
@@ -1599,7 +1479,6 @@ fn build_session_provider_keys_payload(
             let cookie_match = cookie_entry(cookie_env, provider_id);
             let cookie_key = cookie_api_key(cookie_env, provider_id);
             let env_match = get_env_provider_credential(provider_id);
-
             let configured = db_match.is_some() || cookie_key.is_some() || env_match.is_some();
             let source = if db_match.is_some() {
                 "http_only_cookie_and_vault"
@@ -1614,7 +1493,6 @@ fn build_session_provider_keys_payload(
                 .map(|record| record.key_id.clone())
                 .unwrap_or_else(|| format!("session_{provider_id}"));
             let (tokens_used_today, daily_token_limit) = EMPTY_QUOTA;
-
             let masked_key = db_match
                 .map(|record| record.masked_key.clone())
                 .filter(|value| !value.is_empty())
@@ -1625,7 +1503,6 @@ fn build_session_provider_keys_payload(
                         .or_else(|| env_match.as_ref().map(|env| mask_api_key(&env.api_key)))
                 })
                 .unwrap_or_default();
-
             let base_url = db_match
                 .map(|record| Value::String(record.base_url.clone()))
                 .filter(js_truthy)
@@ -1637,7 +1514,6 @@ fn build_session_provider_keys_payload(
                 })
                 .or_else(|| env_match.as_ref().map(|env| Value::String(env.base_url.clone())))
                 .unwrap_or_else(|| Value::String(meta.default_base_url.to_owned()));
-
             let default_model = db_match
                 .map(|record| Value::String(record.default_model.clone()))
                 .filter(js_truthy)
@@ -1653,7 +1529,6 @@ fn build_session_provider_keys_payload(
                         .map(|env| Value::String(env.model.clone()))
                 })
                 .unwrap_or_else(|| Value::String(meta.default_model.to_owned()));
-
             let is_active = db_match
                 .map(|record| record.is_active)
                 .unwrap_or(cookie_key.is_some() || env_match.is_some());
@@ -1663,7 +1538,6 @@ fn build_session_provider_keys_payload(
                     .map(js_truthy)
                     .unwrap_or(false)
             });
-
             let last_tested_at = db_match
                 .and_then(|record| record.last_tested_at.clone())
                 .map(Value::String)
@@ -1684,7 +1558,6 @@ fn build_session_provider_keys_payload(
                 .and_then(|record| record.last_status_code)
                 .map(Value::from)
                 .unwrap_or(Value::Null);
-
             serde_json::json!({
                 "provider": provider_id,
                 "name": meta.name,
@@ -1715,7 +1588,6 @@ fn build_session_provider_keys_payload(
             })
         })
         .collect();
-
     serde_json::json!({
         "storage_security": {
             "http_only_cookie": true,
@@ -1729,8 +1601,7 @@ fn build_session_provider_keys_payload(
         "providers": providers,
     })
 }
-
-/// Executa uma leitura do domínio numa conexão READ-ONLY em tarefa bloqueante.
+// Executa uma leitura do domínio numa conexão READ-ONLY em tarefa bloqueante.
 async fn run_models_read<T, F>(state: &AppState, op: F) -> Result<T, ModelsError>
 where
     T: Send + 'static,
@@ -1749,8 +1620,7 @@ where
         )))
     })?
 }
-
-/// Executa uma escrita do cofre sob o lease do domínio `models`.
+// Executa uma escrita do cofre sob o lease do domínio `models`.
 async fn run_models_write<T, F>(state: &AppState, op: F) -> Result<T, ModelsError>
 where
     T: Send + 'static,
@@ -1774,16 +1644,14 @@ where
             "Tarefa de escrita de models falhou: {err}"
         )))
     })?;
-
     match outcome {
         Ok(value) => Ok(value),
         Err(DomainWriteError::Write(err)) => Err(ModelsError::Api(err.into_api_error("models"))),
         Err(DomainWriteError::Domain(err)) => Err(err),
     }
 }
-
-/// `setDefaultProviderVaultKey(owner, keyIdOrProvider)` do vaultRepo:
-/// transação, limpa os demais defaults, ativa o alvo e audita.
+// `setDefaultProviderVaultKey(owner, keyIdOrProvider)` do vaultRepo:
+// transação, limpa os demais defaults, ativa o alvo e audita.
 fn set_default_provider_key(
     repo: &VaultRepository,
     owner_user_id: &str,
@@ -1840,7 +1708,6 @@ fn set_default_provider_key(
             return Err(err);
         }
     }
-
     repo.append_audit_log(
         "vault.provider_key.default_set",
         Some(owner_user_id),
@@ -1853,8 +1720,7 @@ fn set_default_provider_key(
     .map_err(|err| ModelsError::Api(storage_error(err)))?;
     Ok(true)
 }
-
-/// `clearDefaultProviderVaultKey(owner)`: zera o default (sem auditoria).
+// `clearDefaultProviderVaultKey(owner)`: zera o default (sem auditoria).
 fn clear_default_provider_key(
     repo: &VaultRepository,
     owner_user_id: &str,
@@ -1874,8 +1740,7 @@ fn clear_default_provider_key(
         })?;
     Ok(())
 }
-
-/// Lê os metadados do cofre e monta o payload de settings + `Set-Cookie`.
+// Lê os metadados do cofre e monta o payload de settings + `Set-Cookie`.
 fn payload_with_cookie(
     repo: &VaultRepository,
     owner_user_id: &str,
@@ -1893,8 +1758,7 @@ fn payload_with_cookie(
         cookie,
     ))
 }
-
-/// `GET /api/v1/settings/provider-keys`.
+// `GET /api/v1/settings/provider-keys`.
 async fn list_session_provider_keys(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1916,8 +1780,7 @@ async fn list_session_provider_keys(
     .await?;
     Ok(Json(payload))
 }
-
-/// Header `X-Calmon-Hybrid-Config` como objeto (ausente → 503, inválido → 400).
+// Header `X-Calmon-Hybrid-Config` como objeto (ausente → 503, inválido → 400).
 fn hybrid_config_from_headers(headers: &HeaderMap) -> Result<Map<String, Value>, ModelsError> {
     let raw = state_header(
         headers,
@@ -1941,8 +1804,7 @@ fn hybrid_config_from_headers(headers: &HeaderMap) -> Result<Map<String, Value>,
         ))),
     }
 }
-
-/// `{...serverState.hybridConfig, provider_name, default_model, base_url, has_api_key}`.
+// `{...serverState.hybridConfig, provider_name, default_model, base_url, has_api_key}`.
 fn hybrid_config_response(
     mut current: Map<String, Value>,
     default_external: Option<&ResolvedCredential>,
@@ -1967,8 +1829,7 @@ fn hybrid_config_response(
     );
     Value::Object(current)
 }
-
-/// `GET /api/v1/models/hybrid-config`.
+// `GET /api/v1/models/hybrid-config`.
 async fn get_hybrid_config(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1989,8 +1850,7 @@ async fn get_hybrid_config(
     .await?;
     Ok(Json(payload))
 }
-
-/// `POST /api/v1/models/hybrid-config` (só com `CALMON_RUST_WRITES=models`).
+// `POST /api/v1/models/hybrid-config` (só com `CALMON_RUST_WRITES=models`).
 async fn save_hybrid_config(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2008,7 +1868,6 @@ async fn save_hybrid_config(
     let owner = session.username.clone();
     let is_https = is_https_request(&headers);
     let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
-
     let mut cookie: Option<String> = None;
     if let (Some(provider_id), false) = (provider_id, raw_key.is_empty()) {
         let meta = external_provider(provider_id).expect("provedor normalizado tem metadados");
@@ -2046,7 +1905,6 @@ async fn save_hybrid_config(
             .await?,
         );
     }
-
     // `has_api_key` é resolvido depois da gravação, como no Node.
     let default_external = run_models_read(&state, {
         let owner = owner.clone();
@@ -2063,7 +1921,6 @@ async fn save_hybrid_config(
         }
     })
     .await?;
-
     let mut next = current;
     let provider_name = match body.get("provider_name") {
         Some(value) if js_truthy(value) => Value::String(js_string(value)),
@@ -2105,12 +1962,11 @@ async fn save_hybrid_config(
         None => Json(payload).into_response(),
     })
 }
-
-/// `POST /api/v1/models/hybrid-config/test`.
+// `POST /api/v1/models/hybrid-config/test`.
 ///
-/// Sonda o Ollama local, o provedor externo efetivo ou o Gemini do servidor,
-/// como o Node. As URLs externas vêm do cofre/cookie/ambiente; o Ollama usa o
-/// perfil de hardware ativo (namespace `hardware_profile` ou defaults).
+// Sonda o Ollama local, o provedor externo efetivo ou o Gemini do servidor,
+// como o Node. As URLs externas vêm do cofre/cookie/ambiente; o Ollama usa o
+// perfil de hardware ativo (namespace `hardware_profile` ou defaults).
 async fn test_hybrid_config(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2130,7 +1986,6 @@ async fn test_hybrid_config(
     let client = probe_client().map_err(|err| {
         ApiError::internal(format!("Cliente HTTP das sondas indisponível: {err}"))
     })?;
-
     if provider_name.contains("ollama") {
         let base_url = match body.get("base_url") {
             Some(value) if js_truthy(value) => js_string(value),
@@ -2139,7 +1994,6 @@ async fn test_hybrid_config(
         let probe = fetch_ollama_local_models(&client, &base_url).await;
         return Ok(Json(ollama_probe_payload(&probe)));
     }
-
     if let Some(provider_id) = normalize_provider_id(&provider_name) {
         let key = vault_key()?;
         let owner = session.username.clone();
@@ -2193,7 +2047,6 @@ async fn test_hybrid_config(
         }
         return Ok(Json(Value::Object(payload)));
     }
-
     let configured = is_gemini_api_configured();
     let mut payload = Map::new();
     payload.insert("success".to_owned(), Value::Bool(configured));
@@ -2213,8 +2066,7 @@ async fn test_hybrid_config(
     }
     Ok(Json(Value::Object(payload)))
 }
-
-/// Payload do ramo Ollama do `/models/hybrid-config/test` (`undefined` some).
+// Payload do ramo Ollama do `/models/hybrid-config/test` (`undefined` some).
 fn ollama_probe_payload(probe: &OllamaTagsProbe) -> Value {
     let mut payload = Map::new();
     payload.insert("success".to_owned(), Value::Bool(probe.reachable));
@@ -2238,8 +2090,7 @@ fn ollama_probe_payload(probe: &OllamaTagsProbe) -> Value {
     }
     Value::Object(payload)
 }
-
-/// `getActiveHardwareProfile().ollama_url` no estado resolvido do processo.
+// `getActiveHardwareProfile().ollama_url` no estado resolvido do processo.
 async fn active_ollama_url(state: &AppState, headers: &HeaderMap) -> Result<String, ModelsError> {
     let Some(storage) = state.storage.clone() else {
         return Ok(DEFAULT_OLLAMA_URL.to_owned());
@@ -2260,8 +2111,7 @@ async fn active_ollama_url(state: &AppState, headers: &HeaderMap) -> Result<Stri
         .map(js_string)
         .unwrap_or_else(|| DEFAULT_OLLAMA_URL.to_owned()))
 }
-
-/// `PUT /api/v1/settings/provider-keys/:provider` (só sob flag).
+// `PUT /api/v1/settings/provider-keys/:provider` (só sob flag).
 async fn save_session_provider_key(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2326,7 +2176,6 @@ async fn save_session_provider_key(
                 .map(|item| Value::String(js_trim(&js_list_item(item)).to_owned()))
                 .collect::<Vec<_>>()
         });
-
     let normalized_url = validate_provider_base_url(provider_id, &base_url)
         .map_err(|detail| ModelsError::Detail(StatusCode::BAD_REQUEST, detail.to_owned()))?;
     let key = vault_key()?;
@@ -2334,7 +2183,6 @@ async fn save_session_provider_key(
     let is_https = is_https_request(&headers);
     let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
     let key_id = format!("session_{provider_id}");
-
     // F2.2 do Node: smoke test curto do modelo default antes de salvar. Só
     // recusa quando o provedor declara explicitamente que o modelo não existe;
     // timeout/instabilidade viram aviso.
@@ -2405,7 +2253,6 @@ async fn save_session_provider_key(
         }
     }
     let owner_for_write = owner.clone();
-
     let (mut payload, cookie) = run_models_write(&state, move |repo| {
         let existing = repo
             .get_encrypted_provider_vault_record(&owner_for_write, &key_id)
@@ -2451,7 +2298,6 @@ async fn save_session_provider_key(
         payload_with_cookie(repo, &owner_for_write, &key, is_https, cookie_env.as_ref())
     })
     .await?;
-
     if let Some(warning) = model_probe_warning {
         if let Some(map) = payload.as_object_mut() {
             map.insert("model_probe_warning".to_owned(), Value::String(warning));
@@ -2459,8 +2305,7 @@ async fn save_session_provider_key(
     }
     Ok(json_with_cookie(StatusCode::OK, payload, &cookie))
 }
-
-/// Lista do Express: `String(m || '').trim()` por item.
+// Lista do Express: `String(m || '').trim()` por item.
 fn js_list_item(value: &Value) -> String {
     if js_truthy(value) {
         js_string(value)
@@ -2468,12 +2313,11 @@ fn js_list_item(value: &Value) -> String {
         String::new()
     }
 }
-
-/// `POST /api/v1/settings/provider-keys/:provider/test`.
+// `POST /api/v1/settings/provider-keys/:provider/test`.
 ///
-/// Sonda `{base}/models` de verdade (reqwest) e grava o resultado no cofre
-/// quando o processo tem o lease de escrita; sem writer a resposta sai igual,
-/// mas o último teste não é persistido (diferença declarada).
+// Sonda `{base}/models` de verdade (reqwest) e grava o resultado no cofre
+// quando o processo tem o lease de escrita; sem writer a resposta sai igual,
+// mas o último teste não é persistido (diferença declarada).
 async fn test_session_provider_key(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2493,7 +2337,6 @@ async fn test_session_provider_key(
     let key = vault_key()?;
     let owner = session.username.clone();
     let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
-
     let (effective_key, effective_url) = run_models_read(&state, {
         let owner = owner.clone();
         let cookie_env = cookie_env.clone();
@@ -2526,7 +2369,6 @@ async fn test_session_provider_key(
         }
     })
     .await?;
-
     let client = probe_client().map_err(|err| {
         ApiError::internal(format!("Cliente HTTP das sondas indisponível: {err}"))
     })?;
@@ -2545,7 +2387,6 @@ async fn test_session_provider_key(
         cookie_env,
     )
     .await?;
-
     let mut merged = match result.to_json() {
         Value::Object(map) => map,
         _ => Map::new(),
@@ -2558,10 +2399,9 @@ async fn test_session_provider_key(
     };
     Ok((status, Json(Value::Object(merged))).into_response())
 }
-
-/// Grava os resultados das sondas no cofre sob o lease `models` (quando ele
-/// existe) e devolve o payload de settings já atualizado, como o Node faz
-/// antes de responder.
+// Grava os resultados das sondas no cofre sob o lease `models` (quando ele
+// existe) e devolve o payload de settings já atualizado, como o Node faz
+// antes de responder.
 async fn persist_probe_results(
     state: &AppState,
     owner: &str,
@@ -2602,7 +2442,6 @@ async fn persist_probe_results(
         })
         .await;
     }
-
     run_models_read(state, move |repo| {
         let records = repo
             .list_provider_vault_key_records(&owner)
@@ -2615,13 +2454,12 @@ async fn persist_probe_results(
     })
     .await
 }
-
-/// `POST /api/v1/settings/provider-keys/health`.
+// `POST /api/v1/settings/provider-keys/health`.
 ///
-/// Sonda em paralelo cada provedor configurado (e o Gemini quando a chave do
-/// servidor existe), grava os resultados no cofre sob lease e devolve o mesmo
-/// envelope do Node. Provedor configurado cujo segredo não decifra é sondado
-/// sem chave: o resultado é o 400 determinístico do Node, sem rede.
+// Sonda em paralelo cada provedor configurado (e o Gemini quando a chave do
+// servidor existe), grava os resultados no cofre sob lease e devolve o mesmo
+// envelope do Node. Provedor configurado cujo segredo não decifra é sondado
+// sem chave: o resultado é o 400 determinístico do Node, sem rede.
 async fn provider_keys_health(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2631,7 +2469,6 @@ async fn provider_keys_health(
     let owner = session.username.clone();
     let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
     let checked_at = probe_now_iso();
-
     let probes = run_models_read(&state, {
         let owner = owner.clone();
         let cookie_env = cookie_env.clone();
@@ -2682,7 +2519,6 @@ async fn provider_keys_health(
         }
     })
     .await?;
-
     let client = probe_client().map_err(|err| {
         ApiError::internal(format!("Cliente HTTP das sondas indisponível: {err}"))
     })?;
@@ -2702,14 +2538,12 @@ async fn provider_keys_health(
             }
         }))
         .await;
-
     let gemini_health = if is_gemini_api_configured() {
         let api_key = std::env::var("GEMINI_API_KEY").unwrap_or_default();
         test_gemini_server_connection(&client, &api_key, GEMINI_BASE_URL, 6_500).await
     } else {
         Value::Null
     };
-
     let results: Vec<Value> = external
         .iter()
         .map(|(provider, result)| {
@@ -2725,7 +2559,6 @@ async fn provider_keys_health(
             })
         })
         .collect();
-
     let state_payload = persist_probe_results(&state, &owner, external, cookie_env).await?;
     Ok(Json(serde_json::json!({
         "checked_at": checked_at,
@@ -2734,8 +2567,7 @@ async fn provider_keys_health(
         "state": state_payload,
     })))
 }
-
-/// `POST /api/v1/settings/provider-keys/:provider/default` (só sob flag).
+// `POST /api/v1/settings/provider-keys/:provider/default` (só sob flag).
 async fn set_session_provider_default(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2747,7 +2579,6 @@ async fn set_session_provider_default(
     let owner = session.username.clone();
     let is_https = is_https_request(&headers);
     let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
-
     let clearing = raw_provider == "none" || raw_provider == "gemini";
     let provider_id = if clearing {
         None
@@ -2756,7 +2587,6 @@ async fn set_session_provider_default(
             ModelsError::Detail(StatusCode::BAD_REQUEST, "Provedor inválido.".to_owned())
         })?)
     };
-
     let owner_for_write = owner.clone();
     let (payload, cookie) = run_models_write(&state, move |repo| {
         if let Some(provider_id) = provider_id {
@@ -2774,11 +2604,9 @@ async fn set_session_provider_default(
         payload_with_cookie(repo, &owner_for_write, &key, is_https, cookie_env.as_ref())
     })
     .await?;
-
     Ok(json_with_cookie(StatusCode::OK, payload, &cookie))
 }
-
-/// `DELETE /api/v1/settings/provider-keys/:provider` (só sob flag).
+// `DELETE /api/v1/settings/provider-keys/:provider` (só sob flag).
 async fn delete_session_provider_key(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2793,18 +2621,15 @@ async fn delete_session_provider_key(
     let is_https = is_https_request(&headers);
     let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
     let owner_for_write = owner.clone();
-
     let (payload, cookie) = run_models_write(&state, move |repo| {
         repo.delete_provider_vault_key(&owner_for_write, provider_id)
             .map_err(|err| ModelsError::Api(storage_error(err)))?;
         payload_with_cookie(repo, &owner_for_write, &key, is_https, cookie_env.as_ref())
     })
     .await?;
-
     Ok(json_with_cookie(StatusCode::OK, payload, &cookie))
 }
-
-/// `POST /api/v1/models/vault/:keyId/default` (só sob flag).
+// `POST /api/v1/models/vault/:keyId/default` (só sob flag).
 async fn set_vault_key_default(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2815,7 +2640,6 @@ async fn set_vault_key_default(
     let owner = session.username.clone();
     let is_https = is_https_request(&headers);
     let owner_for_write = owner.clone();
-
     let cookie = run_models_write(&state, move |repo| {
         let updated = set_default_provider_key(repo, &owner_for_write, &key_id)?;
         if !updated {
@@ -2827,19 +2651,17 @@ async fn set_vault_key_default(
         sync_vault_cookie(repo, &owner_for_write, &key, is_https).map_err(vault_write_error)
     })
     .await?;
-
     Ok(json_with_cookie(
         StatusCode::OK,
         serde_json::json!({ "status": "updated" }),
         &cookie,
     ))
 }
-
-/// `POST /api/v1/models/vault/:keyId/test`.
+// `POST /api/v1/models/vault/:keyId/test`.
 ///
-/// Sonda o provedor com a chave decifrada do cofre. Os 404/400 anteriores à
-/// rede são exatos; o resultado do probe é gravado no cofre sob lease quando o
-/// processo escreve.
+// Sonda o provedor com a chave decifrada do cofre. Os 404/400 anteriores à
+// rede são exatos; o resultado do probe é gravado no cofre sob lease quando o
+// processo escreve.
 async fn test_vault_key(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2882,14 +2704,12 @@ async fn test_vault_key(
         }
     })
     .await?;
-
     let client = probe_client().map_err(|err| {
         ApiError::internal(format!("Cliente HTTP das sondas indisponível: {err}"))
     })?;
     let result =
         test_external_provider_connection(&client, &provider, &plain_key, Some(&base_url), None)
             .await;
-
     // O Node grava só status/mensagem nesta rota (sem latência/modelos).
     if state.models_writer.is_some() {
         let owner_for_write = owner.clone();
@@ -2910,7 +2730,6 @@ async fn test_vault_key(
         })
         .await?;
     }
-
     if !result.ok {
         return Ok((
             StatusCode::BAD_REQUEST,
@@ -2931,14 +2750,13 @@ async fn test_vault_key(
     }))
     .into_response())
 }
-
-/// `GET /api/v1/models`: inventário consolidado dos modelos locais (Ollama) e
-/// online (cofre/ambiente/Gemini), como `buildModelsInventoryPayload`.
+// `GET /api/v1/models`: inventário consolidado dos modelos locais (Ollama) e
+// online (cofre/ambiente/Gemini), como `buildModelsInventoryPayload`.
 ///
-/// O estado do Node chega pelos mesmos headers do hardware (`X-Calmon-Hardware-
-/// State`) e da configuração híbrida (`X-Calmon-Hybrid-Config`, opcional: sem
-/// ele valem os defaults do boot do Express). O probe do Ollama é local e só
-/// roda quando `ollama_connected` é verdadeiro, como no Node.
+// O estado do Node chega pelos mesmos headers do hardware (`X-Calmon-Hardware-
+// State`) e da configuração híbrida (`X-Calmon-Hybrid-Config`, opcional: sem
+// ele valem os defaults do boot do Express). O probe do Ollama é local e só
+// roda quando `ollama_connected` é verdadeiro, como no Node.
 async fn models_inventory(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2951,7 +2769,6 @@ async fn models_inventory(
         Some(_) => hybrid_config_from_headers(&headers)?,
         None => default_hybrid_config(),
     };
-
     let storage = hardware_storage(&state)?;
     let header_state = hardware_state_header(&headers)?;
     let persisted = read_app_state(&storage, HARDWARE_PROFILE_NAMESPACE).await?;
@@ -2968,7 +2785,6 @@ async fn models_inventory(
         .map(js_truthy)
         .unwrap_or(false);
     let ollama_url = active_profile_ollama_url(&hardware);
-
     let provider_state = run_models_read(&state, move |repo| {
         let records = repo
             .list_provider_vault_key_records(&owner)
@@ -2980,7 +2796,6 @@ async fn models_inventory(
         ))
     })
     .await?;
-
     let ollama_probe = if ollama_connected {
         let client = probe_client().map_err(|err| {
             ApiError::internal(format!("Cliente HTTP das sondas indisponível: {err}"))
@@ -2994,7 +2809,6 @@ async fn models_inventory(
     } else {
         Vec::new()
     };
-
     let mut online_models: Vec<Value> = Vec::new();
     if gemini_connected && is_gemini_api_configured() {
         for (name, provider, role) in [
@@ -3076,7 +2890,6 @@ async fn models_inventory(
             }));
         }
     }
-
     let default_external = providers
         .iter()
         .find(|item| {
@@ -3121,7 +2934,6 @@ async fn models_inventory(
             .map(|model| model.name.clone())
             .unwrap_or_else(|| hybrid_default_model(&hybrid))
     };
-
     let local_models: Vec<Value> = real_local_models
         .iter()
         .map(|model| {
@@ -3145,7 +2957,6 @@ async fn models_inventory(
         "current_spend_usd": hybrid.get("current_spend_usd").cloned().unwrap_or(Value::Null),
         "max_budget_usd": hybrid.get("max_budget_usd").cloned().unwrap_or(Value::Null),
     });
-
     Ok(Json(serde_json::json!({
         "runtime": if ollama_connected && ollama_probe.reachable { "hybrid" } else { "online" },
         "status": "online",
@@ -3157,8 +2968,7 @@ async fn models_inventory(
         "ollama_reachable": ollama_probe.reachable,
     })))
 }
-
-/// `serverState.hybridConfig` do boot do Express (usado sem o header interno).
+// `serverState.hybridConfig` do boot do Express (usado sem o header interno).
 fn default_hybrid_config() -> Map<String, Value> {
     let mut config = Map::new();
     config.insert(
@@ -3182,8 +2992,7 @@ fn default_hybrid_config() -> Map<String, Value> {
     );
     config
 }
-
-/// `hybridConfig.default_model` como string (default do boot quando ausente).
+// `hybridConfig.default_model` como string (default do boot quando ausente).
 fn hybrid_default_model(hybrid: &Map<String, Value>) -> String {
     hybrid
         .get("default_model")
@@ -3191,8 +3000,7 @@ fn hybrid_default_model(hybrid: &Map<String, Value>) -> String {
         .map(js_string)
         .unwrap_or_else(|| "gemini-4-hydrogen".to_owned())
 }
-
-/// `getActiveHardwareProfile().ollama_url` no estado já resolvido.
+// `getActiveHardwareProfile().ollama_url` no estado já resolvido.
 fn active_profile_ollama_url(hardware: &HardwareState) -> String {
     hardware
         .profiles
@@ -3206,14 +3014,12 @@ fn active_profile_ollama_url(hardware: &HardwareState) -> String {
         .map(js_string)
         .unwrap_or_else(|| DEFAULT_OLLAMA_URL.to_owned())
 }
-
-/// `Number(((size || 0) / 1e9).toFixed(1))`.
+// `Number(((size || 0) / 1e9).toFixed(1))`.
 fn size_in_gb(size: f64) -> f64 {
     let value = if size.is_finite() { size } else { 0.0 };
     format!("{:.1}", value / 1e9).parse::<f64>().unwrap_or(0.0)
 }
-
-/// `resolveModelCapabilities` de `modelCapabilities.ts`.
+// `resolveModelCapabilities` de `modelCapabilities.ts`.
 pub fn resolve_model_capabilities(model_name: Option<&str>) -> Vec<&'static str> {
     fn compiled(
         slot: &'static std::sync::OnceLock<regex::Regex>,
@@ -3224,7 +3030,6 @@ pub fn resolve_model_capabilities(model_name: Option<&str>) -> Vec<&'static str>
     static IMAGE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static VIDEO: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static EMBEDDING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-
     let model = js_trim(model_name.unwrap_or("")).to_lowercase();
     if model.is_empty() {
         return vec!["text"];
@@ -3255,8 +3060,7 @@ pub fn resolve_model_capabilities(model_name: Option<&str>) -> Vec<&'static str>
     }
     vec!["text"]
 }
-
-/// `isDeprecatedModelName` de `modelCapabilities.ts` (4 padrões do Node).
+// `isDeprecatedModelName` de `modelCapabilities.ts` (4 padrões do Node).
 pub fn is_deprecated_model_name(model_name: &str) -> bool {
     static DEPRECATED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let model = js_trim(model_name);
@@ -3272,15 +3076,12 @@ pub fn is_deprecated_model_name(model_name: &str) -> bool {
         })
         .is_match(model)
 }
-
 fn storage_error(err: StorageError) -> ApiError {
     tracing::warn!(error = %err, "falha ao consultar o domínio models no SQLite");
     ApiError::internal("Falha ao consultar as credenciais do cofre.")
 }
-
 // ---------------------------------------------------------------------------
 // Arena (`POST /models/arena`).
-//
 // O Node roda cada lado com `runHybridInference` (Gemini/Ollama/externo) e
 // resolve a credencial pelo cofre/cookie/env. O runtime Rust é um provedor
 // OpenAI-compatible injetado: quando a credencial externa do modelo existe (e o
@@ -3288,8 +3089,7 @@ fn storage_error(err: StorageError) -> ApiError {
 // casos usa o runtime, que substitui Gemini/Ollama. A Anthropic nativa fica no
 // Express (o cliente Rust só fala o protocolo OpenAI-compatible).
 // ---------------------------------------------------------------------------
-
-/// Instrução de sistema do Node (`systemInstruction` + sufixo do ecossistema).
+// Instrução de sistema do Node (`systemInstruction` + sufixo do ecossistema).
 fn arena_system_prompt() -> String {
     const ARENA_INSTRUCTION: &str = "Você está em um comparativo lado a lado (Modo Arena). Entregue sua melhor resposta clara, precisa e objetiva em português.";
     format!(
@@ -3298,8 +3098,7 @@ fn arena_system_prompt() -> String {
          quando útil e sem expor detalhes técnicos internos desnecessários."
     )
 }
-
-/// `String(body?.[field] || default).trim()`.
+// `String(body?.[field] || default).trim()`.
 fn arena_model(body: &Value, field: &str, default: &str) -> String {
     let raw = match body.get(field) {
         Some(value) if js_truthy(value) => js_string(value),
@@ -3307,8 +3106,7 @@ fn arena_model(body: &Value, field: &str, default: &str) -> String {
     };
     js_trim(&raw).to_owned()
 }
-
-/// Credencial de ambiente: a do provedor inferido do modelo ou a primeira.
+// Credencial de ambiente: a do provedor inferido do modelo ou a primeira.
 fn resolve_env_credential(requested: &str) -> Option<ResolvedCredential> {
     let from = |provider: &str| {
         get_env_provider_credential(provider).map(|env| ResolvedCredential {
@@ -3327,11 +3125,10 @@ fn resolve_env_credential(requested: &str) -> Option<ResolvedCredential> {
         .iter()
         .find_map(|provider| from(provider))
 }
-
-/// Credenciais dos dois lados na precedência do `resolveExternalCredentialForRequest`.
+// Credenciais dos dois lados na precedência do `resolveExternalCredentialForRequest`.
 ///
-/// Sem chave mestra ou SQLite só as variáveis de ambiente entram (o cofre e o
-/// cookie selado ficam ilegíveis, como um registro que não decifra no Node).
+// Sem chave mestra ou SQLite só as variáveis de ambiente entram (o cofre e o
+// cookie selado ficam ilegíveis, como um registro que não decifra no Node).
 async fn resolve_arena_credentials(
     state: &AppState,
     headers: &HeaderMap,
@@ -3353,7 +3150,6 @@ async fn resolve_arena_credentials(
             resolve_env_credential(model_b),
         );
     }
-
     let owner = owner.to_owned();
     let (read_a, read_b) = (model_a.to_owned(), model_b.to_owned());
     let read = run_models_read(state, move |repo| {
@@ -3378,7 +3174,6 @@ async fn resolve_arena_credentials(
                     return Ok(Some(credential));
                 }
             }
-
             let clean = js_trim(requested).to_lowercase();
             if !clean.is_empty() {
                 // `selectLeastUsedKeyCandidate` depende das cotas em memória do
@@ -3408,7 +3203,6 @@ async fn resolve_arena_credentials(
                     }
                 }
             }
-
             Ok(resolve_default_credential(
                 default_db.as_ref(),
                 cookie_env.as_ref(),
@@ -3418,7 +3212,6 @@ async fn resolve_arena_credentials(
         Ok((resolve(&read_a)?, resolve(&read_b)?))
     })
     .await;
-
     match read {
         Ok(credentials) => credentials,
         Err(_) => {
@@ -3431,8 +3224,7 @@ async fn resolve_arena_credentials(
         }
     }
 }
-
-/// Lado bem-sucedido do `runSide` (mesmos nomes de campo do Node).
+// Lado bem-sucedido do `runSide` (mesmos nomes de campo do Node).
 fn arena_success_side(
     model_requested: &str,
     model_used: &str,
@@ -3465,8 +3257,7 @@ fn arena_success_side(
     side.insert("sources".to_owned(), Value::Array(Vec::new()));
     Value::Object(side)
 }
-
-/// Lado com erro do `runSide` (o catch literal do Node).
+// Lado com erro do `runSide` (o catch literal do Node).
 fn arena_error_side(model_id: &str, message: String) -> Value {
     let inferred = infer_external_provider_from_model(model_id);
     let gemini = model_id.starts_with("gemini-");
@@ -3491,9 +3282,8 @@ fn arena_error_side(model_id: &str, message: String) -> Value {
         "error": error,
     })
 }
-
-/// Modelo enviado ao runtime: o pedido quando é um id concreto; o modelo do
-/// runtime para `gemini-*`, `auto` e vazio (o runtime substitui Gemini/Ollama).
+// Modelo enviado ao runtime: o pedido quando é um id concreto; o modelo do
+// runtime para `gemini-*`, `auto` e vazio (o runtime substitui Gemini/Ollama).
 fn runtime_model_for(requested: &str, runtime_model: &str) -> String {
     if requested.is_empty()
         || requested == "auto"
@@ -3505,8 +3295,7 @@ fn runtime_model_for(requested: &str, runtime_model: &str) -> String {
         requested.to_owned()
     }
 }
-
-/// Um lado da Arena: credencial externa quando o Node a usaria; senão runtime.
+// Um lado da Arena: credencial externa quando o Node a usaria; senão runtime.
 async fn run_arena_side(
     runtime: Option<&AssistantRuntime>,
     model_id: &str,
@@ -3515,7 +3304,6 @@ async fn run_arena_side(
     system: &str,
 ) -> Value {
     let inferred = infer_external_provider_from_model(model_id);
-
     // `shouldUseExternal` + a condição interna do `runHybridInference`.
     let external = credential.filter(|credential| {
         inferred.is_some()
@@ -3532,7 +3320,6 @@ async fn run_arena_side(
             // nativa do Node não é portada.
             && credential.provider != "anthropic"
     });
-
     let started = Instant::now();
     let (outcome, model_used, provider) = if let Some(credential) = external {
         let model = if model_id.is_empty() {
@@ -3562,7 +3349,6 @@ async fn run_arena_side(
         );
     };
     let latency_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-
     match outcome {
         Ok(text) => {
             let routing_note = (!model_id.is_empty() && model_used != model_id).then(|| {
@@ -3583,8 +3369,7 @@ async fn run_arena_side(
         Err(message) => arena_error_side(model_id, message),
     }
 }
-
-/// `POST /api/v1/models/arena`.
+// `POST /api/v1/models/arena`.
 async fn arena(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3605,19 +3390,16 @@ async fn arena(
         .get("enable_web_search")
         .map(js_truthy)
         .unwrap_or(false);
-
     if prompt.is_empty() {
         return Err(ModelsError::Detail(
             StatusCode::BAD_REQUEST,
             "Digite um prompt para comparar os modelos na Arena.".to_owned(),
         ));
     }
-
     let (left_credential, right_credential) =
         resolve_arena_credentials(&state, &headers, &session.username, &model_a, &model_b).await;
     let runtime = state.assistant_loop.clone();
     let system = arena_system_prompt();
-
     let (left, right) = tokio::join!(
         run_arena_side(
             runtime.as_deref(),
@@ -3634,11 +3416,9 @@ async fn arena(
             &system
         ),
     );
-
     Ok(Json(serde_json::json!({ "left": left, "right": right })))
 }
-
-/// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -3661,7 +3441,6 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 fn flag_header(
     headers: &HeaderMap,
     name: &str,
@@ -3677,20 +3456,17 @@ fn flag_header(
         )),
     }
 }
-
 // ---------------------------------------------------------------------------
 // Porte fiel de src/services/providers/hardwareAdvisor.ts + catálogo curado de
 // hybridAiEngine.ts (funções puras, sem rede).
 // ---------------------------------------------------------------------------
-
-/// Perfil de hardware no subconjunto usado pelo catálogo curado.
+// Perfil de hardware no subconjunto usado pelo catálogo curado.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HardwareProfile {
     pub gpu_name: String,
     pub vram_gb: f64,
     pub ram_gb: f64,
 }
-
 impl HardwareProfile {
     /// `gpu_name` como `String(...)`, `vram_gb` como `Math.max(0, Number(x) || 0)`
     /// e `ram_gb` como `Math.max(4, Number(x) || 8)`.
@@ -3704,16 +3480,14 @@ impl HardwareProfile {
         }
     }
 }
-
-/// Avaliação de encaixe na VRAM (`VramFitEvaluation`).
+// Avaliação de encaixe na VRAM (`VramFitEvaluation`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VramFit {
     pub tier: &'static str,
     pub label: &'static str,
     pub reason: String,
 }
-
-/// `estimateVramGbFromModelName` (hardwareAdvisor.ts:90-105).
+// `estimateVramGbFromModelName` (hardwareAdvisor.ts:90-105).
 pub fn estimate_vram_gb_from_model_name(model_id: &str) -> f64 {
     let lower = model_id.to_lowercase();
     if let Some(billions) = find_billions(&lower) {
@@ -3742,8 +3516,7 @@ pub fn estimate_vram_gb_from_model_name(model_id: &str) -> f64 {
     }
     5.4
 }
-
-/// Busca de `/(\d+(?:\.\d+)?)\s*b\b/` sem dependência de regex.
+// Busca de `/(\d+(?:\.\d+)?)\s*b\b/` sem dependência de regex.
 fn find_billions(text: &str) -> Option<f64> {
     let bytes = text.as_bytes();
     let mut index = 0;
@@ -3787,20 +3560,16 @@ fn find_billions(text: &str) -> Option<f64> {
     }
     None
 }
-
 fn is_js_whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
-
 fn is_js_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
-
-/// `evaluateVramFit` (hardwareAdvisor.ts:107-135).
+// `evaluateVramFit` (hardwareAdvisor.ts:107-135).
 pub fn evaluate_vram_fit(required_vram_gb: f64, hardware: &HardwareProfile) -> VramFit {
     let vram = hardware.vram_gb;
     let ram = hardware.ram_gb;
-
     if vram >= required_vram_gb + 0.8 {
         return VramFit {
             tier: "gpu_smooth",
@@ -3813,7 +3582,6 @@ pub fn evaluate_vram_fit(required_vram_gb: f64, hardware: &HardwareProfile) -> V
             ),
         };
     }
-
     if ram >= required_vram_gb * 2.2 {
         return VramFit {
             tier: "cpu_ok",
@@ -3825,7 +3593,6 @@ pub fn evaluate_vram_fit(required_vram_gb: f64, hardware: &HardwareProfile) -> V
             ),
         };
     }
-
     VramFit {
         tier: "recommend_online",
         label: "Recomendar Online",
@@ -3837,8 +3604,7 @@ pub fn evaluate_vram_fit(required_vram_gb: f64, hardware: &HardwareProfile) -> V
         ),
     }
 }
-
-/// Entrada do catálogo curado (`FALLBACK_HF_CATALOG`).
+// Entrada do catálogo curado (`FALLBACK_HF_CATALOG`).
 struct CatalogEntry {
     id: &'static str,
     model_tag: &'static str,
@@ -3848,7 +3614,6 @@ struct CatalogEntry {
     likes: i64,
     tag: &'static str,
 }
-
 const FALLBACK_HF_CATALOG: [CatalogEntry; 6] = [
     CatalogEntry {
         id: "Qwen/Qwen2.5-Coder-7B-Instruct",
@@ -3905,8 +3670,7 @@ const FALLBACK_HF_CATALOG: [CatalogEntry; 6] = [
         tag: "heavy",
     },
 ];
-
-/// `getCuratedHuggingFaceForHardware(hardware)`.
+// `getCuratedHuggingFaceForHardware(hardware)`.
 pub fn curated_huggingface_for_hardware(hardware: &HardwareProfile) -> Vec<CuratedHfModel> {
     FALLBACK_HF_CATALOG
         .iter()
@@ -3929,13 +3693,11 @@ pub fn curated_huggingface_for_hardware(hardware: &HardwareProfile) -> Vec<Curat
         })
         .collect()
 }
-
-/// `buildHardwareAdvisorPayload()` do `serverState.ts`.
+// `buildHardwareAdvisorPayload()` do `serverState.ts`.
 fn build_hardware_advisor_payload(hardware: &HardwareState, agents: &[Value]) -> Value {
     let active = effective_hardware_profile(hardware);
     let active_id = active.get("id").map(js_string).unwrap_or_default();
     let active_hardware = HardwareProfile::from_json(active);
-
     // `providerConnectivity.ollama_connected ? await fetchOllamaLocalModels(...)
     //  : { reachable:false, latencyMs:0, models:[] }`.
     let ollama_connected = hardware
@@ -3948,14 +3710,12 @@ fn build_hardware_advisor_payload(hardware: &HardwareState, agents: &[Value]) ->
     } else {
         OllamaProbe::default()
     };
-
     let recommendations = compute_agent_recommendations(
         &active_hardware,
         &hardware.connectivity,
         &probe.installed,
         agents,
     );
-
     // `serverState.hardwareProfiles.map((p) => ({ ...p, is_active: p.id === activeHw.id }))`.
     let profiles: Vec<Value> = hardware
         .profiles
@@ -3970,7 +3730,6 @@ fn build_hardware_advisor_payload(hardware: &HardwareState, agents: &[Value]) ->
             Value::Object(object)
         })
         .collect();
-
     let mut providers = hardware.connectivity.clone();
     providers.insert(
         "gemini_api_configured".to_owned(),
@@ -3981,7 +3740,6 @@ fn build_hardware_advisor_payload(hardware: &HardwareState, agents: &[Value]) ->
         "ollama_latency_ms".to_owned(),
         serde_json::to_value(JsNumber(probe.latency_ms)).unwrap_or(Value::Null),
     );
-
     serde_json::json!({
         "profiles": profiles,
         "active_profile_id": active_id,
@@ -3989,8 +3747,7 @@ fn build_hardware_advisor_payload(hardware: &HardwareState, agents: &[Value]) ->
         "recommendations": recommendations,
     })
 }
-
-/// `getActiveHardwareProfile()`: id ativo ou o primeiro perfil.
+// `getActiveHardwareProfile()`: id ativo ou o primeiro perfil.
 fn effective_hardware_profile(hardware: &HardwareState) -> &Value {
     hardware
         .profiles
@@ -4001,8 +3758,7 @@ fn effective_hardware_profile(hardware: &HardwareState) -> &Value {
         .or_else(|| hardware.profiles.first())
         .expect("o estado de hardware sempre tem ao menos um perfil")
 }
-
-/// Domínio do papel (`classifyRoleDomain`).
+// Domínio do papel (`classifyRoleDomain`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AgentDomain {
     Security,
@@ -4012,16 +3768,14 @@ enum AgentDomain {
     Orchestration,
     Coding,
 }
-
-/// Entrada do advisor (`AgentRecommendationInput`).
+// Entrada do advisor (`AgentRecommendationInput`).
 struct AgentRecommendationInput {
     role: String,
     name: String,
     proper_name: String,
     category: Option<String>,
 }
-
-/// `classifyRoleDomain(role, category)`.
+// `classifyRoleDomain(role, category)`.
 fn classify_role_domain(role: &str, category: Option<&str>) -> AgentDomain {
     let text = format!("{} {}", role, category.unwrap_or("")).to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
@@ -4047,8 +3801,7 @@ fn classify_role_domain(role: &str, category: Option<&str>) -> AgentDomain {
         AgentDomain::Coding
     }
 }
-
-/// `agents.map((a) => ({role, name, proper_name, category}))`.
+// `agents.map((a) => ({role, name, proper_name, category}))`.
 fn agent_recommendation_inputs(agents: &[Value]) -> Vec<AgentRecommendationInput> {
     agents
         .iter()
@@ -4068,8 +3821,7 @@ fn agent_recommendation_inputs(agents: &[Value]) -> Vec<AgentRecommendationInput
         })
         .collect()
 }
-
-/// `pickBestLocalModel(domain)`.
+// `pickBestLocalModel(domain)`.
 fn pick_best_local_model(
     domain: &str,
     hardware: &HardwareProfile,
@@ -4106,8 +3858,7 @@ fn pick_best_local_model(
         }
     }
 }
-
-/// Objeto `AgentHardwareRecommendation` na ordem do Node.
+// Objeto `AgentHardwareRecommendation` na ordem do Node.
 #[allow(clippy::too_many_arguments)]
 fn recommendation_entry(
     agent: &AgentRecommendationInput,
@@ -4132,8 +3883,7 @@ fn recommendation_entry(
         "required_vram_gb": JsNumber(required_vram_gb),
     })
 }
-
-/// Corpo do `agents.map(...)` de `computeAgentRecommendations`.
+// Corpo do `agents.map(...)` de `computeAgentRecommendations`.
 fn recommendation_for_agent(
     agent: &AgentRecommendationInput,
     hardware: &HardwareProfile,
@@ -4150,7 +3900,6 @@ fn recommendation_for_agent(
     };
     let pick = |domain: &str| pick_best_local_model(domain, hardware, hf_connected, &has_installed);
     let domain = classify_role_domain(&agent.role, agent.category.as_deref());
-
     // Segurança prefere execução local por privacidade.
     if domain == AgentDomain::Security {
         if can_use_local {
@@ -4184,7 +3933,6 @@ fn recommendation_for_agent(
             0.0,
         );
     }
-
     // Design e pesquisa web brilham no Gemini Online.
     if (domain == AgentDomain::Design || domain == AgentDomain::Research) && can_use_online {
         let reason = if domain == AgentDomain::Design {
@@ -4210,7 +3958,6 @@ fn recommendation_for_agent(
             0.0,
         );
     }
-
     // Código e engenharia: GPU local quando lisa, senão híbrido.
     if domain == AgentDomain::Coding {
         if can_use_local {
@@ -4250,7 +3997,6 @@ fn recommendation_for_agent(
             );
         }
     }
-
     // Estudo, idiomas, matemática e orquestração: Gemini Online quando há.
     if can_use_online
         && (!can_use_local
@@ -4276,15 +4022,13 @@ fn recommendation_for_agent(
             0.0,
         );
     }
-
     let (model, vram_req) = pick("general");
     let fit = evaluate_vram_fit(vram_req, hardware);
     recommendation_entry(
         agent, model, "LOCAL", "ollama", fit.tier, fit.label, fit.reason, vram_req,
     )
 }
-
-/// `computeAgentRecommendations(hardware, providers, installedLocalModels, agents)`.
+// `computeAgentRecommendations(hardware, providers, installedLocalModels, agents)`.
 fn compute_agent_recommendations(
     hardware: &HardwareProfile,
     connectivity: &Map<String, Value>,
@@ -4303,7 +4047,6 @@ fn compute_agent_recommendations(
         .get("huggingface_connected")
         .map(js_truthy)
         .unwrap_or(false);
-
     agent_recommendation_inputs(agents)
         .iter()
         .map(|agent| {
@@ -4318,8 +4061,7 @@ fn compute_agent_recommendations(
         })
         .collect()
 }
-
-/// `Number(value)` para os tipos que chegam em JSON; `None` equivale a `NaN`.
+// `Number(value)` para os tipos que chegam em JSON; `None` equivale a `NaN`.
 fn js_number(value: Option<&Value>) -> Option<f64> {
     match value? {
         Value::Null => Some(0.0),
@@ -4344,16 +4086,14 @@ fn js_number(value: Option<&Value>) -> Option<f64> {
         Value::Object(_) => None,
     }
 }
-
-/// `Number(x) || fallback`.
+// `Number(x) || fallback`.
 fn js_number_or(value: Option<&Value>, fallback: f64) -> f64 {
     match js_number(value) {
         Some(number) if number != 0.0 => number,
         _ => fallback,
     }
 }
-
-/// `String(value)` com `undefined`/`null` do JS.
+// `String(value)` com `undefined`/`null` do JS.
 fn js_to_string(value: Option<&Value>) -> String {
     match value {
         None => "undefined".to_owned(),
@@ -4372,8 +4112,7 @@ fn js_to_string(value: Option<&Value>) -> String {
         Some(other) => js_string(other),
     }
 }
-
-/// `Number.prototype.toString` para os valores pequenos do perfil.
+// `Number.prototype.toString` para os valores pequenos do perfil.
 fn js_number_to_string(value: f64) -> String {
     if value == 0.0 {
         return "0".to_owned();
@@ -4383,12 +4122,10 @@ fn js_number_to_string(value: f64) -> String {
     }
     format!("{value}")
 }
-
-/// `Number.prototype.toFixed(1)`.
+// `Number.prototype.toFixed(1)`.
 fn to_fixed_1(value: f64) -> String {
     format!("{value:.1}")
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -4397,7 +4134,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
@@ -4406,7 +4142,6 @@ mod tests {
         unseal_vault_cookie_envelope, vault_key_from_env, UpsertProviderVaultKeyInput,
         VaultRepository, WriterCoordinator, WriterMode,
     };
-
     const SESSION: &str = "sess-ana";
     const CURATED: &str = "/api/v1/models/huggingface/curated";
     const HARDWARE: &str = "/api/v1/models/hardware";
@@ -4415,7 +4150,6 @@ mod tests {
     const ARENA: &str = "/api/v1/models/arena";
     const VAULT: &str = "/api/v1/models/vault";
     const VAULT_KEY_ID: &str = "/api/v1/models/vault/session_openai";
-
     /// O segredo mestre é global do processo; os testes que escrevem no cofre
     /// fixam uma chave sintética uma única vez (nenhum outro teste a lê).
     fn init_vault_key_env() {
@@ -4425,7 +4159,6 @@ mod tests {
             std::env::set_var("KEYVAULT_MASTER_KEY", "test-master-key-0123456789");
         });
     }
-
     fn writer_for(fixture: &Fixture) -> Arc<DomainWriter> {
         Arc::new(DomainWriter::new(
             "models",
@@ -4434,14 +4167,12 @@ mod tests {
             Duration::from_millis(500),
         ))
     }
-
     struct Response {
         status: StatusCode,
         headers: HeaderMap,
         body: String,
         json: serde_json::Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -4469,7 +4200,6 @@ mod tests {
             json,
         }
     }
-
     fn json_headers<'a>(extra: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
         let mut headers = vec![
             ("x-calmon-session", SESSION),
@@ -4478,7 +4208,6 @@ mod tests {
         headers.extend(extra);
         headers
     }
-
     async fn fixture() -> Fixture {
         let builder = FixtureBuilder::new().await;
         let pool = builder.pool();
@@ -4566,7 +4295,6 @@ mod tests {
         }
         builder.finish().await
     }
-
     async fn app() -> (AppState, Fixture) {
         let fixture = fixture().await;
         (
@@ -4574,7 +4302,6 @@ mod tests {
             fixture,
         )
     }
-
     /// App com o lease `models` ligado (rotas de escrita registradas).
     async fn app_with_writer() -> (AppState, Fixture) {
         init_vault_key_env();
@@ -4584,7 +4311,6 @@ mod tests {
             .with_models_writer(writer_for(&fixture));
         (state, fixture)
     }
-
     /// Grava uma credencial cifrada de verdade (a chave mestra dos testes).
     fn seed_key(
         db_path: &std::path::Path,
@@ -4612,7 +4338,6 @@ mod tests {
         })
         .unwrap();
     }
-
     /// Cookie `calmon_provider_vault` selado com o dono e as entradas dadas.
     fn sealed_cookie(key: &[u8; 32], owner: &str, entries: serde_json::Value) -> String {
         let envelope = serde_json::json!({
@@ -4624,7 +4349,6 @@ mod tests {
         let sealed = seal_vault_cookie_envelope(&envelope, key).unwrap();
         format!("calmon_provider_vault={sealed}")
     }
-
     fn set_cookie(response: &Response) -> String {
         response
             .headers
@@ -4634,7 +4358,6 @@ mod tests {
             .unwrap()
             .to_owned()
     }
-
     /// Grava um namespace de `app_state_snapshots` (fora do lease, como o Node).
     fn seed_namespace(path: &std::path::Path, namespace: &str, value: serde_json::Value) {
         let repo = VaultRepository::writable(path).unwrap();
@@ -4647,7 +4370,6 @@ mod tests {
             )
             .unwrap();
     }
-
     /// Lê um namespace de `app_state_snapshots` (o registro gravado pelo PUT).
     fn read_namespace(path: &std::path::Path, namespace: &str) -> serde_json::Value {
         let repo = VaultRepository::writable(path).unwrap();
@@ -4661,7 +4383,6 @@ mod tests {
             .unwrap();
         serde_json::from_str(&raw).unwrap()
     }
-
     /// Worker Python falso atendendo `/hardware/scan` em porta efêmera.
     async fn fake_hardware_worker() -> (String, tokio::task::JoinHandle<()>) {
         async fn scan(
@@ -4683,7 +4404,6 @@ mod tests {
         });
         (format!("http://{address}"), task)
     }
-
     /// Perfil de hardware como o Node serializa.
     fn hardware_profile(id: &str, ram_gb: i64, vram_gb: i64) -> serde_json::Value {
         serde_json::json!({
@@ -4698,7 +4418,6 @@ mod tests {
             "is_active": true,
         })
     }
-
     fn cookie_value_of(set_cookie: &str) -> &str {
         set_cookie
             .split(';')
@@ -4708,11 +4427,9 @@ mod tests {
             .unwrap()
             .1
     }
-
     /// Remove (e restaura) as variáveis de provedor do processo para os
     /// cenários que dependem do estado "não configurado".
     struct EnvRestore(Vec<(&'static str, Option<std::ffi::OsString>)>);
-
     impl Drop for EnvRestore {
         fn drop(&mut self) {
             for (name, value) in self.0.drain(..) {
@@ -4723,14 +4440,12 @@ mod tests {
             }
         }
     }
-
     /// Mantém o ambiente limpo e serializa os testes que dependem disso.
     struct CleanedProviderEnv {
         // Drop antes do `_guard`: as variáveis voltam com o lock ainda preso.
         restore: EnvRestore,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
-
     fn clean_provider_env() -> CleanedProviderEnv {
         static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let guard = ENV_LOCK
@@ -4761,7 +4476,6 @@ mod tests {
             _guard: guard,
         }
     }
-
     #[tokio::test]
     async fn rotas_migradas_sem_sessao_respondem_401() {
         let (state, _fixture) = app().await;
@@ -4790,7 +4504,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{uri}");
         }
     }
-
     #[tokio::test]
     async fn detect_provider_reconhece_prefixos_na_ordem_do_express() {
         let (state, _fixture) = app().await;
@@ -4842,7 +4555,6 @@ mod tests {
             assert_eq!(response.json, expected, "{api_key}");
         }
     }
-
     #[tokio::test]
     async fn detect_provider_com_corpo_invalido_responde_400_invalid_json() {
         let (state, _fixture) = app().await;
@@ -4854,13 +4566,11 @@ mod tests {
             "{nao-e-json",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_json");
         assert_eq!(response.json["error"], "Bad Request");
         assert_eq!(response.json["status"], 400);
     }
-
     #[tokio::test]
     async fn detect_provider_cookie_sem_csrf_responde_403_como_o_express() {
         let (state, _fixture) = app().await;
@@ -4875,12 +4585,10 @@ mod tests {
             "{}",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::FORBIDDEN);
         assert_eq!(response.json["code"], "forbidden");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn curated_hf_desligado_devolve_lista_vazia_sem_exigir_hardware() {
         let (state, _fixture) = app().await;
@@ -4895,11 +4603,9 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body, "[]");
     }
-
     #[tokio::test]
     async fn curated_exige_header_de_conectividade_e_perfil() {
         let (state, _fixture) = app().await;
@@ -4912,7 +4618,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing_flag.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let missing_profile = send(
             state.clone(),
             Method::GET,
@@ -4925,7 +4630,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing_profile.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let invalid_flag = send(
             state.clone(),
             Method::GET,
@@ -4939,7 +4643,6 @@ mod tests {
         .await;
         assert_eq!(invalid_flag.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid_flag.json["code"], "invalid_hf_connected_header");
-
         let invalid_profile = send(
             state,
             Method::GET,
@@ -4958,7 +4661,6 @@ mod tests {
             "invalid_hardware_profile_header"
         );
     }
-
     #[tokio::test]
     async fn curated_serializa_o_catalogo_como_o_express() {
         let (state, _fixture) = app().await;
@@ -4977,7 +4679,6 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         let items = response.json.as_array().unwrap();
         assert_eq!(items.len(), 6);
@@ -4992,7 +4693,6 @@ mod tests {
             "Requer ~20.0 GB VRAM; excede RTX 4060 (8 GB) e RAM livre. Use Gemini Online."
         );
     }
-
     #[test]
     fn estimativa_de_vram_espelha_o_regex_do_engine() {
         use super::estimate_vram_gb_from_model_name;
@@ -5016,7 +4716,6 @@ mod tests {
         assert_eq!(estimate_vram_gb_from_model_name("modelo-large"), 38.0);
         assert_eq!(estimate_vram_gb_from_model_name("modelo-sem-numero"), 5.4);
     }
-
     #[tokio::test]
     async fn agent_recommendations_monta_mapa_na_ordem_e_sobrescreve_repetido() {
         let (state, _fixture) = app().await;
@@ -5032,14 +4731,12 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(
             response.body,
             r#"{"zeta":{"model":"m3","reason":"r3","execution_mode":"ONLINE"},"alfa":{"model":"m2","reason":"r2","execution_mode":"ONLINE"}}"#
         );
     }
-
     #[tokio::test]
     async fn agent_recommendations_header_ausente_503_e_invalido_400() {
         let (state, _fixture) = app().await;
@@ -5052,7 +4749,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let invalid = send(
             state,
             Method::GET,
@@ -5067,7 +4763,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_agent_recommendations_header");
     }
-
     #[tokio::test]
     async fn vault_lista_metadados_do_dono_sem_a_chave_cifrada() {
         let (state, _fixture) = app().await;
@@ -5079,7 +4774,6 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         let keys = response.json["keys"].as_array().unwrap();
         assert_eq!(keys.len(), 3, "só as chaves da ana");
@@ -5092,7 +4786,6 @@ mod tests {
         assert!(keys[0].get("encrypted_api_key").is_none());
         assert!(keys[0]["last_tested_at"].is_null());
     }
-
     #[tokio::test]
     async fn vault_de_outro_dono_nao_aparece() {
         let (state, _fixture) = app().await;
@@ -5104,11 +4797,9 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body, r#"{"keys":[]}"#);
     }
-
     #[tokio::test]
     async fn vault_sem_storage_responde_503() {
         let response = send(
@@ -5119,10 +4810,8 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     }
-
     #[tokio::test]
     async fn troca_de_senha_pendente_bloqueia_as_rotas_migradas() {
         let (state, _fixture) = app().await;
@@ -5141,7 +4830,6 @@ mod tests {
             assert_eq!(response.json["code"], "password_change_required", "{uri}");
         }
     }
-
     #[tokio::test]
     async fn rotas_adiadas_nao_existem_no_axum() {
         let (state, _fixture) = app().await;
@@ -5155,7 +4843,6 @@ mod tests {
         )
         .await;
         assert_eq!(conflict.status, StatusCode::METHOD_NOT_ALLOWED);
-
         // POST /models/hybrid-config divide o caminho com o GET migrado.
         let hybrid_post = send(
             state.clone(),
@@ -5166,7 +4853,6 @@ mod tests {
         )
         .await;
         assert_eq!(hybrid_post.status, StatusCode::METHOD_NOT_ALLOWED);
-
         // Sem o lease `models`, as escritas do cofre não são registradas.
         for (method, uri) in [
             (Method::PUT, "/api/v1/settings/provider-keys/openai"),
@@ -5182,7 +4868,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
             assert_eq!(response.json["code"], "not_found", "{uri}");
         }
-
         // Rotas que continuam no Express (rede, IA, SSE).
         for (method, uri) in [
             (Method::PUT, "/api/v1/models/providers"),
@@ -5196,7 +4881,6 @@ mod tests {
             assert_eq!(response.json["code"], "not_found", "{uri}");
         }
     }
-
     #[tokio::test]
     async fn vault_post_grava_sela_cookie_e_delete_remove() {
         init_vault_key_env();
@@ -5204,7 +4888,6 @@ mod tests {
         let state = AppState::new("4.2.1")
             .with_storage(fixture.db.clone())
             .with_models_writer(writer_for(&fixture));
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -5232,7 +4915,6 @@ mod tests {
             !response.body.contains("encrypted_api_key"),
             "a chave cifrada não pode vazar na resposta"
         );
-
         let key = vault_key_from_env().unwrap();
         let set_cookie = response
             .headers
@@ -5254,7 +4936,6 @@ mod tests {
             .unwrap();
         let envelope = unseal_vault_cookie_envelope(Some(cookie_value), "ana", &key).unwrap();
         assert_eq!(envelope["entries"]["openai"]["apiKey"], "sk-sintetica-abc");
-
         let repo = VaultRepository::writable(fixture.db.path()).unwrap();
         let record = repo
             .get_encrypted_provider_vault_record("ana", "session_openai")
@@ -5264,7 +4945,6 @@ mod tests {
             decrypt_provider_secret(&record.encrypted_api_key, &key).unwrap(),
             "sk-sintetica-abc"
         );
-
         let deleted = send(
             state,
             Method::DELETE,
@@ -5288,7 +4968,6 @@ mod tests {
             .unwrap();
         assert!(cookie_after.contains("Max-Age=0"));
     }
-
     #[tokio::test]
     async fn vault_post_valida_provedor_chave_e_url_como_o_express() {
         init_vault_key_env();
@@ -5296,7 +4975,6 @@ mod tests {
         let state = AppState::new("4.2.1")
             .with_storage(fixture.db.clone())
             .with_models_writer(writer_for(&fixture));
-
         for (body, expected) in [
             (
                 r#"{"provider":"desconhecido","api_key":"x"}"#,
@@ -5337,7 +5015,6 @@ mod tests {
             assert_eq!(response.json["code"], "api_error", "{}", response.body);
         }
     }
-
     #[tokio::test]
     async fn vault_post_recusa_quando_outra_instancia_tem_o_lease() {
         init_vault_key_env();
@@ -5353,7 +5030,6 @@ mod tests {
         let state = AppState::new("4.2.1")
             .with_storage(fixture.db.clone())
             .with_models_writer(writer);
-
         let response = send(
             state,
             Method::POST,
@@ -5366,7 +5042,6 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     #[tokio::test]
     async fn settings_lista_payload_mascarado_com_cookie_selado() {
         init_vault_key_env();
@@ -5393,7 +5068,6 @@ mod tests {
                 }
             }),
         );
-
         let response = send(
             state,
             Method::GET,
@@ -5402,7 +5076,6 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["storage_security"]["owner_user_id"], "ana");
         assert_eq!(
@@ -5411,7 +5084,6 @@ mod tests {
         );
         let providers = response.json["providers"].as_array().unwrap();
         assert_eq!(providers.len(), 8);
-
         let openai = providers
             .iter()
             .find(|provider| provider["provider"] == "openai")
@@ -5421,7 +5093,6 @@ mod tests {
         assert_eq!(openai["masked_key"], mask_api_key("sk-sintetica-openai"));
         assert_eq!(openai["key_id"], "session_openai");
         assert_eq!(openai["is_default"], true);
-
         let xai = providers
             .iter()
             .find(|provider| provider["provider"] == "xai")
@@ -5432,12 +5103,10 @@ mod tests {
         assert_eq!(xai["base_url"], "https://api.x.ai/v1");
         assert_eq!(xai["default_model"], "grok-cookie");
         assert_eq!(xai["is_active"], true);
-
         assert!(!response.body.contains("sk-sintetica-openai"));
         assert!(!response.body.contains("xai-cookie-key"));
         assert!(!response.body.contains("encrypted_api_key"));
     }
-
     #[tokio::test]
     async fn put_settings_grava_cifra_mascara_e_sela_cookie() {
         let (state, fixture) = app_with_writer().await;
@@ -5451,7 +5120,6 @@ mod tests {
             r#"{"api_key":" sk-sintetica-abc ","base_url":"https://api.openai.com/v1","default_model":"modelo-x","is_default":true,"label":" Meu rótulo ","detected_models":[" m1 ","","m1","m2"],"enabled_models":["m1"]}"#,
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         let providers = response.json["providers"].as_array().unwrap();
         let openai = providers
@@ -5466,7 +5134,6 @@ mod tests {
         assert_eq!(openai["is_default"], true);
         assert!(!response.body.contains("sk-sintetica-abc"));
         assert!(!response.body.contains("v1:"), "envelope cifrado não vaza");
-
         let key = vault_key_from_env().unwrap();
         let set_cookie = set_cookie(&response);
         assert!(set_cookie.starts_with("calmon_provider_vault="));
@@ -5477,7 +5144,6 @@ mod tests {
         let envelope =
             unseal_vault_cookie_envelope(Some(cookie_value_of(&set_cookie)), "ana", &key).unwrap();
         assert_eq!(envelope["entries"]["openai"]["apiKey"], "sk-sintetica-abc");
-
         let repo = VaultRepository::writable(fixture.db.path()).unwrap();
         let record = repo
             .get_encrypted_provider_vault_record("ana", "session_openai")
@@ -5504,7 +5170,6 @@ mod tests {
             .unwrap();
         assert!(audits >= 1);
     }
-
     #[tokio::test]
     async fn put_settings_valida_provedor_url_e_chave() {
         let (state, _fixture) = app_with_writer().await;
@@ -5536,7 +5201,6 @@ mod tests {
             assert_eq!(response.json["code"], "api_error", "{uri}");
         }
     }
-
     #[tokio::test]
     async fn default_por_provedor_move_o_default_e_sela_cookie() {
         let (state, fixture) = app_with_writer().await;
@@ -5549,7 +5213,6 @@ mod tests {
             "gsk-real",
             false,
         );
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -5574,7 +5237,6 @@ mod tests {
         let envelope =
             unseal_vault_cookie_envelope(Some(cookie_value_of(&set_cookie)), "ana", &key).unwrap();
         assert_eq!(envelope["entries"]["groq"]["isDefault"], true);
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -5589,7 +5251,6 @@ mod tests {
             "Salve uma chave de API para este provedor antes de ativá-lo como padrão."
         );
         assert!(missing.headers.get(header::SET_COOKIE).is_none());
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -5600,7 +5261,6 @@ mod tests {
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["detail"], "Provedor inválido.");
-
         // 'gemini' limpa o default (a chave do Gemini é do servidor).
         let cleared = send(
             state,
@@ -5616,7 +5276,6 @@ mod tests {
             .iter()
             .all(|provider| provider["is_default"] == false));
     }
-
     #[tokio::test]
     async fn delete_por_provedor_remove_e_atualiza_cookie() {
         let (state, fixture) = app_with_writer().await;
@@ -5637,7 +5296,6 @@ mod tests {
             "gsk-real",
             false,
         );
-
         let response = send(
             state.clone(),
             Method::DELETE,
@@ -5652,13 +5310,11 @@ mod tests {
             unseal_vault_cookie_envelope(Some(cookie_value_of(&set_cookie)), "ana", &key).unwrap();
         assert!(envelope["entries"].get("openai").is_none());
         assert_eq!(envelope["entries"]["groq"]["apiKey"], "gsk-real");
-
         let repo = VaultRepository::writable(fixture.db.path()).unwrap();
         assert!(repo
             .get_encrypted_provider_vault_record("ana", "openai")
             .unwrap()
             .is_none());
-
         let invalid = send(
             state,
             Method::DELETE,
@@ -5670,7 +5326,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["detail"], "Provedor inválido.");
     }
-
     #[tokio::test]
     async fn default_do_cofre_por_key_id_e_test_de_credencial() {
         let (state, fixture) = app_with_writer().await;
@@ -5683,7 +5338,6 @@ mod tests {
             "gsk-real",
             false,
         );
-
         let updated = send(
             state.clone(),
             Method::POST,
@@ -5698,7 +5352,6 @@ mod tests {
         let envelope =
             unseal_vault_cookie_envelope(Some(cookie_value_of(&set_cookie)), "ana", &key).unwrap();
         assert_eq!(envelope["entries"]["groq"]["isDefault"], true);
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -5713,7 +5366,6 @@ mod tests {
             "Credencial não encontrada neste cofre de sessão."
         );
         assert!(missing.headers.get(header::SET_COOKIE).is_none());
-
         let not_found = send(
             state.clone(),
             Method::POST,
@@ -5728,7 +5380,6 @@ mod tests {
             not_found.json["detail"],
             "Credencial não encontrada no cofre da sessão."
         );
-
         let unsupported = send(
             state.clone(),
             Method::POST,
@@ -5742,7 +5393,6 @@ mod tests {
             unsupported.json["detail"],
             "Provedor não suportado para verificação."
         );
-
         let rotation = send(
             state.clone(),
             Method::POST,
@@ -5757,11 +5407,9 @@ mod tests {
             "A chave criptografada precisará ser reinserida após rotação da chave mestra."
         );
     }
-
     #[tokio::test]
     async fn test_de_provedor_sem_chave_responde_o_resultado_do_node() {
         let (state, _fixture) = app_with_writer().await;
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -5772,7 +5420,6 @@ mod tests {
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["detail"], "Provedor externo não suportado.");
-
         let no_key = send(
             state.clone(),
             Method::POST,
@@ -5796,7 +5443,6 @@ mod tests {
             no_key.json["state"]["storage_security"]["owner_user_id"],
             "ana"
         );
-
         // Registro do fixture (chave não decifrável) → mesma resposta de "sem
         // chave", sem rede, e o resultado é gravado no cofre sob lease.
         let undecryptable = send(
@@ -5826,7 +5472,6 @@ mod tests {
         assert_eq!(openai["last_test_status"], "error");
         assert_eq!(openai["last_status_code"], 400);
     }
-
     #[tokio::test]
     async fn inventory_sem_storage_responde_503() {
         let state = AppState::new("4.2.1");
@@ -5840,7 +5485,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     }
-
     #[tokio::test]
     async fn inventory_monta_o_payload_do_node_sem_probe() {
         let _env = clean_provider_env();
@@ -5894,7 +5538,6 @@ mod tests {
         assert_eq!(online[0]["capabilities"], serde_json::json!(["text"]));
         assert_eq!(online[1]["provider"], "Groq Cloud");
     }
-
     #[tokio::test]
     async fn inventory_com_ollama_anexa_modelos_locais_e_capacidades() {
         let _env = clean_provider_env();
@@ -5912,7 +5555,6 @@ mod tests {
             let app = axum::Router::new().route("/api/tags", axum::routing::get(tags));
             let _ = axum::serve(listener, app).await;
         });
-
         let (state, _fixture) = app().await;
         let hardware_state = serde_json::json!({
             "profiles": [{"id": "hw-teste", "ollama_url": format!("http://{address}")}],
@@ -5947,7 +5589,6 @@ mod tests {
         // do modelo ativo, como no Node.
         assert_eq!(response.json["active_model"], "modelo-x");
     }
-
     #[tokio::test]
     async fn inventory_usa_a_config_hibrida_do_header() {
         let _env = clean_provider_env();
@@ -5983,7 +5624,6 @@ mod tests {
         assert_eq!(response.json["hybrid_gateway"]["max_budget_usd"], 10);
         assert_eq!(response.json["hybrid_gateway"]["current_spend_usd"], 1.5);
     }
-
     #[test]
     fn capacidades_e_modelos_aposentados_como_o_node() {
         use super::{is_deprecated_model_name, resolve_model_capabilities};
@@ -6002,7 +5642,6 @@ mod tests {
             resolve_model_capabilities(Some("gpt-4o-mini")),
             vec!["text"]
         );
-
         assert!(is_deprecated_model_name("meta/llama-3.1-70b-instruct"));
         assert!(is_deprecated_model_name("meta/llama-3.1-70b-instruct-v1"));
         assert!(is_deprecated_model_name(
@@ -6014,7 +5653,6 @@ mod tests {
         assert!(!is_deprecated_model_name("meta/llama-3.2-3b-instruct"));
         assert!(!is_deprecated_model_name("  "));
     }
-
     #[tokio::test]
     async fn health_com_provedores_indecifraveis_nao_faz_rede() {
         let _env = clean_provider_env();
@@ -6042,7 +5680,6 @@ mod tests {
         }
         assert!(response.json["gemini_health"].is_null());
     }
-
     #[tokio::test]
     async fn vault_test_de_chave_indecifravel_responde_o_400_do_node() {
         init_vault_key_env();
@@ -6063,7 +5700,6 @@ mod tests {
         // O wrapper do /api acrescenta o code ao `{status, detail}` do handler.
         assert_eq!(response.json["code"], "api_error");
     }
-
     #[tokio::test]
     async fn hybrid_config_test_do_ollama_usa_o_perfil_persistido() {
         let _env = clean_provider_env();
@@ -6076,7 +5712,6 @@ mod tests {
             let app = axum::Router::new().route("/api/tags", axum::routing::get(tags));
             let _ = axum::serve(listener, app).await;
         });
-
         let (state, fixture) = app().await;
         seed_namespace(
             fixture.db.path(),
@@ -6113,7 +5748,6 @@ mod tests {
             "Ollama conectado (1 modelos locais encontrados)."
         );
     }
-
     #[tokio::test]
     async fn hybrid_config_test_do_provedor_externo_sem_chave() {
         let _env = clean_provider_env();
@@ -6136,7 +5770,6 @@ mod tests {
         );
         assert_eq!(response.json["models_detected"], serde_json::json!([]));
     }
-
     #[tokio::test]
     async fn health_sem_provedores_configurados_devolve_o_payload_vazio() {
         let _env = clean_provider_env();
@@ -6150,7 +5783,6 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["results"], serde_json::json!([]));
         assert!(response.json["gemini_health"].is_null());
@@ -6160,13 +5792,11 @@ mod tests {
             "carla"
         );
     }
-
     #[tokio::test]
     async fn hybrid_config_le_e_grava_com_estado_vindo_do_proxy() {
         let (state, fixture) = app_with_writer().await;
         let key = vault_key_from_env().unwrap();
         let current = r#"{"provider_name":"gemini","enabled":true,"base_url":"http://127.0.0.1:11434","default_model":"gemini-4-hydrogen","max_budget_usd":25,"current_spend_usd":0.42,"has_api_key":false}"#;
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -6176,7 +5806,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let invalid = send(
             state.clone(),
             Method::GET,
@@ -6190,7 +5819,6 @@ mod tests {
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_hybrid_config_header");
-
         let read = send(
             state.clone(),
             Method::GET,
@@ -6205,7 +5833,6 @@ mod tests {
         assert_eq!(read.status, StatusCode::OK);
         assert_eq!(read.json["provider_name"], "gemini");
         assert_eq!(read.json["max_budget_usd"], serde_json::json!(25));
-
         let cookie = sealed_cookie(&key, "ana", serde_json::json!({}));
         let saved = send(
             state.clone(),
@@ -6231,7 +5858,6 @@ mod tests {
         let envelope =
             unseal_vault_cookie_envelope(Some(cookie_value_of(&set_cookie)), "ana", &key).unwrap();
         assert_eq!(envelope["entries"]["openai"]["apiKey"], "sk-hybrid-abc");
-
         let repo = VaultRepository::writable(fixture.db.path()).unwrap();
         let record = repo
             .get_encrypted_provider_vault_record("ana", "session_openai")
@@ -6241,7 +5867,6 @@ mod tests {
             decrypt_provider_secret(&record.encrypted_api_key, &key).unwrap(),
             "sk-hybrid-abc"
         );
-
         let invalid_json = send(
             state.clone(),
             Method::POST,
@@ -6252,7 +5877,6 @@ mod tests {
         .await;
         assert_eq!(invalid_json.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid_json.json["code"], "invalid_json");
-
         // Gemini sem chave no ambiente → resposta determinística do Node.
         let _env = clean_provider_env();
         let gemini_test = send(
@@ -6271,7 +5895,6 @@ mod tests {
             "GEMINI_API_KEY não encontrada no ambiente do servidor."
         );
     }
-
     #[tokio::test]
     async fn hardware_get_com_worker_anexa_scan_e_recomenda() {
         let _env = clean_provider_env();
@@ -6303,7 +5926,6 @@ mod tests {
             .with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(
                 worker_url,
             ));
-
         let response = send(
             state,
             Method::GET,
@@ -6313,7 +5935,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["active_profile_id"], "nb-teste");
         assert_eq!(response.json["profiles"][0]["is_active"], true);
@@ -6328,7 +5949,6 @@ mod tests {
         );
         assert_eq!(response.json["worker_hardware"]["os"], "windows");
         assert_eq!(response.json["worker_hardware"]["has_nvidia_cuda"], true);
-
         let recommendations = response.json["recommendations"].as_array().unwrap();
         assert_eq!(recommendations.len(), 2);
         assert_eq!(recommendations[0]["agent_role"], "sentinel_security");
@@ -6342,7 +5962,6 @@ mod tests {
         assert_eq!(recommendations[1]["execution_mode"], "ONLINE");
         assert_eq!(recommendations[1]["provider"], "gemini");
     }
-
     #[tokio::test]
     async fn hardware_get_sem_worker_devolve_o_advisor() {
         let _env = clean_provider_env();
@@ -6351,7 +5970,6 @@ mod tests {
         let state = state.with_python_worker(
             calmon_services::python_worker::PythonWorkerConfig::new("http://127.0.0.1:9"),
         );
-
         let response = send(
             state,
             Method::GET,
@@ -6360,7 +5978,6 @@ mod tests {
             "",
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert!(response.json.get("worker_hardware").is_none());
         // Defaults do boot do Express (sem a detecção da máquina real).
@@ -6370,7 +5987,6 @@ mod tests {
         assert_eq!(response.json["providers"]["gemini_connected"], false);
         assert_eq!(response.json["recommendations"], serde_json::json!([]));
     }
-
     #[tokio::test]
     async fn hardware_put_normaliza_persiste_e_troca_o_ativo() {
         let (state, fixture) = app_with_writer().await;
@@ -6382,7 +5998,6 @@ mod tests {
             r#"{"profile":{"id":"nb-novo","label":"  Meu PC  ","owner":"  Pessoal  ","cpu":" Ryzen ","ram_gb":300,"gpu_name":" RTX ","vram_gb":-3,"ollama_url":"http://192.168.1.24:11434/"}}"#,
         )
         .await;
-
         assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
         assert_eq!(saved.json["active_profile_id"], "nb-novo");
         let profile = saved.json["profiles"]
@@ -6399,12 +6014,10 @@ mod tests {
         assert_eq!(profile["vram_gb"], serde_json::json!(0));
         assert_eq!(profile["ollama_url"], "http://127.0.0.1:11434");
         assert_eq!(profile["is_active"], true);
-
         let persisted = read_namespace(fixture.db.path(), "hardware_profile");
         assert_eq!(persisted["active_profile_id"], "nb-novo");
         assert_eq!(persisted["profiles"].as_array().unwrap().len(), 3);
         assert!(persisted["provider_connectivity"].is_object());
-
         // Só `active_profile_id`: troca o ativo entre perfis existentes.
         let switched = send(
             state,
@@ -6419,7 +6032,6 @@ mod tests {
         let persisted = read_namespace(fixture.db.path(), "hardware_profile");
         assert_eq!(persisted["active_profile_id"], "nb-engenharia");
     }
-
     #[tokio::test]
     async fn hardware_put_sem_writer_responde_503() {
         let (state, _fixture) = app().await;
@@ -6427,7 +6039,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn hardware_valida_corpo_e_header_de_estado() {
         let (state, _fixture) = app().await;
@@ -6441,7 +6052,6 @@ mod tests {
         .await;
         assert_eq!(invalid_json.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid_json.json["code"], "invalid_json");
-
         let invalid_state = send(
             state.clone(),
             Method::GET,
@@ -6455,7 +6065,6 @@ mod tests {
         .await;
         assert_eq!(invalid_state.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid_state.json["code"], "invalid_hardware_state_header");
-
         // Header do proxy vence os defaults e traz o probe pronto do Ollama.
         let header_state = send(
             state,
@@ -6496,25 +6105,19 @@ mod tests {
             ]
         );
     }
-
     // ---- `POST /models/arena` contra um provedor SSE falso ----
-
     use std::sync::Mutex;
-
     use axum::body::Bytes as AxumBytes;
     use axum::extract::State as AxumState;
     use axum::routing::post as axum_post;
     use axum::Router as AxumRouter;
     use tokio::net::TcpListener;
-
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use calmon_services::provider::OpenAiClient;
-
     #[derive(Clone, Default)]
     struct ArenaProvider {
         captured: Arc<Mutex<Vec<serde_json::Value>>>,
     }
-
     /// Provedor OpenAI-compatible falso: ecoa o modelo pedido no texto e falha
     /// quando o modelo contém "falha".
     async fn arena_provider_handler(
@@ -6559,7 +6162,6 @@ mod tests {
             .body(Body::from(script))
             .unwrap()
     }
-
     async fn spawn_arena_provider() -> (
         String,
         tokio::task::JoinHandle<()>,
@@ -6577,7 +6179,6 @@ mod tests {
         });
         (format!("http://{address}/v1"), task, captured)
     }
-
     /// App com o runtime injetado apontando para o provedor falso.
     async fn arena_app() -> (
         AppState,
@@ -6604,7 +6205,6 @@ mod tests {
             captured,
         )
     }
-
     #[tokio::test]
     async fn arena_roda_os_dois_lados_em_paralelo_no_runtime() {
         let _env = clean_provider_env();
@@ -6618,7 +6218,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         let left = &response.json["left"];
         assert_eq!(left["model_requested"], "gemini-4-hydrogen");
@@ -6630,13 +6229,11 @@ mod tests {
         assert_eq!(left["sources"], serde_json::json!([]));
         assert!(left["routing_note"].is_string());
         assert!(left.get("error").is_none());
-
         let right = &response.json["right"];
         assert_eq!(right["model_requested"], "qwen2.5:7b");
         assert_eq!(right["model_used"], "qwen2.5:7b");
         assert_eq!(right["text"], "resposta de qwen2.5:7b");
         assert!(right.get("routing_note").is_none());
-
         // As duas chamadas chegaram ao provedor com o prompt normalizado.
         let captured = captured.lock().unwrap();
         assert_eq!(captured.len(), 2);
@@ -6649,7 +6246,6 @@ mod tests {
             assert_eq!(messages[1]["content"], "Explique phishing");
         }
     }
-
     #[tokio::test]
     async fn arena_sem_prompt_responde_400_com_a_mensagem_do_express() {
         let (state, _fixture) = app().await;
@@ -6670,7 +6266,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn arena_modelo_invalido_responde_400_invalid_json() {
         // O Node não valida modelos (`String(...).trim()`): o único 400 do
@@ -6688,7 +6283,6 @@ mod tests {
         assert_eq!(response.json["code"], "invalid_json");
         assert_eq!(response.json["status"], 400);
     }
-
     #[tokio::test]
     async fn arena_coage_modelos_como_o_express() {
         let _env = clean_provider_env();
@@ -6702,14 +6296,12 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         // `String(42)` e `String('   ').trim()`: nenhum modelo é recusado.
         assert_eq!(response.json["left"]["model_requested"], "42");
         assert_eq!(response.json["left"]["model_used"], "42");
         assert_eq!(response.json["right"]["model_requested"], "");
         assert_eq!(response.json["right"]["model_used"], "runtime-model");
-
         let models: Vec<String> = captured
             .lock()
             .unwrap()
@@ -6719,7 +6311,6 @@ mod tests {
         assert!(models.contains(&"42".to_owned()), "{models:?}");
         assert!(models.contains(&"runtime-model".to_owned()), "{models:?}");
     }
-
     #[tokio::test]
     async fn arena_erro_do_provedor_vira_lado_com_erro_como_o_node() {
         let _env = clean_provider_env();
@@ -6733,7 +6324,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         let left = &response.json["left"];
         assert_eq!(left["model_requested"], "falha-model");
@@ -6749,7 +6339,6 @@ mod tests {
         // O outro lado não é afetado pela falha.
         assert_eq!(response.json["right"]["text"], "resposta de runtime-model");
     }
-
     #[tokio::test]
     async fn arena_sem_runtime_devolve_lados_com_erro_como_o_node() {
         let _env = clean_provider_env();
@@ -6762,7 +6351,6 @@ mod tests {
             r#"{"prompt":"oi","model_a":"gpt-4o-mini","model_b":"gemini-3.1-flash-lite"}"#,
         )
         .await;
-
         // O `runSide` do Node captura a falha: a resposta é 200 com os lados.
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         let expected = "Nenhum provedor de IA disponível. Configure uma chave de API em Configurações > Chaves de API ou instale um modelo local no Ollama.";
@@ -6774,7 +6362,6 @@ mod tests {
         assert_eq!(response.json["right"]["execution_mode"], "ONLINE");
         assert_eq!(response.json["right"]["provider"], "gemini");
     }
-
     #[tokio::test]
     async fn arena_usa_a_credencial_do_cofre_quando_o_node_usaria() {
         init_vault_key_env();
@@ -6797,7 +6384,6 @@ mod tests {
             is_default: true,
         })
         .unwrap();
-
         let response = send(
             state,
             Method::POST,
@@ -6807,7 +6393,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         // O modelo inferido (gpt-*) usa a credencial do cofre: o provedor do
         // lado é o dono da chave, não o runtime.

@@ -1,246 +1,218 @@
-//! Domínio `brain` (`server/brain/brainRouter.ts`) — Lote T da Fase 4.
-//!
-//! ## Enumeração das 51 rotas do Node + a rota extra do worker (montadas em `/api/v1/brain`)
-//!
-//! | # | Rota | Auth | Estado / dependência | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /health` | pública | store (perfil ativo, saúde, workspace do admin) + uptime do processo | **migrada** (uptime aproximado; Gemini do ambiente) |
-//! | 2 | `GET /info` | sessão | store + adaptadores de infraestrutura + contadores | **migrada** (contadores do SQLite; sem probe de rede) |
-//! | 3 | `PATCH /identity` | sessão | grava `brain_identity` + auditoria | **migrada sob flag** |
-//! | 4 | `GET /schema` | sessão | saúde do banco + estatísticas de tabelas | **migrada** (workspace sob lease → 503 sem escritor) |
-//! | 5 | `GET /profiles` | sessão | lê `brain_profiles` | **migrada** |
-//! | 6 | `POST /profiles` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
-//! | 7 | `POST /profiles/:id/activate` | sessão | grava perfil ativo + callback no estado do Node | **migrada sob flag** (sem o callback `onActiveBrainChanged`) |
-//! | 8 | `POST /profiles/:id/ping` | sessão | probe HTTP externo + grava saúde | **migrada sob flag** (probe com timeout de 3 s) |
-//! | 9 | `DELETE /profiles/:id` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
-//! | 10 | `GET /workspaces` | sessão | lê `agent_workspaces` + índices do workspace ativo | **migrada** (workspace ativo sob lease) |
-//! | 11 | `POST /workspaces` | sessão | cria diretório + `state.db` próprio | **migrada sob flag** (fila serial + registro) |
-//! | 12 | `POST /workspaces/:slug/activate` | sessão | muta o workspace ativo | **migrada sob flag** (fila serial + registro) |
-//! | 13 | `GET /memory/markdown` | sessão | lê o `WorkspaceMemoryStore` ativo | **migrada** (workspace ativo sob lease) |
-//! | 14 | `PUT /memory/markdown/:filename` | sessão | worker Python + fila serial + grava | **migrada sob flag** (ponte stdio ou `/embeddings` + lane serial) |
-//! | 15 | `GET /memory/entries` | sessão | lê o workspace ativo | **migrada** (workspace ativo sob lease) |
-//! | 16 | `POST /memory/entries` | sessão | worker Python + fila + grava | **migrada sob flag** (vetorização + lane serial) |
-//! | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | **migrada sob flag** (lane serial) |
-//! | 18 | `POST /memory/search` | sessao | worker Python (busca hibrida) | **migrada** (workspace ativo + `/rag/query`) |
-//! | 19 | `GET /python/status` | sessao | worker Python + filas | **migrada** (ponte stdio + workspace ativo + lane queue) |
-//! | 20 | `POST /python/reindex` | sessao | worker Python + fila + grava | **migrada** (ponte stdio ou `/embeddings` + lane serial + workspace ativo) |
-//! | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | **migrada** (ponte stdio ou `/rag/extract-facts` + lane serial) |
-//! | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | **migrada** |
-//! | 23 | `GET /mcp/servers` | sessão | lê `mcp_servers` + `mcp_tool_logs` | **migrada** |
-//! | 24 | `POST /mcp/servers` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
-//! | 25 | `PATCH /mcp/servers/:id/approval` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
-//! | 26 | `POST /mcp/servers/:id/discover` | sessão + admin | runtime MCP stdio/HTTP + grava | **migrada sob flag** |
-//! | 27 | `POST /mcp/servers/:id/invoke` | sessão + admin | runtime MCP + worker Python + grava logs | **migrada sob flag** |
-//! | 28 | `DELETE /mcp/servers/:id` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
-//! | 29 | `POST /export` | sessão | lê `agents`/`skills`/`agent_skills`/`workflows`/`knowledge_documents` + perfil ativo | **migrada** (leitura; sem o sync em memória) |
-//! | 30 | `POST /import` | sessão | valida o pacote + grava as 5 tabelas + auditoria | **migrada** (sem writer: 503; sem lane/fila do Node) |
-//! | 31 | `GET /backups` | sessão | diretório de backups derivado do `brain.db` (disco) | **migrada** |
-//! | 32 | `POST /backup` | sessão | `VACUUM INTO` + grava | **migrada sob flag** (sem fila/lane do Node) |
-//! | 33 | `POST /bundle/preview` | sessão | gera bundle duplo em memória | **migrada** (ZIP armazenado; DEFLATE no Express) |
-//! | 34 | `POST /bundle.zip` | sessão | download ZIP binário | **migrada** (ZIP armazenado; DEFLATE no Express) |
-//! | 35 | `GET /infra/diagnostics` | sessão | adaptadores Postgres/Redis/storage/sandbox/MCP | **migrada** (adaptadores locais; probe de rede no Express) |
-//! | 36 | `POST /infra/postgres/migrate` | sessão | DDL no PostgreSQL | **migrada** (caminho SQLite; Postgres sem driver) |
-//! | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | **migrada** |
-//! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO e grava a sessão sob lease | **migrada** |
-//! | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | **migrada** |
-//! | 40 | `GET /scheduler/status` | sessão | daemon em memória (nada persistido) | **migrada** |
-//! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | **migrada** (mesmo ciclo do daemon) |
-//! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon (memória) | **migrada** |
-//! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | **migrada** |
-//! | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | **migrada sob flag** |
-//! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP/fluxo) + grava runs | **migrada** (executor completo) |
-//! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
-//! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | **migrada** |
-//! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | **migrada sob flag** |
-//! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | busca o vínculo do dono + envio externo | **migrada** |
-//! | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | **migrada sob flag** |
-//! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | **migrada** (inbound + IA + envio de saída) |
-//! | 52 | `POST /openclaw/sync` | sessão | worker Python (`/openclaw/sync`) + workspace ativo | **migrada** (rota extra: não existe no Node) |
-//!
-//! ## Fronteira declarada
-//!
-//! As rotas ainda no Express dependem do daemon do agendador (estado em
-//! memória do processo) ou do estado insubstituível do Node (contadores vivos,
-//! adaptadores de infraestrutura Postgres/Redis/S3 e os probes de rede). O
-//! runtime MCP (discover/invoke e `GET /mcp/runtime`) está migrado
-//! ([`crate::control_plane::mcp_supervisor`]); `GET /info`,
-//! `GET /infra/diagnostics`, `POST /infra/postgres/migrate` e o bundle
-//! (`POST /bundle/preview|bundle.zip`) também, com as diferenças declaradas
-//! nos handlers e em [`crate::control_plane::brain_infra`] /
-//! [`crate::control_plane::brain_bundle`].
-//! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
-//!
-//! ## Saúde, schema e perfil ativo
-//!
-//! `GET /health` é pública e lê o perfil ativo (`brain_profiles`), a saúde do
-//! SQLite (`PRAGMA journal_mode`/`quick_check`), o workspace ativo do dono
-//! legado (`admin`, o default do Node) e `GEMINI_API_KEY` do ambiente (o
-//! `isGeminiApiConfigured`). Diferenças declaradas: `uptime_seconds` começa na
-//! primeira requisição desta rota no processo Axum (o Node conta desde a
-//! construção do store); sem perfil isolado a resposta é 500 JSON `{error}`
-//! (o Express devolve o 500 padrão em HTML).
-//!
-//! `GET /schema` responde `{mode:'local_sqlite', schema_version, storage_path,
-//! journal_mode, db_size_bytes, tables}` com a identidade, a saúde do banco e
-//! as contagens de `CORE_SQLITE_TABLES` (tabela ausente derruba a rota, como o
-//! `SELECT COUNT(*)` do Node) + estatísticas do workspace ativo. A parcela do
-//! workspace abre o perfil ativo sob o lease `brain`, então a rota responde
-//! 503 sem o escritor.
-//!
-//! `POST /profiles/:id/activate` marca `is_active` em transação e audita
-//! `brain.profile.activated`, respondendo `{active, activeProfileId,
-//! profiles}` (404 `Cérebro não encontrado.`). O callback
-//! `onActiveBrainChanged` do Express não tem equivalente: não há perfil ativo
-//! em memória para atualizar no Axum. `POST /profiles/:id/ping` porta o
-//! `probeBrainHealth` com `reqwest` (timeout de 3 s): perfil local atual
-//! responde online com latência 3 sem rede, URL inválida vira offline com o
-//! motivo da validação e a saúde (`status`, `latency_ms`, `last_checked_at`)
-//! é gravada no perfil antes de responder `{profile, profiles, detail}`.
-//!
-//! ## Apps e mock
-//!
-//! `GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download`,
-//! `DELETE /apps/:id` e as rotas de mock **não** pertencem ao
-//! `brainRouter.ts`: vivem no `studiosRouter.ts` e são tratadas pelo domínio
-//! `studios` ([`crate::routes::studios`]), onde as de apps seguem adiadas pelo
-//! `appProjectStore` em memória do Node. Nada migra neste arquivo.
-//!
-//! ## Export / Import (`.calmon-pack`)
-//!
-//! `POST /export` lê `agents`, `skills`, `agent_skills`, `workflows` e
-//! `knowledge_documents` com os mesmos limites e a mesma ordem do Node e monta
-//! `{schemaVersion:'1.0', format:'calmon-brain-pack', exportedAt, sourceBrain,
-//! agents, skills, workflows, knowledge}`. O `syncSnapshotBeforeExport` do
-//! Express não existe aqui: o SQLite já é a fonte da verdade e não há
-//! `serverState` em memória para sincronizar. `POST /import` porta
-//! `validatecalmonBrainPack` (mesmos limites, defaults e mensagens) e grava o
-//! pacote normalizado nas mesmas tabelas numa transação sob o lease `brain`,
-//! seguida do log de auditoria `brain.pack.imported`. O callback
-//! `onPackImported`, que só atualiza as listas em memória do Express, e a lane
-//! serial `pack-migration` não têm equivalente: as linhas gravadas no SQLite
-//! são o efeito durável. O import fica sempre registrado e responde 503 sem
-//! escritor; o export é leitura e não exige o lease.
-//!
-//! ## OpenClaw sync e fila de jobs do worker (rotas extras)
-//!
-//! `POST /openclaw/sync` **não existe** no `brainRouter.ts` nem em outro
-//! roteador Node: é capacidade do worker Python
-//! (`sync_openclaw_markdown_dir` em `app/vector_store.py`), listada no mapa do
-//! backend como "sem chamada Node hoje". A rota Axum
-//! `/api/v1/brain/openclaw/sync` é a primeira superfície de aplicação: exige
-//! sessão, resolve o workspace ativo do dono sob o lease `brain`
-//! ([`open_active_workspace`]) e envia apenas `{workspace_slug}` ao worker
-//! (contrato `OpenClawSyncRequest`; o corpo do cliente não é encaminhado). A
-//! resposta do worker (`{workspace_slug, files_synced, details[]}`) volta sem
-//! alteração; worker offline vira 500 `{error}` como nas demais rotas do
-//! worker. Os caminhos lidos (`OPENCLAW_MEMORY_DIR`, default
-//! `<data_dir>/workspaces/default`) são configuração do processo do worker, não
-//! do Axum.
-//!
-//! **Bug conhecido preservado:** no Windows, `sync_openclaw_markdown_dir`
-//! compara `str(candidate).startswith(str(resolved_base) + "/")`; com `\` a
-//! condição é sempre falsa e nenhum arquivo é sincronizado (`files_synced: 0`).
-//! O Axum repassa o resultado sem corrigir: a correção pertence ao worker.
-//!
-//! A fila de jobs do worker (`POST /jobs`, `GET /jobs/stats`,
-//! `GET /jobs/{job_id}`) também não tem rota no `brainRouter.ts` (o cliente Node
-//! só consulta `/jobs/stats` internamente para diagnóstico), então nenhuma rota
-//! Axum foi criada: é capacidade do worker ainda sem superfície de aplicação.
-//!
-//! ## Memória Markdown e entradas
-//!
-//! `GET /memory/markdown` e `GET /memory/entries` abrem o perfil ativo sob o
-//! lease `brain` (a abertura do `WorkspaceMemoryStore` semeia o `state.db` e os
-//! Markdown), então respondem 503 sem escritor. As escritas
-//! (`PUT /memory/markdown/:filename`, `POST /memory/entries`,
-//! `DELETE /memory/entries/:id`) só existem sob a flag, vetorizam no worker
-//! antes de entrar na lane serial e gravam o índice na mesma lane
-//! (`replaceChunksForSource`/`addMemoryEntry`/`deleteMemoryEntry`). O dono é o
-//! usuário da sessão (o Node usa o admin default). Com a ponte stdio o worker
-//! faz o chunking (`chunk_and_vectorize`); no servidor FastAPI completo, que
-//! não expõe esse método, o chunking Markdown é feito em Rust (mesmo algoritmo
-//! de `python_worker.py`) e só os vetores vêm de `POST /embeddings`. O
-//! `POST /rag/ingest` não é usado porque indexa no store próprio do worker
-//! (ChromaDB/SQL), fora do `state.db` do perfil.
-//!
-//! ## Agendador, canais e backups
-//!
-//! O daemon 24/7 (`startDaemon`) foi portado para
-//! [`crate::control_plane::scheduler_daemon`]: `GET /scheduler/status` e
-//! `POST /scheduler/toggle` operam o MESMO estado em memória do loop de 30 s
-//! (intervalo clampado em 2 s..5 min, `enabled !== false`, contadores, in-flight
-//! e `last_error` no formato `{daemon: {...}}` do Node). Nada do estado do
-//! daemon é persistido (`app_state_snapshots`/tabelas só guardam as rotinas),
-//! como no Express. O daemon sobe no boot quando este processo é o dono do
-//! agendador (escritor `brain`) e o Express desliga o dele no mesmo cenário
-//! (`brainRouter.ts`), então só um processo executa rotinas vencidas.
-//! `GET /scheduler/jobs`, o CRUD de rotinas e o CRUD de vínculos de canal
-//! leem/gravam `scheduled_jobs` e `channel_bindings`.
-//!
-//! `POST /scheduler/tick` e `POST /scheduler/jobs/:id/run` portam o executor
-//! (`tickDueJobs`/`triggerJobNow`/`executeJob`): seleção das rotinas devidas
-//! (`enabled`, fora de execução e `next_run_at <= agora`), run + dois passos em
-//! `agent_runs`/`agent_run_steps`, atualização de `last_run_at`,
-//! `last_status` e `next_run_at`, e o recibo `{job, runId, outputSummary,
-//! status}`. O tick executa UM ciclo (o mesmo do loop do daemon) e compartilha
-//! com ele as travas anti-duplicação em memória do processo. `agent_prompt` usa o runtime OpenAI-compatible
-//! ([`AppState::assistant_loop`]) quando presente e, sem ele, registra a falha
-//! (o Node cairia no modo local "concluído"); `mcp_tool` invoca pelo supervisor
-//! MCP; `workflow` chama o mesmo núcleo da rota `POST /workflows/:id/run`
-//! ([`crate::routes::workflows::execute_saved_workflow`]), que executa os nós,
-//! grava o run/`last_run_*` do fluxo e as memórias do Segundo Cérebro sob o
-//! lease `workflows` (domínio separado do `brain`, liberado antes de o alvo
-//! rodar). O executor do Node não emite evento WS próprio (os eventos do
-//! runner de fluxo ficam no Express junto com a execução de fluxos). O
-//! `webhook_secret_hint` e a
-//! prontidão de saída vêm do ambiente do processo, como no Node.
-//! `POST /backup` grava o snapshot
-//! `VACUUM INTO` e o `audit_logs`; o log em memória
-//! (`serverState.serverLogs`) e o broadcast em tempo real não existem no
-//! Axum, e a fila serial (`laneQueue`) do Node não é usada aqui. Ao remover
-//! uma rotina de fluxo, o Node desliga `schedule_enabled` em memória e
-//! re-grava `saved_workflows`; aqui o mesmo ajuste é feito direto no snapshot
-//! `app_state_snapshots['saved_workflows']`.
-//!
-//! ## Webhook de canais e test-reply
-//!
-//! `POST /channels/webhook/:provider` é público no Node (sem sessão/CSRF):
-//! autentica pelo header `x-calmon-channel-secret` contra
-//! `CHANNEL_<PROVIDER>_WEBHOOK_SECRET`, com a mesma comparação em tempo
-//! constante (`timingSafeEqual`) e as mesmas respostas literais (400
-//! `Canal inválido.`, 401 `Assinatura de webhook ausente ou inválida (...)`,
-//! 404 `Nenhum vínculo ativo encontrado para ...`). O processamento inbound é
-//! o do Node: vínculo ativo por provider/chat, toque em `last_message_at`, run
-//! `channel_24x7` com três passos (`plan`, `model`, `response`), IA pelo
-//! runtime OpenAI-compatible ([`AppState::assistant_loop`], mesma instrução de
-//! sistema) e os mesmos fallbacks locais quando não há runtime ou o provedor
-//! falha. O recibo `{status:'routed', run_id, user_id, delivery}` é idêntico.
-//!
-//! O **envio da resposta de saída** (Telegram/Discord/Slack/WhatsApp) é o
-//! `sendChannelOutboundReply` do Node: mesmo corpo por provedor, mesmos cortes
-//! em unidades UTF-16, timeout de 1–15 s (default 8 s) e o formato
-//! `OutboundDeliveryResult` (`sent`/`skipped_unconfigured`/`failed` com
-//! `http_status`). Sem token o provedor é `skipped_unconfigured` com o texto
-//! literal do Node; `POST /channels/bindings/:id/test-reply` migra a busca do
-//! vínculo do dono (404 literal) e devolve `{binding, delivery}` no mesmo
-//! formato. Diferença declarada: a mensagem de erro de rede é a do `reqwest`
-//! (o Node usa a do `fetch`).
-//!
-//! Diferenças declaradas: `findChannelBinding` e
-//! `touchChannelBindingActivity` não existem no `BrainRepository`, então são
-//! SQL local sobre `connection()` (mesma query `enabled = 1 LIMIT 1` e mesmo
-//! UPDATE de `last_message_at`/`updated_at`). As escritas do webhook (toque +
-//! run + passos + fechamento) usam o lease `brain` em duas janelas
-//! transacionais: uma falha no fechamento desfaz o run em vez de deixá-lo
-//! `running` como no Node. Erros internos de SQLite viram 404 `{error}` como o
-//! catch do Node; erros de lease continuam 503/409.
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `brain`: lease → epoch → conexão
-//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
-//! rotas de escrita não existem aqui e o Express atende como hoje.
-
+// Domínio `brain` (`server/brain/brainRouter.ts`) — Lote T da Fase 4.
+// ## Enumeração das 51 rotas do Node + a rota extra do worker (montadas em `/api/v1/brain`)
+// | # | Rota | Auth | Estado / dependência | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /health` | pública | store (perfil ativo, saúde, workspace do admin) + uptime do processo | **migrada** (uptime aproximado; Gemini do ambiente) |
+// | 2 | `GET /info` | sessão | store + adaptadores de infraestrutura + contadores | **migrada** (contadores do SQLite; sem probe de rede) |
+// | 3 | `PATCH /identity` | sessão | grava `brain_identity` + auditoria | **migrada sob flag** |
+// | 4 | `GET /schema` | sessão | saúde do banco + estatísticas de tabelas | **migrada** (workspace sob lease → 503 sem escritor) |
+// | 5 | `GET /profiles` | sessão | lê `brain_profiles` | **migrada** |
+// | 6 | `POST /profiles` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
+// | 7 | `POST /profiles/:id/activate` | sessão | grava perfil ativo + callback no estado do Node | **migrada sob flag** (sem o callback `onActiveBrainChanged`) |
+// | 8 | `POST /profiles/:id/ping` | sessão | probe HTTP externo + grava saúde | **migrada sob flag** (probe com timeout de 3 s) |
+// | 9 | `DELETE /profiles/:id` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
+// | 10 | `GET /workspaces` | sessão | lê `agent_workspaces` + índices do workspace ativo | **migrada** (workspace ativo sob lease) |
+// | 11 | `POST /workspaces` | sessão | cria diretório + `state.db` próprio | **migrada sob flag** (fila serial + registro) |
+// | 12 | `POST /workspaces/:slug/activate` | sessão | muta o workspace ativo | **migrada sob flag** (fila serial + registro) |
+// | 13 | `GET /memory/markdown` | sessão | lê o `WorkspaceMemoryStore` ativo | **migrada** (workspace ativo sob lease) |
+// | 14 | `PUT /memory/markdown/:filename` | sessão | worker Python + fila serial + grava | **migrada sob flag** (ponte stdio ou `/embeddings` + lane serial) |
+// | 15 | `GET /memory/entries` | sessão | lê o workspace ativo | **migrada** (workspace ativo sob lease) |
+// | 16 | `POST /memory/entries` | sessão | worker Python + fila + grava | **migrada sob flag** (vetorização + lane serial) |
+// | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | **migrada sob flag** (lane serial) |
+// | 18 | `POST /memory/search` | sessao | worker Python (busca hibrida) | **migrada** (workspace ativo + `/rag/query`) |
+// | 19 | `GET /python/status` | sessao | worker Python + filas | **migrada** (ponte stdio + workspace ativo + lane queue) |
+// | 20 | `POST /python/reindex` | sessao | worker Python + fila + grava | **migrada** (ponte stdio ou `/embeddings` + lane serial + workspace ativo) |
+// | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | **migrada** (ponte stdio ou `/rag/extract-facts` + lane serial) |
+// | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | **migrada** |
+// | 23 | `GET /mcp/servers` | sessão | lê `mcp_servers` + `mcp_tool_logs` | **migrada** |
+// | 24 | `POST /mcp/servers` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
+// | 25 | `PATCH /mcp/servers/:id/approval` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
+// | 26 | `POST /mcp/servers/:id/discover` | sessão + admin | runtime MCP stdio/HTTP + grava | **migrada sob flag** |
+// | 27 | `POST /mcp/servers/:id/invoke` | sessão + admin | runtime MCP + worker Python + grava logs | **migrada sob flag** |
+// | 28 | `DELETE /mcp/servers/:id` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
+// | 29 | `POST /export` | sessão | lê `agents`/`skills`/`agent_skills`/`workflows`/`knowledge_documents` + perfil ativo | **migrada** (leitura; sem o sync em memória) |
+// | 30 | `POST /import` | sessão | valida o pacote + grava as 5 tabelas + auditoria | **migrada** (sem writer: 503; sem lane/fila do Node) |
+// | 31 | `GET /backups` | sessão | diretório de backups derivado do `brain.db` (disco) | **migrada** |
+// | 32 | `POST /backup` | sessão | `VACUUM INTO` + grava | **migrada sob flag** (sem fila/lane do Node) |
+// | 33 | `POST /bundle/preview` | sessão | gera bundle duplo em memória | **migrada** (ZIP armazenado; DEFLATE no Express) |
+// | 34 | `POST /bundle.zip` | sessão | download ZIP binário | **migrada** (ZIP armazenado; DEFLATE no Express) |
+// | 35 | `GET /infra/diagnostics` | sessão | adaptadores Postgres/Redis/storage/sandbox/MCP | **migrada** (adaptadores locais; probe de rede no Express) |
+// | 36 | `POST /infra/postgres/migrate` | sessão | DDL no PostgreSQL | **migrada** (caminho SQLite; Postgres sem driver) |
+// | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | **migrada** |
+// | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO e grava a sessão sob lease | **migrada** |
+// | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | **migrada** |
+// | 40 | `GET /scheduler/status` | sessão | daemon em memória (nada persistido) | **migrada** |
+// | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | **migrada** (mesmo ciclo do daemon) |
+// | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon (memória) | **migrada** |
+// | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | **migrada** |
+// | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | **migrada sob flag** |
+// | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP/fluxo) + grava runs | **migrada** (executor completo) |
+// | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
+// | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | **migrada** |
+// | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | **migrada sob flag** |
+// | 49 | `POST /channels/bindings/:id/test-reply` | sessão | busca o vínculo do dono + envio externo | **migrada** |
+// | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | **migrada sob flag** |
+// | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | **migrada** (inbound + IA + envio de saída) |
+// | 52 | `POST /openclaw/sync` | sessão | worker Python (`/openclaw/sync`) + workspace ativo | **migrada** (rota extra: não existe no Node) |
+// ## Fronteira declarada
+// As rotas ainda no Express dependem do daemon do agendador (estado em
+// memória do processo) ou do estado insubstituível do Node (contadores vivos,
+// adaptadores de infraestrutura Postgres/Redis/S3 e os probes de rede). O
+// runtime MCP (discover/invoke e `GET /mcp/runtime`) está migrado
+// ([`crate::control_plane::mcp_supervisor`]); `GET /info`,
+// `GET /infra/diagnostics`, `POST /infra/postgres/migrate` e o bundle
+// (`POST /bundle/preview|bundle.zip`) também, com as diferenças declaradas
+// nos handlers e em [`crate::control_plane::brain_infra`] /
+// [`crate::control_plane::brain_bundle`].
+// O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
+// ## Saúde, schema e perfil ativo
+// `GET /health` é pública e lê o perfil ativo (`brain_profiles`), a saúde do
+// SQLite (`PRAGMA journal_mode`/`quick_check`), o workspace ativo do dono
+// legado (`admin`, o default do Node) e `GEMINI_API_KEY` do ambiente (o
+// `isGeminiApiConfigured`). Diferenças declaradas: `uptime_seconds` começa na
+// primeira requisição desta rota no processo Axum (o Node conta desde a
+// construção do store); sem perfil isolado a resposta é 500 JSON `{error}`
+// (o Express devolve o 500 padrão em HTML).
+// `GET /schema` responde `{mode:'local_sqlite', schema_version, storage_path,
+// journal_mode, db_size_bytes, tables}` com a identidade, a saúde do banco e
+// as contagens de `CORE_SQLITE_TABLES` (tabela ausente derruba a rota, como o
+// `SELECT COUNT(*)` do Node) + estatísticas do workspace ativo. A parcela do
+// workspace abre o perfil ativo sob o lease `brain`, então a rota responde
+// 503 sem o escritor.
+// `POST /profiles/:id/activate` marca `is_active` em transação e audita
+// `brain.profile.activated`, respondendo `{active, activeProfileId,
+// profiles}` (404 `Cérebro não encontrado.`). O callback
+// `onActiveBrainChanged` do Express não tem equivalente: não há perfil ativo
+// em memória para atualizar no Axum. `POST /profiles/:id/ping` porta o
+// `probeBrainHealth` com `reqwest` (timeout de 3 s): perfil local atual
+// responde online com latência 3 sem rede, URL inválida vira offline com o
+// motivo da validação e a saúde (`status`, `latency_ms`, `last_checked_at`)
+// é gravada no perfil antes de responder `{profile, profiles, detail}`.
+// ## Apps e mock
+// `GET /apps`, `POST /apps/scaffold`, `GET /apps/:id/download`,
+// `DELETE /apps/:id` e as rotas de mock **não** pertencem ao
+// `brainRouter.ts`: vivem no `studiosRouter.ts` e são tratadas pelo domínio
+// `studios` ([`crate::routes::studios`]), onde as de apps seguem adiadas pelo
+// `appProjectStore` em memória do Node. Nada migra neste arquivo.
+// ## Export / Import (`.calmon-pack`)
+// `POST /export` lê `agents`, `skills`, `agent_skills`, `workflows` e
+// `knowledge_documents` com os mesmos limites e a mesma ordem do Node e monta
+// `{schemaVersion:'1.0', format:'calmon-brain-pack', exportedAt, sourceBrain,
+// agents, skills, workflows, knowledge}`. O `syncSnapshotBeforeExport` do
+// Express não existe aqui: o SQLite já é a fonte da verdade e não há
+// `serverState` em memória para sincronizar. `POST /import` porta
+// `validatecalmonBrainPack` (mesmos limites, defaults e mensagens) e grava o
+// pacote normalizado nas mesmas tabelas numa transação sob o lease `brain`,
+// seguida do log de auditoria `brain.pack.imported`. O callback
+// `onPackImported`, que só atualiza as listas em memória do Express, e a lane
+// serial `pack-migration` não têm equivalente: as linhas gravadas no SQLite
+// são o efeito durável. O import fica sempre registrado e responde 503 sem
+// escritor; o export é leitura e não exige o lease.
+// ## OpenClaw sync e fila de jobs do worker (rotas extras)
+// `POST /openclaw/sync` **não existe** no `brainRouter.ts` nem em outro
+// roteador Node: é capacidade do worker Python
+// (`sync_openclaw_markdown_dir` em `app/vector_store.py`), listada no mapa do
+// backend como "sem chamada Node hoje". A rota Axum
+// `/api/v1/brain/openclaw/sync` é a primeira superfície de aplicação: exige
+// sessão, resolve o workspace ativo do dono sob o lease `brain`
+// ([`open_active_workspace`]) e envia apenas `{workspace_slug}` ao worker
+// (contrato `OpenClawSyncRequest`; o corpo do cliente não é encaminhado). A
+// resposta do worker (`{workspace_slug, files_synced, details[]}`) volta sem
+// alteração; worker offline vira 500 `{error}` como nas demais rotas do
+// worker. Os caminhos lidos (`OPENCLAW_MEMORY_DIR`, default
+// `<data_dir>/workspaces/default`) são configuração do processo do worker, não
+// do Axum.
+// **Bug conhecido preservado:** no Windows, `sync_openclaw_markdown_dir`
+// compara `str(candidate).startswith(str(resolved_base) + "/")`; com `\` a
+// condição é sempre falsa e nenhum arquivo é sincronizado (`files_synced: 0`).
+// O Axum repassa o resultado sem corrigir: a correção pertence ao worker.
+// A fila de jobs do worker (`POST /jobs`, `GET /jobs/stats`,
+// `GET /jobs/{job_id}`) também não tem rota no `brainRouter.ts` (o cliente Node
+// só consulta `/jobs/stats` internamente para diagnóstico), então nenhuma rota
+// Axum foi criada: é capacidade do worker ainda sem superfície de aplicação.
+// ## Memória Markdown e entradas
+// `GET /memory/markdown` e `GET /memory/entries` abrem o perfil ativo sob o
+// lease `brain` (a abertura do `WorkspaceMemoryStore` semeia o `state.db` e os
+// Markdown), então respondem 503 sem escritor. As escritas
+// (`PUT /memory/markdown/:filename`, `POST /memory/entries`,
+// `DELETE /memory/entries/:id`) só existem sob a flag, vetorizam no worker
+// antes de entrar na lane serial e gravam o índice na mesma lane
+// (`replaceChunksForSource`/`addMemoryEntry`/`deleteMemoryEntry`). O dono é o
+// usuário da sessão (o Node usa o admin default). Com a ponte stdio o worker
+// faz o chunking (`chunk_and_vectorize`); no servidor FastAPI completo, que
+// não expõe esse método, o chunking Markdown é feito em Rust (mesmo algoritmo
+// de `python_worker.py`) e só os vetores vêm de `POST /embeddings`. O
+// `POST /rag/ingest` não é usado porque indexa no store próprio do worker
+// (ChromaDB/SQL), fora do `state.db` do perfil.
+// ## Agendador, canais e backups
+// O daemon 24/7 (`startDaemon`) foi portado para
+// [`crate::control_plane::scheduler_daemon`]: `GET /scheduler/status` e
+// `POST /scheduler/toggle` operam o MESMO estado em memória do loop de 30 s
+// (intervalo clampado em 2 s..5 min, `enabled !== false`, contadores, in-flight
+// e `last_error` no formato `{daemon: {...}}` do Node). Nada do estado do
+// daemon é persistido (`app_state_snapshots`/tabelas só guardam as rotinas),
+// como no Express. O daemon sobe no boot quando este processo é o dono do
+// agendador (escritor `brain`) e o Express desliga o dele no mesmo cenário
+// (`brainRouter.ts`), então só um processo executa rotinas vencidas.
+// `GET /scheduler/jobs`, o CRUD de rotinas e o CRUD de vínculos de canal
+// leem/gravam `scheduled_jobs` e `channel_bindings`.
+// `POST /scheduler/tick` e `POST /scheduler/jobs/:id/run` portam o executor
+// (`tickDueJobs`/`triggerJobNow`/`executeJob`): seleção das rotinas devidas
+// (`enabled`, fora de execução e `next_run_at <= agora`), run + dois passos em
+// `agent_runs`/`agent_run_steps`, atualização de `last_run_at`,
+// `last_status` e `next_run_at`, e o recibo `{job, runId, outputSummary,
+// status}`. O tick executa UM ciclo (o mesmo do loop do daemon) e compartilha
+// com ele as travas anti-duplicação em memória do processo. `agent_prompt` usa o runtime OpenAI-compatible
+// ([`AppState::assistant_loop`]) quando presente e, sem ele, registra a falha
+// (o Node cairia no modo local "concluído"); `mcp_tool` invoca pelo supervisor
+// MCP; `workflow` chama o mesmo núcleo da rota `POST /workflows/:id/run`
+// ([`crate::routes::workflows::execute_saved_workflow`]), que executa os nós,
+// grava o run/`last_run_*` do fluxo e as memórias do Segundo Cérebro sob o
+// lease `workflows` (domínio separado do `brain`, liberado antes de o alvo
+// rodar). O executor do Node não emite evento WS próprio (os eventos do
+// runner de fluxo ficam no Express junto com a execução de fluxos). O
+// `webhook_secret_hint` e a
+// prontidão de saída vêm do ambiente do processo, como no Node.
+// `POST /backup` grava o snapshot
+// `VACUUM INTO` e o `audit_logs`; o log em memória
+// (`serverState.serverLogs`) e o broadcast em tempo real não existem no
+// Axum, e a fila serial (`laneQueue`) do Node não é usada aqui. Ao remover
+// uma rotina de fluxo, o Node desliga `schedule_enabled` em memória e
+// re-grava `saved_workflows`; aqui o mesmo ajuste é feito direto no snapshot
+// `app_state_snapshots['saved_workflows']`.
+// ## Webhook de canais e test-reply
+// `POST /channels/webhook/:provider` é público no Node (sem sessão/CSRF):
+// autentica pelo header `x-calmon-channel-secret` contra
+// `CHANNEL_<PROVIDER>_WEBHOOK_SECRET`, com a mesma comparação em tempo
+// constante (`timingSafeEqual`) e as mesmas respostas literais (400
+// `Canal inválido.`, 401 `Assinatura de webhook ausente ou inválida (...)`,
+// 404 `Nenhum vínculo ativo encontrado para ...`). O processamento inbound é
+// o do Node: vínculo ativo por provider/chat, toque em `last_message_at`, run
+// `channel_24x7` com três passos (`plan`, `model`, `response`), IA pelo
+// runtime OpenAI-compatible ([`AppState::assistant_loop`], mesma instrução de
+// sistema) e os mesmos fallbacks locais quando não há runtime ou o provedor
+// falha. O recibo `{status:'routed', run_id, user_id, delivery}` é idêntico.
+// O **envio da resposta de saída** (Telegram/Discord/Slack/WhatsApp) é o
+// `sendChannelOutboundReply` do Node: mesmo corpo por provedor, mesmos cortes
+// em unidades UTF-16, timeout de 1–15 s (default 8 s) e o formato
+// `OutboundDeliveryResult` (`sent`/`skipped_unconfigured`/`failed` com
+// `http_status`). Sem token o provedor é `skipped_unconfigured` com o texto
+// literal do Node; `POST /channels/bindings/:id/test-reply` migra a busca do
+// vínculo do dono (404 literal) e devolve `{binding, delivery}` no mesmo
+// formato. Diferença declarada: a mensagem de erro de rede é a do `reqwest`
+// (o Node usa a do `fetch`).
+// Diferenças declaradas: `findChannelBinding` e
+// `touchChannelBindingActivity` não existem no `BrainRepository`, então são
+// SQL local sobre `connection()` (mesma query `enabled = 1 LIMIT 1` e mesmo
+// UPDATE de `last_message_at`/`updated_at`). As escritas do webhook (toque +
+// run + passos + fechamento) usam o lease `brain` em duas janelas
+// transacionais: uma falha no fechamento desfaz o run em vez de deixá-lo
+// `running` como no Node. Erros internos de SQLite viram 404 `{error}` como o
+// catch do Node; erros de lease continuam 503/409.
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `brain`: lease → epoch → conexão
+// gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
+// rotas de escrita não existem aqui e o Express atende como hoje.
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
@@ -254,7 +226,6 @@ use calmon_storage::{
     RecordSandboxSessionInput, StorageError, UpdateAgentRunPatch,
 };
 use serde_json::{json, Map, Value};
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
@@ -270,7 +241,6 @@ use crate::control_plane::mcp_supervisor::{
 use crate::control_plane::sandbox::{self, SandboxConfig, SandboxDriver, StdProcessRunner};
 use crate::error::ApiError;
 use crate::state::AppState;
-
 pub fn router(state: AppState) -> Router<AppState> {
     // As rotas de escrita só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `brain`).
@@ -397,9 +367,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         );
     Router::new().merge(routes).merge(public_routes)
 }
-
-/// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
-/// acrescenta o `code`), executado depois da sessão/CSRF/senha.
+// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
+// acrescenta o `code`), executado depois da sessão/CSRF/senha.
 fn require_admin(session: &SessionUser) -> Result<(), BrainRouteError> {
     if session.role == Role::Admin {
         return Ok(());
@@ -410,12 +379,11 @@ fn require_admin(session: &SessionUser) -> Result<(), BrainRouteError> {
         code: "forbidden",
     })
 }
-
-/// Erro local do domínio.
+// Erro local do domínio.
 ///
-/// `brainRouter.ts` responde os erros de handler como `{error}`; o wrapper da
-/// API acrescenta `code` (`api_error`/`not_found`). [`ApiError`] cobre
-/// 401/403/409/503/500 e os envelopes já padronizados.
+// `brainRouter.ts` responde os erros de handler como `{error}`; o wrapper da
+// API acrescenta `code` (`api_error`/`not_found`). [`ApiError`] cobre
+// 401/403/409/503/500 e os envelopes já padronizados.
 enum BrainRouteError {
     Api(ApiError),
     Detail {
@@ -435,13 +403,11 @@ enum BrainRouteError {
         body: Value,
     },
 }
-
 impl From<ApiError> for BrainRouteError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for BrainRouteError {
     fn into_response(self) -> axum::response::Response {
         match self {
@@ -476,14 +442,12 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError>
             ApiError::service_unavailable("Storage SQLite não configurado para brain.").into()
         })
 }
-
 fn storage_error(err: StorageError) -> BrainRouteError {
     tracing::warn!(error = %err, "falha ao consultar brain no SQLite");
     ApiError::internal("Falha ao consultar os dados do Cérebro.").into()
 }
-
-/// Executa uma leitura no pool READ-ONLY via `spawn_blocking` (rusqlite é
-/// síncrono e não pode bloquear o runtime).
+// Executa uma leitura no pool READ-ONLY via `spawn_blocking` (rusqlite é
+// síncrono e não pode bloquear o runtime).
 async fn run_read<T, F>(state: &AppState, op: F) -> Result<T, BrainRouteError>
 where
     T: Send + 'static,
@@ -498,9 +462,8 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de brain falhou: {err}")))?
     .map_err(storage_error)
 }
-
-/// Executa uma escrita sob lease. O `Err` externo cobre lease/join (503/409);
-/// o `Err` interno é o erro de regra de negócio do handler.
+// Executa uma escrita sob lease. O `Err` externo cobre lease/join (503/409);
+// o `Err` interno é o erro de regra de negócio do handler.
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<Result<T, BrainError>, BrainRouteError>
 where
     T: Send + 'static,
@@ -522,8 +485,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de brain falhou: {err}")))?
     .map_err(|err| BrainRouteError::Api(err.into_api_error(domain)))
 }
-
-/// Converte o erro interno da operação no formato do Express.
+// Converte o erro interno da operação no formato do Express.
 fn operation_error(err: BrainError, status: StatusCode) -> BrainRouteError {
     let code = if status == StatusCode::NOT_FOUND {
         "not_found"
@@ -546,15 +508,12 @@ fn operation_error(err: BrainError, status: StatusCode) -> BrainRouteError {
         }
     }
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
 // ==================== SAÚDE & SCHEMA ====================
-
-/// `CORE_SQLITE_TABLES` de `server/brain/models.ts` (ordem preservada: o
-/// `getTableStats` do Node conta nesta ordem e falha na primeira ausente).
+// `CORE_SQLITE_TABLES` de `server/brain/models.ts` (ordem preservada: o
+// `getTableStats` do Node conta nesta ordem e falha na primeira ausente).
 const CORE_SQLITE_TABLES: [&str; 43] = [
     "brain_identity",
     "brain_profiles",
@@ -600,20 +559,18 @@ const CORE_SQLITE_TABLES: [&str; 43] = [
     "usage_ledger",
     "studio_module_usage",
 ];
-
-/// `Date.now()` em ms (sufixo do id de auditoria do Node).
+// `Date.now()` em ms (sufixo do id de auditoria do Node).
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .unwrap_or(0)
 }
-
-/// `store.getUptimeSeconds()`.
+// `store.getUptimeSeconds()`.
 ///
-/// O Node conta desde a construção do store; o `AppState` do Axum não guarda o
-/// início do processo, então o relógio começa na primeira requisição desta
-/// rota (diferença declarada no cabeçalho).
+// O Node conta desde a construção do store; o `AppState` do Axum não guarda o
+// início do processo, então o relógio começa na primeira requisição desta
+// rota (diferença declarada no cabeçalho).
 fn process_uptime_seconds() -> u64 {
     static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     STARTED
@@ -621,10 +578,9 @@ fn process_uptime_seconds() -> u64 {
         .elapsed()
         .as_secs()
 }
-
-/// `getActiveWorkspace(owner)` do `workspaceMcpRepo.ts`: a ordenação
-/// `is_active DESC, created_at ASC` faz a primeira linha ser a ativa (ou a
-/// primeira do dono); o dono vazio normaliza para `admin`.
+// `getActiveWorkspace(owner)` do `workspaceMcpRepo.ts`: a ordenação
+// `is_active DESC, created_at ASC` faz a primeira linha ser a ativa (ou a
+// primeira do dono); o dono vazio normaliza para `admin`.
 fn active_workspace_slug(
     repo: &BrainRepository,
     owner: &str,
@@ -641,9 +597,8 @@ fn active_workspace_slug(
         None => Ok(None),
     }
 }
-
-/// `getTableStats()` da parcela core: `SELECT COUNT(*)` de cada
-/// `CORE_SQLITE_TABLES`, como o store do Node (tabela ausente é erro).
+// `getTableStats()` da parcela core: `SELECT COUNT(*)` de cada
+// `CORE_SQLITE_TABLES`, como o store do Node (tabela ausente é erro).
 fn core_table_stats(repo: &BrainRepository) -> Result<Vec<Value>, StorageError> {
     let mut stats = Vec::with_capacity(CORE_SQLITE_TABLES.len());
     for table in CORE_SQLITE_TABLES {
@@ -656,8 +611,7 @@ fn core_table_stats(repo: &BrainRepository) -> Result<Vec<Value>, StorageError> 
     }
     Ok(stats)
 }
-
-/// `getActiveBrainProfile()`: perfil com o id ativo ou o primeiro da lista.
+// `getActiveBrainProfile()`: perfil com o id ativo ou o primeiro da lista.
 fn active_profile_from_listing(listed: &Value) -> Option<Value> {
     let profiles = listed.get("profiles").and_then(Value::as_array)?;
     let active_id = listed
@@ -670,14 +624,13 @@ fn active_profile_from_listing(listed: &Value) -> Option<Value> {
         .or_else(|| profiles.first())
         .cloned()
 }
-
-/// 1. `GET /health` (pública).
+// 1. `GET /health` (pública).
 ///
-/// `{status, brain_mode, database_engine, journal_mode, sqlite_integrity,
-/// db_size_bytes, active_workspace, gemini_configured, uptime_seconds,
-/// timestamp}` com os mesmos fallbacks do Node. O workspace ativo é o do dono
-/// legado `admin` (default do `getActiveWorkspace()`); sem nenhum, responde
-/// 500 JSON com a mensagem lançada pelo repositório.
+// `{status, brain_mode, database_engine, journal_mode, sqlite_integrity,
+// db_size_bytes, active_workspace, gemini_configured, uptime_seconds,
+// timestamp}` com os mesmos fallbacks do Node. O workspace ativo é o do dono
+// legado `admin` (default do `getActiveWorkspace()`); sem nenhum, responde
+// 500 JSON com a mensagem lançada pelo repositório.
 async fn brain_health(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let (listed, db, workspace, now) = run_read(&state, |repo| {
         let listed = repo.list_brain_profiles()?;
@@ -693,7 +646,6 @@ async fn brain_health(State(state): State<AppState>) -> Result<Json<Value>, Brai
             body: json!({ "error": "Nenhum perfil isolado para o dono \"admin\"." }),
         });
     };
-
     // `getActiveBrainProfile()`: perfil com o id ativo ou o primeiro da lista.
     let active = active_profile_from_listing(&listed);
     let profile_text = |key: &str| {
@@ -703,7 +655,6 @@ async fn brain_health(State(state): State<AppState>) -> Result<Json<Value>, Brai
             .and_then(Value::as_str)
             .map(str::to_owned)
     };
-
     let journal_mode = db
         .get("journalMode")
         .and_then(Value::as_str)
@@ -725,13 +676,12 @@ async fn brain_health(State(state): State<AppState>) -> Result<Json<Value>, Brai
         "timestamp": now,
     })))
 }
-
-/// 4. `GET /schema`.
+// 4. `GET /schema`.
 ///
-/// `{mode:'local_sqlite', schema_version, storage_path, journal_mode,
-/// db_size_bytes, tables}`: identidade, saúde do banco e contagens das tabelas
-/// core + do workspace ativo (`workspace.*`). A abertura do perfil ativo semeia
-/// o `state.db`, por isso a parcela do workspace roda sob o lease `brain`.
+// `{mode:'local_sqlite', schema_version, storage_path, journal_mode,
+// db_size_bytes, tables}`: identidade, saúde do banco e contagens das tabelas
+// core + do workspace ativo (`workspace.*`). A abertura do perfil ativo semeia
+// o `state.db`, por isso a parcela do workspace roda sob o lease `brain`.
 async fn brain_schema(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     // A parcela do workspace exige o lease; sem escritor a convenção é 503.
     if state.brain_writer.is_none() {
@@ -762,7 +712,6 @@ async fn brain_schema(State(state): State<AppState>) -> Result<Json<Value>, Brai
             body: json!({ "error": "Identidade do Cérebro não encontrada." }),
         });
     };
-
     // `getActiveWorkspaceStore()` sem dono usa o `admin` legado, como o Node.
     let workspace = run_workspace_registry(&state, move |registry| {
         registry
@@ -794,11 +743,9 @@ async fn brain_schema(State(state): State<AppState>) -> Result<Json<Value>, Brai
         "tables": tables,
     })))
 }
-
 // ==================== INFO & INFRAESTRUTURA ====================
-
-/// Linha de `brain_identity` usada por `GET /info` (o `getIdentity()` do Node
-/// devolve a linha crua; aqui só os campos que a rota lê).
+// Linha de `brain_identity` usada por `GET /info` (o `getIdentity()` do Node
+// devolve a linha crua; aqui só os campos que a rota lê).
 struct BrainIdentityRow {
     id: String,
     name: String,
@@ -806,8 +753,7 @@ struct BrainIdentityRow {
     schema_version: Option<String>,
     mdns_service: Option<String>,
 }
-
-/// `store.getIdentity()`: primeira linha de `brain_identity`.
+// `store.getIdentity()`: primeira linha de `brain_identity`.
 fn read_identity(repo: &BrainRepository) -> Result<Option<BrainIdentityRow>, StorageError> {
     let mut stmt = repo.connection().prepare(
         "SELECT id, name, mode, schema_version, mdns_service FROM brain_identity LIMIT 1",
@@ -824,9 +770,8 @@ fn read_identity(repo: &BrainRepository) -> Result<Option<BrainIdentityRow>, Sto
         None => Ok(None),
     }
 }
-
-/// `COUNT(*)` de uma tabela do cérebro; tabela ausente conta 0 em vez de
-/// derrubar a rota.
+// `COUNT(*)` de uma tabela do cérebro; tabela ausente conta 0 em vez de
+// derrubar a rota.
 fn table_count(repo: &BrainRepository, table: &str) -> i64 {
     repo.connection()
         .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
@@ -834,11 +779,10 @@ fn table_count(repo: &BrainRepository, table: &str) -> i64 {
         })
         .unwrap_or(0)
 }
-
-/// `getLiveCounts()` do `server.ts`.
+// `getLiveCounts()` do `server.ts`.
 ///
-/// O Node conta listas em memória do `serverState`; aqui as mesmas entidades
-/// são contadas nas tabelas do SQLite (a fonte durável) - diferença declarada.
+// O Node conta listas em memória do `serverState`; aqui as mesmas entidades
+// são contadas nas tabelas do SQLite (a fonte durável) - diferença declarada.
 fn live_counts(repo: &BrainRepository) -> Value {
     json!({
         "agents": table_count(repo, "agents"),
@@ -849,8 +793,7 @@ fn live_counts(repo: &BrainRepository) -> Value {
         "paired_devices": table_count(repo, "paired_devices"),
     })
 }
-
-/// `store.countRecoverableAgentRuns()`: runs `interrupted`/`paused`.
+// `store.countRecoverableAgentRuns()`: runs `interrupted`/`paused`.
 fn recoverable_runs(repo: &BrainRepository) -> i64 {
     repo.connection()
         .query_row(
@@ -860,15 +803,13 @@ fn recoverable_runs(repo: &BrainRepository) -> i64 {
         )
         .unwrap_or(0)
 }
-
-/// `process.env.NOME ? ...`: string vazia é falsy no JS.
+// `process.env.NOME ? ...`: string vazia é falsy no JS.
 fn env_present(name: &str) -> bool {
     std::env::var_os(name)
         .map(|value| !value.is_empty())
         .unwrap_or(false)
 }
-
-/// `active?.<key> || fallback` do JS (string vazia também cai no fallback).
+// `active?.<key> || fallback` do JS (string vazia também cai no fallback).
 fn profile_or(active: Option<&Value>, key: &str, fallback: String) -> String {
     active
         .and_then(|profile| profile.get(key))
@@ -877,9 +818,8 @@ fn profile_or(active: Option<&Value>, key: &str, fallback: String) -> String {
         .map(str::to_owned)
         .unwrap_or(fallback)
 }
-
-/// `getActiveWorkspace()` + `getActiveWorkspaceStore().getIndexStats()` do
-/// dono legado `admin`, sob o lease `brain` (a abertura semeia o perfil).
+// `getActiveWorkspace()` + `getActiveWorkspaceStore().getIndexStats()` do
+// dono legado `admin`, sob o lease `brain` (a abertura semeia o perfil).
 async fn active_workspace_with_stats(state: &AppState) -> Result<(Value, Value), BrainRouteError> {
     let outcome = run_workspace_registry(state, |registry| {
         let workspace = registry.get_active_workspace("admin")?;
@@ -902,8 +842,7 @@ async fn active_workspace_with_stats(state: &AppState) -> Result<(Value, Value),
         }),
     }
 }
-
-/// Snapshot de `GET /info` lido numa única conexão read-only.
+// Snapshot de `GET /info` lido numa única conexão read-only.
 struct BrainInfoSnapshot {
     identity: Option<BrainIdentityRow>,
     listed: Value,
@@ -914,15 +853,14 @@ struct BrainInfoSnapshot {
     scheduled_jobs: Value,
     channel_bindings: Value,
 }
-
-/// 2. `GET /info`.
+// 2. `GET /info`.
 ///
-/// Diferenças declaradas: `counts` vêm do SQLite (o Node conta listas em
-/// memória), `uptime_seconds` começa na primeira requisição desta rota no
-/// processo e os adaptadores PostgreSQL/Redis/S3 não sondam a rede (ver
-/// [`crate::control_plane::brain_infra`]). O workspace ativo é o do dono
-/// legado `admin`, como o `getActiveWorkspace()` do Node, e é aberto sob o
-/// lease `brain` (503 sem escritor).
+// Diferenças declaradas: `counts` vêm do SQLite (o Node conta listas em
+// memória), `uptime_seconds` começa na primeira requisição desta rota no
+// processo e os adaptadores PostgreSQL/Redis/S3 não sondam a rede (ver
+// [`crate::control_plane::brain_infra`]). O workspace ativo é o do dono
+// legado `admin`, como o `getActiveWorkspace()` do Node, e é aberto sob o
+// lease `brain` (503 sem escritor).
 async fn brain_info(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let snapshot = run_read(&state, |repo| {
         Ok(BrainInfoSnapshot {
@@ -944,7 +882,6 @@ async fn brain_info(State(state): State<AppState>) -> Result<Json<Value>, BrainR
         });
     };
     let (active_workspace, hybrid_index) = active_workspace_with_stats(&state).await?;
-
     let active = active_profile_from_listing(&snapshot.listed);
     let is_docker = active
         .as_ref()
@@ -972,7 +909,6 @@ async fn brain_info(State(state): State<AppState>) -> Result<Json<Value>, BrainR
     let data_dir = data_dir(&state)?;
     let artifacts_dir = data_dir.join("artifacts");
     let db_online = snapshot.db.get("ok").map(js_truthy).unwrap_or(false);
-
     Ok(Json(json!({
         "brain_id": profile_or(active.as_ref(), "id", identity.id.clone()),
         "name": profile_or(active.as_ref(), "name", identity.name.clone()),
@@ -1016,8 +952,7 @@ async fn brain_info(State(state): State<AppState>) -> Result<Json<Value>, BrainR
         "counts": snapshot.counts,
     })))
 }
-
-/// `mcpSupervisor.listSupervisedStatus(probe)` sobre o snapshot dos servidores.
+// `mcpSupervisor.listSupervisedStatus(probe)` sobre o snapshot dos servidores.
 async fn mcp_runtime_status(state: &AppState, probe: bool) -> Result<Value, BrainRouteError> {
     let servers = read_mcp_server_rows(state).await?;
     let snapshot = BrainMcpSnapshotStore {
@@ -1036,13 +971,12 @@ async fn mcp_runtime_status(state: &AppState, probe: bool) -> Result<Value, Brai
         })?;
     Ok(serde_json::to_value(runtime).unwrap_or(Value::Null))
 }
-
-/// 35. `GET /infra/diagnostics`.
+// 35. `GET /infra/diagnostics`.
 ///
-/// `{database, queue, storage, sandbox, mcp_runtime, scheduler_daemon,
-/// channel_outbound, pgvector_schema_ddl}`. `probe=true` só afeta o runtime
-/// MCP: o probe de rede de Docker/PostgreSQL/Redis/S3 continua no Express
-/// (diferença declarada em [`crate::control_plane::brain_infra`]).
+// `{database, queue, storage, sandbox, mcp_runtime, scheduler_daemon,
+// channel_outbound, pgvector_schema_ddl}`. `probe=true` só afeta o runtime
+// MCP: o probe de rede de Docker/PostgreSQL/Redis/S3 continua no Express
+// (diferença declarada em [`crate::control_plane::brain_infra`]).
 async fn infra_diagnostics(
     State(state): State<AppState>,
     Query(query): Query<ProbeQuery>,
@@ -1076,14 +1010,13 @@ async fn infra_diagnostics(
         "pgvector_schema_ddl": POSTGRES_PGVECTOR_DDL,
     })))
 }
-
-/// 36. `POST /infra/postgres/migrate`.
+// 36. `POST /infra/postgres/migrate`.
 ///
-/// Sem `DATABASE_URL`, o adaptador do Node é o SQLite e `ensureSchema()`
-/// devolve `{ok:true, detail, pgvector_ready:false}` com 200. Com a variável
-/// definida, o driver PostgreSQL não existe neste processo (`sqlx` só tem
-/// SQLite): responde 503 `{ok:false, detail, pgvector_ready:false}` (diferença
-/// declarada; o Node aplicaria o DDL no Postgres).
+// Sem `DATABASE_URL`, o adaptador do Node é o SQLite e `ensureSchema()`
+// devolve `{ok:true, detail, pgvector_ready:false}` com 200. Com a variável
+// definida, o driver PostgreSQL não existe neste processo (`sqlx` só tem
+// SQLite): responde 503 `{ok:false, detail, pgvector_ready:false}` (diferença
+// declarada; o Node aplicaria o DDL no Postgres).
 async fn postgres_migrate() -> (StatusCode, Json<Value>) {
     if let Some(postgres) = parse_masked_postgres_url(std::env::var("DATABASE_URL").ok().as_deref())
     {
@@ -1108,10 +1041,8 @@ async fn postgres_migrate() -> (StatusCode, Json<Value>) {
         })),
     )
 }
-
 // ==================== BUNDLE DUAL-MODE (ZIP) ====================
-
-/// Erro do bundle no formato do `catch` do Node: 400 `{error}`.
+// Erro do bundle no formato do `catch` do Node: 400 `{error}`.
 fn bundle_error(message: String, fallback: &str) -> BrainRouteError {
     BrainRouteError::Body {
         status: StatusCode::BAD_REQUEST,
@@ -1120,22 +1051,20 @@ fn bundle_error(message: String, fallback: &str) -> BrainRouteError {
         }),
     }
 }
-
-/// Corpo JSON da rota (`req.body || {}`).
+// Corpo JSON da rota (`req.body || {}`).
 fn bundle_body(body: Option<Json<Value>>) -> Value {
     match body_value(body) {
         value @ Value::Object(_) => value,
         _ => json!({}),
     }
 }
-
-/// 33. `POST /bundle/preview`.
+// 33. `POST /bundle/preview`.
 ///
-/// `{options, files, zip_size_bytes, filename}` do bundle duplo gerado em
-/// memória. Diferença declarada: o ZIP do Node usa DEFLATE (JSZip) e o do Axum
-/// usa entradas armazenadas ([`crate::control_plane::zip`]), então
-/// `zip_size_bytes` não é byte-a-byte igual - `options`, `files` e `filename`
-/// são.
+// `{options, files, zip_size_bytes, filename}` do bundle duplo gerado em
+// memória. Diferença declarada: o ZIP do Node usa DEFLATE (JSZip) e o do Axum
+// usa entradas armazenadas ([`crate::control_plane::zip`]), então
+// `zip_size_bytes` não é byte-a-byte igual - `options`, `files` e `filename`
+// são.
 async fn bundle_preview(body: Option<Json<Value>>) -> Result<Json<Value>, BrainRouteError> {
     let options = resolve_deployment_options(&bundle_body(body));
     let bundle = build_dual_mode_bundle_zip(&options, now_ms() as i64).map_err(|err| {
@@ -1151,13 +1080,11 @@ async fn bundle_preview(body: Option<Json<Value>>) -> Result<Json<Value>, BrainR
         "filename": bundle.filename,
     })))
 }
-
-/// 34. `POST /bundle.zip`: download binário do mesmo bundle.
+// 34. `POST /bundle.zip`: download binário do mesmo bundle.
 ///
-/// `Content-Type: application/zip` e `Content-Disposition` com o nome do
-/// arquivo, como o Node; o corpo é o ZIP armazenado do workspace.
+// `Content-Type: application/zip` e `Content-Disposition` com o nome do
+// arquivo, como o Node; o corpo é o ZIP armazenado do workspace.
 type BundleZipResponse = ([(header::HeaderName, String); 2], Vec<u8>);
-
 async fn bundle_zip(body: Option<Json<Value>>) -> Result<BundleZipResponse, BrainRouteError> {
     let options = resolve_deployment_options(&bundle_body(body));
     let bundle = build_dual_mode_bundle_zip(&options, now_ms() as i64)
@@ -1173,28 +1100,23 @@ async fn bundle_zip(body: Option<Json<Value>>) -> Result<BundleZipResponse, Brai
         bundle.zip,
     ))
 }
-
 // ==================== LEITURAS ====================
-
-/// 5. `GET /profiles`.
+// 5. `GET /profiles`.
 async fn list_profiles(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let value = run_read(&state, |repo| repo.list_brain_profiles()).await?;
     Ok(Json(value))
 }
-
-/// 23. `GET /mcp/servers`.
+// 23. `GET /mcp/servers`.
 async fn list_mcp_servers(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let value = run_read(&state, |repo| repo.list_mcp_servers()).await?;
     Ok(Json(value))
 }
-
-/// `req.query?.limit` da rota Node (o Express entrega string).
+// `req.query?.limit` da rota Node (o Express entrega string).
 #[derive(Debug, serde::Deserialize)]
 struct LanesQuery {
     limit: Option<String>,
 }
-
-/// `Math.min(100, Math.max(1, Number(limit) || 25))` de `listLaneJobs`.
+// `Math.min(100, Math.max(1, Number(limit) || 25))` de `listLaneJobs`.
 fn lane_jobs_limit(raw: Option<&str>) -> i64 {
     // `Number(req.query?.limit || 25)` na rota.
     let value = match raw {
@@ -1210,10 +1132,9 @@ fn lane_jobs_limit(raw: Option<&str>) -> i64 {
     };
     value.max(1.0).min(100.0).trunc() as i64
 }
-
-/// 22. `GET /lanes`.
+// 22. `GET /lanes`.
 ///
-/// `{snapshot: laneQueue.getSnapshot(), jobs: store.listLaneJobs(limit)}`.
+// `{snapshot: laneQueue.getSnapshot(), jobs: store.listLaneJobs(limit)}`.
 async fn list_lanes(
     State(state): State<AppState>,
     Query(query): Query<LanesQuery>,
@@ -1223,10 +1144,8 @@ async fn list_lanes(
     let jobs = run_read(&state, move |repo| repo.list_lane_jobs(limit)).await?;
     Ok(Json(json!({ "snapshot": snapshot, "jobs": jobs })))
 }
-
 // ==================== ESCRITAS ====================
-
-/// 3. `PATCH /identity`.
+// 3. `PATCH /identity`.
 async fn update_identity(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -1239,8 +1158,7 @@ async fn update_identity(
     out.insert("identity".to_owned(), identity);
     Ok(Json(Value::Object(out)))
 }
-
-/// 6. `POST /profiles` (201).
+// 6. `POST /profiles` (201).
 async fn create_profile(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -1251,8 +1169,7 @@ async fn create_profile(
         .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
     Ok((StatusCode::CREATED, Json(payload)))
 }
-
-/// 9. `DELETE /profiles/:id`.
+// 9. `DELETE /profiles/:id`.
 async fn delete_profile(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1270,12 +1187,11 @@ async fn delete_profile(
         })?;
     Ok(Json(listed))
 }
-
-/// `setActiveBrainProfile(id)` (`brainProfilesRepo.ts`) sob o lease.
+// `setActiveBrainProfile(id)` (`brainProfilesRepo.ts`) sob o lease.
 ///
-/// Marca `is_active` em transação e audita `brain.profile.activated`;
-/// devolve `{active, activeProfileId, profiles}`. Perfil inexistente é
-/// `Cérebro não encontrado.` (a rota responde 404).
+// Marca `is_active` em transação e audita `brain.profile.activated`;
+// devolve `{active, activeProfileId, profiles}`. Perfil inexistente é
+// `Cérebro não encontrado.` (a rota responde 404).
 fn set_active_brain_profile(repo: &BrainRepository, id: &str) -> Result<Value, BrainError> {
     let existing = {
         let mut stmt = repo
@@ -1290,7 +1206,6 @@ fn set_active_brain_profile(repo: &BrainRepository, id: &str) -> Result<Value, B
     let Some((_, name)) = existing else {
         return Err(BrainError::Message("Cérebro não encontrado.".to_owned()));
     };
-
     let now = repo.now_iso()?;
     let conn = repo.connection();
     conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -1307,7 +1222,6 @@ fn set_active_brain_profile(repo: &BrainRepository, id: &str) -> Result<Value, B
         return Err(error);
     }
     conn.execute_batch("COMMIT")?;
-
     // `appendAuditLog({action:'brain.profile.activated', ...})` do Node.
     let audit_id = format!("aud_{}_{}", base36(now_ms()), repo.random_hex(8)?);
     let detail = format!("Cérebro ativo alterado para \"{name}\"");
@@ -1316,7 +1230,6 @@ fn set_active_brain_profile(repo: &BrainRepository, id: &str) -> Result<Value, B
          VALUES (?1, 'brain.profile.activated', 'admin', ?2, ?3, ?4)",
         (audit_id.as_str(), id, detail.as_str(), now.as_str()),
     )?;
-
     let listed = repo.list_brain_profiles()?;
     let mut out = match listed {
         Value::Object(map) => map,
@@ -1325,8 +1238,7 @@ fn set_active_brain_profile(repo: &BrainRepository, id: &str) -> Result<Value, B
     out.insert("active".to_owned(), find_profile_by_id(&out, id));
     Ok(Value::Object(out))
 }
-
-/// `profiles.find((p) => p.id === id)` sobre o envelope já listado.
+// `profiles.find((p) => p.id === id)` sobre o envelope já listado.
 fn find_profile_by_id(profiles: &Map<String, Value>, id: &str) -> Value {
     profiles
         .get("profiles")
@@ -1339,8 +1251,7 @@ fn find_profile_by_id(profiles: &Map<String, Value>, id: &str) -> Value {
         .cloned()
         .unwrap_or(Value::Null)
 }
-
-/// 7. `POST /profiles/:id/activate`.
+// 7. `POST /profiles/:id/activate`.
 async fn activate_profile(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1351,20 +1262,18 @@ async fn activate_profile(
         .map_err(|err| operation_error(err, StatusCode::NOT_FOUND))?;
     Ok(Json(payload))
 }
-
-/// Resultado de `probeBrainHealth` (`server/brain/brainServer.ts`).
+// Resultado de `probeBrainHealth` (`server/brain/brainServer.ts`).
 struct BrainHealthProbe {
     status: &'static str,
     latency_ms: Option<i64>,
     checked_at: String,
     detail: String,
 }
-
-/// Porte de `probeBrainHealth`: o perfil local atual responde online com
-/// latência 3 sem rede; URL inválida vira offline com o motivo da validação;
-/// senão faz `GET {url}/api/v1/brain/health` com timeout de 3 s (o
-/// `AbortController` do Node). Falha de rede vira offline sem latência, como
-/// o `catch` do Node.
+// Porte de `probeBrainHealth`: o perfil local atual responde online com
+// latência 3 sem rede; URL inválida vira offline com o motivo da validação;
+// senão faz `GET {url}/api/v1/brain/health` com timeout de 3 s (o
+// `AbortController` do Node). Falha de rede vira offline sem latência, como
+// o `catch` do Node.
 async fn probe_brain_health(
     raw_base_url: &str,
     is_local_current: bool,
@@ -1389,7 +1298,6 @@ async fn probe_brain_health(
             }
         }
     };
-
     // rustls sem provedor embutido: instala o `ring` uma única vez (mesma
     // decisão do cliente do worker Python).
     static INSTALL_CRYPTO_PROVIDER: std::sync::Once = std::sync::Once::new();
@@ -1450,13 +1358,12 @@ async fn probe_brain_health(
         },
     }
 }
-
-/// 8. `POST /profiles/:id/ping`.
+// 8. `POST /profiles/:id/ping`.
 ///
-/// Lista os perfis, acha o alvo (404 literal quando não existe), sonda a saúde
-/// e persiste `status`/`latency_ms`/`last_checked_at`, respondendo
-/// `{profile, profiles, detail}`. O catch do Node responde 400 para falha da
-/// atualização (o wrapper da API acrescenta `code`).
+// Lista os perfis, acha o alvo (404 literal quando não existe), sonda a saúde
+// e persiste `status`/`latency_ms`/`last_checked_at`, respondendo
+// `{profile, profiles, detail}`. O catch do Node responde 400 para falha da
+// atualização (o wrapper da API acrescenta `code`).
 async fn ping_profile(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1497,14 +1404,12 @@ async fn ping_profile(
         checked_at,
         detail,
     } = probe_brain_health(&base_url, is_local_current, checked_at).await;
-
     let payload = run_write(&state, move |repo| {
         repo.update_brain_profile_health(&id, status, latency_ms, &checked_at)
     })
     .await?
     // O catch do Node responde 400 para qualquer falha da atualização.
     .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
-
     let mut out = match payload {
         Value::Object(map) => map,
         _ => Map::new(),
@@ -1512,8 +1417,7 @@ async fn ping_profile(
     out.insert("detail".to_owned(), Value::String(detail));
     Ok(Json(Value::Object(out)))
 }
-
-/// 24. `POST /mcp/servers` (201, admin).
+// 24. `POST /mcp/servers` (201, admin).
 async fn create_mcp_server(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1534,8 +1438,7 @@ async fn create_mcp_server(
     out.insert("servers".to_owned(), servers);
     Ok((StatusCode::CREATED, Json(Value::Object(out))))
 }
-
-/// 25. `PATCH /mcp/servers/:id/approval` (admin).
+// 25. `PATCH /mcp/servers/:id/approval` (admin).
 async fn approve_mcp_server(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1560,8 +1463,7 @@ async fn approve_mcp_server(
     out.insert("servers".to_owned(), servers);
     Ok(Json(Value::Object(out)))
 }
-
-/// 28. `DELETE /mcp/servers/:id` (admin).
+// 28. `DELETE /mcp/servers/:id` (admin).
 async fn delete_mcp_server(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1574,13 +1476,11 @@ async fn delete_mcp_server(
     let value = run_read(&state, |repo| repo.list_mcp_servers()).await?;
     Ok(Json(value))
 }
-
 // ==================== PERFIS ISOLADOS (WORKSPACES) ====================
-
-/// Executa `op` no `WorkspaceRegistry` sob o lease `brain`.
+// Executa `op` no `WorkspaceRegistry` sob o lease `brain`.
 ///
-/// O `Err` externo cobre lease/join (503/409); o `Err` interno é o erro de
-/// regra de negócio do registro, que cada rota mapeia no formato do Node.
+// O `Err` externo cobre lease/join (503/409); o `Err` interno é o erro de
+// regra de negócio do registro, que cada rota mapeia no formato do Node.
 async fn run_workspace_registry<T, F>(
     state: &AppState,
     op: F,
@@ -1617,8 +1517,7 @@ where
         }
     }
 }
-
-/// `getActiveWorkspaceStore().getIndexStats()` como JSON.
+// `getActiveWorkspaceStore().getIndexStats()` como JSON.
 fn active_index_stats(
     registry: &calmon_storage::WorkspaceRegistry,
     owner: &str,
@@ -1629,9 +1528,8 @@ fn active_index_stats(
         .map(|stats| serde_json::to_value(stats).unwrap_or(Value::Null))
         .map_err(calmon_storage::WorkspaceRegistryError::Memory)
 }
-
-/// Texto de um erro de rota vindo de dentro da lane (o `LaneTaskError` só
-/// carrega a mensagem).
+// Texto de um erro de rota vindo de dentro da lane (o `LaneTaskError` só
+// carrega a mensagem).
 fn workspace_lane_text(error: BrainRouteError) -> String {
     match error {
         BrainRouteError::Api(error) => error.detail,
@@ -1644,8 +1542,7 @@ fn workspace_lane_text(error: BrainRouteError) -> String {
             .to_owned(),
     }
 }
-
-/// `err?.message || fallback` do Node.
+// `err?.message || fallback` do Node.
 fn lane_error_text(message: &str, fallback: &str) -> String {
     if message.is_empty() {
         fallback.to_owned()
@@ -1653,20 +1550,18 @@ fn lane_error_text(message: &str, fallback: &str) -> String {
         message.to_owned()
     }
 }
-
-/// `req.body?.<key> ? String(...) : undefined`.
+// `req.body?.<key> ? String(...) : undefined`.
 fn optional_body_text(value: Option<&Value>) -> Option<String> {
     match value {
         Some(value) if js_truthy(value) => Some(js_string(value)),
         _ => None,
     }
 }
-
-/// 10. `GET /workspaces`.
+// 10. `GET /workspaces`.
 ///
-/// `{...listWorkspaces(), active_stats: getIndexStats()}`. O store ativo é
-/// aberto sob o lease `brain` porque a abertura semeia `state.db` e os
-/// Markdown do perfil.
+// `{...listWorkspaces(), active_stats: getIndexStats()}`. O store ativo é
+// aberto sob o lease `brain` porque a abertura semeia `state.db` e os
+// Markdown do perfil.
 async fn list_workspaces(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1694,8 +1589,7 @@ async fn list_workspaces(
         }),
     }
 }
-
-/// 11. `POST /workspaces` (201).
+// 11. `POST /workspaces` (201).
 async fn create_workspace(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1706,7 +1600,6 @@ async fn create_workspace(
     let description = optional_body_text(body.get("description"));
     let slug = optional_body_text(body.get("slug"));
     let owner = session.username.clone();
-
     // `store.getActiveWorkspace()` antes de enfileirar (só o slug do job).
     let active_slug = {
         let owner = owner.clone();
@@ -1724,7 +1617,6 @@ async fn create_workspace(
             }
         }
     };
-
     let task_state = state.clone();
     let task_owner = owner.clone();
     let handle = state.lane_queue.enqueue(
@@ -1775,8 +1667,7 @@ async fn create_workspace(
     })?;
     Ok((StatusCode::CREATED, Json(outcome.result)))
 }
-
-/// 12. `POST /workspaces/:slug/activate`.
+// 12. `POST /workspaces/:slug/activate`.
 async fn activate_workspace(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1829,15 +1720,12 @@ async fn activate_workspace(
     })?;
     Ok(Json(outcome.result))
 }
-
 // ==================== MEMÓRIA MARKDOWN + ENTRADAS ====================
-
-/// Corte de `chunk_markdown` do worker (`max_chars` default).
+// Corte de `chunk_markdown` do worker (`max_chars` default).
 const MEMORY_CHUNK_MAX_CHARS: usize = 1200;
-/// Sobreposição entre chunks consecutivos (`overlap` default).
+// Sobreposição entre chunks consecutivos (`overlap` default).
 const MEMORY_CHUNK_OVERLAP: usize = 180;
-
-/// Texto do erro para o `catch` do Node (`err?.message || fallback`).
+// Texto do erro para o `catch` do Node (`err?.message || fallback`).
 fn route_failure_text(error: BrainRouteError, fallback: &str) -> String {
     let message = match error {
         BrainRouteError::Api(error) => error.detail,
@@ -1855,9 +1743,8 @@ fn route_failure_text(error: BrainRouteError, fallback: &str) -> String {
         message
     }
 }
-
-/// Linha do perfil ativo do dono (`store.getActiveWorkspace()`), sob o lease
-/// `brain`; falhas caem no 500 do Express (sem `try/catch` no Node).
+// Linha do perfil ativo do dono (`store.getActiveWorkspace()`), sob o lease
+// `brain`; falhas caem no 500 do Express (sem `try/catch` no Node).
 async fn active_workspace_row(state: &AppState, owner: &str) -> Result<Value, BrainRouteError> {
     let owner = owner.to_owned();
     let outcome =
@@ -1870,10 +1757,9 @@ async fn active_workspace_row(state: &AppState, owner: &str) -> Result<Value, Br
             body: json!({ "error": error.to_string() }),
         })
 }
-
-/// Slug do perfil ativo nas rotas de escrita: o `getActiveWorkspace()` do Node
-/// fica dentro do `try/catch`, então a falha vira o status da própria rota
-/// (400 no PUT/POST, 404 no DELETE).
+// Slug do perfil ativo nas rotas de escrita: o `getActiveWorkspace()` do Node
+// fica dentro do `try/catch`, então a falha vira o status da própria rota
+// (400 no PUT/POST, 404 no DELETE).
 async fn memory_active_slug(
     state: &AppState,
     owner: &str,
@@ -1889,9 +1775,8 @@ async fn memory_active_slug(
         }),
     }
 }
-
-/// Cabeçalho Markdown `#`, `##` ou `###` (o regex `^(#{1,3})\s+(.+)$` do
-/// worker).
+// Cabeçalho Markdown `#`, `##` ou `###` (o regex `^(#{1,3})\s+(.+)$` do
+// worker).
 fn markdown_heading(line: &str) -> Option<&str> {
     let hashes = line
         .chars()
@@ -1911,9 +1796,8 @@ fn markdown_heading(line: &str) -> Option<&str> {
         Some(title)
     }
 }
-
-/// Porta de `chunk_markdown` (`server/brain/python_worker.py`): seções por
-/// cabeçalho e corte de 1200 caracteres com sobreposição de 180.
+// Porta de `chunk_markdown` (`server/brain/python_worker.py`): seções por
+// cabeçalho e corte de 1200 caracteres com sobreposição de 180.
 fn chunk_markdown(text: &str, source_ref: &str) -> Vec<(String, String)> {
     let mut sections: Vec<(String, Vec<String>)> = Vec::new();
     let mut current_heading = source_ref.to_owned();
@@ -1936,7 +1820,6 @@ fn chunk_markdown(text: &str, source_ref: &str) -> Vec<(String, String)> {
     if sections.is_empty() && !text.trim().is_empty() {
         sections.push((source_ref.to_owned(), vec![text.trim().to_owned()]));
     }
-
     let mut chunks = Vec::new();
     for (heading, lines) in sections {
         let body = lines.join("\n");
@@ -1961,20 +1844,18 @@ fn chunk_markdown(text: &str, source_ref: &str) -> Vec<(String, String)> {
     }
     chunks
 }
-
-/// Resposta de vetorização comum à ponte stdio e ao FastAPI.
+// Resposta de vetorização comum à ponte stdio e ao FastAPI.
 struct VectorizedText {
     chunks: Vec<Value>,
     dimensions: i64,
     elapsed_ms: i64,
 }
-
-/// `pythonWorker.chunkAndVectorize` do Node.
+// `pythonWorker.chunkAndVectorize` do Node.
 ///
-/// Com a ponte stdio configurada, chunking e vetores vêm do worker
-/// (`chunk_and_vectorize`). No servidor FastAPI completo, que não expõe esse
-/// método, o chunking Markdown é feito por [`chunk_markdown`] (mesmo algoritmo
-/// do worker) e só os vetores vêm de `POST /embeddings`.
+// Com a ponte stdio configurada, chunking e vetores vêm do worker
+// (`chunk_and_vectorize`). No servidor FastAPI completo, que não expõe esse
+// método, o chunking Markdown é feito por [`chunk_markdown`] (mesmo algoritmo
+// do worker) e só os vetores vêm de `POST /embeddings`.
 async fn vectorize_memory_text(
     state: &AppState,
     text: &str,
@@ -2000,7 +1881,6 @@ async fn vectorize_memory_text(
             elapsed_ms,
         });
     }
-
     let config = match state.python_worker.as_deref() {
         Some(config) => config.clone(),
         None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
@@ -2058,9 +1938,8 @@ async fn vectorize_memory_text(
         elapsed_ms,
     })
 }
-
-/// `hashlib.sha256(text.encode('utf-8')).hexdigest()[:20]` do `chunk_markdown`
-/// do worker (usado quando o chunking acontece no Rust).
+// `hashlib.sha256(text.encode('utf-8')).hexdigest()[:20]` do `chunk_markdown`
+// do worker (usado quando o chunking acontece no Rust).
 fn content_hash_short(text: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(text.as_bytes());
@@ -2071,8 +1950,7 @@ fn content_hash_short(text: &str) -> String {
     hex.truncate(20);
     hex
 }
-
-/// Chunk vetorizado → entrada de `replaceChunksForSource`.
+// Chunk vetorizado → entrada de `replaceChunksForSource`.
 fn worker_chunk_input(chunk: &Value, model: &str) -> calmon_storage::ChunkInsertInput {
     calmon_storage::ChunkInsertInput {
         heading: chunk
@@ -2102,10 +1980,9 @@ fn worker_chunk_input(chunk: &Value, model: &str) -> calmon_storage::ChunkInsert
         model: Some(model.to_owned()),
     }
 }
-
-/// 13. `GET /memory/markdown`.
+// 13. `GET /memory/markdown`.
 ///
-/// `{workspace: getActiveWorkspace(), files: getMarkdownFiles(), index_stats}`.
+// `{workspace: getActiveWorkspace(), files: getMarkdownFiles(), index_stats}`.
 async fn list_memory_markdown(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2126,16 +2003,14 @@ async fn list_memory_markdown(
         "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
     })))
 }
-
-/// Query de `GET /memory/entries` (`scope` opcional).
+// Query de `GET /memory/entries` (`scope` opcional).
 #[derive(Debug, serde::Deserialize)]
 struct MemoryEntriesQuery {
     scope: Option<String>,
 }
-
-/// 15. `GET /memory/entries`.
+// 15. `GET /memory/entries`.
 ///
-/// `scope` só aceita `memory`/`user`; qualquer outro valor lista tudo.
+// `scope` só aceita `memory`/`user`; qualquer outro valor lista tudo.
 async fn list_memory_entries(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2161,12 +2036,11 @@ async fn list_memory_entries(
         "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
     })))
 }
-
-/// 14. `PUT /memory/markdown/:filename` (o inventário citava POST, mas o Node
-/// só registra `router.put`).
+// 14. `PUT /memory/markdown/:filename` (o inventário citava POST, mas o Node
+// só registra `router.put`).
 ///
-/// Valida o nome, vetoriza no worker e enfileira na lane serial a gravação do
-/// arquivo + `replaceChunksForSource` + stats do índice.
+// Valida o nome, vetoriza no worker e enfileira na lane serial a gravação do
+// arquivo + `replaceChunksForSource` + stats do índice.
 async fn save_memory_markdown(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2196,7 +2070,6 @@ async fn save_memory_markdown(
     let session_id = optional_body_text(body.get("session_id"))
         .unwrap_or_else(|| format!("memory:{active_slug}"));
     let source_ref = filename.as_str().to_owned();
-
     let vectorized = vectorize_memory_text(&state, &content, &source_ref)
         .await
         .map_err(|message| BrainRouteError::Body {
@@ -2210,7 +2083,6 @@ async fn save_memory_markdown(
         .map(|chunk| worker_chunk_input(chunk, &model))
         .collect();
     let elapsed_ms = vectorized.elapsed_ms;
-
     let task_state = state.clone();
     let task_owner = owner.clone();
     let summary_name = source_ref.clone();
@@ -2257,7 +2129,6 @@ async fn save_memory_markdown(
             "error": lane_error_text(&error.message, "Falha ao salvar e reindexar arquivo Markdown."),
         }),
     })?;
-
     let mut out = match outcome.result {
         Value::Object(map) => map,
         _ => Map::new(),
@@ -2269,11 +2140,10 @@ async fn save_memory_markdown(
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// 16. `POST /memory/entries` (201).
+// 16. `POST /memory/entries` (201).
 ///
-/// Normaliza escopo/título/conteúdo/tags, vetoriza `${title}\n${content}` e
-/// enfileira na lane serial o `addMemoryEntry` + listagem + stats.
+// Normaliza escopo/título/conteúdo/tags, vetoriza `${title}\n${content}` e
+// enfileira na lane serial o `addMemoryEntry` + listagem + stats.
 async fn create_memory_entry(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2308,7 +2178,6 @@ async fn create_memory_entry(
         _ => 0.94,
     };
     let source = optional_body_text(body.get("source")).unwrap_or_else(|| "manual".to_owned());
-
     let owner = session.username.clone();
     let active_slug = memory_active_slug(
         &state,
@@ -2317,7 +2186,6 @@ async fn create_memory_entry(
         "Não foi possível salvar fato na memória.",
     )
     .await?;
-
     let entry_text = format!("{title}\n{content}");
     let entry_source_ref = format!("entry:{}", scope.as_str());
     let vectorized = vectorize_memory_text(&state, &entry_text, &entry_source_ref)
@@ -2334,7 +2202,6 @@ async fn create_memory_entry(
         .map(|items| items.iter().filter_map(Value::as_f64).collect())
         .unwrap_or_default();
     let model = format!("python-hash-{}d", vectorized.dimensions);
-
     let task_state = state.clone();
     let task_owner = owner.clone();
     let handle = state.lane_queue.enqueue(
@@ -2388,7 +2255,6 @@ async fn create_memory_entry(
             "error": lane_error_text(&error.message, "Não foi possível salvar fato na memória."),
         }),
     })?;
-
     let mut out = match outcome.result {
         Value::Object(map) => map,
         _ => Map::new(),
@@ -2399,11 +2265,10 @@ async fn create_memory_entry(
     );
     Ok((StatusCode::CREATED, Json(Value::Object(out))))
 }
-
-/// 17. `DELETE /memory/entries/:id`.
+// 17. `DELETE /memory/entries/:id`.
 ///
-/// Remove a entrada na lane serial; entrada ausente vira 404 com a mensagem
-/// literal do Node.
+// Remove a entrada na lane serial; entrada ausente vira 404 com a mensagem
+// literal do Node.
 async fn delete_memory_entry(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2457,25 +2322,20 @@ async fn delete_memory_entry(
     })?;
     Ok(Json(outcome.result))
 }
-
 // ==================== MCP: DESCOBERTA E INVOCAÇÃO ====================
-
-/// Store em memória entregue ao supervisor: o SQLite é lido antes e gravado
-/// depois da chamada assíncrona, sob o lease `brain`.
+// Store em memória entregue ao supervisor: o SQLite é lido antes e gravado
+// depois da chamada assíncrona, sob o lease `brain`.
 struct BrainMcpSnapshotStore {
     workspaces_dir: std::path::PathBuf,
     servers: Vec<McpServerModel>,
 }
-
 impl McpSupervisorStore for BrainMcpSnapshotStore {
     fn workspaces_dir(&self) -> std::path::PathBuf {
         self.workspaces_dir.clone()
     }
-
     fn list_mcp_servers(&self) -> Result<Vec<McpServerModel>, String> {
         Ok(self.servers.clone())
     }
-
     fn update_mcp_server_discovery(
         &self,
         _server_id: &str,
@@ -2486,21 +2346,18 @@ impl McpSupervisorStore for BrainMcpSnapshotStore {
         Ok(())
     }
 }
-
-/// Diretório de dados (pai do `brain.db`).
+// Diretório de dados (pai do `brain.db`).
 fn data_dir(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError> {
     Ok(storage_path(state)?
         .parent()
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(|| std::path::PathBuf::from(".")))
 }
-
-/// `{dataDir}/workspaces`, o `workspacesDir` do Node.
+// `{dataDir}/workspaces`, o `workspacesDir` do Node.
 fn workspaces_dir(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError> {
     Ok(data_dir(state)?.join("workspaces"))
 }
-
-/// Garante `{dataDir}/workspaces` (o construtor do store Node cria) e devolve.
+// Garante `{dataDir}/workspaces` (o construtor do store Node cria) e devolve.
 fn ensure_workspaces_dir(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError> {
     let dir = workspaces_dir(state)?;
     std::fs::create_dir_all(&dir).map_err(|error| {
@@ -2510,15 +2367,13 @@ fn ensure_workspaces_dir(state: &AppState) -> Result<std::path::PathBuf, BrainRo
     })?;
     Ok(dir)
 }
-
-/// `String(value || '')` do JS.
+// `String(value || '')` do JS.
 fn body_text(value: Option<&Value>) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => String::new(),
     }
 }
-
 async fn read_mcp_server_rows(state: &AppState) -> Result<Vec<Value>, BrainRouteError> {
     let value = run_read(state, |repo| {
         repo.list_mcp_servers()
@@ -2527,44 +2382,38 @@ async fn read_mcp_server_rows(state: &AppState) -> Result<Vec<Value>, BrainRoute
     .await?;
     Ok(value.as_array().cloned().unwrap_or_default())
 }
-
 async fn read_mcp_log_rows(state: &AppState) -> Result<Value, BrainRouteError> {
     run_read(state, |repo| repo.list_mcp_tool_logs(25).map(Value::Array)).await
 }
-
 fn find_mcp_server(servers: &[Value], id: &str) -> Option<Value> {
     servers
         .iter()
         .find(|server| server.get("id").and_then(Value::as_str) == Some(id))
         .cloned()
 }
-
 fn mcp_server_model(value: &Value) -> Result<McpServerModel, BrainRouteError> {
     serde_json::from_value(value.clone()).map_err(|_| BrainRouteError::Body {
         status: StatusCode::BAD_REQUEST,
         body: json!({ "error": "Servidor MCP inválido." }),
     })
 }
-
 fn mcp_not_found() -> BrainRouteError {
     BrainRouteError::Body {
         status: StatusCode::NOT_FOUND,
         body: json!({ "error": "Servidor MCP não encontrado." }),
     }
 }
-
-/// Query de `GET /mcp/runtime` (`probe` só vale a string exata `true`).
+// Query de `GET /mcp/runtime` (`probe` só vale a string exata `true`).
 #[derive(Debug, serde::Deserialize)]
 struct ProbeQuery {
     probe: Option<String>,
 }
-
-/// 39. `GET /mcp/runtime`.
+// 39. `GET /mcp/runtime`.
 ///
-/// `{runtime: mcpSupervisor.listSupervisedStatus(probe)}` com o supervisor do
-/// Rust ([`McpRuntimeSupervisor`]) sobre o snapshot dos servidores MCP lidos do
-/// SQLite. `probe=true` executa as sondas do supervisor (processos stdio
-/// permitidos/HTTP do endpoint), como o Node.
+// `{runtime: mcpSupervisor.listSupervisedStatus(probe)}` com o supervisor do
+// Rust ([`McpRuntimeSupervisor`]) sobre o snapshot dos servidores MCP lidos do
+// SQLite. `probe=true` executa as sondas do supervisor (processos stdio
+// permitidos/HTTP do endpoint), como o Node.
 async fn mcp_runtime(
     State(state): State<AppState>,
     Query(query): Query<ProbeQuery>,
@@ -2573,8 +2422,7 @@ async fn mcp_runtime(
     let runtime = mcp_runtime_status(&state, probe).await?;
     Ok(Json(json!({ "runtime": runtime })))
 }
-
-/// Erro de escrita MCP no formato literal `{error}` do Express.
+// Erro de escrita MCP no formato literal `{error}` do Express.
 fn mcp_write_error(error: BrainError, fallback: &str) -> BrainRouteError {
     let message = match error {
         BrainError::Message(message) => message,
@@ -2588,8 +2436,7 @@ fn mcp_write_error(error: BrainError, fallback: &str) -> BrainRouteError {
         body: json!({ "error": message }),
     }
 }
-
-/// Mensagem de erro de uma rota auxiliar do invoke (o `err.message` do Node).
+// Mensagem de erro de uma rota auxiliar do invoke (o `err.message` do Node).
 fn route_error_text(error: BrainRouteError) -> String {
     match error {
         BrainRouteError::Body { body, .. } => body
@@ -2602,13 +2449,11 @@ fn route_error_text(error: BrainRouteError) -> String {
         BrainRouteError::Api(_) => "Falha ao executar ferramenta MCP.".to_owned(),
     }
 }
-
-/// `Math.max(1, Date.now() - startedMs)`.
+// `Math.max(1, Date.now() - startedMs)`.
 fn elapsed_ms(started: std::time::Instant) -> i64 {
     (started.elapsed().as_millis() as i64).max(1)
 }
-
-/// `(bytes / 1024).toFixed(1)`.
+// `(bytes / 1024).toFixed(1)`.
 fn size_kb(value: &Value) -> String {
     let bytes = value
         .get("size_bytes")
@@ -2616,15 +2461,13 @@ fn size_kb(value: &Value) -> String {
         .unwrap_or(0.0);
     format!("{:.1}", bytes / 1024.0)
 }
-
-/// Grava um log de ferramenta MCP sob o lease `brain`.
+// Grava um log de ferramenta MCP sob o lease `brain`.
 async fn record_mcp_log(state: &AppState, entry: Value) -> Result<Value, BrainRouteError> {
     run_write(state, move |repo| repo.record_mcp_tool_log(&entry))
         .await?
         .map_err(|error| mcp_write_error(error, "Falha ao registrar o log da ferramenta MCP."))
 }
-
-/// 26. `POST /mcp/servers/:id/discover` (admin).
+// 26. `POST /mcp/servers/:id/discover` (admin).
 async fn discover_mcp_server(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2634,7 +2477,6 @@ async fn discover_mcp_server(
     let servers = read_mcp_server_rows(&state).await?;
     let server_value = find_mcp_server(&servers, &id).ok_or_else(mcp_not_found)?;
     let server = mcp_server_model(&server_value)?;
-
     if server.is_builtin {
         let tools = serde_json::to_value(&server.tools).unwrap_or_else(|_| json!([]));
         let write_id = id.clone();
@@ -2655,7 +2497,6 @@ async fn discover_mcp_server(
             "detail": format!("{count} ferramentas nativas prontas para execução."),
         })));
     }
-
     let snapshot = BrainMcpSnapshotStore {
         workspaces_dir: ensure_workspaces_dir(&state)?,
         servers: servers
@@ -2686,9 +2527,8 @@ async fn discover_mcp_server(
         "protocol": "JSON-RPC 2.0",
     })))
 }
-
-/// `memory.search_hybrid`: busca híbrida no workspace ativo via worker Python
-/// (ponte stdio quando configurada; senão `/rag/query`, como `POST /memory/search`).
+// `memory.search_hybrid`: busca híbrida no workspace ativo via worker Python
+// (ponte stdio quando configurada; senão `/rag/query`, como `POST /memory/search`).
 async fn hybrid_search_payload(state: &AppState, payload: Value) -> Result<Value, String> {
     match state.python_bridge.clone() {
         Some(bridge) => match bridge.call("hybrid_search", payload).await {
@@ -2717,8 +2557,7 @@ async fn hybrid_search_payload(state: &AppState, payload: Value) -> Result<Value
         }
     }
 }
-
-/// Executa a ferramenta escolhida, como a cadeia `if/else` do handler Node.
+// Executa a ferramenta escolhida, como a cadeia `if/else` do handler Node.
 async fn dispatch_mcp_tool(
     state: &AppState,
     owner: &str,
@@ -2874,8 +2713,7 @@ async fn dispatch_mcp_tool(
         )),
     }
 }
-
-/// 27. `POST /mcp/servers/:id/invoke` (admin).
+// 27. `POST /mcp/servers/:id/invoke` (admin).
 async fn invoke_mcp_server(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2890,12 +2728,10 @@ async fn invoke_mcp_server(
         _ => json!({}),
     };
     let started = std::time::Instant::now();
-
     let servers = read_mcp_server_rows(&state).await?;
     let server_value = find_mcp_server(&servers, &id).ok_or_else(mcp_not_found)?;
     let server = mcp_server_model(&server_value)?;
     let arguments_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_owned());
-
     if !server.is_approved {
         let entry = json!({
             "server_id": &server.id,
@@ -2916,7 +2752,6 @@ async fn invoke_mcp_server(
             }),
         });
     }
-
     match dispatch_mcp_tool(&state, &session.username, &server, &tool_name, &arguments).await {
         Ok((output, summary)) => {
             let entry = json!({
@@ -2957,8 +2792,7 @@ async fn invoke_mcp_server(
         }
     }
 }
-
-/// `Number(req.body?.<key> ?? default)` clampado em 0..1.
+// `Number(req.body?.<key> ?? default)` clampado em 0..1.
 fn clamp_weight(value: Option<&Value>, default: f64) -> f64 {
     match value {
         None | Some(Value::Null) => default,
@@ -2966,8 +2800,7 @@ fn clamp_weight(value: Option<&Value>, default: f64) -> f64 {
         Some(_) => default,
     }
 }
-
-/// Abre o workspace ativo do dono sob o lease `brain`: `(db_path, slug)`.
+// Abre o workspace ativo do dono sob o lease `brain`: `(db_path, slug)`.
 async fn open_active_workspace(
     state: &AppState,
     owner: &str,
@@ -3008,17 +2841,16 @@ async fn open_active_workspace(
         }
     }
 }
-
-/// 18. `POST /memory/search`.
+// 18. `POST /memory/search`.
 ///
-/// Abre o workspace ativo sob o lease `brain` (o `WorkspaceMemoryStore` semeia o
-/// próprio `state.db`) e delega a busca híbrida ao worker Python (`/rag/query`).
+// Abre o workspace ativo sob o lease `brain` (o `WorkspaceMemoryStore` semeia o
+// próprio `state.db`) e delega a busca híbrida ao worker Python (`/rag/query`).
 ///
-/// Diferença declarada: o Node usa o `PythonWorkerBridge` (stdio JSON-RPC,
-/// método `hybrid_search` sobre o SQLite do workspace). O Axum usa a mesma
-/// ponte quando ela está configurada (`AppState::from_env`); sem ponte (testes
-/// ou ambiente sem `python3`) cai no endpoint HTTP `/rag/query` do FastAPI, o
-/// que pode mudar o conjunto de resultados.
+// Diferença declarada: o Node usa o `PythonWorkerBridge` (stdio JSON-RPC,
+// método `hybrid_search` sobre o SQLite do workspace). O Axum usa a mesma
+// ponte quando ela está configurada (`AppState::from_env`); sem ponte (testes
+// ou ambiente sem `python3`) cai no endpoint HTTP `/rag/query` do FastAPI, o
+// que pode mudar o conjunto de resultados.
 async fn memory_search(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3045,10 +2877,8 @@ async fn memory_search(
     let limit = limit.max(1.0).min(20.0) as i64;
     let bm25_weight = clamp_weight(body.get("bm25_weight"), 0.5);
     let vector_weight = clamp_weight(body.get("vector_weight"), 0.5);
-
     let (workspace_db_path, workspace_slug) =
         open_active_workspace(&state, &session.username).await?;
-
     let payload = json!({
         "db_path": workspace_db_path.to_string_lossy(),
         "workspace_slug": workspace_slug,
@@ -3091,7 +2921,6 @@ async fn memory_search(
             })?
         }
     };
-
     let mut out = Map::new();
     out.insert("workspace_slug".to_owned(), Value::String(workspace_slug));
     out.insert("query".to_owned(), Value::String(query));
@@ -3106,12 +2935,11 @@ async fn memory_search(
     }
     Ok(Json(Value::Object(out)))
 }
-
-/// 19. `GET /python/status`.
+// 19. `GET /python/status`.
 ///
-/// Ping e análise do workspace no worker (em paralelo, como o `Promise.all` do
-/// Node) + snapshot da fila serial do processo. Sem a ponte configurada responde
-/// 500 com a mensagem do Node.
+// Ping e análise do workspace no worker (em paralelo, como o `Promise.all` do
+// Node) + snapshot da fila serial do processo. Sem a ponte configurada responde
+// 500 com a mensagem do Node.
 async fn python_status(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3168,25 +2996,22 @@ async fn python_status(
         "lanes": lanes,
     })))
 }
-
-/// Erro 500 `{error, code}` das rotas do worker (o wrapper de `/api` do Express
-/// acrescenta `internal_error`).
+// Erro 500 `{error, code}` das rotas do worker (o wrapper de `/api` do Express
+// acrescenta `internal_error`).
 fn worker_error(message: String) -> BrainRouteError {
     BrainRouteError::Body {
         status: StatusCode::INTERNAL_SERVER_ERROR,
         body: json!({ "error": message, "code": "internal_error" }),
     }
 }
-
-/// Junta `elapsed_ms` ao resultado, como os métodos do bridge Node.
+// Junta `elapsed_ms` ao resultado, como os métodos do bridge Node.
 fn with_elapsed((mut result, elapsed): (Value, i64)) -> Value {
     if let Some(object) = result.as_object_mut() {
         object.insert("elapsed_ms".to_owned(), Value::from(elapsed));
     }
     result
 }
-
-/// Executa `op` com o `WorkspaceMemoryStore` ativo aberto sob o lease `brain`.
+// Executa `op` com o `WorkspaceMemoryStore` ativo aberto sob o lease `brain`.
 async fn run_active_workspace_store<T, F>(
     state: &AppState,
     owner: &str,
@@ -3228,11 +3053,10 @@ where
         }
     }
 }
-
-/// 21. `POST /python/extract-facts`.
+// 21. `POST /python/extract-facts`.
 ///
-/// Extrai fatos Hermes no worker, vetoriza cada um e enfileira na lane serial a
-/// gravação em `memory_entries` do workspace ativo (`addMemoryEntry`).
+// Extrai fatos Hermes no worker, vetoriza cada um e enfileira na lane serial a
+// gravação em `memory_entries` do workspace ativo (`addMemoryEntry`).
 async fn python_extract_facts(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3258,7 +3082,6 @@ async fn python_extract_facts(
     }
     let owner = session.username.clone();
     let (_, workspace_slug) = open_active_workspace(&state, &owner).await?;
-
     // Extração no worker: ponte stdio (`extract_facts`) ou FastAPI completo
     // (`POST /rag/extract-facts`, como o `pythonWorker.extractFacts` do Node).
     let (extracted, python_elapsed_ms) = if let Some(bridge) = state.python_bridge.clone() {
@@ -3292,7 +3115,6 @@ async fn python_extract_facts(
             "python_elapsed_ms": python_elapsed_ms,
         })));
     }
-
     // Vetoriza cada fato (`chunkAndVectorize`) e guarda o primeiro vetor.
     let mut vectorized: Vec<(Value, Vec<f64>, i64)> = Vec::new();
     for fact in &facts {
@@ -3318,7 +3140,6 @@ async fn python_extract_facts(
             .unwrap_or_default();
         vectorized.push((fact.clone(), first_vector, vectorized_text.dimensions));
     }
-
     let task_state = state.clone();
     let task_owner = owner.clone();
     let handle = state.lane_queue.enqueue(
@@ -3394,7 +3215,6 @@ async fn python_extract_facts(
         }),
     );
     let outcome = handle.await.map_err(|error| worker_error(error.message))?;
-
     Ok(Json(json!({
         "facts": facts,
         "persisted_count": outcome.result["saved"].as_array().map(Vec::len).unwrap_or(0),
@@ -3404,26 +3224,23 @@ async fn python_extract_facts(
         "lane_job": serde_json::to_value(&outcome.job).unwrap_or(Value::Null),
     })))
 }
-
-/// 20. `POST /python/reindex`.
+// 20. `POST /python/reindex`.
 ///
-/// Vetoriza os Markdown e as entradas de memória do workspace ativo no worker e
-/// enfileira na lane serial a substituição dos chunks por fonte
-/// (`replaceChunksForSource`) + stats do índice.
+// Vetoriza os Markdown e as entradas de memória do workspace ativo no worker e
+// enfileira na lane serial a substituição dos chunks por fonte
+// (`replaceChunksForSource`) + stats do índice.
 async fn python_reindex(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, BrainRouteError> {
     use calmon_storage::{ChunkInsertInput, SourceType};
-
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let owner = session.username.clone();
     let requested_session = body
         .get("session_id")
         .filter(|value| calmon_storage::js_truthy(value))
         .map(calmon_storage::js_string);
-
     let (workspace_slug, markdown_files, entries) =
         run_active_workspace_store(&state, &owner, |store| {
             let files = store
@@ -3439,7 +3256,6 @@ async fn python_reindex(
         })
         .await?;
     let session_id = requested_session.unwrap_or_else(|| format!("python:{workspace_slug}"));
-
     // Vetoriza sequencialmente (o Node usa Promise.all). A ponte stdio faz o
     // chunking no worker; no FastAPI completo o chunking é local e só os
     // vetores vêm de `POST /embeddings` ([`vectorize_memory_text`]).
@@ -3517,7 +3333,6 @@ async fn python_reindex(
             .collect();
         prepared_entries.push((entry.id.clone(), entry.title.clone(), chunks));
     }
-
     let markdown_count = markdown_files.len();
     let entries_count = entries.len();
     let task_state = state.clone();
@@ -3574,15 +3389,14 @@ async fn python_reindex(
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// Rota extra (não existe no `brainRouter.ts`): sincroniza a memória OpenClaw
-/// do worker Python para o workspace ativo do dono.
+// Rota extra (não existe no `brainRouter.ts`): sincroniza a memória OpenClaw
+// do worker Python para o workspace ativo do dono.
 ///
-/// Envia só `{workspace_slug}` (contrato `OpenClawSyncRequest` do worker); os
-/// caminhos lidos são configuração do processo do worker
-/// (`OPENCLAW_MEMORY_DIR`). O JSON de resposta volta sem alteração, inclusive o
-/// `files_synced: 0` do bug de separador de caminho no Windows (a correção
-/// pertence ao worker).
+// Envia só `{workspace_slug}` (contrato `OpenClawSyncRequest` do worker); os
+// caminhos lidos são configuração do processo do worker
+// (`OPENCLAW_MEMORY_DIR`). O JSON de resposta volta sem alteração, inclusive o
+// `files_synced: 0` do bug de separador de caminho no Windows (a correção
+// pertence ao worker).
 async fn openclaw_sync(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3598,8 +3412,7 @@ async fn openclaw_sync(
         .ok_or_else(|| worker_error("Worker Python 3.11 indisponível no momento.".to_owned()))?;
     Ok(Json(response))
 }
-
-/// Mensagem de erro de uma falha de escrita no workspace.
+// Mensagem de erro de uma falha de escrita no workspace.
 fn brain_error_message(error: BrainRouteError) -> String {
     match error {
         BrainRouteError::Body { body, .. } => body
@@ -3610,10 +3423,8 @@ fn brain_error_message(error: BrainRouteError) -> String {
         _ => "Falha ao gravar no workspace.".to_owned(),
     }
 }
-
 // ==================== SANDBOX ====================
-
-/// Lê `sandbox_sessions` (tabela de runs duráveis) em modo read-only.
+// Lê `sandbox_sessions` (tabela de runs duráveis) em modo read-only.
 async fn run_sandbox_read<T, F>(state: &AppState, op: F) -> Result<T, BrainRouteError>
 where
     T: Send + 'static,
@@ -3628,11 +3439,10 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura do sandbox falhou: {err}")))?
     .map_err(storage_error)
 }
-
-/// Grava a sessão do sandbox sob o lease `brain`.
+// Grava a sessão do sandbox sob o lease `brain`.
 ///
-/// O `Err` externo cobre lease/join (503/409); o `Err` interno é a falha de
-/// SQLite da gravação, respondida como o catch do Node (400 `{error}`).
+// O `Err` externo cobre lease/join (503/409); o `Err` interno é a falha de
+// SQLite da gravação, respondida como o catch do Node (400 `{error}`).
 async fn run_sandbox_write<T, F>(
     state: &AppState,
     op: F,
@@ -3657,12 +3467,11 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita do sandbox falhou: {err}")))?
     .map_err(|err| BrainRouteError::Api(err.into_api_error(domain)))
 }
-
-/// `getDiagnostics()` do `sandboxRunner.ts`.
+// `getDiagnostics()` do `sandboxRunner.ts`.
 ///
-/// O probe assíncrono do daemon Docker (`lastDockerProbe`) é estado do processo
-/// Node: aqui `docker_available`/`docker_version` ficam nulos, como um runner
-/// recém-construído.
+// O probe assíncrono do daemon Docker (`lastDockerProbe`) é estado do processo
+// Node: aqui `docker_available`/`docker_version` ficam nulos, como um runner
+// recém-construído.
 fn sandbox_diagnostics(config: &SandboxConfig) -> Value {
     let container_mode = config.driver == SandboxDriver::DockerEphemeral;
     json!({
@@ -3682,8 +3491,7 @@ fn sandbox_diagnostics(config: &SandboxConfig) -> Value {
         "workspace_root": config.workspace_root.display().to_string(),
     })
 }
-
-/// `Number(value)` do JS para o `timeout_ms`.
+// `Number(value)` do JS para o `timeout_ms`.
 fn js_number(value: &Value) -> f64 {
     match value {
         Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
@@ -3693,8 +3501,7 @@ fn js_number(value: &Value) -> f64 {
         Value::Object(_) => f64::NAN,
     }
 }
-
-/// `Number(text)` do JS.
+// `Number(text)` do JS.
 fn js_number_text(text: &str) -> f64 {
     let trimmed = js_trim(text);
     if trimmed.is_empty() {
@@ -3714,8 +3521,7 @@ fn js_number_text(text: &str) -> f64 {
         _ => trimmed.parse::<f64>().unwrap_or(f64::NAN),
     }
 }
-
-/// 37. `GET /sandbox/sessions`.
+// 37. `GET /sandbox/sessions`.
 async fn list_sandbox_sessions(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3733,8 +3539,7 @@ async fn list_sandbox_sessions(
         "sessions": sessions,
     })))
 }
-
-/// 38. `POST /sandbox/exec` (admin).
+// 38. `POST /sandbox/exec` (admin).
 async fn execute_sandbox(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3774,7 +3579,6 @@ async fn execute_sandbox(
     let config = SandboxConfig::new(&data_dir(&state)?);
     let owner = session.username;
     let exec_owner = owner.clone();
-
     let execution = tokio::task::spawn_blocking(move || {
         sandbox::execute_command(
             &StdProcessRunner,
@@ -3797,7 +3601,6 @@ async fn execute_sandbox(
             },
         }),
     })?;
-
     let allowed = execution.allowed;
     let reason = execution.reason;
     let draft = execution.session;
@@ -3823,7 +3626,6 @@ async fn execute_sandbox(
         status: StatusCode::BAD_REQUEST,
         body: json!({ "error": err.to_string() }),
     })?;
-
     let mut out = Map::new();
     out.insert(
         "session".to_owned(),
@@ -3841,18 +3643,15 @@ async fn execute_sandbox(
     };
     Ok((status, Json(Value::Object(out))))
 }
-
 // ==================== AGENDADOR, CANAIS & BACKUPS ====================
-
-/// Estado do daemon 24/7 (`getDaemonStatus()` do Node; o in-flight é o
-/// conjunto de execuções do processo).
+// Estado do daemon 24/7 (`getDaemonStatus()` do Node; o in-flight é o
+// conjunto de execuções do processo).
 fn scheduler_daemon_status(state: &AppState) -> Value {
     state
         .scheduler_daemon
         .status_json(lock_running_jobs().len())
 }
-
-/// Sobe o loop do daemon quando ele ainda não está rodando.
+// Sobe o loop do daemon quando ele ainda não está rodando.
 fn start_scheduler_daemon(state: &AppState, interval_ms: u64) {
     let daemon = state.scheduler_daemon.clone();
     if !daemon.start(interval_ms) {
@@ -3876,10 +3675,9 @@ fn start_scheduler_daemon(state: &AppState, interval_ms: u64) {
         }
     });
 }
-
-/// Sobe o daemon quando o processo é o dono do agendador (escritor `brain`).
-/// O Express desliga o daemon dele no mesmo cenário (`brainRouter.ts`), então
-/// só um processo executa rotinas vencidas.
+// Sobe o daemon quando o processo é o dono do agendador (escritor `brain`).
+// O Express desliga o daemon dele no mesmo cenário (`brainRouter.ts`), então
+// só um processo executa rotinas vencidas.
 pub fn autostart_scheduler_daemon(state: &AppState) {
     if state.brain_writer.is_some() {
         start_scheduler_daemon(
@@ -3888,9 +3686,8 @@ pub fn autostart_scheduler_daemon(state: &AppState) {
         );
     }
 }
-
-/// Um ciclo (`tickDueJobs`): executa as rotinas vencidas e atualiza o estado
-/// do daemon. Devolve os recibos e o último erro.
+// Um ciclo (`tickDueJobs`): executa as rotinas vencidas e atualiza o estado
+// do daemon. Devolve os recibos e o último erro.
 async fn tick_due_jobs(state: &AppState) -> (Vec<Value>, Option<String>) {
     state.scheduler_daemon.begin_tick();
     let now_ms = state.gateway.clock().now_ms();
@@ -3930,16 +3727,14 @@ async fn tick_due_jobs(state: &AppState) -> (Vec<Value>, Option<String>) {
         .finish_tick(executed.len() as u64, last_error.clone());
     (executed, last_error)
 }
-
-/// 40. `GET /scheduler/status`: formato do Node com o estado real do daemon.
+// 40. `GET /scheduler/status`: formato do Node com o estado real do daemon.
 async fn scheduler_status(State(state): State<AppState>) -> Json<Value> {
     Json(json!({ "daemon": scheduler_daemon_status(&state) }))
 }
-
-/// 42. `POST /scheduler/toggle`: liga/desliga o daemon 24/7.
+// 42. `POST /scheduler/toggle`: liga/desliga o daemon 24/7.
 ///
-/// O intervalo é clampado em 2 s..5 min, como no Node. `enabled !== false`
-/// (só o booleano false desliga), reproduzindo o `req.body?.enabled !== false`.
+// O intervalo é clampado em 2 s..5 min, como no Node. `enabled !== false`
+// (só o booleano false desliga), reproduzindo o `req.body?.enabled !== false`.
 async fn toggle_scheduler(State(state): State<AppState>, body: Option<Json<Value>>) -> Json<Value> {
     let body = body_value(body);
     let enabled = !matches!(body.get("enabled"), Some(Value::Bool(false)));
@@ -3953,8 +3748,7 @@ async fn toggle_scheduler(State(state): State<AppState>, body: Option<Json<Value
     }
     Json(json!({ "daemon": scheduler_daemon_status(&state) }))
 }
-
-/// 43. `GET /scheduler/jobs`: rotinas persistidas do dono + estado declarado.
+// 43. `GET /scheduler/jobs`: rotinas persistidas do dono + estado declarado.
 async fn list_scheduler_jobs(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3965,16 +3759,14 @@ async fn list_scheduler_jobs(
         json!({ "jobs": jobs, "daemon": scheduler_daemon_status(&state) }),
     ))
 }
-
-/// `req.body?.id ? String(req.body.id) : undefined`.
+// `req.body?.id ? String(req.body.id) : undefined`.
 fn optional_truthy_text(value: Option<&Value>) -> Option<String> {
     match value {
         Some(value) if js_truthy(value) => Some(js_string(value)),
         _ => None,
     }
 }
-
-/// Corpo normalizado de `POST /scheduler/jobs` (como a rota Node monta).
+// Corpo normalizado de `POST /scheduler/jobs` (como a rota Node monta).
 fn scheduler_job_input(body: &Value, user_id: String) -> Value {
     let mut out = Map::new();
     if let Some(id) = optional_truthy_text(body.get("id")) {
@@ -4013,8 +3805,7 @@ fn scheduler_job_input(body: &Value, user_id: String) -> Value {
     );
     Value::Object(out)
 }
-
-/// 44. `POST /scheduler/jobs` (201): valida cron/nome/destino e grava.
+// 44. `POST /scheduler/jobs` (201): valida cron/nome/destino e grava.
 async fn upsert_scheduler_job(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -4026,9 +3817,8 @@ async fn upsert_scheduler_job(
         .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
     Ok((StatusCode::CREATED, Json(json!({ "job": job }))))
 }
-
-/// 46. `DELETE /scheduler/jobs/:id`: remove a rotina do dono e, se for de
-/// fluxo, desliga o agendamento no snapshot `saved_workflows`.
+// 46. `DELETE /scheduler/jobs/:id`: remove a rotina do dono e, se for de
+// fluxo, desliga o agendamento no snapshot `saved_workflows`.
 async fn delete_scheduler_job(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -4042,36 +3832,30 @@ async fn delete_scheduler_job(
     .map_err(|err| operation_error(err, StatusCode::INTERNAL_SERVER_ERROR))?;
     Ok(Json(json!({ "deleted": deleted })))
 }
-
 // ==================== EXECUÇÃO DO AGENDADOR ====================
-
-/// `runningJobIds` do `PersistentSchedulerService`, compartilhado no processo.
+// `runningJobIds` do `PersistentSchedulerService`, compartilhado no processo.
 ///
-/// O daemon 24/7 vive no Express, mas a trava anti-duplicação do executor é
-/// reproduzida aqui para o tick e o disparo manual do Axum não rodarem a mesma
-/// rotina duas vezes ao mesmo tempo.
+// O daemon 24/7 vive no Express, mas a trava anti-duplicação do executor é
+// reproduzida aqui para o tick e o disparo manual do Axum não rodarem a mesma
+// rotina duas vezes ao mesmo tempo.
 fn running_job_ids() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
     static RUNNING: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::OnceLock::new();
     RUNNING.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
 }
-
 fn lock_running_jobs() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>> {
     running_job_ids()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
-
-/// `runningJobIds.has(id)` do filtro do `tickDueJobs`.
+// `runningJobIds.has(id)` do filtro do `tickDueJobs`.
 fn is_job_running(id: &str) -> bool {
     lock_running_jobs().contains(id)
 }
-
-/// Trava RAII: remove o id no fim da execução (`finally` do Node).
+// Trava RAII: remove o id no fim da execução (`finally` do Node).
 struct RunningJobGuard {
     id: String,
 }
-
 impl RunningJobGuard {
     fn acquire(id: &str) -> Option<Self> {
         if !lock_running_jobs().insert(id.to_owned()) {
@@ -4080,32 +3864,28 @@ impl RunningJobGuard {
         Some(Self { id: id.to_owned() })
     }
 }
-
 impl Drop for RunningJobGuard {
     fn drop(&mut self) {
         lock_running_jobs().remove(&self.id);
     }
 }
-
-/// Falha ao executar uma rotina.
+// Falha ao executar uma rotina.
 enum SchedulerJobError {
     /// `throw new Error(...)` do Node (a rota do run responde 404 `{error}`).
     Message(String),
     /// Lease/SQLite no envelope da convenção (503/409/500).
     Route(BrainRouteError),
 }
-
 impl From<BrainRouteError> for SchedulerJobError {
     fn from(value: BrainRouteError) -> Self {
         Self::Route(value)
     }
 }
-
-/// Escrita do agendador sob o lease `brain`.
+// Escrita do agendador sob o lease `brain`.
 ///
-/// Abre o repositório do cérebro (rotina/datas) e o de runs duráveis
-/// (`agent_runs`/`agent_run_steps`) na mesma janela do lease; as duas conexões
-/// curtas são fechadas antes do release, como nas demais escritas.
+// Abre o repositório do cérebro (rotina/datas) e o de runs duráveis
+// (`agent_runs`/`agent_run_steps`) na mesma janela do lease; as duas conexões
+// curtas são fechadas antes do release, como nas demais escritas.
 async fn run_scheduler_write<T, F>(
     state: &AppState,
     op: F,
@@ -4131,18 +3911,16 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita do agendador falhou: {err}")))?
     .map_err(|err| BrainRouteError::Api(err.into_api_error(domain)))
 }
-
-/// Campo texto de uma linha de `scheduled_jobs` (`String(row.campo || '')`).
+// Campo texto de uma linha de `scheduled_jobs` (`String(row.campo || '')`).
 fn job_text(job: &Value, key: &str) -> String {
     job.get(key)
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned()
 }
-
-/// Entrada do upsert usada SÓ para recalcular `next_run_at` (mesmo motor de
-/// cron do `POST /scheduler/jobs`); nome/destino vazios viram placeholders
-/// para não bloquear o cálculo e são restaurados no UPDATE seguinte.
+// Entrada do upsert usada SÓ para recalcular `next_run_at` (mesmo motor de
+// cron do `POST /scheduler/jobs`); nome/destino vazios viram placeholders
+// para não bloquear o cálculo e são restaurados no UPDATE seguinte.
 fn scheduler_recompute_input(job: &Value) -> Value {
     let payload = job
         .get("payload_json")
@@ -4163,14 +3941,13 @@ fn scheduler_recompute_input(job: &Value) -> Value {
         "enabled": job.get("enabled").cloned().unwrap_or(Value::Bool(true)),
     })
 }
-
-/// `markScheduledJobExecuted` (`durableRunsRepo.ts`): grava `last_run_at`,
-/// `last_status` e o próximo `next_run_at`, devolvendo a rotina atualizada
-/// (`listScheduledJobs(user_id).find(...)`, com o fallback do Node).
+// `markScheduledJobExecuted` (`durableRunsRepo.ts`): grava `last_run_at`,
+// `last_status` e o próximo `next_run_at`, devolvendo a rotina atualizada
+// (`listScheduledJobs(user_id).find(...)`, com o fallback do Node).
 ///
-/// O `next_run_at` vem do upsert (mesma contagem de cron, ancorada no agora do
-/// SQLite) porque `calmon-storage` não expõe `computeNextRunIso`; o UPDATE
-/// literal restaura nome/destino/payload originais e aplica as três colunas.
+// O `next_run_at` vem do upsert (mesma contagem de cron, ancorada no agora do
+// SQLite) porque `calmon-storage` não expõe `computeNextRunIso`; o UPDATE
+// literal restaura nome/destino/payload originais e aplica as três colunas.
 fn mark_scheduled_job_executed(
     repo: &BrainRepository,
     job: &Value,
@@ -4241,8 +4018,7 @@ fn mark_scheduled_job_executed(
             fallback
         }))
 }
-
-/// Filtro de `tickDueJobs`: habilitada, fora de execução e `next_run_at <= now`.
+// Filtro de `tickDueJobs`: habilitada, fora de execução e `next_run_at <= now`.
 fn job_is_due(job: &Value, now_ms: i64) -> bool {
     if !job.get("enabled").map(js_truthy).unwrap_or(false) {
         return false;
@@ -4258,15 +4034,13 @@ fn job_is_due(job: &Value, now_ms: i64) -> bool {
     }
     matches!(parse_iso_ms(next_run_at), Some(due_ms) if due_ms <= now_ms)
 }
-
-/// Resultado de um alvo executado (`ScheduledJobExecutionResult` do Node).
+// Resultado de um alvo executado (`ScheduledJobExecutionResult` do Node).
 struct SchedulerExecOutcome {
     output: String,
     model_used: String,
     status: &'static str,
 }
-
-/// `job.target_ref.includes(':') ? split(':', 2) : ['', target_ref]`.
+// `job.target_ref.includes(':') ? split(':', 2) : ['', target_ref]`.
 fn split_mcp_target(target_ref: &str) -> (String, String) {
     if target_ref.contains(':') {
         let mut parts = target_ref.splitn(3, ':');
@@ -4278,9 +4052,8 @@ fn split_mcp_target(target_ref: &str) -> (String, String) {
         (String::new(), target_ref.to_owned())
     }
 }
-
-/// `agent_prompt`: runtime OpenAI-compatible quando presente, senão falha
-/// registrada (o Node cairia no modo local "concluído", declarado no cabeçalho).
+// `agent_prompt`: runtime OpenAI-compatible quando presente, senão falha
+// registrada (o Node cairia no modo local "concluído", declarado no cabeçalho).
 async fn execute_agent_prompt(
     state: &AppState,
     job: &Value,
@@ -4325,9 +4098,8 @@ async fn execute_agent_prompt(
         }),
     }
 }
-
-/// `mcp_tool`: servidor aprovado por id (antes do `:`) ou por nome da
-/// ferramenta, e invocação pelo supervisor MCP.
+// `mcp_tool`: servidor aprovado por id (antes do `:`) ou por nome da
+// ferramenta, e invocação pelo supervisor MCP.
 async fn execute_mcp_job(state: &AppState, job: &Value) -> Result<SchedulerExecOutcome, String> {
     let target_ref = job_text(job, "target_ref");
     let (server_id, tool_name) = split_mcp_target(&target_ref);
@@ -4373,15 +4145,14 @@ async fn execute_mcp_job(state: &AppState, job: &Value) -> Result<SchedulerExecO
         status: "completed",
     })
 }
-
-/// `jobExecutor` do `brainRouter.ts`: despacha pelo `target_type`.
+// `jobExecutor` do `brainRouter.ts`: despacha pelo `target_type`.
 ///
-/// `workflow` executa pelo mesmo núcleo da rota `POST /workflows/:id/run`
-/// ([`crate::routes::workflows::execute_saved_workflow`]): o lease `brain`
-/// desta rotina já foi liberado antes do alvo rodar (o run é fechado numa
-/// escrita posterior), então o lease `workflows` do runner não disputa o mesmo
-/// arquivo de lease com esta tarefa. Fluxo inexistente vira falha registrada
-/// com a mensagem do Node; erro de lease/SQLite sobe para o `catch` do run.
+// `workflow` executa pelo mesmo núcleo da rota `POST /workflows/:id/run`
+// ([`crate::routes::workflows::execute_saved_workflow`]): o lease `brain`
+// desta rotina já foi liberado antes do alvo rodar (o run é fechado numa
+// escrita posterior), então o lease `workflows` do runner não disputa o mesmo
+// arquivo de lease com esta tarefa. Fluxo inexistente vira falha registrada
+// com a mensagem do Node; erro de lease/SQLite sobe para o `catch` do run.
 async fn execute_job_target(state: &AppState, job: &Value) -> Result<SchedulerExecOutcome, String> {
     let target_type = job_text(job, "target_type");
     if target_type == "workflow" {
@@ -4426,8 +4197,7 @@ async fn execute_job_target(state: &AppState, job: &Value) -> Result<SchedulerEx
     }
     execute_agent_prompt(state, job).await
 }
-
-/// Resultado final de uma rotina para `agent_runs`/`agent_run_steps`.
+// Resultado final de uma rotina para `agent_runs`/`agent_run_steps`.
 struct SchedulerRunRecord {
     step_kind: &'static str,
     step_title: String,
@@ -4437,8 +4207,7 @@ struct SchedulerRunRecord {
     summary: String,
     run_error: Option<String>,
 }
-
-/// Executa e registra uma rotina (`executeJob` do `PersistentSchedulerService`).
+// Executa e registra uma rotina (`executeJob` do `PersistentSchedulerService`).
 async fn execute_scheduled_job(
     state: &AppState,
     job: &Value,
@@ -4453,7 +4222,6 @@ async fn execute_scheduled_job(
         )));
     };
     let started_ms = state.gateway.clock().now_ms();
-
     // 1) Cria o run e o passo de plano antes de executar (como o Node).
     let plan_duration = (state.gateway.clock().now_ms() - started_ms).max(1);
     let plan_job = job.clone();
@@ -4521,12 +4289,10 @@ async fn execute_scheduled_job(
     .await
     .map_err(SchedulerJobError::Route)?
     .map_err(|err| SchedulerJobError::Route(storage_error(err)))?;
-
     // 2) Executa o alvo (IA/MCP/Fluxo) fora do lease.
     let exec_started_ms = state.gateway.clock().now_ms();
     let outcome = execute_job_target(state, job).await;
     let exec_duration = (state.gateway.clock().now_ms() - exec_started_ms).max(1);
-
     let record = match outcome {
         Ok(outcome) => {
             let final_status = if outcome.status == "failed" {
@@ -4577,7 +4343,6 @@ async fn execute_scheduled_job(
             summary: message,
         },
     };
-
     // 3) Fecha o run (passo final + update) e reagenda a rotina na mesma escrita.
     let final_job = job.clone();
     let final_run = run_id.clone();
@@ -4617,7 +4382,6 @@ async fn execute_scheduled_job(
         BrainError::Message(message) => SchedulerJobError::Message(message),
         BrainError::Storage(err) => SchedulerJobError::Route(storage_error(err)),
     })?;
-
     Ok(json!({
         "job": updated_job,
         "runId": run_id,
@@ -4625,8 +4389,7 @@ async fn execute_scheduled_job(
         "status": record.final_status,
     }))
 }
-
-/// 41. `POST /scheduler/tick`: UM ciclo do agendador (o mesmo do daemon).
+// 41. `POST /scheduler/tick`: UM ciclo do agendador (o mesmo do daemon).
 async fn tick_scheduler(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     if state.brain_writer.is_none() {
         return Err(ApiError::service_unavailable(
@@ -4643,8 +4406,7 @@ async fn tick_scheduler(State(state): State<AppState>) -> Result<Json<Value>, Br
         "executed": executed,
     })))
 }
-
-/// 45. `POST /scheduler/jobs/:id/run`: executa agora a rotina do dono.
+// 45. `POST /scheduler/jobs/:id/run`: executa agora a rotina do dono.
 async fn run_scheduler_job(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -4696,15 +4458,13 @@ async fn run_scheduler_job(
         })?;
     Ok(Json(receipt))
 }
-
-/// `Boolean((env[name] || '').trim())` do Node.
+// `Boolean((env[name] || '').trim())` do Node.
 fn env_configured(name: &str) -> bool {
     std::env::var(name)
         .map(|value| !value.trim().is_empty())
         .unwrap_or(false)
 }
-
-/// `getOutboundChannelsReadiness()` (`channelsAndScheduler.ts`).
+// `getOutboundChannelsReadiness()` (`channelsAndScheduler.ts`).
 fn channel_outbound_readiness() -> Value {
     json!({
         "telegram": {
@@ -4726,8 +4486,7 @@ fn channel_outbound_readiness() -> Value {
         },
     })
 }
-
-/// `CHANNEL_<PROVIDER>_WEBHOOK_SECRET configurada|pendente` do Node.
+// `CHANNEL_<PROVIDER>_WEBHOOK_SECRET configurada|pendente` do Node.
 fn channel_webhook_hint(provider: &str) -> String {
     let provider = provider.trim().to_ascii_lowercase();
     let env_key = format!("CHANNEL_{}_WEBHOOK_SECRET", provider.to_ascii_uppercase());
@@ -4744,8 +4503,7 @@ fn channel_webhook_hint(provider: &str) -> String {
         }
     )
 }
-
-/// 47. `GET /channels/bindings`: vínculos do dono + prontidão de saída do env.
+// 47. `GET /channels/bindings`: vínculos do dono + prontidão de saída do env.
 async fn list_channel_bindings(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -4760,8 +4518,7 @@ async fn list_channel_bindings(
         "outbound": channel_outbound_readiness(),
     })))
 }
-
-/// 48. `POST /channels/bindings` (201): valida provider/chat e grava.
+// 48. `POST /channels/bindings` (201): valida provider/chat e grava.
 async fn upsert_channel_binding(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -4813,8 +4570,7 @@ async fn upsert_channel_binding(
         .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
     Ok((StatusCode::CREATED, Json(json!({ "binding": binding }))))
 }
-
-/// 50. `DELETE /channels/bindings/:id`.
+// 50. `DELETE /channels/bindings/:id`.
 async fn delete_channel_binding(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -4829,19 +4585,16 @@ async fn delete_channel_binding(
     .map_err(|err| operation_error(err, StatusCode::INTERNAL_SERVER_ERROR))?;
     Ok(Json(json!({ "deleted": deleted })))
 }
-
 // ==================== WEBHOOK DE CANAIS ====================
-
-/// `isValidChannelProvider` (`channelsAndScheduler.ts`).
+// `isValidChannelProvider` (`channelsAndScheduler.ts`).
 fn is_valid_channel_provider(raw: &str) -> bool {
     matches!(
         raw.trim().to_ascii_lowercase().as_str(),
         "telegram" | "discord" | "slack" | "whatsapp"
     )
 }
-
-/// `verifyChannelWebhookToken`: segredo e token aparados e não vazios,
-/// comparados em tempo constante (o `crypto.timingSafeEqual` do Node).
+// `verifyChannelWebhookToken`: segredo e token aparados e não vazios,
+// comparados em tempo constante (o `crypto.timingSafeEqual` do Node).
 fn verify_channel_webhook_token(provided_token: &str, env_secret: Option<&str>) -> bool {
     let secret = env_secret.unwrap_or("").trim();
     if secret.is_empty() {
@@ -4863,8 +4616,7 @@ fn verify_channel_webhook_token(provided_token: &str, env_secret: Option<&str>) 
     }
     diff == 0
 }
-
-/// `SAFE_EXTERNAL_CHAT_ID_RE` do Node (`/^[@a-zA-Z0-9._:+-]{1,128}$/`).
+// `SAFE_EXTERNAL_CHAT_ID_RE` do Node (`/^[@a-zA-Z0-9._:+-]{1,128}$/`).
 fn is_safe_external_chat_id(value: &str) -> bool {
     let mut length = 0usize;
     for ch in value.chars() {
@@ -4875,11 +4627,10 @@ fn is_safe_external_chat_id(value: &str) -> bool {
     }
     (1..=128).contains(&length)
 }
-
-/// Tokens dos provedores de canal (o `env` do `sendChannelOutboundReply`).
+// Tokens dos provedores de canal (o `env` do `sendChannelOutboundReply`).
 ///
-/// Lido do processo nas rotas e construído diretamente nos testes, sem mutar o
-/// ambiente global.
+// Lido do processo nas rotas e construído diretamente nos testes, sem mutar o
+// ambiente global.
 #[derive(Debug, Default, Clone)]
 struct ChannelOutboundEnv {
     telegram_bot_token: String,
@@ -4888,7 +4639,6 @@ struct ChannelOutboundEnv {
     whatsapp_access_token: String,
     whatsapp_phone_number_id: String,
 }
-
 impl ChannelOutboundEnv {
     /// `(env.X || '').trim()` de cada token do Node.
     fn from_process() -> Self {
@@ -4906,9 +4656,8 @@ impl ChannelOutboundEnv {
         }
     }
 }
-
-/// Base de cada API de canal. Injetável para que o envio seja testado contra um
-/// servidor local, sem rede externa.
+// Base de cada API de canal. Injetável para que o envio seja testado contra um
+// servidor local, sem rede externa.
 #[derive(Debug, Clone)]
 struct ChannelOutboundEndpoints {
     telegram: String,
@@ -4916,7 +4665,6 @@ struct ChannelOutboundEndpoints {
     slack: String,
     whatsapp: String,
 }
-
 impl Default for ChannelOutboundEndpoints {
     fn default() -> Self {
         Self {
@@ -4927,21 +4675,19 @@ impl Default for ChannelOutboundEndpoints {
         }
     }
 }
-
-/// `{provider, status:'skipped_unconfigured', detail}` do Node.
+// `{provider, status:'skipped_unconfigured', detail}` do Node.
 fn skipped_delivery(provider: &str, detail: &str) -> Value {
     json!({ "provider": provider, "status": "skipped_unconfigured", "detail": detail })
 }
-
-/// `sendChannelOutboundReply` (`channelsAndScheduler.ts`).
+// `sendChannelOutboundReply` (`channelsAndScheduler.ts`).
 ///
-/// Monta a URL, o header de autorização e o corpo de cada provedor com os
-/// mesmos cortes em unidades UTF-16 do Node, envia com timeout (1–15 s,
-/// default 8 s) e devolve o `OutboundDeliveryResult`:
-/// `{provider, status, http_status?, detail}`. Sem token o provedor é
-/// `skipped_unconfigured` com o texto literal; falha de HTTP/rede é `failed`.
-/// Diferença declarada: a mensagem de erro de rede é a do `reqwest` (o Node usa
-/// a do `fetch`).
+// Monta a URL, o header de autorização e o corpo de cada provedor com os
+// mesmos cortes em unidades UTF-16 do Node, envia com timeout (1–15 s,
+// default 8 s) e devolve o `OutboundDeliveryResult`:
+// `{provider, status, http_status?, detail}`. Sem token o provedor é
+// `skipped_unconfigured` com o texto literal; falha de HTTP/rede é `failed`.
+// Diferença declarada: a mensagem de erro de rede é a do `reqwest` (o Node usa
+// a do `fetch`).
 async fn send_channel_outbound_reply(
     provider: &str,
     external_chat_id: &str,
@@ -4967,7 +4713,6 @@ async fn send_channel_outbound_reply(
             "detail": "Texto da resposta de saída vazio.",
         });
     }
-
     let base = |value: &str| value.trim_end_matches('/').to_owned();
     let (url, authorization, body) = match provider {
         "telegram" => {
@@ -5047,7 +4792,6 @@ async fn send_channel_outbound_reply(
             })
         }
     };
-
     let timeout = timeout.clamp(
         std::time::Duration::from_millis(1_000),
         std::time::Duration::from_millis(15_000),
@@ -5120,9 +4864,8 @@ async fn send_channel_outbound_reply(
         ),
     })
 }
-
-/// rustls sem provedor embutido: instala o `ring` uma única vez (o reqwest
-/// exige provedor configurado mesmo para URLs `http`).
+// rustls sem provedor embutido: instala o `ring` uma única vez (o reqwest
+// exige provedor configurado mesmo para URLs `http`).
 fn install_crypto_provider() {
     static INSTALL: std::sync::Once = std::sync::Once::new();
     INSTALL.call_once(|| {
@@ -5130,8 +4873,7 @@ fn install_crypto_provider() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
-
-/// [`send_channel_outbound_reply`] com o ambiente e os endpoints do processo.
+// [`send_channel_outbound_reply`] com o ambiente e os endpoints do processo.
 async fn channel_outbound_delivery(provider: &str, external_chat_id: &str, text: &str) -> Value {
     install_crypto_provider();
     let client = match reqwest::Client::builder().build() {
@@ -5155,8 +4897,7 @@ async fn channel_outbound_delivery(provider: &str, external_chat_id: &str, text:
     )
     .await
 }
-
-/// Campo texto de uma linha de `channel_bindings`.
+// Campo texto de uma linha de `channel_bindings`.
 fn binding_text(binding: &Value, key: &str) -> String {
     binding
         .get(key)
@@ -5164,10 +4905,9 @@ fn binding_text(binding: &Value, key: &str) -> String {
         .unwrap_or("")
         .to_owned()
 }
-
-/// `findChannelBinding(provider, externalChatId)` do store do Node: mesmo
-/// filtro `enabled = 1` e `LIMIT 1`. O `BrainRepository` não expõe a busca,
-/// então a linha é localizada por SQL e convertida por `list_channel_bindings`.
+// `findChannelBinding(provider, externalChatId)` do store do Node: mesmo
+// filtro `enabled = 1` e `LIMIT 1`. O `BrainRepository` não expõe a busca,
+// então a linha é localizada por SQL e convertida por `list_channel_bindings`.
 fn find_channel_binding(
     repo: &BrainRepository,
     provider: &str,
@@ -5197,9 +4937,8 @@ fn find_channel_binding(
         })
         .cloned())
 }
-
-/// Erro interno das escritas do webhook: o `catch` do Node responde 404
-/// `{error}` para qualquer falha de `routeInboundMessage` (inclusive SQLite).
+// Erro interno das escritas do webhook: o `catch` do Node responde 404
+// `{error}` para qualquer falha de `routeInboundMessage` (inclusive SQLite).
 fn webhook_error(err: BrainError) -> BrainRouteError {
     let message = match err {
         BrainError::Message(message) => message,
@@ -5216,12 +4955,11 @@ fn webhook_error(err: BrainError) -> BrainRouteError {
         body: json!({ "error": message, "code": "not_found" }),
     }
 }
-
-/// 49. `POST /channels/bindings/:id/test-reply`.
+// 49. `POST /channels/bindings/:id/test-reply`.
 ///
-/// Busca o vínculo do dono (404 literal) e devolve `{binding, delivery}`. O
-/// envio externo é adiado: `delivery` segue o formato do Node, com o texto de
-/// "não configurado" quando falta o token do provedor.
+// Busca o vínculo do dono (404 literal) e devolve `{binding, delivery}`. O
+// envio externo é adiado: `delivery` segue o formato do Node, com o texto de
+// "não configurado" quando falta o token do provedor.
 async fn test_channel_binding_reply(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -5272,14 +5010,13 @@ async fn test_channel_binding_reply(
     .await;
     Ok(Json(json!({ "binding": binding, "delivery": delivery })))
 }
-
-/// 51. `POST /channels/webhook/:provider` (público, segredo do canal).
+// 51. `POST /channels/webhook/:provider` (público, segredo do canal).
 ///
-/// Processa a mensagem inbound como o Node: vínculo ativo, toque de atividade,
-/// run `channel_24x7` de três passos, IA pelo runtime OpenAI-compatible quando
-/// presente (senão o fallback local do Node) e recibo
-/// `{status, run_id, user_id, delivery}`. O envio da resposta de saída é
-/// adiado (ver [`channel_outbound_delivery`]).
+// Processa a mensagem inbound como o Node: vínculo ativo, toque de atividade,
+// run `channel_24x7` de três passos, IA pelo runtime OpenAI-compatible quando
+// presente (senão o fallback local do Node) e recibo
+// `{status, run_id, user_id, delivery}`. O envio da resposta de saída é
+// adiado (ver [`channel_outbound_delivery`]).
 async fn channel_webhook(
     State(state): State<AppState>,
     Path(provider): Path<String>,
@@ -5319,7 +5056,6 @@ async fn channel_webhook(
         80,
     );
     let text = js_slice(&body_text(body.get("text")), 4000);
-
     let lookup_provider = provider.clone();
     let lookup_chat = external_chat_id.clone();
     let binding = run_read(&state, move |repo| {
@@ -5337,7 +5073,6 @@ async fn channel_webhook(
             }),
         });
     };
-
     let user_id = binding_text(&binding, "user_id");
     let agent_role = binding_text(&binding, "agent_role");
     let workspace_slug = binding_text(&binding, "workspace_slug");
@@ -5345,7 +5080,6 @@ async fn channel_webhook(
     let binding_chat = binding_text(&binding, "external_chat_id");
     let provider_upper = binding_provider.to_ascii_uppercase();
     let prompt = format!("[{binding_provider}/{sender_name}] {text}");
-
     // 1) Toque de atividade + run + passo de plano sob o lease `brain`.
     let plan_binding = binding.clone();
     let plan_prompt = prompt.clone();
@@ -5399,7 +5133,6 @@ async fn channel_webhook(
     })
     .await?
     .map_err(webhook_error)?;
-
     // 2) Executa o agente fora do lease: runtime OpenAI-compatible quando
     //    presente; sem ele, o fallback local do Node; erro vira a mensagem
     //    durável do `catch` do executor.
@@ -5439,7 +5172,6 @@ async fn channel_webhook(
     } else {
         reply
     };
-
     // 3) Entrega (adiada) + passos finais + fechamento do run.
     let delivery_started = state.gateway.clock().now_ms();
     let delivery = channel_outbound_delivery(&binding_provider, &binding_chat, &reply).await;
@@ -5455,7 +5187,6 @@ async fn channel_webhook(
         .unwrap_or("")
         .to_owned();
     let model_duration = (state.gateway.clock().now_ms() - model_started).max(1);
-
     let finish_binding = binding.clone();
     let finish_reply = reply.clone();
     let finish_model = model_used.clone();
@@ -5529,7 +5260,6 @@ async fn channel_webhook(
     })
     .await?
     .map_err(webhook_error)?;
-
     Ok(Json(json!({
         "status": "routed",
         "run_id": run_id,
@@ -5537,14 +5267,12 @@ async fn channel_webhook(
         "delivery": delivery,
     })))
 }
-
-/// 31. `GET /backups`: diretório derivado do `brain.db` + arquivos `.db`.
+// 31. `GET /backups`: diretório derivado do `brain.db` + arquivos `.db`.
 async fn list_backups(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let listed = run_read(&state, |repo| repo.list_backups()).await?;
     Ok(Json(listed))
 }
-
-/// `err?.message || 'Não foi possível gerar o backup do banco SQLite.'`.
+// `err?.message || 'Não foi possível gerar o backup do banco SQLite.'`.
 fn backup_error(err: BrainError) -> BrainRouteError {
     let message = match err {
         BrainError::Message(message) => message,
@@ -5558,8 +5286,7 @@ fn backup_error(err: BrainError) -> BrainRouteError {
         body: json!({ "error": message }),
     }
 }
-
-/// 32. `POST /backup` (201): `VACUUM INTO` sob o lease e lista atualizada.
+// 32. `POST /backup` (201): `VACUUM INTO` sob o lease e lista atualizada.
 async fn create_backup(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
@@ -5585,11 +5312,9 @@ async fn create_backup(
         })),
     ))
 }
-
 // ==================== EXPORT / IMPORT (.calmon-pack) ====================
-
-/// `Math.random().toString(36).slice(2, 8)` (sufixo dos ids gerados na
-/// validação do pacote).
+// `Math.random().toString(36).slice(2, 8)` (sufixo dos ids gerados na
+// validação do pacote).
 fn random_base36(chars: usize) -> String {
     const ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let mut bytes = [0_u8; 8];
@@ -5602,8 +5327,7 @@ fn random_base36(chars: usize) -> String {
     }
     out
 }
-
-/// `Number.prototype.toString(36)` para os ids de auditoria.
+// `Number.prototype.toString(36)` para os ids de auditoria.
 fn base36(mut value: u64) -> String {
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     if value == 0 {
@@ -5617,32 +5341,27 @@ fn base36(mut value: u64) -> String {
     digits.reverse();
     String::from_utf8(digits).unwrap_or_default()
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn pack_text_or(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// `String(value || fallback).trim().slice(0, max)`.
+// `String(value || fallback).trim().slice(0, max)`.
 fn pack_trimmed_or(value: Option<&Value>, fallback: &str, max: usize) -> String {
     let text = pack_text_or(value, fallback);
     js_slice(js_trim(&text), max)
 }
-
-/// `String(value || '').trim().slice(0, max)`.
+// `String(value || '').trim().slice(0, max)`.
 fn pack_trimmed(value: Option<&Value>, max: usize) -> String {
     pack_trimmed_or(value, "", max)
 }
-
-/// `safeJsonParse(raw, fallback)` do repositório Node.
+// `safeJsonParse(raw, fallback)` do repositório Node.
 fn safe_json_parse(raw: &str, fallback: Value) -> Value {
     serde_json::from_str(raw).unwrap_or(fallback)
 }
-
-/// `String(a.role || '').trim().replace(/[^a-z0-9_-]/gi, '_')`.
+// `String(a.role || '').trim().replace(/[^a-z0-9_-]/gi, '_')`.
 fn sanitize_agent_role(raw: &str) -> String {
     js_trim(raw)
         .chars()
@@ -5655,8 +5374,7 @@ fn sanitize_agent_role(raw: &str) -> String {
         })
         .collect()
 }
-
-/// `valores.map(String(...).trim().slice(0, max)).filter(Boolean).slice(0, limit)`.
+// `valores.map(String(...).trim().slice(0, max)).filter(Boolean).slice(0, limit)`.
 fn pack_string_list(value: Option<&Value>, max: usize, limit: usize) -> Vec<Value> {
     match value {
         Some(Value::Array(items)) => items
@@ -5668,8 +5386,7 @@ fn pack_string_list(value: Option<&Value>, max: usize, limit: usize) -> Vec<Valu
         _ => Vec::new(),
     }
 }
-
-/// `agents` normalizados por `validatecalmonBrainPack` (máx. 80).
+// `agents` normalizados por `validatecalmonBrainPack` (máx. 80).
 fn pack_agents(raw: Option<&Value>) -> Vec<Value> {
     let Some(items) = raw.and_then(Value::as_array) else {
         return Vec::new();
@@ -5714,8 +5431,7 @@ fn pack_agents(raw: Option<&Value>) -> Vec<Value> {
     }
     out
 }
-
-/// `skills` normalizadas por `validatecalmonBrainPack` (máx. 120).
+// `skills` normalizadas por `validatecalmonBrainPack` (máx. 120).
 fn pack_skills(raw: Option<&Value>) -> Vec<Value> {
     let Some(items) = raw.and_then(Value::as_array) else {
         return Vec::new();
@@ -5756,8 +5472,7 @@ fn pack_skills(raw: Option<&Value>) -> Vec<Value> {
     }
     out
 }
-
-/// `workflows` normalizados por `validatecalmonBrainPack` (máx. 60).
+// `workflows` normalizados por `validatecalmonBrainPack` (máx. 60).
 fn pack_workflows(raw: Option<&Value>) -> Vec<Value> {
     let Some(items) = raw.and_then(Value::as_array) else {
         return Vec::new();
@@ -5810,8 +5525,7 @@ fn pack_workflows(raw: Option<&Value>) -> Vec<Value> {
     }
     out
 }
-
-/// `knowledge` normalizado por `validatecalmonBrainPack` (máx. 100).
+// `knowledge` normalizado por `validatecalmonBrainPack` (máx. 100).
 fn pack_knowledge(raw: Option<&Value>) -> Vec<Value> {
     let Some(items) = raw.and_then(Value::as_array) else {
         return Vec::new();
@@ -5841,11 +5555,10 @@ fn pack_knowledge(raw: Option<&Value>) -> Vec<Value> {
     }
     out
 }
-
-/// Porte de `validatecalmonBrainPack` (`brainArchitectureEngine.ts`).
+// Porte de `validatecalmonBrainPack` (`brainArchitectureEngine.ts`).
 ///
-/// Devolve o pacote normalizado (mesmos limites e defaults do Node) ou a
-/// mensagem literal que o `POST /import` responde como 400.
+// Devolve o pacote normalizado (mesmos limites e defaults do Node) ou a
+// mensagem literal que o `POST /import` responde como 400.
 fn validate_brain_pack(raw: &Value, now: &str) -> Result<Value, String> {
     let Some(obj) = raw.as_object() else {
         return Err(
@@ -5860,7 +5573,6 @@ fn validate_brain_pack(raw: &Value, now: &str) -> Result<Value, String> {
                 .to_owned(),
         );
     }
-
     let source = obj.get("sourceBrain").and_then(Value::as_object);
     let mode_raw = pack_text_or(source.and_then(|src| src.get("mode")), "local_sqlite");
     let mode = match mode_raw.as_str() {
@@ -5891,15 +5603,13 @@ fn validate_brain_pack(raw: &Value, now: &str) -> Result<Value, String> {
         "knowledge": pack_knowledge(obj.get("knowledge")),
     }))
 }
-
-/// Porte de `exportcalmonPack` (`brainTransferRepo.ts`).
+// Porte de `exportcalmonPack` (`brainTransferRepo.ts`).
 ///
-/// Lê as mesmas tabelas, na mesma ordem e com os mesmos limites do Node.
-/// `syncSnapshotBeforeExport` não é chamado: o SQLite já é a fonte da verdade.
+// Lê as mesmas tabelas, na mesma ordem e com os mesmos limites do Node.
+// `syncSnapshotBeforeExport` não é chamado: o SQLite já é a fonte da verdade.
 fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
     let now = repo.now_iso()?;
     let conn = repo.connection();
-
     // `getActiveBrainProfile()`: perfil `is_active` na ordem do Node
     // (`is_local_current DESC, created_at ASC`), com fallback para a
     // identidade quando a coluna está vazia.
@@ -5947,7 +5657,6 @@ fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
     } else {
         profile_engine
     };
-
     let mut agents = Vec::new();
     {
         let mut stmt = conn.prepare(
@@ -5989,7 +5698,6 @@ fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
             agents.push(Value::Object(agent));
         }
     }
-
     let mut links: std::collections::HashMap<String, Vec<String>> =
         std::collections::HashMap::new();
     {
@@ -6001,7 +5709,6 @@ fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
             links.entry(skill_id).or_default().push(agent_role);
         }
     }
-
     let mut skills = Vec::new();
     {
         let mut stmt = conn.prepare(
@@ -6038,7 +5745,6 @@ fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
             skills.push(Value::Object(skill));
         }
     }
-
     let mut workflows = Vec::new();
     {
         let mut stmt = conn.prepare(
@@ -6086,7 +5792,6 @@ fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
             workflows.push(Value::Object(workflow));
         }
     }
-
     let mut knowledge = Vec::new();
     {
         let mut stmt = conn.prepare(
@@ -6117,7 +5822,6 @@ fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
             knowledge.push(Value::Object(document));
         }
     }
-
     let mut pack = Map::new();
     pack.insert("schemaVersion".to_owned(), Value::String("1.0".to_owned()));
     pack.insert(
@@ -6140,9 +5844,8 @@ fn build_brain_pack(repo: &BrainRepository) -> Result<Value, StorageError> {
     pack.insert("knowledge".to_owned(), Value::Array(knowledge));
     Ok(Value::Object(pack))
 }
-
-/// Porte de `importcalmonPack` (`brainTransferRepo.ts`): valida, grava as
-/// cinco tabelas numa transação e audita `brain.pack.imported`.
+// Porte de `importcalmonPack` (`brainTransferRepo.ts`): valida, grava as
+// cinco tabelas numa transação e audita `brain.pack.imported`.
 fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainError> {
     let now = repo.now_iso()?;
     let pack = validate_brain_pack(raw, &now).map_err(BrainError::Message)?;
@@ -6151,11 +5854,9 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .unwrap_or(0);
-
     conn.execute_batch("BEGIN IMMEDIATE")?;
     let outcome: Result<(u64, u64, u64, u64), BrainError> = (|| {
         let mut counts = (0_u64, 0_u64, 0_u64, 0_u64);
-
         if let Some(items) = pack.get("agents").and_then(Value::as_array) {
             for agent in items {
                 let role = agent.get("role").and_then(Value::as_str).unwrap_or("");
@@ -6202,7 +5903,6 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
                 counts.0 += 1;
             }
         }
-
         if let Some(items) = pack.get("skills").and_then(Value::as_array) {
             for skill in items {
                 let name = skill.get("name").and_then(Value::as_str).unwrap_or("");
@@ -6262,7 +5962,6 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
                 counts.1 += 1;
             }
         }
-
         if let Some(items) = pack.get("workflows").and_then(Value::as_array) {
             for workflow in items {
                 let title = workflow.get("title").and_then(Value::as_str).unwrap_or("");
@@ -6322,7 +6021,6 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
                 counts.2 += 1;
             }
         }
-
         if let Some(items) = pack.get("knowledge").and_then(Value::as_array) {
             for document in items {
                 let name = document.get("name").and_then(Value::as_str).unwrap_or("");
@@ -6364,10 +6062,8 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
                 counts.3 += 1;
             }
         }
-
         Ok(counts)
     })();
-
     match outcome {
         Ok((agents, skills, workflows, knowledge)) => {
             conn.execute_batch("COMMIT")?;
@@ -6409,8 +6105,7 @@ fn apply_brain_pack(repo: &BrainRepository, raw: &Value) -> Result<Value, BrainE
         }
     }
 }
-
-/// 29. `POST /export`: pacote `.calmon-pack` montado do SQLite.
+// 29. `POST /export`: pacote `.calmon-pack` montado do SQLite.
 async fn export_brain_pack(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     match run_read(&state, build_brain_pack).await {
         Ok(pack) => Ok(Json(pack)),
@@ -6422,8 +6117,7 @@ async fn export_brain_pack(State(state): State<AppState>) -> Result<Json<Value>,
         }),
     }
 }
-
-/// 30. `POST /import`: valida e grava o pacote sob o lease `brain`.
+// 30. `POST /import`: valida e grava o pacote sob o lease `brain`.
 async fn import_brain_pack(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -6451,7 +6145,6 @@ async fn import_brain_pack(
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -6459,14 +6152,10 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     use super::parse_masked_postgres_url;
-
     const SESSION: &str = "sess-ana";
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE brain_identity (
             id TEXT PRIMARY KEY, name TEXT NOT NULL,
@@ -6538,12 +6227,10 @@ mod tests {
             updated_at TEXT NOT NULL
         )",
     ];
-
     struct Response {
         status: StatusCode,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -6569,14 +6256,12 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
     }
-
     /// Resposta binária (downloads ZIP): status, headers e bytes crus.
     struct RawResponse {
         status: StatusCode,
         headers: axum::http::HeaderMap,
         bytes: Vec<u8>,
     }
-
     async fn send_raw(
         state: AppState,
         method: Method,
@@ -6611,7 +6296,6 @@ mod tests {
             bytes,
         }
     }
-
     async fn brain_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
@@ -6647,12 +6331,10 @@ mod tests {
             fixture,
         )
     }
-
     #[tokio::test]
     async fn memory_search_valida_query_e_exige_escritor() {
         let (state, _fixture) = brain_app().await;
         let auth = [("x-calmon-session", "sess-ana")];
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -6666,7 +6348,6 @@ mod tests {
             missing.json,
             json!({ "error": "Digite um termo ou pergunta para a busca híbrida." })
         );
-
         let no_writer = send(
             state,
             Method::POST,
@@ -6677,7 +6358,6 @@ mod tests {
         .await;
         assert_eq!(no_writer.status, StatusCode::SERVICE_UNAVAILABLE);
     }
-
     #[tokio::test]
     async fn python_status_sem_ponte_sem_escritor_responde_503() {
         let (state, _fixture) = brain_app().await;
@@ -6693,7 +6373,6 @@ mod tests {
         // `brain`; sem escritor a rota responde 503 antes de falar com o worker.
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     }
-
     #[tokio::test]
     async fn python_extract_facts_valida_texto_e_exige_escritor() {
         let (state, _fixture) = brain_app().await;
@@ -6708,7 +6387,6 @@ mod tests {
         .await;
         assert_eq!(short.status, StatusCode::BAD_REQUEST);
         assert!(short.json["error"].as_str().unwrap().contains("mínimo 15"));
-
         // A rota abre o workspace ativo (e fala com o worker): sem escritor
         // `brain`, a convenção é 503 antes de qualquer chamada externa.
         let no_writer = send(
@@ -6721,7 +6399,6 @@ mod tests {
         .await;
         assert_eq!(no_writer.status, StatusCode::SERVICE_UNAVAILABLE);
     }
-
     #[tokio::test]
     async fn python_reindex_sem_escritor_responde_503() {
         let (state, _fixture) = brain_app().await;
@@ -6735,7 +6412,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     }
-
     fn brain_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -6752,7 +6428,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     /// Escritores `brain` + `workflows` no MESMO coordenador de lease (como em
     /// produção, onde todos os domínios compartilham `writer.json`).
     fn scheduler_writers(
@@ -6779,7 +6454,6 @@ mod tests {
         ));
         (brain, workflows, lease_dir)
     }
-
     #[tokio::test]
     async fn leituras_sem_sessao_respondem_401() {
         let (state, _fixture) = brain_app().await;
@@ -6805,7 +6479,6 @@ mod tests {
             assert_eq!(response.json["code"], "unauthorized");
         }
     }
-
     #[tokio::test]
     async fn leituras_devolvem_perfis_e_mcp() {
         let (state, _fixture) = brain_app().await;
@@ -6821,14 +6494,12 @@ mod tests {
         assert_eq!(profiles.status, StatusCode::OK);
         assert_eq!(profiles.json["activeProfileId"], "brain_local_primary");
         assert_eq!(profiles.json["profiles"][0]["isLocalCurrent"], true);
-
         let mcp = send(state, Method::GET, "/api/v1/brain/mcp/servers", &auth, None).await;
         assert_eq!(mcp.status, StatusCode::OK);
         assert_eq!(mcp.json["servers"][0]["id"], "mcp_builtin");
         assert_eq!(mcp.json["servers"][0]["is_builtin"], true);
         assert_eq!(mcp.json["logs"], json!([]));
     }
-
     #[tokio::test]
     async fn info_responde_identidade_contadores_e_infra() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -6888,7 +6559,6 @@ mod tests {
             .replace('\\', "/");
         assert!(hybrid_db_path.ends_with("workspaces/default/state.db"));
     }
-
     #[tokio::test]
     async fn info_sem_escritor_responde_503() {
         let (state, _fixture) = brain_app().await;
@@ -6903,7 +6573,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn infra_diagnostics_responde_adaptadores_locais() {
         let (state, _fixture) = brain_app().await;
@@ -6946,7 +6615,6 @@ mod tests {
             "Aguardando aprovação administrativa."
         );
     }
-
     #[tokio::test]
     async fn postgres_migrate_sem_database_url_responde_schema_sqlite() {
         let (state, _fixture) = brain_app().await;
@@ -6976,18 +6644,15 @@ mod tests {
             );
         }
     }
-
     /// Golden gerado do `buildDualModeServerArtifacts` real do Node (mesmo
     /// arquivo comparado pelo teste do módulo `brain_bundle`).
     const BUNDLE_GOLDEN: &str = include_str!("../../tests/golden/bundle_artifacts.golden.json");
-
     #[tokio::test]
     async fn bundle_preview_e_zip_espelham_o_bundle_do_node() {
         let (state, _fixture) = brain_app().await;
         let auth = [("x-calmon-session", SESSION)];
         let golden: Value = serde_json::from_str(BUNDLE_GOLDEN).unwrap();
         let expected = &golden["cases"][0];
-
         let preview = send(
             state.clone(),
             Method::POST,
@@ -7004,7 +6669,6 @@ mod tests {
             "calmon-brain-server-local-sqlite.zip"
         );
         assert!(preview.json["zip_size_bytes"].as_u64().unwrap() > 0);
-
         let download = send_raw(
             state,
             Method::POST,
@@ -7053,7 +6717,6 @@ mod tests {
             .iter()
             .any(|entry| entry.name == "calmon-brain-server/src/db/" && entry.is_dir));
     }
-
     #[tokio::test]
     async fn bundle_preview_normaliza_opcoes_do_corpo() {
         let (state, _fixture) = brain_app().await;
@@ -7074,7 +6737,6 @@ mod tests {
             "calmon-brain-server-docker-compose.zip"
         );
     }
-
     /// Cria `session_lane_jobs` no banco do fixture (schema de `models.ts`).
     fn create_lane_jobs_table(fixture: &Fixture) {
         let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
@@ -7095,7 +6757,6 @@ mod tests {
             )
             .unwrap();
     }
-
     /// Semeia 3 jobs com `created_at` fora de ordem para exercitar o `ORDER BY`.
     fn seed_lane_jobs(fixture: &Fixture) {
         create_lane_jobs_table(fixture);
@@ -7118,13 +6779,11 @@ mod tests {
                 .unwrap();
         }
     }
-
     #[tokio::test]
     async fn lanes_devolvem_snapshot_e_jobs_com_limite() {
         let (state, fixture) = brain_app().await;
         seed_lane_jobs(&fixture);
         let auth = [("x-calmon-session", SESSION)];
-
         let response = send(
             state.clone(),
             Method::GET,
@@ -7152,7 +6811,6 @@ mod tests {
         assert_eq!(jobs[0]["status"], "completed");
         assert!(jobs[0]["error_message"].is_null());
         assert!(jobs[0]["finished_at"].is_null());
-
         // `Number(limit) || 25` e a faixa 1..100 do repositório.
         for (uri, expected) in [
             ("/api/v1/brain/lanes", 3),
@@ -7170,14 +6828,12 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn lanes_snapshot_mostra_lane_ativa() {
         let (state, fixture) = brain_app().await;
         // Tabela vazia: o snapshot não depende de jobs, mas a leitura do SQLite
         // precisa da tabela criada pelo schema do Node.
         create_lane_jobs_table(&fixture);
-
         let gate = std::sync::Arc::new(tokio::sync::Notify::new());
         let started = std::sync::Arc::new(tokio::sync::Notify::new());
         let handle = state
@@ -7201,7 +6857,6 @@ mod tests {
             ));
         // O job só termina quando o gate liberar: o snapshot é determinístico.
         started.notified().await;
-
         let response = send(
             state.clone(),
             Method::GET,
@@ -7218,11 +6873,9 @@ mod tests {
         assert_eq!(snapshot["lanes"][0]["session_id"], "sess-lanes");
         assert_eq!(snapshot["lanes"][0]["depth"], 1);
         assert_eq!(snapshot["lanes"][0]["running"], true);
-
         gate.notify_one();
         handle.await.unwrap();
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = brain_app().await;
@@ -7255,7 +6908,6 @@ mod tests {
         .await;
         assert_eq!(mcp.status, StatusCode::METHOD_NOT_ALLOWED);
     }
-
     #[tokio::test]
     async fn mcp_de_escrita_exige_papel_admin() {
         let (state, fixture) = brain_app().await;
@@ -7278,14 +6930,12 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn mcp_discover_embutido_404_bloqueado_e_403() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let forbidden = send(
             state.clone(),
             Method::POST,
@@ -7296,7 +6946,6 @@ mod tests {
         .await;
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
         assert_eq!(forbidden.json["code"], "forbidden");
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -7310,7 +6959,6 @@ mod tests {
             missing.json,
             json!({ "error": "Servidor MCP não encontrado." })
         );
-
         let builtin = send(
             state.clone(),
             Method::POST,
@@ -7331,7 +6979,6 @@ mod tests {
             .unwrap()
             .iter()
             .any(|server| server["id"] == "mcp_builtin" && server["status"] == "online"));
-
         // Servidor externo com comando fora da allowlist: bloqueado e
         // persistido como standby.
         let created = send(
@@ -7360,14 +7007,12 @@ mod tests {
             "Binário \"bash\" não está na allowlist MCP stdio (node, python3)."
         );
     }
-
     #[tokio::test]
     async fn mcp_invoke_bloqueado_sem_aprovacao_e_feliz_embutido() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let blocked = send(
             state.clone(),
             Method::POST,
@@ -7385,7 +7030,6 @@ mod tests {
         assert_eq!(blocked.json["log"]["tool_name"], "native.ping");
         assert_eq!(blocked.json["log"]["arguments_json"], "{\"x\":1}");
         assert_eq!(blocked.json["log"]["actor"], "admin");
-
         let approved = send(
             state.clone(),
             Method::PATCH,
@@ -7395,7 +7039,6 @@ mod tests {
         )
         .await;
         assert_eq!(approved.status, StatusCode::OK);
-
         let invoked = send(
             state.clone(),
             Method::POST,
@@ -7414,7 +7057,6 @@ mod tests {
         );
         assert_eq!(invoked.json["log"]["status"], "success");
         assert_eq!(invoked.json["logs"].as_array().unwrap().len(), 2);
-
         let forbidden = send(
             state.clone(),
             Method::POST,
@@ -7426,14 +7068,12 @@ mod tests {
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
         assert_eq!(forbidden.json["code"], "forbidden");
     }
-
     #[tokio::test]
     async fn crud_sob_lease_quando_o_escritor_existe() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let identity = send(
             state.clone(),
             Method::PATCH,
@@ -7445,7 +7085,6 @@ mod tests {
         assert_eq!(identity.status, StatusCode::OK);
         assert_eq!(identity.json["identity"]["name"], "Cérebro Novo");
         assert_eq!(identity.json["identity"]["assistant_name"], "Axum");
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -7458,7 +7097,6 @@ mod tests {
         assert_eq!(created.json["created"]["baseUrl"], "http://localhost:4444");
         assert_eq!(created.json["created"]["mode"], "cloud");
         let id = created.json["created"]["id"].as_str().unwrap().to_owned();
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -7479,7 +7117,6 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["error"], "Cérebro não encontrado.");
         assert_eq!(missing.json["code"], "not_found");
-
         let mcp = send(
             state.clone(),
             Method::POST,
@@ -7520,7 +7157,6 @@ mod tests {
         assert_eq!(builtin.status, StatusCode::BAD_REQUEST);
         assert!(builtin.json["error"].as_str().unwrap().contains("nativos"));
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = brain_app().await;
@@ -7547,7 +7183,6 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     /// Semeia uma linha de `agent_workspaces` pela conexão gravável do
     /// `ChatRepository` (o mesmo banco do fixture) e garante a raiz de
     /// workspaces em `<tempdir>/workspaces`, como o `workspacesDir` do Node.
@@ -7565,7 +7200,6 @@ mod tests {
             )
             .unwrap();
     }
-
     /// App com escritor `brain` e a raiz de workspaces do fixture (o lease
     /// devolvido precisa viver até o fim do teste).
     async fn workspace_state() -> (AppState, Fixture, tempfile::TempDir) {
@@ -7574,7 +7208,6 @@ mod tests {
         std::fs::create_dir_all(fixture._dir.path().join("workspaces")).unwrap();
         (state.with_brain_writer(writer), fixture, lease_dir)
     }
-
     #[tokio::test]
     async fn workspaces_sem_sessao_respondem_401() {
         let (state, _fixture, _lease) = workspace_state().await;
@@ -7588,7 +7221,6 @@ mod tests {
             assert_eq!(response.json["code"], "unauthorized");
         }
     }
-
     #[tokio::test]
     async fn get_workspaces_sem_escritor_responde_503() {
         let (state, _fixture) = brain_app().await;
@@ -7603,12 +7235,10 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn get_workspaces_lista_e_abre_o_ativo_sob_lease() {
         let (state, fixture, _lease) = workspace_state().await;
         seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
-
         let response = send(
             state,
             Method::GET,
@@ -7634,13 +7264,11 @@ mod tests {
             .join("workspaces/default/state.db")
             .exists());
     }
-
     #[tokio::test]
     async fn post_workspaces_cria_perfil_isolado() {
         let (state, fixture, _lease) = workspace_state().await;
         seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -7658,7 +7286,6 @@ mod tests {
         let dir = fixture._dir.path().join("workspaces/hermes");
         assert!(dir.join("state.db").exists());
         assert!(dir.join("SOUL.md").exists());
-
         // Validação do nome: 400 com a mensagem literal do Node.
         let invalid = send(
             state,
@@ -7674,14 +7301,12 @@ mod tests {
             json!({ "error": "Informe um nome para o perfil isolado (mínimo 2 caracteres)." })
         );
     }
-
     #[tokio::test]
     async fn activate_workspace_troca_o_perfil_ativo() {
         let (state, fixture, _lease) = workspace_state().await;
         seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
         seed_workspace(&fixture, "hermes", "ana", "Hermes", false);
         let auth = [("x-calmon-session", SESSION)];
-
         let activated = send(
             state.clone(),
             Method::POST,
@@ -7699,7 +7324,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("hermes"));
-
         // A leitura seguinte reflete a troca.
         let listed = send(
             state.clone(),
@@ -7711,7 +7335,6 @@ mod tests {
         .await;
         assert_eq!(listed.status, StatusCode::OK);
         assert_eq!(listed.json["activeSlug"], "hermes");
-
         // Slug inexistente: 404 com a mensagem literal do Node.
         let missing = send(
             state,
@@ -7727,7 +7350,6 @@ mod tests {
             json!({ "error": "Perfil isolado não encontrado." })
         );
     }
-
     /// Worker Python falso (FastAPI em Axum) que responde `POST /embeddings`
     /// com um vetor de 3 dimensões por texto recebido.
     async fn fake_embeddings_worker() -> (String, tokio::task::JoinHandle<()>) {
@@ -7752,7 +7374,6 @@ mod tests {
         });
         (format!("http://{address}"), task)
     }
-
     /// Worker Python falso com `POST /rag/extract-facts` (corpo `{transcript}`)
     /// e `POST /embeddings` (vetor de 3 dimensões).
     async fn fake_facts_worker() -> (String, tokio::task::JoinHandle<()>) {
@@ -7792,13 +7413,11 @@ mod tests {
         });
         (format!("http://{address}"), task)
     }
-
     /// Corpo recebido pelo worker falso de OpenClaw.
     #[derive(Clone, Default)]
     struct OpenClawCapture {
         body: std::sync::Arc<std::sync::Mutex<Option<Value>>>,
     }
-
     /// Worker Python falso (FastAPI em Axum) que responde `POST /openclaw/sync`
     /// com o formato do worker real e guarda o corpo enviado.
     async fn fake_openclaw_worker() -> (String, OpenClawCapture, tokio::task::JoinHandle<()>) {
@@ -7828,13 +7447,11 @@ mod tests {
         });
         (format!("http://{address}"), captured, task)
     }
-
     #[tokio::test]
     async fn memoria_markdown_e_entradas_do_perfil_ativo() {
         let (state, fixture, _lease) = workspace_state().await;
         seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
         let auth = [("x-calmon-session", SESSION)];
-
         let markdown = send(
             state.clone(),
             Method::GET,
@@ -7850,7 +7467,6 @@ mod tests {
         assert_eq!(markdown.json["files"][0]["filename"], "SOUL.md");
         assert!(markdown.json["index_stats"]["chunks"].as_i64().unwrap() >= 3);
         assert_eq!(markdown.json["index_stats"]["markdown_files"], 3);
-
         let entries = send(
             state.clone(),
             Method::GET,
@@ -7864,7 +7480,6 @@ mod tests {
         assert_eq!(entries.json["entries"].as_array().unwrap().len(), 2);
         assert_eq!(entries.json["index_stats"]["entries_memory"], 1);
         assert_eq!(entries.json["index_stats"]["entries_user"], 1);
-
         // `scope` inválido lista tudo; `user` filtra pelo escopo.
         let user = send(
             state,
@@ -7879,7 +7494,6 @@ mod tests {
         assert_eq!(user_entries.len(), 1);
         assert_eq!(user_entries[0]["scope"], "user");
     }
-
     #[tokio::test]
     async fn put_markdown_salva_e_reindexa_com_worker_http() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -7889,7 +7503,6 @@ mod tests {
             calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
         );
         let auth = [("x-calmon-session", SESSION)];
-
         let saved = send(
             state.clone(),
             Method::PUT,
@@ -7915,7 +7528,6 @@ mod tests {
                 .unwrap(),
             "# Identidade\n\nNova diretriz."
         );
-
         // Nome fora de SOUL.md/MEMORY.md/USER.md: 400 literal do Node (o param
         // decodificado também não escapa do diretório do perfil).
         for filename in ["NOTES.md", "..%2F..%2Fsegredo"] {
@@ -7935,7 +7547,6 @@ mod tests {
         }
         server.abort();
     }
-
     #[tokio::test]
     async fn python_reindex_e_extract_facts_pelo_worker_http() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -7945,7 +7556,6 @@ mod tests {
             calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
         );
         let auth = [("x-calmon-session", SESSION)];
-
         let reindexed = send(
             state.clone(),
             Method::POST,
@@ -7962,7 +7572,6 @@ mod tests {
             "python.hybrid_reindex"
         );
         assert_eq!(reindexed.json["lane_job"]["session_id"], "python:default");
-
         let extracted = send(
             state,
             Method::POST,
@@ -7984,7 +7593,6 @@ mod tests {
             "python.extract_facts"
         );
     }
-
     #[tokio::test]
     async fn post_e_delete_de_entrada_na_lane_serial() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -7994,7 +7602,6 @@ mod tests {
             calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
         );
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -8015,7 +7622,6 @@ mod tests {
         assert_eq!(created.json["entries"].as_array().unwrap().len(), 3);
         assert_eq!(created.json["lane_job"]["job_type"], "memory.entry_add");
         assert_eq!(created.json["lane_job"]["session_id"], "memory:default");
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -8026,7 +7632,6 @@ mod tests {
         .await;
         assert_eq!(deleted.status, StatusCode::OK);
         assert_eq!(deleted.json["entries"].as_array().unwrap().len(), 2);
-
         // Segunda remoção: a mensagem da task vira o 404 do Node.
         let missing = send(
             state.clone(),
@@ -8041,7 +7646,6 @@ mod tests {
             missing.json,
             json!({ "error": "Fato não encontrado na memória do perfil ativo." })
         );
-
         // Validação do store: título curto → 400 com a mensagem do Node.
         let invalid = send(
             state,
@@ -8058,7 +7662,6 @@ mod tests {
         );
         server.abort();
     }
-
     #[tokio::test]
     async fn openclaw_sync_envia_o_workspace_ativo_e_devolve_o_worker() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -8067,7 +7670,6 @@ mod tests {
         let state = state.with_python_worker(
             calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
         );
-
         let response = send(
             state,
             Method::POST,
@@ -8087,7 +7689,6 @@ mod tests {
         );
         server.abort();
     }
-
     #[tokio::test]
     async fn openclaw_sync_com_worker_offline_responde_500() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -8095,7 +7696,6 @@ mod tests {
         let state = state.with_python_worker(
             calmon_services::python_worker::PythonWorkerConfig::new("http://127.0.0.1:1"),
         );
-
         let response = send(
             state,
             Method::POST,
@@ -8113,7 +7713,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn openclaw_sync_sem_sessao_responde_401() {
         let (state, _fixture) = brain_app().await;
@@ -8129,7 +7728,6 @@ mod tests {
         assert_eq!(response.json["code"], "unauthorized");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn memoria_sem_sessao_responde_401() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -8147,7 +7745,6 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn memoria_sem_escritor_responde_503_nas_leituras() {
         let (state, fixture) = brain_app().await;
@@ -8161,7 +7758,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
             assert_eq!(response.json["code"], "service_unavailable");
         }
-
         // Escritas continuam sem rota sem a flag (o Express atende).
         let put = send(
             state,
@@ -8173,7 +7769,6 @@ mod tests {
         .await;
         assert_eq!(put.status, StatusCode::NOT_FOUND);
     }
-
     /// Cria `sandbox_sessions` no banco do fixture e devolve o repositório.
     fn sandbox_repo(fixture: &Fixture) -> calmon_storage::DurableRunsRepository {
         let repo = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
@@ -8197,7 +7792,6 @@ mod tests {
             .unwrap();
         repo
     }
-
     fn sandbox_input(owner: &str, command: &str) -> calmon_storage::RecordSandboxSessionInput {
         calmon_storage::RecordSandboxSessionInput {
             id: None,
@@ -8213,7 +7807,6 @@ mod tests {
             duration_ms: 3,
         }
     }
-
     #[tokio::test]
     async fn sandbox_sessions_lista_do_dono_com_diagnostico() {
         let (state, fixture) = brain_app().await;
@@ -8224,7 +7817,6 @@ mod tests {
             repo.record_sandbox_session(sandbox_input("carla", "ls"))
                 .unwrap();
         }
-
         let sem_sessao = send(
             state.clone(),
             Method::GET,
@@ -8235,7 +7827,6 @@ mod tests {
         .await;
         assert_eq!(sem_sessao.status, StatusCode::UNAUTHORIZED);
         assert_eq!(sem_sessao.json["code"], "unauthorized");
-
         let response = send(
             state,
             Method::GET,
@@ -8251,7 +7842,6 @@ mod tests {
         assert_eq!(sessions[0]["command"], "pwd");
         assert!(sessions[0]["run_id"].is_null());
         assert!(sessions[0]["id"].as_str().unwrap().starts_with("sbx_"));
-
         let diagnostics = &response.json["diagnostics"];
         assert_eq!(
             diagnostics["allowlisted_binaries"],
@@ -8276,7 +7866,6 @@ mod tests {
             .iter()
             .any(|flag| flag == "--network=none"));
     }
-
     #[tokio::test]
     async fn sandbox_exec_bloqueado_pela_allowlist_grava_a_sessao() {
         let (state, fixture) = brain_app().await;
@@ -8284,7 +7873,6 @@ mod tests {
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         // Corpo malformado: 400 do extractor JSON.
         let invalid = send(
             state.clone(),
@@ -8295,7 +7883,6 @@ mod tests {
         )
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
-
         // Papel não-admin: 403 antes de executar.
         let forbidden = send(
             state.clone(),
@@ -8307,7 +7894,6 @@ mod tests {
         .await;
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
         assert_eq!(forbidden.json["code"], "forbidden");
-
         let blocked = send(
             state,
             Method::POST,
@@ -8330,7 +7916,6 @@ mod tests {
             .unwrap()
             .is_empty());
         assert!(blocked.json["session"]["run_id"].is_null());
-
         // A sessão bloqueada foi persistida (nenhum processo foi executado).
         let repo = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
         let sessions = repo.list_sandbox_sessions(Some("ana"), None).unwrap();
@@ -8343,14 +7928,12 @@ mod tests {
         );
         assert_eq!(sessions[0].stderr_excerpt, reason);
     }
-
     #[tokio::test]
     async fn scheduler_status_toggle_e_crud_de_rotinas() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let status = send(
             state.clone(),
             Method::GET,
@@ -8365,7 +7948,6 @@ mod tests {
         assert_eq!(status.json["daemon"]["tick_count"], 0);
         assert!(status.json["daemon"]["started_at"].is_null());
         assert!(status.json["daemon"].get("note").is_none());
-
         // Toggle liga o daemon (estado real) e desliga de novo.
         let started = send(
             state.clone(),
@@ -8388,7 +7970,6 @@ mod tests {
         .await;
         assert_eq!(toggled.status, StatusCode::OK);
         assert_eq!(toggled.json["daemon"]["running"], false);
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -8406,7 +7987,6 @@ mod tests {
         assert_eq!(job["target_type"], "agent_prompt");
         assert_eq!(job["payload_json"], "{\"canal\":\"email\"}");
         assert!(job["next_run_at"].as_str().unwrap().ends_with('Z'));
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -8418,7 +7998,6 @@ mod tests {
         assert_eq!(listed.status, StatusCode::OK);
         assert_eq!(listed.json["jobs"].as_array().unwrap().len(), 1);
         assert_eq!(listed.json["daemon"]["running"], false);
-
         // Outro dono não vê nem remove a rotina.
         let other = [("x-calmon-session", "sess-carla")];
         let other_list = send(
@@ -8440,7 +8019,6 @@ mod tests {
         .await;
         assert_eq!(other_delete.status, StatusCode::OK);
         assert_eq!(other_delete.json, json!({ "deleted": false }));
-
         // Efeito colateral do Node: rotina de fluxo desliga o agendamento salvo.
         let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         chat.connection()
@@ -8484,7 +8062,6 @@ mod tests {
             false
         );
         drop(chat);
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -8504,7 +8081,6 @@ mod tests {
         )
         .await;
         assert_eq!(again.json, json!({ "deleted": false }));
-
         // Erros literais do serviço Node.
         let invalid_cron = send(
             state.clone(),
@@ -8546,9 +8122,7 @@ mod tests {
             .unwrap()
             .starts_with("Informe o destino"));
     }
-
     // ------------------------------------------ Agendador (execução)
-
     /// Schema mínimo de runs do agendador (`models.ts`, migração v3).
     const SCHEDULER_RUNS_DDL: &[&str] = &[
         "CREATE TABLE agent_runs (
@@ -8585,14 +8159,12 @@ mod tests {
             finished_at TEXT
         )",
     ];
-
     fn create_scheduler_runs_tables(fixture: &Fixture) {
         let runs = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
         for statement in SCHEDULER_RUNS_DDL {
             runs.connection().execute(statement, []).unwrap();
         }
     }
-
     #[allow(clippy::too_many_arguments)]
     fn seed_scheduled_job(
         fixture: &Fixture,
@@ -8624,7 +8196,6 @@ mod tests {
             )
             .unwrap();
     }
-
     /// Linha de `scheduled_jobs` lida direto do SQLite.
     fn scheduled_job_row(
         fixture: &Fixture,
@@ -8640,14 +8211,12 @@ mod tests {
             )
             .unwrap()
     }
-
     // Fake OpenAI-compatible local para exercitar o caminho de IA do executor.
     #[derive(Clone)]
     struct FakeProvider {
         scripts: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
         captured: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
     }
-
     async fn provider_handler(
         axum::extract::State(fake): axum::extract::State<FakeProvider>,
         body: axum::body::Bytes,
@@ -8668,7 +8237,6 @@ mod tests {
             .body(Body::from(script))
             .unwrap_or_default()
     }
-
     async fn spawn_fake_provider(
         scripts: Vec<String>,
     ) -> (
@@ -8696,14 +8264,12 @@ mod tests {
         });
         (format!("http://{address}/v1"), task, captured)
     }
-
     fn sse(payload: Value) -> String {
         format!(
             "data: {}\n\n",
             serde_json::to_string(&payload).unwrap_or_default()
         )
     }
-
     fn text_round(text: &str) -> String {
         [
             sse(json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
@@ -8712,7 +8278,6 @@ mod tests {
         ]
         .concat()
     }
-
     fn assistant_runtime(
         base_url: String,
     ) -> std::sync::Arc<crate::control_plane::assistant_loop::AssistantRuntime> {
@@ -8725,14 +8290,12 @@ mod tests {
             max_steps: 1,
         })
     }
-
     #[tokio::test]
     async fn scheduler_tick_sem_jobs_devidos_nao_executa_nada() {
         let (state, fixture) = brain_app().await;
         create_scheduler_runs_tables(&fixture);
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
-
         // Futura e desligada não são devidas.
         seed_scheduled_job(
             &fixture,
@@ -8752,7 +8315,6 @@ mod tests {
             Some("2020-01-01T00:00:00.000Z"),
             false,
         );
-
         let response = send(
             state,
             Method::POST,
@@ -8770,7 +8332,6 @@ mod tests {
         let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
         assert!(runs.list_agent_runs(None, None, None).unwrap().is_empty());
     }
-
     #[tokio::test]
     async fn scheduler_tick_executa_devidos_por_tipo_e_atualiza_datas() {
         let (state, fixture) = brain_app().await;
@@ -8778,7 +8339,6 @@ mod tests {
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let past = "2020-01-01T00:00:00.000Z";
-
         seed_scheduled_job(
             &fixture,
             "job_tick_ai",
@@ -8815,7 +8375,6 @@ mod tests {
             Some("2999-01-01T00:00:00.000Z"),
             true,
         );
-
         let response = send(
             state,
             Method::POST,
@@ -8853,7 +8412,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("não encontrado para a rotina"));
-
         // As três rotinas devidas foram reagendadas e marcadas como falhas.
         for id in ["job_tick_ai", "job_tick_mcp", "job_tick_flow"] {
             let (last_run_at, last_status, next_run_at) = scheduled_job_row(&fixture, id);
@@ -8865,7 +8423,6 @@ mod tests {
         let (last_run_at, last_status, _) = scheduled_job_row(&fixture, "job_tick_future");
         assert!(last_run_at.is_none());
         assert!(last_status.is_none());
-
         let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
         let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
         assert_eq!(listed.len(), 3);
@@ -8878,7 +8435,6 @@ mod tests {
             assert_eq!(steps[0].kind, "plan");
         }
     }
-
     #[tokio::test]
     async fn scheduler_rotina_de_workflow_executa_fluxo_e_registra_run() {
         let (state, fixture) = brain_app().await;
@@ -8887,7 +8443,6 @@ mod tests {
         let state = state
             .with_brain_writer(brain)
             .with_workflows_writer(workflows);
-
         // Fluxo semeado no mesmo snapshot que o runner lê.
         let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
         agents
@@ -8916,7 +8471,6 @@ mod tests {
             Some("2020-01-01T00:00:00.000Z"),
             true,
         );
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -8935,7 +8489,6 @@ mod tests {
             summary.contains("executado com sucesso (2/2 etapas"),
             "{summary}"
         );
-
         // Run persistido no snapshot e datas/status do fluxo atualizados.
         let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
         let runs = repo.load_runs().unwrap();
@@ -8946,13 +8499,11 @@ mod tests {
         let saved = repo.load_workflows().unwrap();
         assert_eq!(saved[0]["last_run_status"], "success");
         assert!(saved[0]["last_run_at"].is_string());
-
         // A rotina foi reagendada e marcada como concluída.
         let (last_run_at, last_status, next_run_at) = scheduled_job_row(&fixture, "job_flow_tick");
         assert!(last_run_at.is_some());
         assert_eq!(last_status.as_deref(), Some("completed"));
         assert_ne!(next_run_at.as_deref(), Some("2020-01-01T00:00:00.000Z"));
-
         // O run durável do agendador (mesmo `PersistentSchedulerService` do
         // Node) registra `agent_runs` + passos mesmo quando o alvo é um fluxo.
         let durable = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
@@ -8971,7 +8522,6 @@ mod tests {
         assert_eq!(steps[0].kind, "plan");
         assert_eq!(steps[1].kind, "model");
         assert_eq!(steps[1].status, "completed");
-
         // Disparo manual de fluxo inexistente: falha registrada, rota 200.
         seed_scheduled_job(
             &fixture,
@@ -8999,13 +8549,11 @@ mod tests {
         assert_eq!(missing.json["job"]["last_status"], "failed");
         let (_, last_status, _) = scheduled_job_row(&fixture, "job_flow_missing");
         assert_eq!(last_status.as_deref(), Some("failed"));
-
         // O fluxo inexistente também fecha o run durável como falha.
         let listed = durable.list_agent_runs(Some("ana"), None, None).unwrap();
         assert_eq!(listed.len(), 2);
         assert!(listed.iter().any(|run| run.status == "failed"));
     }
-
     #[tokio::test]
     async fn scheduler_job_run_feliz_com_runtime_de_ia() {
         let (state, fixture) = brain_app().await;
@@ -9024,7 +8572,6 @@ mod tests {
         let (base_url, server, captured) =
             spawn_fake_provider(vec![text_round("Resumo do dia pronto.")]).await;
         let state = state.with_assistant_loop(assistant_runtime(base_url));
-
         let response = send(
             state,
             Method::POST,
@@ -9040,7 +8587,6 @@ mod tests {
         assert!(response.json["runId"].as_str().unwrap().starts_with("run_"));
         assert_eq!(response.json["job"]["last_status"], "completed");
         assert!(response.json["job"]["last_run_at"].is_string());
-
         let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
         let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
         assert_eq!(listed.len(), 1);
@@ -9054,7 +8600,6 @@ mod tests {
         assert_eq!(steps[0].kind, "plan");
         assert_eq!(steps[1].kind, "model");
         assert_eq!(steps[1].status, "completed");
-
         let requests = captured.lock().unwrap().clone();
         let sent = requests.first().expect("pedido ao provedor");
         assert_eq!(sent["messages"][1]["content"], "resuma o dia");
@@ -9063,7 +8608,6 @@ mod tests {
             .unwrap()
             .contains("Agendador Autônomo 24/7"));
     }
-
     #[tokio::test]
     async fn scheduler_job_run_404_inexistente_ou_outro_dono() {
         let (state, fixture) = brain_app().await;
@@ -9078,7 +8622,6 @@ mod tests {
             Some("2999-01-01T00:00:00.000Z"),
             true,
         );
-
         let other_owner = send(
             state.clone(),
             Method::POST,
@@ -9095,7 +8638,6 @@ mod tests {
                 "code": "not_found",
             })
         );
-
         let missing = send(
             state,
             Method::POST,
@@ -9113,7 +8655,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn scheduler_job_com_ia_sem_runtime_registra_falha() {
         let (state, fixture) = brain_app().await;
@@ -9129,7 +8670,6 @@ mod tests {
             Some("2999-01-01T00:00:00.000Z"),
             true,
         );
-
         let response = send(
             state,
             Method::POST,
@@ -9145,7 +8685,6 @@ mod tests {
             .unwrap()
             .contains("runtime de IA indisponível"));
         assert_eq!(response.json["job"]["last_status"], "failed");
-
         let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
         let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
         assert_eq!(listed.len(), 1);
@@ -9159,7 +8698,6 @@ mod tests {
         assert_eq!(steps.len(), 2);
         assert_eq!(steps[1].status, "failed");
     }
-
     #[tokio::test]
     async fn scheduler_tick_e_run_sem_sessao_respondem_401() {
         let (state, _fixture) = brain_app().await;
@@ -9173,7 +8711,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{uri}");
         }
     }
-
     #[tokio::test]
     async fn scheduler_tick_e_run_sem_escritor_respondem_503() {
         let (state, _fixture) = brain_app().await;
@@ -9193,14 +8730,12 @@ mod tests {
             assert_eq!(response.json["code"], "service_unavailable", "{uri}");
         }
     }
-
     #[tokio::test]
     async fn channels_bindings_crud_e_prontidao_de_saida() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -9221,7 +8756,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("CHANNEL_TELEGRAM_WEBHOOK_SECRET"));
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -9241,7 +8775,6 @@ mod tests {
             listed.json["outbound"]["whatsapp"]["env_vars"],
             json!(["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"])
         );
-
         let invalid_provider = send(
             state.clone(),
             Method::POST,
@@ -9268,7 +8801,6 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("Informe um identificador válido"));
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -9288,18 +8820,14 @@ mod tests {
         .await;
         assert_eq!(again.json, json!({ "deleted": false }));
     }
-
     // ------------------------------------------ Webhook de canais
-
     /// Serializa os testes que leem `CHANNEL_TELEGRAM_WEBHOOK_SECRET`.
     static CHANNEL_WEBHOOK_SECRET: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     /// Trava a variável de ambiente do webhook de canais e a limpa no início e
     /// no fim (mesmo padrão do segredo HMAC do assistente).
     struct ChannelSecretGuard {
         _lock: std::sync::MutexGuard<'static, ()>,
     }
-
     impl ChannelSecretGuard {
         fn new() -> Self {
             let lock = CHANNEL_WEBHOOK_SECRET
@@ -9308,18 +8836,15 @@ mod tests {
             std::env::remove_var("CHANNEL_TELEGRAM_WEBHOOK_SECRET");
             Self { _lock: lock }
         }
-
         fn set(&self, secret: &str) {
             std::env::set_var("CHANNEL_TELEGRAM_WEBHOOK_SECRET", secret);
         }
     }
-
     impl Drop for ChannelSecretGuard {
         fn drop(&mut self) {
             std::env::remove_var("CHANNEL_TELEGRAM_WEBHOOK_SECRET");
         }
     }
-
     /// Semeia um vínculo de canal direto no SQLite (sem passar pela validação
     /// do upsert, para cenários de linha legada).
     fn seed_channel_binding(
@@ -9349,7 +8874,6 @@ mod tests {
             )
             .unwrap();
     }
-
     /// Pedido HTTP recebido pelo provedor falso de canal.
     #[derive(Debug, Clone)]
     struct CapturedOutbound {
@@ -9357,7 +8881,6 @@ mod tests {
         authorization: Option<String>,
         body: Value,
     }
-
     /// Provedor de canal falso (Axum local): captura caminho, autorização e
     /// corpo de cada pedido e responde com o status/corpo pedidos.
     async fn fake_outbound_provider(
@@ -9410,7 +8933,6 @@ mod tests {
         });
         (format!("http://{address}"), requests, task)
     }
-
     /// Endpoints todos apontando para o provedor falso local.
     fn outbound_endpoints(base: &str) -> super::ChannelOutboundEndpoints {
         super::ChannelOutboundEndpoints {
@@ -9420,7 +8942,6 @@ mod tests {
             whatsapp: base.to_owned(),
         }
     }
-
     #[test]
     fn channel_webhook_token_compara_segredo_em_tempo_constante() {
         assert!(super::verify_channel_webhook_token(
@@ -9443,7 +8964,6 @@ mod tests {
             Some("segredo")
         ));
     }
-
     #[tokio::test]
     async fn channel_webhook_provider_invalido_responde_400() {
         let (state, _fixture) = brain_app().await;
@@ -9461,12 +8981,10 @@ mod tests {
             json!({ "error": "Canal inválido.", "code": "api_error" })
         );
     }
-
     #[tokio::test]
     async fn channel_webhook_segredo_ausente_ou_invalido_responde_401() {
         let secret = ChannelSecretGuard::new();
         let (state, _fixture) = brain_app().await;
-
         // Sem segredo no ambiente, qualquer token é inválido (provider
         // normalizado para minúsculas e chave em maiúsculas).
         let no_env = send(
@@ -9485,7 +9003,6 @@ mod tests {
                 "code": "unauthorized"
             })
         );
-
         // Com segredo configurado, token errado e header ausente continuam 401.
         secret.set("segredo-canal");
         let wrong = send(
@@ -9507,13 +9024,11 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::UNAUTHORIZED);
     }
-
     #[tokio::test]
     async fn channel_webhook_binding_inexistente_ou_desligado_responde_404() {
         let secret = ChannelSecretGuard::new();
         secret.set("segredo-canal");
         let (state, fixture) = brain_app().await;
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -9527,7 +9042,6 @@ mod tests {
             missing.json,
             json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@nao_existe.", "code": "not_found" })
         );
-
         // Vínculo desligado não é encontrado (`enabled = 1` no filtro).
         seed_channel_binding(&fixture, "chn_off", "telegram", "@desligado", "ana", false);
         let disabled = send(
@@ -9544,7 +9058,6 @@ mod tests {
             json!({ "error": "Nenhum vínculo ativo encontrado para telegram:@desligado.", "code": "not_found" })
         );
     }
-
     #[tokio::test]
     async fn channel_webhook_roteia_mensagem_com_ia_e_grava_run() {
         let secret = ChannelSecretGuard::new();
@@ -9557,7 +9070,6 @@ mod tests {
         let (base_url, server, captured) =
             spawn_fake_provider(vec![text_round("Resposta do canal")]).await;
         let state = state.with_assistant_loop(assistant_runtime(base_url));
-
         let response = send(
             state,
             Method::POST,
@@ -9579,7 +9091,6 @@ mod tests {
             delivery_status == "skipped_unconfigured" || delivery_status == "failed",
             "{delivery_status}"
         );
-
         // O pedido ao provedor levou a mensagem e a instrução do especialista.
         let requests = captured.lock().unwrap().clone();
         let sent = requests.first().expect("pedido ao provedor");
@@ -9588,7 +9099,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("especialista @calmon_master"));
-
         // Run durável com os três passos do gateway e o binding tocado.
         let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
         let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
@@ -9621,7 +9131,6 @@ mod tests {
                 "completed"
             }
         );
-
         let brain = calmon_storage::BrainRepository::read_only(fixture.db.path()).unwrap();
         let last_message_at: Option<String> = brain
             .connection()
@@ -9633,7 +9142,6 @@ mod tests {
             .unwrap();
         assert!(last_message_at.is_some());
     }
-
     #[tokio::test]
     async fn channel_webhook_sem_runtime_usa_fallback_local() {
         let secret = ChannelSecretGuard::new();
@@ -9650,7 +9158,6 @@ mod tests {
             "ana",
             true,
         );
-
         let response = send(
             state,
             Method::POST,
@@ -9661,7 +9168,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["status"], "routed");
-
         let runs = calmon_storage::DurableRunsRepository::read_only(fixture.db.path()).unwrap();
         let listed = runs.list_agent_runs(Some("ana"), None, None).unwrap();
         assert_eq!(listed.len(), 1);
@@ -9671,7 +9177,6 @@ mod tests {
             "[calmon @calmon_master] Mensagem de Ana registrada no workspace \"default\"."
         ));
     }
-
     #[tokio::test]
     async fn channel_webhook_sem_escritor_responde_503() {
         let secret = ChannelSecretGuard::new();
@@ -9685,7 +9190,6 @@ mod tests {
             "ana",
             true,
         );
-
         let response = send(
             state,
             Method::POST,
@@ -9697,7 +9201,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn channel_test_reply_busca_vinculo_e_formata_entrega() {
         let (state, fixture) = brain_app().await;
@@ -9718,7 +9221,6 @@ mod tests {
             true,
         );
         let auth = [("x-calmon-session", SESSION)];
-
         // A busca é leitura: a rota existe e responde sem escritor `brain`.
         let response = send(
             state.clone(),
@@ -9736,7 +9238,6 @@ mod tests {
         assert!(status != "sent", "{status}");
         let detail = delivery["detail"].as_str().unwrap();
         assert!(detail.contains("TELEGRAM_BOT_TOKEN"), "{detail}");
-
         // Validação literal do chat externo (linha legada fora do upsert).
         let bad_chat = send(
             state.clone(),
@@ -9751,7 +9252,6 @@ mod tests {
             bad_chat.json["delivery"]["detail"],
             "Identificador de chat externo em formato inválido."
         );
-
         // Vínculo de outro dono/inexistente: 404 literal do Node.
         let missing = send(
             state,
@@ -9770,7 +9270,6 @@ mod tests {
             })
         );
     }
-
     /// Envia por `send_channel_outbound_reply` contra o provedor falso local.
     async fn deliver(
         provider: &str,
@@ -9792,7 +9291,6 @@ mod tests {
         )
         .await
     }
-
     #[tokio::test]
     async fn outbound_telegram_monta_url_e_corpo() {
         let (base, requests, server) =
@@ -9822,7 +9320,6 @@ mod tests {
             json!({ "chat_id": "@canal_1", "text": "olá" })
         );
     }
-
     #[tokio::test]
     async fn outbound_discord_corta_em_unidades_utf16_e_autoriza_bot() {
         let (base, requests, server) = fake_outbound_provider(StatusCode::OK, "{}").await;
@@ -9842,7 +9339,6 @@ mod tests {
         assert_eq!(content.encode_utf16().count(), 1950);
         assert_eq!(content.chars().count(), 975);
     }
-
     #[tokio::test]
     async fn outbound_slack_trata_recusa_da_api() {
         let (base, requests, server) = fake_outbound_provider(
@@ -9870,7 +9366,6 @@ mod tests {
         assert_eq!(captured[0].authorization.as_deref(), Some("Bearer s"));
         assert_eq!(captured[0].body, json!({ "channel": "G123", "text": "oi" }));
     }
-
     #[tokio::test]
     async fn outbound_whatsapp_monta_url_e_corpo() {
         let (base, requests, server) = fake_outbound_provider(StatusCode::OK, "{}").await;
@@ -9895,7 +9390,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn outbound_http_falho_vira_failed_com_status_e_corpo() {
         let (base, _requests, server) =
@@ -9916,7 +9410,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn outbound_sem_token_e_entrada_invalida_mantem_textos_do_node() {
         super::install_crypto_provider();
@@ -9999,12 +9492,10 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn backups_lista_e_cria_snapshot_sob_lease() {
         let (state, fixture) = brain_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -10019,7 +9510,6 @@ mod tests {
             .unwrap()
             .ends_with("backups"));
         assert_eq!(listed.json["backups"], json!([]));
-
         // Sem escritor a rota de escrita não existe (como as demais).
         let no_writer = send(
             state.clone(),
@@ -10030,7 +9520,6 @@ mod tests {
         )
         .await;
         assert_eq!(no_writer.status, StatusCode::NOT_FOUND);
-
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let created = send(
@@ -10051,12 +9540,10 @@ mod tests {
         assert!(std::path::Path::new(backup["path"].as_str().unwrap()).exists());
         assert_eq!(created.json["backups"].as_array().unwrap().len(), 1);
         assert!(created.json["message"].as_str().unwrap().contains("KB"));
-
         let listed = send(state, Method::GET, "/api/v1/brain/backups", &auth, None).await;
         assert_eq!(listed.json["backups"].as_array().unwrap().len(), 1);
         assert_eq!(listed.json["backups"][0]["filename"], backup["filename"]);
     }
-
     #[tokio::test]
     async fn rotas_de_agendador_canais_e_backup_sem_sessao_respondem_401() {
         let (state, fixture) = brain_app().await;
@@ -10084,7 +9571,6 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     /// Cria as tabelas que o `.calmon-pack` exporta/importa (subset de
     /// `models.ts`) no banco do fixture.
     fn create_pack_tables(fixture: &Fixture) {
@@ -10151,7 +9637,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             )
             .unwrap();
     }
-
     /// Semeia as tabelas do pacote para o export.
     fn seed_pack_tables(fixture: &Fixture) {
         create_pack_tables(fixture);
@@ -10239,12 +9724,10 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         )
         .unwrap();
     }
-
     #[tokio::test]
     async fn export_monta_o_pacote_a_partir_do_sqlite() {
         let (state, fixture) = brain_app().await;
         seed_pack_tables(&fixture);
-
         // Leitura: não exige o escritor `brain`.
         let response = send(
             state,
@@ -10262,7 +9745,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(response.json["sourceBrain"]["mode"], "local_sqlite");
         assert_eq!(response.json["sourceBrain"]["databaseEngine"], "SQLite");
         assert_eq!(response.json["sourceBrain"]["version"], "3.8.0-dual");
-
         let agents = response.json["agents"].as_array().unwrap();
         assert_eq!(agents.len(), 2);
         // `ORDER BY is_custom DESC, name ASC`.
@@ -10286,7 +9768,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             "conteúdo do manual"
         );
     }
-
     #[tokio::test]
     async fn import_restaura_as_tabelas_do_pacote_e_audita() {
         let (state, fixture) = brain_app().await;
@@ -10372,7 +9853,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             response.json["message"],
             "Migração de \"Cérebro Remoto\" gravada no SQLite local: +2 agentes, +2 habilidades, +1 fluxos e +1 documentos."
         );
-
         let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         let conn = chat.connection();
         let agent: (String, i64, String) = conn
@@ -10434,7 +9914,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(audit.1, "admin");
         assert_eq!(audit.2, "+2 agentes, +2 skills, +1 fluxos, +1 docs");
         drop(chat);
-
         // Reimportar o mesmo pacote não duplica nada (mesmos critérios do Node).
         let again = send(
             state,
@@ -10450,7 +9929,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             json!({ "agents": 0, "skills": 0, "workflows": 0, "knowledge": 0 })
         );
     }
-
     #[tokio::test]
     async fn import_pacote_invalido_responde_400_com_as_mensagens_do_node() {
         let (state, fixture) = brain_app().await;
@@ -10458,7 +9936,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         for (body, expected) in [
             (
                 "[]",
@@ -10484,7 +9961,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(response.json, json!({ "error": expected }), "{body}");
         }
-
         // Sem corpo o `req.body` do Express é undefined e cai na mesma validação.
         let no_body = send(state, Method::POST, "/api/v1/brain/import", &auth, None).await;
         assert_eq!(no_body.status, StatusCode::BAD_REQUEST);
@@ -10493,7 +9969,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             json!({ "error": "Arquivo inválido: o pacote .calmon-pack precisa ser um objeto JSON." })
         );
     }
-
     #[tokio::test]
     async fn export_e_import_sem_sessao_respondem_401() {
         let (state, _fixture) = brain_app().await;
@@ -10504,7 +9979,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn import_sem_escritor_responde_503() {
         let (state, _fixture) = brain_app().await;
@@ -10519,9 +9993,7 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     // ============ SAÚDE, SCHEMA, PERFIL ATIVO & RUNTIME MCP ============
-
     /// Cria as tabelas core ausentes para o `getTableStats` exato do Node
     /// (`SELECT COUNT(*)` de cada `CORE_SQLITE_TABLES`).
     fn ensure_core_tables(fixture: &Fixture) {
@@ -10532,12 +10004,10 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
                 .unwrap();
         }
     }
-
     #[tokio::test]
     async fn health_publico_devolve_perfil_saude_e_workspace() {
         let (state, fixture) = brain_app().await;
         seed_workspace(&fixture, "default", "admin", "Padrão", true);
-
         // Sem sessão: `GET /health` é público no Node.
         let response = send(state, Method::GET, "/api/v1/brain/health", &[], None).await;
         assert_eq!(response.status, StatusCode::OK);
@@ -10553,7 +10023,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert!(response.json["uptime_seconds"].is_u64());
         assert!(response.json["timestamp"].as_str().unwrap().ends_with('Z'));
     }
-
     #[tokio::test]
     async fn health_sem_perfil_isolado_responde_500() {
         let (state, _fixture) = brain_app().await;
@@ -10564,12 +10033,10 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             json!({ "error": "Nenhum perfil isolado para o dono \"admin\"." })
         );
     }
-
     #[tokio::test]
     async fn schema_sem_sessao_401_sem_escritor_503_e_lista_tabelas_sob_lease() {
         let (state, fixture) = brain_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let unauthorized = send(
             state.clone(),
             Method::GET,
@@ -10580,7 +10047,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         .await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized.json["code"], "unauthorized");
-
         let no_writer = send(
             state.clone(),
             Method::GET,
@@ -10591,7 +10057,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         .await;
         assert_eq!(no_writer.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(no_writer.json["code"], "service_unavailable");
-
         ensure_core_tables(&fixture);
         seed_workspace(&fixture, "default", "admin", "Padrão", true);
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
@@ -10616,14 +10081,12 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             .iter()
             .any(|item| item["table"] == "workspace.memory_entries"));
     }
-
     #[tokio::test]
     async fn activate_profile_sob_lease_marca_ativo_e_audita() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -10634,7 +10097,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         .await;
         assert_eq!(created.status, StatusCode::CREATED);
         let id = created.json["created"]["id"].as_str().unwrap().to_owned();
-
         let activated = send(
             state.clone(),
             Method::POST,
@@ -10647,7 +10109,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(activated.json["active"]["id"], id);
         assert_eq!(activated.json["activeProfileId"], id);
         assert_eq!(activated.json["profiles"].as_array().unwrap().len(), 2);
-
         // O banco reflete a troca (um único ativo) e o log de auditoria.
         let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         let active_count: i64 = chat
@@ -10679,7 +10140,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(audit.0, "brain.profile.activated");
         assert_eq!(audit.1, "admin");
         drop(chat);
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -10691,7 +10151,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["error"], "Cérebro não encontrado.");
         assert_eq!(missing.json["code"], "not_found");
-
         let unauthorized = send(
             state,
             Method::POST,
@@ -10703,7 +10162,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized.json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn activate_sem_flag_nao_e_exposto() {
         let (state, _fixture) = brain_app().await;
@@ -10717,13 +10175,11 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn ping_perfil_inexistente_responde_404() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
-
         let response = send(
             state,
             Method::POST,
@@ -10738,13 +10194,11 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             json!({ "error": "Cérebro não encontrado.", "code": "not_found" })
         );
     }
-
     #[tokio::test]
     async fn ping_do_perfil_local_responde_online_sem_rede() {
         let (state, fixture) = brain_app().await;
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
-
         // `brain_local_primary` tem `is_local_current = 1`: o probe responde
         // online com latência 3 sem nenhuma chamada de rede.
         let response = send(
@@ -10765,7 +10219,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             response.json["detail"],
             "Cérebro ativo respondendo localmente nesta instância."
         );
-
         // O banco reflete a saúde gravada.
         let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         let (status, latency): (String, Option<i64>) = chat
@@ -10779,7 +10232,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(status, "online");
         assert_eq!(latency, Some(3));
     }
-
     #[tokio::test]
     async fn ping_com_url_invalida_grava_offline_com_detalhe() {
         let (state, fixture) = brain_app().await;
@@ -10798,7 +10250,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         }
         let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
         let state = state.with_brain_writer(writer);
-
         let response = send(
             state,
             Method::POST,
@@ -10818,7 +10269,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         );
         assert_eq!(response.json["profiles"].as_array().unwrap().len(), 2);
     }
-
     #[tokio::test]
     async fn mcp_runtime_lista_o_supervisor_e_exige_sessao() {
         let (state, _fixture) = brain_app().await;
@@ -10832,7 +10282,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         .await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized.json["code"], "unauthorized");
-
         let auth = [("x-calmon-session", SESSION)];
         let response = send(
             state.clone(),
@@ -10849,7 +10298,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(runtime[0]["transport"], "stdio");
         assert_eq!(runtime[0]["is_approved"], false);
         assert_eq!(runtime[0]["runtime_state"], "standby");
-
         let probed = send(
             state,
             Method::GET,

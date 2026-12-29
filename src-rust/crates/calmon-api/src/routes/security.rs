@@ -1,63 +1,51 @@
-//! Domínio `security` (server/routes/securityRouter.ts) — Lote P da Fase 4.
-//!
-//! ## Enumeração das 12 rotas
-//!
-//! | # | Rota | Auth | Estado Node / SQLite / cofre | Corpo/resposta | Situação |
-//! |---|---|---|---|---|---|
-//! | 1 | `GET /security/cyber-shield-status` | sessão | `networkIsolated`, `killSwitchActive`, `approvals` pendentes | `{status,network_isolated,kill_switch_active,pending_approvals,active_policies}` | **migrada** |
-//! | 2 | `POST /security/network-isolation` | sessão + admin | muta `networkIsolated`; grava `security_flags` | `{isolated}` | **migrada sob flag** |
-//! | 3 | `GET /security/policy-templates` | sessão | constante | array de 2 templates | **migrada** |
-//! | 4 | `POST /security/scan-cves/:projectId` | sessão | lê `package.json` do `process.cwd()` do Node | relatório | adiada (disco/cwd do processo Node) |
-//! | 5 | `POST /security/red-team/:projectId` | sessão | `vaultLocked`, `piiShieldEnabled`, `ideFiles.length` | relatório | **migrada** |
-//! | 6 | `POST /security/apply-policy` | sessão + admin/developer | muta `vaultLocked` (secret-guard); grava flags + auditoria | `{status,project_id,template_id,applied_at}` | **migrada sob flag** |
-//! | 7 | `GET /security/permissions-matrix` | sessão | `permissionsMatrix`, `vaultLocked` | `{rules,vault_locked}` | **migrada** |
-//! | 8 | `PUT /security/permissions-matrix/:agentRole` | sessão + admin | muta a regra; grava matriz + auditoria | regra | **migrada sob flag** |
-//! | 9 | `GET /security/sentinel` | sessão | flags + incidentes + constantes | payload da Sentinela | **migrada** |
-//! | 10 | `POST /security/sentinel/scan` | sessão | inspeção pura + pode gravar incidente + WS | `{scan,incident,vault_locked}` | adiada (muta estado do Node + WebSocket) |
-//! | 11 | `POST /security/sentinel/incidents/:id/playbook` | sessão | muta incidente/estado + auditoria + WS | `{incident,state}` | adiada (WebSocket + estado do Node) |
-//! | 12 | `POST /security/sentinel/vault` | sessão + admin + rate limit | PIN do cofre, lockout, muta flags/matriz | payload da Sentinela; 403/429 | **migrada sob flag** |
-//!
-//! ## Fronteira declarada
-//!
-//! As 3 adiadas dependem de disco/cwd do processo Node (`package.json`) ou de
-//! mutação do estado em memória com WebSocket (`sentinel/scan`, `playbook`).
-//!
-//! ## Cofre da Sentinela (`POST /security/sentinel/vault`)
-//!
-//! - O PIN segue `vaultSecret.ts`: `calmon_VAULT_PIN` > arquivo
-//!   `vault-pin.secret` (em `SQLITE_DATA_DIR`, ou `.calmon-brain`) > 16 bytes
-//!   aleatórios persistidos. A verificação é SHA-256 dos dois lados comparado
-//!   em tempo constante; o PIN nunca é logado nem ecoado.
-//! - O lockout do Express (`vaultFailuresByActor`: 5 falhas → 15 min) é em
-//!   memória. Aqui ele vive numa extensão por instância de router: em produção
-//!   há um router por processo (mesmo escopo do `Map` de módulo do Node) e nos
-//!   testes cada app tem o próprio estado.
-//! - O rate limit (`expressRateLimit('security/vault', 10, 60_000)`) usa o
-//!   bucket por sessão do `AppState`.
-//! - Cada ação bem-sucedida regrava `security_flags` sob o lease `security`;
-//!   `release_quarantine` também regrava `permissions_matrix` (única ação que
-//!   a muta). Diferença declarada: o `persistSecurity()` do Node regrava
-//!   sempre `permissions_matrix` e `sentinel_incidents`; aqui só o namespace
-//!   que a ação muda (os incidentes nunca mudam nesta rota).
-//!
-//! ## Leitura
-//!
-//! O Node é a fonte da verdade desta fase: o proxy injeta o estado em headers
-//! internos e o Axum só o serializa de volta na ordem do Express. Header
-//! ausente → **503**; inválido/acima do teto → **400**; acima do teto o proxy
-//! OMITE o header (nunca trunca) e o Express atende.
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `security`: lease → epoch → conexão
-//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
-//! rotas de escrita não existem aqui e o Express atende como hoje.
-
+// Domínio `security` (server/routes/securityRouter.ts) — Lote P da Fase 4.
+// ## Enumeração das 12 rotas
+// | # | Rota | Auth | Estado Node / SQLite / cofre | Corpo/resposta | Situação |
+// |---|---|---|---|---|---|
+// | 1 | `GET /security/cyber-shield-status` | sessão | `networkIsolated`, `killSwitchActive`, `approvals` pendentes | `{status,network_isolated,kill_switch_active,pending_approvals,active_policies}` | **migrada** |
+// | 2 | `POST /security/network-isolation` | sessão + admin | muta `networkIsolated`; grava `security_flags` | `{isolated}` | **migrada sob flag** |
+// | 3 | `GET /security/policy-templates` | sessão | constante | array de 2 templates | **migrada** |
+// | 4 | `POST /security/scan-cves/:projectId` | sessão | lê `package.json` do `process.cwd()` do Node | relatório | adiada (disco/cwd do processo Node) |
+// | 5 | `POST /security/red-team/:projectId` | sessão | `vaultLocked`, `piiShieldEnabled`, `ideFiles.length` | relatório | **migrada** |
+// | 6 | `POST /security/apply-policy` | sessão + admin/developer | muta `vaultLocked` (secret-guard); grava flags + auditoria | `{status,project_id,template_id,applied_at}` | **migrada sob flag** |
+// | 7 | `GET /security/permissions-matrix` | sessão | `permissionsMatrix`, `vaultLocked` | `{rules,vault_locked}` | **migrada** |
+// | 8 | `PUT /security/permissions-matrix/:agentRole` | sessão + admin | muta a regra; grava matriz + auditoria | regra | **migrada sob flag** |
+// | 9 | `GET /security/sentinel` | sessão | flags + incidentes + constantes | payload da Sentinela | **migrada** |
+// | 10 | `POST /security/sentinel/scan` | sessão | inspeção pura + pode gravar incidente + WS | `{scan,incident,vault_locked}` | adiada (muta estado do Node + WebSocket) |
+// | 11 | `POST /security/sentinel/incidents/:id/playbook` | sessão | muta incidente/estado + auditoria + WS | `{incident,state}` | adiada (WebSocket + estado do Node) |
+// | 12 | `POST /security/sentinel/vault` | sessão + admin + rate limit | PIN do cofre, lockout, muta flags/matriz | payload da Sentinela; 403/429 | **migrada sob flag** |
+// ## Fronteira declarada
+// As 3 adiadas dependem de disco/cwd do processo Node (`package.json`) ou de
+// mutação do estado em memória com WebSocket (`sentinel/scan`, `playbook`).
+// ## Cofre da Sentinela (`POST /security/sentinel/vault`)
+// - O PIN segue `vaultSecret.ts`: `calmon_VAULT_PIN` > arquivo
+//   `vault-pin.secret` (em `SQLITE_DATA_DIR`, ou `.calmon-brain`) > 16 bytes
+//   aleatórios persistidos. A verificação é SHA-256 dos dois lados comparado
+//   em tempo constante; o PIN nunca é logado nem ecoado.
+// - O lockout do Express (`vaultFailuresByActor`: 5 falhas → 15 min) é em
+//   memória. Aqui ele vive numa extensão por instância de router: em produção
+//   há um router por processo (mesmo escopo do `Map` de módulo do Node) e nos
+//   testes cada app tem o próprio estado.
+// - O rate limit (`expressRateLimit('security/vault', 10, 60_000)`) usa o
+//   bucket por sessão do `AppState`.
+// - Cada ação bem-sucedida regrava `security_flags` sob o lease `security`;
+//   `release_quarantine` também regrava `permissions_matrix` (única ação que
+//   a muta). Diferença declarada: o `persistSecurity()` do Node regrava
+//   sempre `permissions_matrix` e `sentinel_incidents`; aqui só o namespace
+//   que a ação muda (os incidentes nunca mudam nesta rota).
+// ## Leitura
+// O Node é a fonte da verdade desta fase: o proxy injeta o estado em headers
+// internos e o Axum só o serializa de volta na ordem do Express. Header
+// ausente → **503**; inválido/acima do teto → **400**; acima do teto o proxy
+// OMITE o header (nunca trunca) e o Express atende.
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `security`: lease → epoch → conexão
+// gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
+// rotas de escrita não existem aqui e o Express atende como hoje.
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
-
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -71,13 +59,11 @@ use calmon_storage::{
 };
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
-
 const NETWORK_ISOLATED_HEADER: &str = "x-calmon-network-isolated";
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
 const PENDING_APPROVALS_HEADER: &str = "x-calmon-pending-approvals";
@@ -88,17 +74,15 @@ const PERMISSIONS_MATRIX_HEADER: &str = "x-calmon-permissions-matrix";
 const QUARANTINED_AGENTS_HEADER: &str = "x-calmon-quarantined-agents";
 const SENTINEL_INCIDENTS_HEADER: &str = "x-calmon-sentinel-incidents";
 const SECURITY_FLAGS_HEADER: &str = "x-calmon-security-flags";
-
-/// Teto do JSON da matriz de permissões (mesmo limite prático dos outros estados).
+// Teto do JSON da matriz de permissões (mesmo limite prático dos outros estados).
 pub const MAX_PERMISSIONS_MATRIX_HEADER_BYTES: usize = 12_288;
-/// Teto da lista de agentes em quarentena.
+// Teto da lista de agentes em quarentena.
 pub const MAX_QUARANTINED_AGENTS_HEADER_BYTES: usize = 4_096;
-/// Teto dos incidentes da Sentinela (o Express devolve os 30 primeiros).
+// Teto dos incidentes da Sentinela (o Express devolve os 30 primeiros).
 pub const MAX_SENTINEL_INCIDENTS_HEADER_BYTES: usize = 12_288;
-/// Teto das flags de segurança (objeto pequeno, 7 campos).
+// Teto das flags de segurança (objeto pequeno, 7 campos).
 pub const MAX_SECURITY_FLAGS_HEADER_BYTES: usize = 4_096;
-
-/// `protectedPaths` de `serverState.ts` (constante).
+// `protectedPaths` de `serverState.ts` (constante).
 pub const PROTECTED_PATHS: [&str; 5] = [
     ".env",
     ".env.local",
@@ -106,18 +90,15 @@ pub const PROTECTED_PATHS: [&str; 5] = [
     "~/.ssh/id_rsa",
     "credentials.json",
 ];
-/// `default_pin_hint` do payload da Sentinela (dica, não o segredo).
+// `default_pin_hint` do payload da Sentinela (dica, não o segredo).
 pub const DEFAULT_PIN_HINT: &str = "PIN padrão local: 2026";
-
 pub fn router(state: AppState) -> Router<AppState> {
     router_with_vault(state, VaultState::default())
 }
-
-/// Núcleo do router com o estado do cofre injetável: os testes passam um PIN
-/// conhecido sem tocar no ambiente do processo.
+// Núcleo do router com o estado do cofre injetável: os testes passam um PIN
+// conhecido sem tocar no ambiente do processo.
 fn router_with_vault(state: AppState, vault: VaultState) -> Router<AppState> {
     let writes_enabled = state.security_writer.is_some();
-
     // Rotas sem papel exigido: leituras + red-team (requireAuth apenas).
     let session_routes = Router::new()
         .route(
@@ -131,7 +112,6 @@ fn router_with_vault(state: AppState, vault: VaultState) -> Router<AppState> {
             get(permissions_matrix),
         )
         .route("/api/v1/security/sentinel", get(sentinel_state));
-
     // Rotas com papel (requireRole): admin e admin/developer.
     let mut secured_routes = session_routes;
     if writes_enabled {
@@ -153,27 +133,22 @@ fn router_with_vault(state: AppState, vault: VaultState) -> Router<AppState> {
             .route_layer(middleware::from_fn(require_admin_or_developer_role));
         secured_routes = secured_routes.merge(admin_routes).merge(role_routes);
     }
-
     secured_routes
         // Ordem do requireAuth do Express: sessão → CSRF/Origin → senha → papel.
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session))
 }
-
 // ------------------------------------------------------------------- papéis
-
-/// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
-/// acrescenta o code; o corpo original só tem `detail`).
+// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
+// acrescenta o code; o corpo original só tem `detail`).
 async fn require_admin_role(request: Request, next: Next) -> Response {
     require_role(&[Role::Admin], request, next).await
 }
-
-/// `requireRole('admin', 'developer')`.
+// `requireRole('admin', 'developer')`.
 async fn require_admin_or_developer_role(request: Request, next: Next) -> Response {
     require_role(&[Role::Admin, Role::Developer], request, next).await
 }
-
 async fn require_role(allowed: &[Role], request: Request, next: Next) -> Response {
     let Some(session) = request.extensions().get::<SessionUser>().cloned() else {
         return ApiError::unauthorized("Sessão não autenticada. Faça login para continuar.")
@@ -196,10 +171,8 @@ async fn require_role(allowed: &[Role], request: Request, next: Next) -> Respons
     )
         .into_response()
 }
-
 // ------------------------------------------------------------------ headers
-
-/// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -222,7 +195,6 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 fn flag_header(headers: &HeaderMap, name: &str, code: &'static str) -> Result<bool, ApiError> {
     match state_header(headers, name, 16, code)? {
         "0" => Ok(false),
@@ -233,7 +205,6 @@ fn flag_header(headers: &HeaderMap, name: &str, code: &'static str) -> Result<bo
         )),
     }
 }
-
 fn count_header(headers: &HeaderMap, name: &str, code: &'static str) -> Result<u64, ApiError> {
     state_header(headers, name, 20, code)?
         .parse::<u64>()
@@ -244,7 +215,6 @@ fn count_header(headers: &HeaderMap, name: &str, code: &'static str) -> Result<u
             )
         })
 }
-
 fn json_header(
     headers: &HeaderMap,
     name: &str,
@@ -255,7 +225,6 @@ fn json_header(
     serde_json::from_str(raw)
         .map_err(|_| ApiError::bad_request(code, format!("Header {name} deve ser JSON válido.")))
 }
-
 fn json_array_header(
     headers: &HeaderMap,
     name: &str,
@@ -270,7 +239,6 @@ fn json_array_header(
         )),
     }
 }
-
 fn security_flags_header(headers: &HeaderMap) -> Result<Value, ApiError> {
     let flags = json_header(
         headers,
@@ -287,9 +255,8 @@ fn security_flags_header(headers: &HeaderMap) -> Result<Value, ApiError> {
         ))
     }
 }
-
-/// Flags de segurança do SQLite (usadas quando o header interno do proxy não
-/// está presente, ex.: topologia frontdoor).
+// Flags de segurança do SQLite (usadas quando o header interno do proxy não
+// está presente, ex.: topologia frontdoor).
 async fn read_security_flags(state: &AppState) -> Result<Value, ApiError> {
     use sqlx::Row;
     let storage = state.storage.as_deref().ok_or_else(|| {
@@ -309,9 +276,8 @@ async fn read_security_flags(state: &AppState) -> Result<Value, ApiError> {
         .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
     Ok(parsed)
 }
-
-/// Usa o header interno quando presente (Fase 4) e cai para o SQLite no
-/// frontdoor, onde o Express não injeta os headers de estado.
+// Usa o header interno quando presente (Fase 4) e cai para o SQLite no
+// frontdoor, onde o Express não injeta os headers de estado.
 async fn resolve_security_flags(state: &AppState, headers: &HeaderMap) -> Result<Value, ApiError> {
     if headers.contains_key(SECURITY_FLAGS_HEADER) {
         security_flags_header(headers)
@@ -319,9 +285,8 @@ async fn resolve_security_flags(state: &AppState, headers: &HeaderMap) -> Result
         read_security_flags(state).await
     }
 }
-
-/// Matriz de permissões: header interno quando presente, senão o snapshot do
-/// SQLite (`permissions_matrix`).
+// Matriz de permissões: header interno quando presente, senão o snapshot do
+// SQLite (`permissions_matrix`).
 async fn resolve_permissions_matrix(
     state: &AppState,
     headers: &HeaderMap,
@@ -353,10 +318,8 @@ async fn resolve_permissions_matrix(
         _ => Ok(Vec::new()),
     }
 }
-
 // ----------------------------------------------------------------- leituras
-
-/// 1. `GET /security/cyber-shield-status`.
+// 1. `GET /security/cyber-shield-status`.
 async fn cyber_shield_status(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let network_isolated = flag_header(
         &headers,
@@ -370,7 +333,6 @@ async fn cyber_shield_status(headers: HeaderMap) -> Result<Json<Value>, ApiError
         PENDING_APPROVALS_HEADER,
         "invalid_pending_approvals_header",
     )?;
-
     let mut out = Map::new();
     out.insert(
         "status".to_owned(),
@@ -392,8 +354,7 @@ async fn cyber_shield_status(headers: HeaderMap) -> Result<Json<Value>, ApiError
     out.insert("active_policies".to_owned(), json!(4));
     Ok(Json(Value::Object(out)))
 }
-
-/// 3. `GET /security/policy-templates` (constante do Express).
+// 3. `GET /security/policy-templates` (constante do Express).
 async fn policy_templates() -> Json<Value> {
     Json(json!([
         {
@@ -410,8 +371,7 @@ async fn policy_templates() -> Json<Value> {
         }
     ]))
 }
-
-/// 5. `POST /security/red-team/:projectId`.
+// 5. `POST /security/red-team/:projectId`.
 async fn red_team(
     State(state): State<AppState>,
     Path(project_id): Path<String>,
@@ -429,7 +389,6 @@ async fn red_team(
         IDE_FILES_COUNT_HEADER,
         "invalid_ide_files_count_header",
     )?;
-
     let checks = vec![
         json!({"id": "auth_gate", "name": "Autenticação obrigatória nas rotas privadas", "passed": true}),
         json!({"id": "vault_lock", "name": "Proteção de arquivos sensíveis via Vault Lock", "passed": vault_locked}),
@@ -471,7 +430,6 @@ async fn red_team(
             ))
         })
         .collect();
-
     let mut out = Map::new();
     out.insert("project_id".to_owned(), Value::String(project_id));
     out.insert(
@@ -508,8 +466,7 @@ async fn red_team(
     out.insert("recommendations".to_owned(), Value::Array(recommendations));
     Ok(Json(Value::Object(out)))
 }
-
-/// 7. `GET /security/permissions-matrix`.
+// 7. `GET /security/permissions-matrix`.
 async fn permissions_matrix(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let rules = json_array_header(
         &headers,
@@ -523,8 +480,7 @@ async fn permissions_matrix(headers: HeaderMap) -> Result<Json<Value>, ApiError>
     out.insert("vault_locked".to_owned(), Value::Bool(vault_locked));
     Ok(Json(Value::Object(out)))
 }
-
-/// 9. `GET /security/sentinel` (`getSentinelStatePayload()`).
+// 9. `GET /security/sentinel` (`getSentinelStatePayload()`).
 async fn sentinel_state(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let vault_locked = flag_header(&headers, VAULT_LOCKED_HEADER, "invalid_vault_locked_header")?;
     let kill_switch = flag_header(&headers, KILL_SWITCH_HEADER, "invalid_kill_switch_header")?;
@@ -541,7 +497,6 @@ async fn sentinel_state(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
         MAX_SENTINEL_INCIDENTS_HEADER_BYTES,
         "invalid_sentinel_incidents_header",
     )?;
-
     let mut out = Map::new();
     out.insert("vault_locked".to_owned(), Value::Bool(vault_locked));
     out.insert("kill_switch_active".to_owned(), Value::Bool(kill_switch));
@@ -566,9 +521,8 @@ async fn sentinel_state(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// `nowIso()` do Node: ISO-8601 com milissegundos, lido do relógio do SQLite
-/// (mesmo formato de `strftime('%Y-%m-%dT%H:%M:%fZ')`).
+// `nowIso()` do Node: ISO-8601 com milissegundos, lido do relógio do SQLite
+// (mesmo formato de `strftime('%Y-%m-%dT%H:%M:%fZ')`).
 async fn now_iso(state: &AppState) -> Result<String, ApiError> {
     use sqlx::Row;
     let storage = state.storage.as_deref().ok_or_else(|| {
@@ -581,11 +535,9 @@ async fn now_iso(state: &AppState) -> Result<String, ApiError> {
     row.and_then(|row| row.get::<Option<String>, _>("now"))
         .ok_or_else(|| ApiError::internal("Relógio do SQLite indisponível."))
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// Erro local: 400/404 de handler saem `{detail, code}` (o wrapper do Express
-/// acrescenta o code); [`ApiError`] cobre 401/403/503/500.
+// Erro local: 400/404 de handler saem `{detail, code}` (o wrapper do Express
+// acrescenta o code); [`ApiError`] cobre 401/403/503/500.
 enum SecurityRouteError {
     Api(ApiError),
     Detail {
@@ -594,7 +546,6 @@ enum SecurityRouteError {
         code: &'static str,
     },
 }
-
 impl SecurityRouteError {
     fn detail(status: StatusCode, detail: impl Into<String>, code: &'static str) -> Self {
         Self::Detail {
@@ -604,13 +555,11 @@ impl SecurityRouteError {
         }
     }
 }
-
 impl From<ApiError> for SecurityRouteError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for SecurityRouteError {
     fn into_response(self) -> Response {
         match self {
@@ -630,7 +579,6 @@ impl IntoResponse for SecurityRouteError {
         }
     }
 }
-
 async fn run_security_write<T, F>(state: &AppState, op: F) -> Result<T, SecurityRouteError>
 where
     T: Send + 'static,
@@ -652,12 +600,10 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de security falhou: {err}")))?
     .map_err(|err| SecurityRouteError::Api(err.into_api_error(domain)))
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// 2. `POST /security/network-isolation` (admin).
+// 2. `POST /security/network-isolation` (admin).
 async fn network_isolation(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -666,7 +612,6 @@ async fn network_isolation(
     let flags = resolve_security_flags(&state, &headers).await?;
     let body = body_value(body);
     let isolated = body.get("isolated").map(js_truthy).unwrap_or(false);
-
     let response = run_security_write(&state, move |repo| {
         let now = repo.now_iso()?;
         repo.set_network_isolation(&flags, isolated, &now)
@@ -674,8 +619,7 @@ async fn network_isolation(
     .await?;
     Ok(Json(response))
 }
-
-/// 6. `POST /security/apply-policy` (admin/developer).
+// 6. `POST /security/apply-policy` (admin/developer).
 async fn apply_policy(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -696,7 +640,6 @@ async fn apply_policy(
         ));
     }
     let actor = session.username;
-
     let response = run_security_write(&state, move |repo| {
         let now = repo.now_iso()?;
         repo.apply_policy(&flags, &project_id, &template_id, &actor, &now)
@@ -704,8 +647,7 @@ async fn apply_policy(
     .await?;
     Ok(Json(response))
 }
-
-/// 8. `PUT /security/permissions-matrix/:agentRole` (admin).
+// 8. `PUT /security/permissions-matrix/:agentRole` (admin).
 async fn update_permission_matrix(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -716,7 +658,6 @@ async fn update_permission_matrix(
     let matrix = Value::Array(resolve_permissions_matrix(&state, &headers).await?);
     let body = body_value(body);
     let actor = session.username;
-
     let updated = run_security_write(&state, move |repo| {
         let now = repo.now_iso()?;
         repo.update_permission_matrix(&matrix, &agent_role, &body, &actor, &now)
@@ -730,69 +671,60 @@ async fn update_permission_matrix(
         )
     })
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn body_string_or(body: &Value, key: &str, fallback: &str) -> String {
     match body.get(key) {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
 // ------------------------------------------------------- cofre da Sentinela
-
-/// `expressRateLimit('security/vault', 10, 60_000)`.
+// `expressRateLimit('security/vault', 10, 60_000)`.
 const VAULT_RATE_LIMIT: u32 = 10;
 const VAULT_RATE_WINDOW_MS: u64 = 60_000;
-/// `VAULT_MAX_FAILURES`/`VAULT_LOCKOUT_MS` do Express.
+// `VAULT_MAX_FAILURES`/`VAULT_LOCKOUT_MS` do Express.
 const VAULT_MAX_FAILURES: u32 = 5;
 const VAULT_LOCKOUT_MS: u128 = 15 * 60_000;
-/// `calmon_VAULT_PIN`/`VAULT_PIN_FILE_NAME` de `vaultSecret.ts`.
+// `calmon_VAULT_PIN`/`VAULT_PIN_FILE_NAME` de `vaultSecret.ts`.
 const VAULT_PIN_ENV: &str = "calmon_VAULT_PIN";
 const VAULT_PIN_FILE_NAME: &str = "vault-pin.secret";
-
-/// `persistStateNamespace` (`maintenanceRepo.ts:31-38`), o mesmo UPSERT que o
-/// `SecurityRepository` usa; aqui porque gravar um namespace arbitrário não é
-/// exposto como método público.
+// `persistStateNamespace` (`maintenanceRepo.ts:31-38`), o mesmo UPSERT que o
+// `SecurityRepository` usa; aqui porque gravar um namespace arbitrário não é
+// exposto como método público.
 const SAVE_STATE_SQL: &str = "INSERT INTO app_state_snapshots \
      (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3) \
      ON CONFLICT(namespace) DO UPDATE SET \
      payload_json = excluded.payload_json, updated_at = excluded.updated_at";
-
 fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis())
         .unwrap_or(0)
 }
-
-/// Entrada de `vaultFailuresByActor` do Express.
+// Entrada de `vaultFailuresByActor` do Express.
 #[derive(Debug, Clone, Copy, Default)]
 struct VaultFailure {
     count: u32,
     locked_until_ms: u128,
 }
-
-/// Estado em memória do cofre da Sentinela.
+// Estado em memória do cofre da Sentinela.
 ///
-/// O Express guarda as falhas num `Map` de módulo e resolve o PIN uma vez no
-/// boot; aqui o mesmo estado vive numa extensão por instância de router (em
-/// produção há um router por processo, então o escopo é o mesmo) e o PIN é
-/// resolvido na primeira tentativa de desbloqueio.
+// O Express guarda as falhas num `Map` de módulo e resolve o PIN uma vez no
+// boot; aqui o mesmo estado vive numa extensão por instância de router (em
+// produção há um router por processo, então o escopo é o mesmo) e o PIN é
+// resolvido na primeira tentativa de desbloqueio.
 #[derive(Clone, Default)]
 struct VaultState {
     secret: Arc<OnceLock<String>>,
     failures: Arc<Mutex<HashMap<String, VaultFailure>>>,
 }
-
-/// Debug sem o PIN: o segredo nunca aparece em log.
+// Debug sem o PIN: o segredo nunca aparece em log.
 impl std::fmt::Debug for VaultState {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("VaultState").finish_non_exhaustive()
     }
 }
-
-/// Resultado de uma tentativa de desbloqueio (mesmos caminhos do Express).
+// Resultado de uma tentativa de desbloqueio (mesmos caminhos do Express).
 enum UnlockOutcome {
     /// 429: lockout de 5 falhas ainda vigente, com o restante em ms.
     LockedOut { retry_ms: u128 },
@@ -801,7 +733,6 @@ enum UnlockOutcome {
     /// PIN certo: contador zerado e cofre liberado.
     Unlocked,
 }
-
 impl VaultState {
     /// Estado com um PIN conhecido (testes): não lê ambiente nem arquivo.
     #[cfg(test)]
@@ -810,7 +741,6 @@ impl VaultState {
         let _ = state.secret.set(secret.to_owned());
         state
     }
-
     /// `INSTALLATION_VAULT_SECRET` de `vaultSecret.ts`, resolvido uma vez.
     fn secret(&self) -> Result<&str, ApiError> {
         if let Some(secret) = self.secret.get() {
@@ -819,7 +749,6 @@ impl VaultState {
         let secret = resolve_vault_secret()?;
         Ok(self.secret.get_or_init(|| secret))
     }
-
     /// Checagem de lockout + verificação do PIN + contador, atomicamente (o
     /// Express é single-thread; aqui a seção crítica é o mutex).
     fn attempt_unlock(&self, actor: &str, pin: &str, secret: &str) -> UnlockOutcome {
@@ -859,9 +788,8 @@ impl VaultState {
         UnlockOutcome::Unlocked
     }
 }
-
-/// `verifyVaultPinConstantTime` do Express: SHA-256 dos dois lados e
-/// comparação sem saída antecipada (o PIN não vaza pelo tempo).
+// `verifyVaultPinConstantTime` do Express: SHA-256 dos dois lados e
+// comparação sem saída antecipada (o PIN não vaza pelo tempo).
 fn verify_vault_pin(candidate: &str, expected: &str) -> bool {
     if candidate.is_empty() {
         return false;
@@ -874,9 +802,8 @@ fn verify_vault_pin(candidate: &str, expected: &str) -> bool {
     }
     std::hint::black_box(diff) == 0
 }
-
-/// `resolveVaultSecret()`: env > arquivo persistido > geração (16 bytes hex
-/// gravados). Falha de escrita não derruba o servidor, como no Node.
+// `resolveVaultSecret()`: env > arquivo persistido > geração (16 bytes hex
+// gravados). Falha de escrita não derruba o servidor, como no Node.
 fn resolve_vault_secret() -> Result<String, ApiError> {
     if let Ok(value) = std::env::var(VAULT_PIN_ENV) {
         let pin = js_trim(&value);
@@ -910,8 +837,7 @@ fn resolve_vault_secret() -> Result<String, ApiError> {
     }
     Ok(secret)
 }
-
-/// `resolveVaultDataDir()`/`resolveVaultSecretPath()` de `vaultSecret.ts`.
+// `resolveVaultDataDir()`/`resolveVaultSecretPath()` de `vaultSecret.ts`.
 fn vault_secret_path() -> PathBuf {
     let configured = std::env::var("SQLITE_DATA_DIR").unwrap_or_default();
     let configured = js_trim(&configured);
@@ -936,23 +862,20 @@ fn vault_secret_path() -> PathBuf {
     };
     dir.join(VAULT_PIN_FILE_NAME)
 }
-
 fn home_dir() -> PathBuf {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .unwrap_or_default()
 }
-
-/// `BEGIN IMMEDIATE` + `COMMIT`, com `ROLLBACK` no Drop (ADR-008).
+// `BEGIN IMMEDIATE` + `COMMIT`, com `ROLLBACK` no Drop (ADR-008).
 ///
-/// `calmon_storage::write_support::ImmediateTx` não é público; esta guarda
-/// reproduz o mesmo protocolo sobre a conexão do repositório.
+// `calmon_storage::write_support::ImmediateTx` não é público; esta guarda
+// reproduz o mesmo protocolo sobre a conexão do repositório.
 struct SecurityTx<'a> {
     repo: &'a SecurityRepository,
     finished: bool,
 }
-
 impl<'a> SecurityTx<'a> {
     fn begin(repo: &'a SecurityRepository) -> Result<Self, StorageError> {
         repo.connection().execute_batch("BEGIN IMMEDIATE")?;
@@ -961,14 +884,12 @@ impl<'a> SecurityTx<'a> {
             finished: false,
         })
     }
-
     fn commit(mut self) -> Result<(), StorageError> {
         self.repo.connection().execute_batch("COMMIT")?;
         self.finished = true;
         Ok(())
     }
 }
-
 impl Drop for SecurityTx<'_> {
     fn drop(&mut self) {
         if !self.finished {
@@ -976,7 +897,6 @@ impl Drop for SecurityTx<'_> {
         }
     }
 }
-
 fn save_snapshot(
     repo: &SecurityRepository,
     namespace: &str,
@@ -988,25 +908,21 @@ fn save_snapshot(
         .execute(SAVE_STATE_SQL, (namespace, raw, now))?;
     Ok(())
 }
-
-/// `obj[key] = value` quando o alvo é objeto (as flags são validadas antes).
+// `obj[key] = value` quando o alvo é objeto (as flags são validadas antes).
 fn set_flag(target: &mut Value, key: &str, value: Value) {
     if let Value::Object(map) = target {
         map.insert(key.to_owned(), value);
     }
 }
-
-/// `Boolean(flags[key])` para o toggle do Express.
+// `Boolean(flags[key])` para o toggle do Express.
 fn flag_of(flags: &Value, key: &str) -> bool {
     flags.get(key).map(js_truthy).unwrap_or(false)
 }
-
 fn flag_value(flags: &Value, key: &str) -> Value {
     flags.get(key).cloned().unwrap_or(Value::Bool(false))
 }
-
-/// `getSentinelStatePayload()` com as flags já mutadas: mesmas chaves e ordem
-/// do Express.
+// `getSentinelStatePayload()` com as flags já mutadas: mesmas chaves e ordem
+// do Express.
 fn vault_payload(flags: &Value, incidents: Vec<Value>) -> Value {
     let mut out = Map::new();
     out.insert("vault_locked".to_owned(), flag_value(flags, "vaultLocked"));
@@ -1044,9 +960,8 @@ fn vault_payload(flags: &Value, incidents: Vec<Value>) -> Value {
     );
     Value::Object(out)
 }
-
-/// Grava as flags (e a matriz, na liberação de quarentena) sob o lease
-/// `security` e devolve o payload da Sentinela já com as mutações.
+// Grava as flags (e a matriz, na liberação de quarentena) sob o lease
+// `security` e devolve o payload da Sentinela já com as mutações.
 async fn persist_vault_state(
     state: &AppState,
     headers: &HeaderMap,
@@ -1088,11 +1003,10 @@ async fn persist_vault_state(
     .await?;
     Ok(vault_payload(&response_flags, incidents))
 }
-
-/// 12. `POST /security/sentinel/vault` (admin; rate limit de 10/min).
+// 12. `POST /security/sentinel/vault` (admin; rate limit de 10/min).
 ///
-/// Ações do Express: `lock_vault`, `unlock_vault` (PIN + lockout),
-/// `toggle_kill_switch`, `toggle_pii_shield` e `release_quarantine`.
+// Ações do Express: `lock_vault`, `unlock_vault` (PIN + lockout),
+// `toggle_kill_switch`, `toggle_pii_shield` e `release_quarantine`.
 async fn sentinel_vault(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1118,7 +1032,6 @@ async fn sentinel_vault(
             "rate_limited",
         ));
     }
-
     let body = body_value(body);
     let action = body_string_or(&body, "action", "");
     let actor = session.username;
@@ -1218,7 +1131,6 @@ async fn sentinel_vault(
         )),
     }
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1226,14 +1138,11 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
     const MATRIX: &str = r#"[{"agent_role":"coding_agent","agent_name":"Engenheiro de Codigo","proper_name":"Dante","mode":"ask_approval","folder_scope":"workspace/src","capabilities":{"read":true,"create":true,"modify_diff":true,"run_terminal":true,"network":false,"integrations":true},"updated_at":"2026-01-01T00:00:00.000Z"}]"#;
     const FLAGS: &str = r#"{"networkIsolated":false,"killSwitchActive":false,"vaultLocked":true,"piiShieldEnabled":true,"quarantinedAgents":[],"onboardingCompleted":false,"brainAutoDistill":true}"#;
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE app_state_snapshots (
             namespace TEXT PRIMARY KEY,
@@ -1249,13 +1158,11 @@ mod tests {
             created_at TEXT NOT NULL
         )",
     ];
-
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
         json: Value,
     }
-
     async fn request(
         state: AppState,
         method: Method,
@@ -1289,7 +1196,6 @@ mod tests {
             json,
         }
     }
-
     async fn security_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
@@ -1304,7 +1210,6 @@ mod tests {
             fixture,
         )
     }
-
     fn security_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -1321,7 +1226,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     fn sentinel_headers() -> Vec<(&'static str, &'static str)> {
         vec![
             ("x-calmon-vault-locked", "1"),
@@ -1334,7 +1238,6 @@ mod tests {
             ),
         ]
     }
-
     #[tokio::test]
     async fn leituras_sem_sessao_respondem_401() {
         let (state, _fixture) = security_app().await;
@@ -1351,7 +1254,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn escritas_sem_sessao_respondem_401() {
         let (state, fixture) = security_app().await;
@@ -1369,7 +1271,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn cyber_shield_status_espelha_os_headers() {
         let (state, _fixture) = security_app().await;
@@ -1399,7 +1300,6 @@ mod tests {
         );
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
     }
-
     #[tokio::test]
     async fn status_sem_header_responde_503_e_invalido_400() {
         let (state, _fixture) = security_app().await;
@@ -1413,7 +1313,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(missing.json["code"], "service_unavailable");
-
         let invalid = request(
             state,
             Method::GET,
@@ -1430,7 +1329,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_network_isolated_header");
     }
-
     #[tokio::test]
     async fn policy_templates_e_constante_do_express() {
         let (state, _fixture) = security_app().await;
@@ -1447,7 +1345,6 @@ mod tests {
         assert_eq!(response.json[1]["id"], "secret-guard");
         assert_eq!(response.json[1]["severity"], "critical");
     }
-
     #[tokio::test]
     async fn red_team_calcula_score_como_o_express() {
         let (state, _fixture) = security_app().await;
@@ -1475,7 +1372,6 @@ mod tests {
             "Ative: Proteção de arquivos sensíveis via Vault Lock"
         );
     }
-
     #[tokio::test]
     async fn sentinel_espelha_payload_e_corta_incidentes_em_30() {
         let (state, _fixture) = security_app().await;
@@ -1502,7 +1398,6 @@ mod tests {
         assert_eq!(response.json["protected_paths"][0], ".env");
         assert_eq!(response.json["default_pin_hint"], "PIN padrão local: 2026");
     }
-
     #[tokio::test]
     async fn permissions_matrix_devolve_regras_e_vault() {
         let (state, _fixture) = security_app().await;
@@ -1522,7 +1417,6 @@ mod tests {
         assert_eq!(response.json["rules"][0]["agent_role"], "coding_agent");
         assert_eq!(response.json["vault_locked"], true);
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = security_app().await;
@@ -1545,13 +1439,11 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn papeis_insuficientes_respondem_403_no_corpo_do_express() {
         let (state, fixture) = security_app().await;
         let (writer, _lease) = security_writer(fixture.db.path(), 500);
         let state = state.with_security_writer(writer);
-
         // auditor não é admin nem developer.
         let network = request(
             state.clone(),
@@ -1567,7 +1459,6 @@ mod tests {
         assert_eq!(network.status, StatusCode::FORBIDDEN);
         assert_eq!(network.json["code"], "forbidden");
         assert!(network.json.get("error").is_none());
-
         let policy = request(
             state.clone(),
             Method::POST,
@@ -1580,7 +1471,6 @@ mod tests {
         )
         .await;
         assert_eq!(policy.status, StatusCode::FORBIDDEN);
-
         let matrix = request(
             state,
             Method::PUT,
@@ -1594,13 +1484,11 @@ mod tests {
         .await;
         assert_eq!(matrix.status, StatusCode::FORBIDDEN);
     }
-
     #[tokio::test]
     async fn network_isolation_grava_flags_sob_lease() {
         let (state, fixture) = security_app().await;
         let (writer, _lease) = security_writer(fixture.db.path(), 500);
         let state = state.with_security_writer(writer);
-
         let response = request(
             state,
             Method::POST,
@@ -1614,19 +1502,16 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json, json!({"isolated": true}));
-
         let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
         let saved = repo.load_namespace("security_flags").unwrap().unwrap();
         assert_eq!(saved["networkIsolated"], true);
         assert_eq!(saved["vaultLocked"], true);
     }
-
     #[tokio::test]
     async fn apply_policy_valida_template_e_audita() {
         let (state, fixture) = security_app().await;
         let (writer, _lease) = security_writer(fixture.db.path(), 500);
         let state = state.with_security_writer(writer);
-
         let missing = request(
             state.clone(),
             Method::POST,
@@ -1641,7 +1526,6 @@ mod tests {
         assert_eq!(missing.status, StatusCode::BAD_REQUEST);
         assert_eq!(missing.json["code"], "api_error");
         assert!(missing.json.get("error").is_none());
-
         let applied = request(
             state,
             Method::POST,
@@ -1656,7 +1540,6 @@ mod tests {
         assert_eq!(applied.status, StatusCode::OK);
         assert_eq!(applied.json["status"], "applied");
         assert_eq!(applied.json["template_id"], "secret-guard");
-
         let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
         assert_eq!(
             repo.load_namespace("security_flags").unwrap().unwrap()["vaultLocked"],
@@ -1668,13 +1551,11 @@ mod tests {
             .unwrap();
         assert_eq!(audits, 1);
     }
-
     #[tokio::test]
     async fn permissions_matrix_atualiza_regra_e_404_desconhecida() {
         let (state, fixture) = security_app().await;
         let (writer, _lease) = security_writer(fixture.db.path(), 500);
         let state = state.with_security_writer(writer);
-
         let updated = request(
             state.clone(),
             Method::PUT,
@@ -1689,7 +1570,6 @@ mod tests {
         assert_eq!(updated.status, StatusCode::OK);
         assert_eq!(updated.json["mode"], "blocked");
         assert_eq!(updated.json["capabilities"]["read"], false);
-
         let missing = request(
             state,
             Method::PUT,
@@ -1705,7 +1585,6 @@ mod tests {
         assert_eq!(missing.json["code"], "not_found");
         assert!(missing.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = security_app().await;
@@ -1735,7 +1614,6 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     /// As 4 rotas adiadas não existem no Axum (404 do envelope).
     #[tokio::test]
     async fn dominio_security_adiado_nao_e_exposto_no_axum() {
@@ -1761,12 +1639,9 @@ mod tests {
             assert_eq!(response.json["code"], "not_found", "{method} {uri}");
         }
     }
-
     // --------------------------------------------------- cofre da Sentinela
-
     const VAULT_PIN: &str = "pin-de-teste-1234";
     const VAULT_URI: &str = "/api/v1/security/sentinel/vault";
-
     /// App do cofre com o PIN injetado e o lease vivo enquanto o `TempDir`
     /// existir. Cada teste tem app/estado próprios (o lockout é por router).
     async fn vault_app(pin: &str) -> (axum::Router, Fixture, tempfile::TempDir) {
@@ -1777,7 +1652,6 @@ mod tests {
             .with_state(state);
         (app, fixture, lease)
     }
-
     fn vault_headers() -> Vec<(&'static str, &'static str)> {
         vec![
             ("x-calmon-session", SESSION),
@@ -1786,7 +1660,6 @@ mod tests {
             ("x-calmon-permissions-matrix", MATRIX),
         ]
     }
-
     async fn request_app(
         app: &axum::Router,
         method: Method,
@@ -1820,7 +1693,6 @@ mod tests {
             json,
         }
     }
-
     #[tokio::test]
     async fn cofre_sem_sessao_responde_401() {
         let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -1836,7 +1708,6 @@ mod tests {
         assert_eq!(response.json["code"], "unauthorized");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn cofre_exige_admin() {
         let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -1857,7 +1728,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn cofre_pin_certo_desbloqueia_e_persiste() {
         let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -1873,14 +1743,12 @@ mod tests {
         assert_eq!(response.json["default_pin_hint"], "PIN padrão local: 2026");
         // O PIN nunca aparece no corpo da resposta.
         assert!(!response.json.to_string().contains(VAULT_PIN));
-
         let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
         let saved = repo.load_namespace("security_flags").unwrap().unwrap();
         assert_eq!(saved["vaultLocked"], false);
         assert_eq!(saved["piiShieldEnabled"], true);
         assert_eq!(saved["brainAutoDistill"], true);
     }
-
     #[tokio::test]
     async fn cofre_pin_errado_responde_403_sem_persistir() {
         let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -1903,7 +1771,6 @@ mod tests {
         let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
         assert!(repo.load_namespace("security_flags").unwrap().is_none());
     }
-
     #[tokio::test]
     async fn cofre_lockout_apos_cinco_falhas_responde_429() {
         let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -1927,14 +1794,12 @@ mod tests {
             "{detail}"
         );
         assert!(detail.ends_with("s."), "{detail}");
-
         // O lockout vem antes da verificação: nem o PIN certo passa.
         let body = format!(r#"{{"action":"unlock_vault","pin":"{VAULT_PIN}"}}"#);
         let correct =
             request_app(&app, Method::POST, VAULT_URI, &vault_headers(), Some(&body)).await;
         assert_eq!(correct.status, StatusCode::TOO_MANY_REQUESTS);
     }
-
     #[tokio::test]
     async fn cofre_pin_certo_zera_o_contador() {
         let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -1959,7 +1824,6 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn cofre_acao_desconhecida_responde_400() {
         let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -1980,7 +1844,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn cofre_lock_vault_grava_a_flag() {
         let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -2007,18 +1870,15 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["vault_locked"], true);
-
         let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
         let saved = repo.load_namespace("security_flags").unwrap().unwrap();
         assert_eq!(saved["vaultLocked"], true);
         assert_eq!(saved["piiShieldEnabled"], true);
     }
-
     #[tokio::test]
     async fn cofre_bloqueia_apos_cinco_tentativas_invalidas() {
         let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;
         let auth = [("x-calmon-session", SESSION)];
-
         for attempt in 0..5 {
             let response = request_app(
                 &app,
@@ -2035,7 +1895,6 @@ mod tests {
                 response.status
             );
         }
-
         // Mesmo com o PIN correto, o ator segue bloqueado (janela de 15 min).
         let locked = request_app(
             &app,
@@ -2048,7 +1907,6 @@ mod tests {
         assert_eq!(locked.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(locked.json["code"], "rate_limited");
     }
-
     #[tokio::test]
     async fn cofre_release_quarantine_atualiza_flags_e_matriz() {
         let (app, fixture, _lease) = vault_app(VAULT_PIN).await;
@@ -2069,7 +1927,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["quarantined_agents"], json!(["other_agent"]));
-
         let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
         let saved_flags = repo.load_namespace("security_flags").unwrap().unwrap();
         assert_eq!(saved_flags["quarantinedAgents"], json!(["other_agent"]));
@@ -2077,7 +1934,6 @@ mod tests {
         assert_eq!(saved_matrix[0]["mode"], "ask_approval");
         assert_ne!(saved_matrix[0]["updated_at"], "2026-01-01T00:00:00.000Z");
     }
-
     #[tokio::test]
     async fn cofre_rate_limit_apos_dez_requisicoes() {
         let (app, _fixture, _lease) = vault_app(VAULT_PIN).await;

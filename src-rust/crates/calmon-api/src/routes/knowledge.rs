@@ -1,42 +1,36 @@
-//! Domínio `knowledge` (server/routes/knowledgeRouter.ts) — Lote G da Fase 4.
-//!
-//! ## Enumeração das 17 rotas
-//!
-//! | # | Rota | Auth | Estado / banco | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /knowledge/documents` | `requireAuth` | lê `knowledge_docs` | **migrada** |
-//! | 2 | `POST /knowledge/index-text` | `requireAuth` | grava `knowledge_docs` + espelho | **migrada sob flag** |
-//! | 3 | `POST /knowledge/upload` | `requireAuth` | multipart/JSON (5 MB / 2 MB) + grava | **migrada sob flag** |
-//! | 4 | `POST /knowledge/index-folder` | `requireAuth` | disco do processo + path guard + grava | **migrada sob flag** |
-//! | 5 | `POST /knowledge/search` | `requireAuth` | só lê `knowledge_docs` | **migrada** |
-//! | 6 | `DELETE /knowledge/documents/:name` | `requireAuth` | grava `knowledge_docs` + espelho | **migrada sob flag** |
-//! | 7 | `GET /brain/memories` | `requireAuth` | lê `brain_memories` + `security_flags` | **migrada** |
-//! | 8 | `POST /brain/memories` | `requireAuth` | grava `brain_memories` (300) | **migrada sob flag** |
-//! | 9 | `POST /brain/distill` | `requireAuth` | destilação pura + grava | **migrada sob flag** |
-//! | 10 | `PUT /brain/memories/:id` | `requireAuth` | grava `brain_memories` | **migrada sob flag** |
-//! | 11 | `DELETE /brain/memories/:id` | `requireAuth` | grava `brain_memories` | **migrada sob flag** |
-//! | 12 | `PUT /brain/settings` | `requireAuth` | grava `security_flags` | **migrada sob flag** |
-//! | 13 | `GET /assistants/federation` | `requireAuth` | lê peers/mensagens/assets/perfis do Node | **migrada** |
-//! | 14 | `PUT /assistants/peers/:id` | `requireAuth` | muta só memória do Node | adiada (estado do Node) |
-//! | 15 | `POST /assistants/relay` | `requireAuth` | muta memória + WS | adiada (estado do Node) |
-//! | 16 | `POST /assistants/share-asset` | `requireAuth` | muta memória + WS | adiada (estado do Node) |
-//! | 17 | `POST /assistants/shared-assets/:id/accept` | `requireAuth` | muta memória + WS | adiada (estado do Node) |
-//!
-//! Leituras rodam direto na conexão READ-ONLY (`app_state_snapshots`), sem
-//! headers de estado, exceto `federation` (estado só em memória do Node, via
-//! headers internos). As escritas existem só com `CALMON_RUST_WRITES`
-//! contendo `knowledge`; cada uma adquire o lease, verifica o epoch, abre a
-//! conexão gravável, executa em `BEGIN IMMEDIATE`, fecha e libera. Sem a flag,
-//! o Express atende como hoje e o Axum não expõe as rotas.
-
+// Domínio `knowledge` (server/routes/knowledgeRouter.ts) — Lote G da Fase 4.
+// ## Enumeração das 17 rotas
+// | # | Rota | Auth | Estado / banco | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /knowledge/documents` | `requireAuth` | lê `knowledge_docs` | **migrada** |
+// | 2 | `POST /knowledge/index-text` | `requireAuth` | grava `knowledge_docs` + espelho | **migrada sob flag** |
+// | 3 | `POST /knowledge/upload` | `requireAuth` | multipart/JSON (5 MB / 2 MB) + grava | **migrada sob flag** |
+// | 4 | `POST /knowledge/index-folder` | `requireAuth` | disco do processo + path guard + grava | **migrada sob flag** |
+// | 5 | `POST /knowledge/search` | `requireAuth` | só lê `knowledge_docs` | **migrada** |
+// | 6 | `DELETE /knowledge/documents/:name` | `requireAuth` | grava `knowledge_docs` + espelho | **migrada sob flag** |
+// | 7 | `GET /brain/memories` | `requireAuth` | lê `brain_memories` + `security_flags` | **migrada** |
+// | 8 | `POST /brain/memories` | `requireAuth` | grava `brain_memories` (300) | **migrada sob flag** |
+// | 9 | `POST /brain/distill` | `requireAuth` | destilação pura + grava | **migrada sob flag** |
+// | 10 | `PUT /brain/memories/:id` | `requireAuth` | grava `brain_memories` | **migrada sob flag** |
+// | 11 | `DELETE /brain/memories/:id` | `requireAuth` | grava `brain_memories` | **migrada sob flag** |
+// | 12 | `PUT /brain/settings` | `requireAuth` | grava `security_flags` | **migrada sob flag** |
+// | 13 | `GET /assistants/federation` | `requireAuth` | lê peers/mensagens/assets/perfis do Node | **migrada** |
+// | 14 | `PUT /assistants/peers/:id` | `requireAuth` | muta só memória do Node | adiada (estado do Node) |
+// | 15 | `POST /assistants/relay` | `requireAuth` | muta memória + WS | adiada (estado do Node) |
+// | 16 | `POST /assistants/share-asset` | `requireAuth` | muta memória + WS | adiada (estado do Node) |
+// | 17 | `POST /assistants/shared-assets/:id/accept` | `requireAuth` | muta memória + WS | adiada (estado do Node) |
+// Leituras rodam direto na conexão READ-ONLY (`app_state_snapshots`), sem
+// headers de estado, exceto `federation` (estado só em memória do Node, via
+// headers internos). As escritas existem só com `CALMON_RUST_WRITES`
+// contendo `knowledge`; cada uma adquire o lease, verifica o epoch, abre a
+// conexão gravável, executa em `BEGIN IMMEDIATE`, fecha e libera. Sem a flag,
+// o Express atende como hoje e o Axum não expõe as rotas.
 use std::path::{Component, Path as FsPath, PathBuf};
-
 use axum::body::to_bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
-
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use calmon_contracts::{
@@ -50,29 +44,25 @@ use calmon_storage::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
 use axum::extract::Extension;
-
-/// Estado de assistentes/mensagens/transferências (só memória do Node).
+// Estado de assistentes/mensagens/transferências (só memória do Node).
 const FEDERATION_PEERS_HEADER: &str = "x-calmon-federation-peers";
 const FEDERATION_MESSAGES_HEADER: &str = "x-calmon-federation-messages";
 const SHARED_ASSETS_HEADER: &str = "x-calmon-shared-assets";
 const USER_PROFILES_HEADER: &str = "x-calmon-user-profiles";
 const HOUSEHOLD_MEMORIES_HEADER: &str = "x-calmon-household-memories";
-/// Flags de segurança que o Node continua dono (o Axum só grava o snapshot).
+// Flags de segurança que o Node continua dono (o Axum só grava o snapshot).
 const SECURITY_FLAGS_HEADER: &str = "x-calmon-security-flags";
-
 pub const MAX_FEDERATION_PEERS_HEADER_BYTES: usize = 8_192;
 pub const MAX_FEDERATION_MESSAGES_HEADER_BYTES: usize = 12_288;
 pub const MAX_SHARED_ASSETS_HEADER_BYTES: usize = 12_288;
 pub const MAX_USER_PROFILES_HEADER_BYTES: usize = 8_192;
 pub const MAX_SECURITY_FLAGS_HEADER_BYTES: usize = 4_096;
-
 pub fn router(state: AppState) -> Router<AppState> {
     // As escritas (7 de dados + upload/index-folder) só existem com o
     // escritor habilitado (`CALMON_RUST_WRITES` contendo `knowledge`).
@@ -103,13 +93,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(session_routes)
 }
-
-/// Erro local: as rotas `knowledge` do Express respondem `{detail, code}` sem
-/// `error` nos 400/404 de handler; o envelope padrão [`ApiError`] cobre 401,
-/// 403 e as falhas internas de header/lease/SQLite.
+// Erro local: as rotas `knowledge` do Express respondem `{detail, code}` sem
+// `error` nos 400/404 de handler; o envelope padrão [`ApiError`] cobre 401,
+// 403 e as falhas internas de header/lease/SQLite.
 #[derive(Debug)]
 enum KnowledgeError {
     Api(ApiError),
@@ -130,7 +118,6 @@ enum KnowledgeError {
         body: Value,
     },
 }
-
 impl KnowledgeError {
     fn custom(status: StatusCode, detail: impl Into<String>, code: &'static str) -> Self {
         Self::Custom {
@@ -139,18 +126,15 @@ impl KnowledgeError {
             code,
         }
     }
-
     fn detail(status: StatusCode, detail: impl Into<String>) -> Self {
         Self::Detail {
             status,
             detail: detail.into(),
         }
     }
-
     fn raw(status: StatusCode, body: Value) -> Self {
         Self::Raw { status, body }
     }
-
     /// `payloadErrorHandler` para `entity.too.large`.
     fn payload_too_large() -> Self {
         Self::raw(
@@ -163,7 +147,6 @@ impl KnowledgeError {
             }),
         )
     }
-
     /// `payloadErrorHandler` para `entity.parse.failed`.
     fn invalid_json() -> Self {
         Self::raw(
@@ -176,7 +159,6 @@ impl KnowledgeError {
             }),
         )
     }
-
     /// 413 do parser manual de multipart (5 MB).
     fn upload_too_large() -> Self {
         Self::detail(
@@ -185,13 +167,11 @@ impl KnowledgeError {
         )
     }
 }
-
 impl From<ApiError> for KnowledgeError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl axum::response::IntoResponse for KnowledgeError {
     fn into_response(self) -> axum::response::Response {
         match self {
@@ -230,23 +210,19 @@ impl axum::response::IntoResponse for KnowledgeError {
         }
     }
 }
-
 fn storage(state: &AppState) -> Result<&ReadOnlyDb, KnowledgeError> {
     state.storage.as_deref().ok_or_else(|| {
         ApiError::service_unavailable("Storage SQLite não configurado para knowledge.").into()
     })
 }
-
 fn storage_error(err: StorageError) -> KnowledgeError {
     tracing::warn!(error = %err, "falha ao consultar knowledge no SQLite");
     ApiError::internal("Falha ao consultar os dados do conhecimento.").into()
 }
-
 fn row_error(err: sqlx::Error) -> KnowledgeError {
     tracing::warn!(error = %err, "falha ao ler estado de knowledge no SQLite");
     ApiError::internal("Falha ao ler os dados do conhecimento.").into()
 }
-
 async fn load_namespace_raw(
     storage: &ReadOnlyDb,
     namespace: &str,
@@ -260,7 +236,6 @@ async fn load_namespace_raw(
         None => Ok(None),
     }
 }
-
 async fn load_namespace_array(
     storage: &ReadOnlyDb,
     namespace: &str,
@@ -268,7 +243,6 @@ async fn load_namespace_array(
     let raw = load_namespace_raw(storage, namespace).await?;
     Ok(parse_namespace_array(raw.as_deref()))
 }
-
 async fn load_namespace_value(
     storage: &ReadOnlyDb,
     namespace: &str,
@@ -276,8 +250,7 @@ async fn load_namespace_value(
     let raw = load_namespace_raw(storage, namespace).await?;
     Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
 }
-
-/// Relógio do SQLite no mesmo formato de `nowIso()` (ISO-8601 UTC com ms).
+// Relógio do SQLite no mesmo formato de `nowIso()` (ISO-8601 UTC com ms).
 async fn storage_now(state: &AppState) -> Result<String, KnowledgeError> {
     let storage = storage(state)?;
     let row = storage
@@ -288,18 +261,15 @@ async fn storage_now(state: &AppState) -> Result<String, KnowledgeError> {
         .and_then(|row| row.try_get::<String, _>("now").ok())
         .unwrap_or_default())
 }
-
 // ------------------------------------------------------------------- leituras
-
-/// 1. `GET /knowledge/documents`: devolve a lista persistida do Node.
+// 1. `GET /knowledge/documents`: devolve a lista persistida do Node.
 async fn list_documents(State(state): State<AppState>) -> Result<Json<Vec<Value>>, KnowledgeError> {
     let storage = storage(&state)?;
     Ok(Json(
         load_namespace_array(storage, calmon_storage::KNOWLEDGE_DOCS_NAMESPACE).await?,
     ))
 }
-
-/// 5. `POST /knowledge/search`: filtra/corta/mapeia em memória, sem escrever.
+// 5. `POST /knowledge/search`: filtra/corta/mapeia em memória, sem escrever.
 async fn search_documents(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -312,13 +282,11 @@ async fn search_documents(
         _ => String::new(),
     }
     .to_lowercase();
-
     let results = calmon_storage::search_knowledge_documents(&docs, &query, search_limit(&body));
     Ok(Json(results))
 }
-
-/// `Math.max(1, Math.min(50, Number(req.body?.limit || 10)))` seguido do
-/// `slice(0, limit)`: NaN vira 0 e frações são truncadas (ToIntegerOrInfinity).
+// `Math.max(1, Math.min(50, Number(req.body?.limit || 10)))` seguido do
+// `slice(0, limit)`: NaN vira 0 e frações são truncadas (ToIntegerOrInfinity).
 fn search_limit(body: &Value) -> usize {
     let raw = match body.get("limit") {
         Some(value) if js_truthy(value) => value.clone(),
@@ -331,7 +299,6 @@ fn search_limit(body: &Value) -> usize {
     let clamped = 1.0_f64.max(50.0_f64.min(number));
     clamped.trunc().clamp(0.0, 9_007_199_254_740_992.0) as usize
 }
-
 #[derive(Debug, Default, Deserialize)]
 struct MemoriesQuery {
     #[serde(default)]
@@ -343,8 +310,7 @@ struct MemoriesQuery {
     #[serde(default)]
     pinned_only: Option<String>,
 }
-
-/// 7. `GET /brain/memories`: busca semântica determinística sobre o snapshot.
+// 7. `GET /brain/memories`: busca semântica determinística sobre o snapshot.
 async fn list_memories(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -358,7 +324,6 @@ async fn list_memories(
         .and_then(|flags| flags.get("brainAutoDistill"))
         .and_then(Value::as_bool)
         .unwrap_or(true);
-
     let all = search_brain_memories(
         &memories,
         "",
@@ -388,7 +353,6 @@ async fn list_memories(
             .filter(|hit| js_truthy(&memory_of(hit)["pinned"]))
             .count(),
     };
-
     let memories = search_brain_memories(
         &memories,
         query.q.as_deref().unwrap_or(""),
@@ -406,8 +370,7 @@ async fn list_memories(
         auto_distill_enabled,
     }))
 }
-
-/// 13. `GET /assistants/federation`: estado em memória do Node via headers.
+// 13. `GET /assistants/federation`: estado em memória do Node via headers.
 async fn federation(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -449,7 +412,6 @@ async fn federation(
             format!("Header {HOUSEHOLD_MEMORIES_HEADER} deve ser um inteiro."),
         )
     })?;
-
     let local_name = profiles
         .iter()
         .find(|entry| entry.get(0).and_then(Value::as_str) == Some(session.username.as_str()))
@@ -458,7 +420,6 @@ async fn federation(
         .filter(|value| js_truthy(value))
         .map(js_string)
         .unwrap_or_else(|| "Calmon IA".to_owned());
-
     let now = storage_now(&state).await?;
     let peers = peers
         .into_iter()
@@ -475,7 +436,6 @@ async fn federation(
             Value::Object(map)
         })
         .collect();
-
     Ok(Json(FederationResponse {
         peers,
         messages,
@@ -483,7 +443,6 @@ async fn federation(
         household_memories_count,
     }))
 }
-
 fn required_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -506,7 +465,6 @@ fn required_header<'a>(
     }
     Ok(raw)
 }
-
 fn json_array_header(
     headers: &HeaderMap,
     name: &str,
@@ -522,11 +480,9 @@ fn json_array_header(
         )),
     }
 }
-
 // -------------------------------------------------------------------- escrita
-
-/// Executa uma operação de escrita sob lease (`spawn_blocking`: rusqlite é
-/// síncrono e a espera pelo lease não pode bloquear o runtime).
+// Executa uma operação de escrita sob lease (`spawn_blocking`: rusqlite é
+// síncrono e a espera pelo lease não pode bloquear o runtime).
 async fn run_knowledge_write<T, F>(state: &AppState, op: F) -> Result<T, KnowledgeError>
 where
     T: Send + 'static,
@@ -548,19 +504,16 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de knowledge falhou: {err}")))?
     .map_err(|err| KnowledgeError::Api(err.into_api_error(domain)))
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
 fn body_string_or(body: &Value, key: &str, fallback: &str) -> String {
     match body.get(key) {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// 2. `POST /knowledge/index-text` sob lease (201).
+// 2. `POST /knowledge/index-text` sob lease (201).
 async fn index_text(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -574,8 +527,7 @@ async fn index_text(
     .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
-/// 6. `DELETE /knowledge/documents/:name` sob lease (sempre 200).
+// 6. `DELETE /knowledge/documents/:name` sob lease (sempre 200).
 async fn delete_document(
     State(state): State<AppState>,
     Path(name): Path<String>,
@@ -587,8 +539,7 @@ async fn delete_document(
     .await?;
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
-
-/// 8. `POST /brain/memories` sob lease (201; 400 antes do lease).
+// 8. `POST /brain/memories` sob lease (201; 400 antes do lease).
 async fn create_memory(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -624,8 +575,7 @@ async fn create_memory(
     .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
-/// 9. `POST /brain/distill` sob lease (201; 400 antes do lease).
+// 9. `POST /brain/distill` sob lease (201; 400 antes do lease).
 async fn distill_memory(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -661,8 +611,7 @@ async fn distill_memory(
     .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
-/// 10. `PUT /brain/memories/:id` sob lease (404 quando não é do usuário).
+// 10. `PUT /brain/memories/:id` sob lease (404 quando não é do usuário).
 async fn update_memory(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -681,8 +630,7 @@ async fn update_memory(
         None => Err(memory_not_found()),
     }
 }
-
-/// 11. `DELETE /brain/memories/:id` sob lease (404 quando não é do usuário).
+// 11. `DELETE /brain/memories/:id` sob lease (404 quando não é do usuário).
 async fn delete_memory(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -699,7 +647,6 @@ async fn delete_memory(
     }
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
-
 fn memory_not_found() -> KnowledgeError {
     KnowledgeError::custom(
         StatusCode::NOT_FOUND,
@@ -707,39 +654,34 @@ fn memory_not_found() -> KnowledgeError {
         "not_found",
     )
 }
-
 // ------------------------------------------------- upload / index-folder (disco)
-
-/// Teto do corpo multipart de `POST /knowledge/upload` (mesmo 5 MB do Express).
+// Teto do corpo multipart de `POST /knowledge/upload` (mesmo 5 MB do Express).
 pub const MAX_UPLOAD_BODY_BYTES: usize = 5 * 1024 * 1024;
-/// Teto do JSON da API (`DEFAULT_JSON_LIMIT = '2mb'` em bodyLimits.ts).
+// Teto do JSON da API (`DEFAULT_JSON_LIMIT = '2mb'` em bodyLimits.ts).
 pub const MAX_JSON_BODY_BYTES: usize = 2 * 1024 * 1024;
-/// `POST /knowledge/upload` persiste no máximo 120 000 unidades do conteúdo.
+// `POST /knowledge/upload` persiste no máximo 120 000 unidades do conteúdo.
 pub const MAX_UPLOAD_CONTENT_UNITS: usize = 120_000;
-/// `index-folder` lê no máximo 25 entradas.
+// `index-folder` lê no máximo 25 entradas.
 pub const MAX_FOLDER_ENTRIES: usize = 25;
-/// `index-folder` pula arquivos maiores que 150 000 bytes.
+// `index-folder` pula arquivos maiores que 150 000 bytes.
 pub const MAX_FOLDER_FILE_BYTES: u64 = 150_000;
-/// Extensões aceitas por `index-folder` (o Express compara com o ponto).
+// Extensões aceitas por `index-folder` (o Express compara com o ponto).
 pub const FOLDER_ALLOWED_EXTENSIONS: [&str; 8] =
     [".md", ".txt", ".ts", ".tsx", ".js", ".json", ".py", ".sql"];
-
 fn now_ms() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn string_or(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// `path.basename` (no Windows `/` e `\` são separadores, como no Node).
+// `path.basename` (no Windows `/` e `\` são separadores, como no Node).
 pub fn js_basename(text: &str) -> String {
     let cut = text
         .char_indices()
@@ -751,8 +693,7 @@ pub fn js_basename(text: &str) -> String {
         None => text.to_owned(),
     }
 }
-
-/// `path.extname` para os nomes de arquivo das rotas (algoritmo do Node).
+// `path.extname` para os nomes de arquivo das rotas (algoritmo do Node).
 pub fn js_extname(text: &str) -> String {
     let base = js_basename(text);
     match base.rfind('.') {
@@ -760,15 +701,13 @@ pub fn js_extname(text: &str) -> String {
         Some(index) => base[index..].to_owned(),
     }
 }
-
 fn is_length_limit(err: &axum::Error) -> bool {
     use std::error::Error as StdError;
     err.source()
         .and_then(|source| source.downcast_ref::<http_body_util::LengthLimitError>())
         .is_some()
 }
-
-/// Lê o corpo até `limit`, traduzindo o estouro no erro da rota.
+// Lê o corpo até `limit`, traduzindo o estouro no erro da rota.
 async fn read_body(
     request: Request,
     limit: usize,
@@ -783,8 +722,7 @@ async fn read_body(
         )),
     }
 }
-
-/// `boundary=([^\s;]+)` do Content-Type, com as quotes externas removidas.
+// `boundary=([^\s;]+)` do Content-Type, com as quotes externas removidas.
 pub fn multipart_boundary(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
     let index = lower.find("boundary=")?;
@@ -796,7 +734,6 @@ pub fn multipart_boundary(content_type: &str) -> Option<String> {
     let value = raw.trim_matches('"');
     (!value.is_empty()).then(|| value.to_owned())
 }
-
 fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     if needle.is_empty() || from > haystack.len() {
         return None;
@@ -806,7 +743,6 @@ fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .position(|window| window == needle)
         .map(|position| position + from)
 }
-
 fn remove_one_trailing_newline(mut text: String) -> String {
     if text.ends_with("\r\n") {
         text.truncate(text.len() - 2);
@@ -815,11 +751,10 @@ fn remove_one_trailing_newline(mut text: String) -> String {
     }
     text
 }
-
-/// Parsing multipart do `knowledgeRouter.ts` (naive, igual ao do Express):
-/// delimita por `--boundary`, aceita a última parte com `filename="..."` como
-/// arquivo e `name="category"` como categoria. Os bytes da parte perdem um
-/// CRLF/LF final, como `replace(/\r?\n$/, '')`.
+// Parsing multipart do `knowledgeRouter.ts` (naive, igual ao do Express):
+// delimita por `--boundary`, aceita a última parte com `filename="..."` como
+// arquivo e `name="category"` como categoria. Os bytes da parte perdem um
+// CRLF/LF final, como `replace(/\r?\n$/, '')`.
 pub fn parse_multipart_body(
     raw: &[u8],
     boundary: &str,
@@ -828,7 +763,6 @@ pub fn parse_multipart_body(
     let mut filename: Option<String> = None;
     let mut category: Option<String> = None;
     let mut content: Option<String> = None;
-
     let mut offset = find_bytes(raw, &delimiter, 0);
     while let Some(start) = offset {
         let after = start + delimiter.len();
@@ -856,8 +790,7 @@ pub fn parse_multipart_body(
     }
     (filename, category, content)
 }
-
-/// Documento de `POST /knowledge/upload` (mesmos defaults, trims e cortes).
+// Documento de `POST /knowledge/upload` (mesmos defaults, trims e cortes).
 pub fn build_upload_document(file_name: &str, category: &str, content: &str, now: &str) -> Value {
     let extension = {
         let raw = js_extname(file_name);
@@ -891,8 +824,7 @@ pub fn build_upload_document(file_name: &str, category: &str, content: &str, now
     );
     Value::Object(map)
 }
-
-/// Resposta 201 de `POST /knowledge/upload`: `{status, document, ...doc}`.
+// Resposta 201 de `POST /knowledge/upload`: `{status, document, ...doc}`.
 pub fn upload_response(doc: &Value) -> Value {
     let mut out = Map::new();
     out.insert("status".to_owned(), Value::String("indexed".to_owned()));
@@ -904,8 +836,7 @@ pub fn upload_response(doc: &Value) -> Value {
     }
     Value::Object(out)
 }
-
-/// Entrada de `index-folder` já lida do disco (sem tocar no SQLite).
+// Entrada de `index-folder` já lida do disco (sem tocar no SQLite).
 #[derive(Debug, Clone)]
 pub struct FolderFile {
     pub rel_name: String,
@@ -914,8 +845,7 @@ pub struct FolderFile {
     pub size_bytes: i64,
     pub file_type: String,
 }
-
-/// `path.resolve` lexical do Node (normaliza `.`/`..` sem tocar no disco).
+// `path.resolve` lexical do Node (normaliza `.`/`..` sem tocar no disco).
 pub fn normalize_path(path: &FsPath) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -931,8 +861,7 @@ pub fn normalize_path(path: &FsPath) -> PathBuf {
     }
     out
 }
-
-/// `resolveSafeProjectFilePath` de `server/security/serverHardening.ts`.
+// `resolveSafeProjectFilePath` de `server/security/serverHardening.ts`.
 pub fn resolve_safe_project_path(base_dir: &FsPath, relative: &str) -> Result<PathBuf, String> {
     let cleaned = relative.replace('\\', "/");
     let cleaned = cleaned.trim_start_matches('/');
@@ -956,8 +885,7 @@ pub fn resolve_safe_project_path(base_dir: &FsPath, relative: &str) -> Result<Pa
     }
     Ok(target)
 }
-
-/// Lê a pasta segura e monta as entradas que o Express indexaria.
+// Lê a pasta segura e monta as entradas que o Express indexaria.
 fn scan_knowledge_folder(
     base_dir: &FsPath,
     raw_folder: &str,
@@ -1012,8 +940,7 @@ fn scan_knowledge_folder(
     }
     Ok(files)
 }
-
-/// Documento de uma entrada de `index-folder` (sem corte do conteúdo).
+// Documento de uma entrada de `index-folder` (sem corte do conteúdo).
 pub fn build_folder_document(file: &FolderFile, now: &str) -> Value {
     let mut map = Map::new();
     map.insert(
@@ -1034,10 +961,9 @@ pub fn build_folder_document(file: &FolderFile, now: &str) -> Value {
     map.insert("content".to_owned(), Value::String(file.content.clone()));
     Value::Object(map)
 }
-
-/// Corpo JSON da API: `MissingJsonContentType` vira corpo vazio (o Express não
-/// parseia e o handler usa os defaults); estouro de limite e sintaxe viram os
-/// envelopes do `payloadErrorHandler`.
+// Corpo JSON da API: `MissingJsonContentType` vira corpo vazio (o Express não
+// parseia e o handler usa os defaults); estouro de limite e sintaxe viram os
+// envelopes do `payloadErrorHandler`.
 fn json_body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, KnowledgeError> {
     match body {
         Ok(Json(value)) => Ok(value),
@@ -1054,8 +980,7 @@ fn json_body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, Knowledg
         )),
     }
 }
-
-/// 3. `POST /knowledge/upload` sob lease (multipart 5 MB ou JSON 2 MB).
+// 3. `POST /knowledge/upload` sob lease (multipart 5 MB ou JSON 2 MB).
 async fn upload_document(
     State(state): State<AppState>,
     request: Request,
@@ -1074,11 +999,9 @@ async fn upload_document(
         .trim()
         .to_lowercase();
     let is_json = mime == "application/json" || mime.ends_with("+json");
-
     let mut file_name = format!("documento-{}.txt", now_ms());
     let mut category = "geral".to_owned();
     let mut content = String::new();
-
     if is_multipart {
         // O boundary é validado ANTES de ler o corpo, como no Express.
         let boundary = multipart_boundary(&content_type).ok_or_else(|| {
@@ -1124,14 +1047,12 @@ async fn upload_document(
             content = value.clone();
         }
     }
-
     if js_trim(&content).is_empty() {
         return Err(KnowledgeError::detail(
             StatusCode::BAD_REQUEST,
             "Arquivo vazio ou formato de texto não legível para indexação.",
         ));
     }
-
     let created = run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let doc = build_upload_document(&file_name, &category, &content, &now);
@@ -1140,8 +1061,7 @@ async fn upload_document(
     .await?;
     Ok((StatusCode::CREATED, Json(upload_response(&created))))
 }
-
-/// 4. `POST /knowledge/index-folder` sob lease (disco + path guard).
+// 4. `POST /knowledge/index-folder` sob lease (disco + path guard).
 async fn index_folder(
     State(state): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -1181,8 +1101,7 @@ async fn index_folder(
         "indexed_count": indexed_count,
     })))
 }
-
-/// 12. `PUT /brain/settings` sob lease (flags do Node via header interno).
+// 12. `PUT /brain/settings` sob lease (flags do Node via header interno).
 async fn update_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1214,7 +1133,6 @@ async fn update_settings(
         .get("auto_distill_enabled")
         .map(js_truthy)
         .unwrap_or(false);
-
     run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let current = match incoming {
@@ -1229,8 +1147,7 @@ async fn update_settings(
         auto_distill_enabled,
     }))
 }
-
-/// Mesma ordem do objeto literal de `knowledgeRouter.ts` em `persistStateNamespace`.
+// Mesma ordem do objeto literal de `knowledgeRouter.ts` em `persistStateNamespace`.
 fn security_flags_payload(incoming: &Value, auto_distill_enabled: bool) -> Value {
     let boolean = |key: &str| incoming.get(key).cloned().unwrap_or(Value::Bool(false));
     let mut map = Map::new();
@@ -1255,7 +1172,6 @@ fn security_flags_payload(incoming: &Value, auto_distill_enabled: bool) -> Value
     );
     Value::Object(map)
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1263,12 +1179,9 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE app_state_snapshots (
             namespace TEXT PRIMARY KEY,
@@ -1285,12 +1198,10 @@ mod tests {
             indexed_at TEXT NOT NULL
         )",
     ];
-
     struct Response {
         status: StatusCode,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -1316,7 +1227,6 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
     }
-
     async fn seed_namespace(builder: &FixtureBuilder, namespace: &str, payload: &Value) {
         sqlx::query(
             "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
@@ -1328,7 +1238,6 @@ mod tests {
         .await
         .unwrap();
     }
-
     async fn knowledge_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
@@ -1360,7 +1269,6 @@ mod tests {
             fixture,
         )
     }
-
     fn knowledge_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -1377,7 +1285,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     #[tokio::test]
     async fn leituras_sem_sessao_respondem_401() {
         let (state, _fixture) = knowledge_app().await;
@@ -1393,7 +1300,6 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn documentos_e_busca_leem_o_snapshot() {
         let (state, _fixture) = knowledge_app().await;
@@ -1407,7 +1313,6 @@ mod tests {
         .await;
         assert_eq!(documents.status, StatusCode::OK);
         assert_eq!(documents.json.as_array().unwrap().len(), 2);
-
         let search = send(
             state.clone(),
             Method::POST,
@@ -1421,7 +1326,6 @@ mod tests {
         assert_eq!(search.json[0]["doc_name"], "politica.md");
         assert_eq!(search.json[0]["score"], 0.94);
         assert_eq!(search.json[0]["snippet"], "aprovação humana");
-
         // Sem query a lista inteira; limit inválido (string) vira 0 no slice.
         let all = send(
             state.clone(),
@@ -1442,7 +1346,6 @@ mod tests {
         .await;
         assert_eq!(invalid.json, json!([]));
     }
-
     #[tokio::test]
     async fn memorias_filtram_visibilidade_e_contam() {
         let (state, _fixture) = knowledge_app().await;
@@ -1467,7 +1370,6 @@ mod tests {
             .all(|hit| hit["memory"]["id"] != "m3"));
         assert_eq!(response.json["memories"][0]["memory"]["id"], "m2");
     }
-
     #[tokio::test]
     async fn federation_hidrata_peer_principal_e_valida_headers() {
         let (state, _fixture) = knowledge_app().await;
@@ -1496,7 +1398,6 @@ mod tests {
             .unwrap()
             .ends_with('Z'));
         assert_eq!(response.json["messages"], json!([]));
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -1507,7 +1408,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(missing.json["code"], "service_unavailable");
-
         let invalid = send(
             state,
             Method::GET,
@@ -1526,7 +1426,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_federation_peers_header");
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = knowledge_app().await;
@@ -1580,14 +1479,12 @@ mod tests {
             assert_eq!(response.status, *expected, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn escritas_sob_lease_quando_o_escritor_existe() {
         let (state, fixture) = knowledge_app().await;
         let (writer, _lease_dir) = knowledge_writer(fixture.db.path(), 500);
         let state = state.with_knowledge_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let indexed = send(
             state.clone(),
             Method::POST,
@@ -1599,7 +1496,6 @@ mod tests {
         assert_eq!(indexed.status, StatusCode::CREATED);
         assert_eq!(indexed.json["name"], "nota.md");
         assert_eq!(indexed.json["chunks"], 1);
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -1615,7 +1511,6 @@ mod tests {
         assert_eq!(created.json["layer"], "household");
         let id = created.json["id"].as_str().unwrap().to_owned();
         assert!(id.starts_with("mem_"));
-
         let updated = send(
             state.clone(),
             Method::PUT,
@@ -1627,7 +1522,6 @@ mod tests {
         assert_eq!(updated.status, StatusCode::OK);
         assert_eq!(updated.json["title"], "Editada");
         assert_eq!(updated.json["pinned"], true);
-
         let other_user = send(
             state.clone(),
             Method::PUT,
@@ -1640,7 +1534,6 @@ mod tests {
         assert_eq!(other_user.json["detail"], "Memória não encontrada.");
         assert_eq!(other_user.json["code"], "not_found");
         assert!(other_user.json.get("error").is_none());
-
         let distilled = send(
             state.clone(),
             Method::POST,
@@ -1651,7 +1544,6 @@ mod tests {
         .await;
         assert_eq!(distilled.status, StatusCode::CREATED);
         assert_eq!(distilled.json["title"], "Como fazer pão?");
-
         let settings = send(
             state.clone(),
             Method::PUT,
@@ -1668,7 +1560,6 @@ mod tests {
         .await;
         assert_eq!(settings.status, StatusCode::OK);
         assert_eq!(settings.json, json!({"auto_distill_enabled": true}));
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -1679,7 +1570,6 @@ mod tests {
         .await;
         assert_eq!(deleted.status, StatusCode::OK);
         assert_eq!(deleted.json, json!({"deleted": true}));
-
         let repo = calmon_storage::KnowledgeRepository::writable(fixture.db.path()).unwrap();
         let docs = repo.load_knowledge_docs().unwrap();
         assert_eq!(docs[0]["name"], "nota.md");
@@ -1689,7 +1579,6 @@ mod tests {
         assert_eq!(flags["brainAutoDistill"], true);
         assert_eq!(flags["killSwitchActive"], true);
     }
-
     #[tokio::test]
     async fn escrita_sem_sessao_responde_401() {
         let (state, fixture) = knowledge_app().await;
@@ -1705,7 +1594,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
     }
-
     #[tokio::test]
     async fn memoria_sem_titulo_ou_conteudo_responde_400_antes_do_lease() {
         let (state, fixture) = knowledge_app().await;
@@ -1726,7 +1614,6 @@ mod tests {
         );
         assert_eq!(response.json["code"], "api_error");
     }
-
     #[tokio::test]
     async fn segundos_escritores_sao_recusados_pelo_lease() {
         let (state, fixture) = knowledge_app().await;
@@ -1753,7 +1640,6 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     async fn send_raw(
         state: AppState,
         method: Method,
@@ -1777,7 +1663,6 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
     }
-
     #[test]
     fn basename_e_extensao_seguem_o_algoritmo_do_node() {
         // `path.basename` do Node só trata `\` como separador no Windows.
@@ -1793,7 +1678,6 @@ mod tests {
         assert_eq!(super::js_extname("arquivo."), ".");
         assert_eq!(super::js_extname("sem_extensao"), "");
     }
-
     #[test]
     fn boundary_multipart_e_o_mesmo_do_express() {
         assert_eq!(
@@ -1806,7 +1690,6 @@ mod tests {
         );
         assert_eq!(super::multipart_boundary("multipart/form-data"), None);
     }
-
     #[test]
     fn parse_multipart_pega_ultimo_arquivo_e_categoria() {
         let raw = concat!(
@@ -1827,7 +1710,6 @@ mod tests {
         assert_eq!(category.as_deref(), Some("projeto"));
         assert_eq!(content.as_deref(), Some("último vence"));
     }
-
     #[test]
     fn path_guard_aceita_dentro_e_recusa_fora_git_e_nul() {
         let dir = tempfile::tempdir().unwrap();
@@ -1841,7 +1723,6 @@ mod tests {
         #[cfg(windows)]
         assert!(super::resolve_safe_project_path(base, "C:/Windows").is_err());
     }
-
     #[test]
     fn scan_folder_filtra_extensao_e_tamanho_como_o_express() {
         let dir = tempfile::tempdir().unwrap();
@@ -1861,7 +1742,6 @@ mod tests {
         assert!(super::scan_knowledge_folder(dir.path(), "nao-existe", "x").is_err());
         assert!(super::scan_knowledge_folder(dir.path(), "../fora", "x").is_err());
     }
-
     #[tokio::test]
     async fn upload_multipart_grava_sob_lease() {
         let (state, fixture) = knowledge_app().await;
@@ -1895,14 +1775,12 @@ mod tests {
         let docs = repo.load_knowledge_docs().unwrap();
         assert_eq!(docs[0]["name"], "nota.md");
     }
-
     #[tokio::test]
     async fn upload_json_e_400_vazio_e_413_acima_de_5mb() {
         let (state, fixture) = knowledge_app().await;
         let (writer, _lease_dir) = knowledge_writer(fixture.db.path(), 500);
         let state = state.with_knowledge_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let json = send_raw(
             state.clone(),
             Method::POST,
@@ -1915,7 +1793,6 @@ mod tests {
         assert_eq!(json.status, StatusCode::CREATED);
         assert_eq!(json.json["name"], "nota.txt");
         assert_eq!(json.json["file_type"], "txt");
-
         let empty = send_raw(
             state.clone(),
             Method::POST,
@@ -1933,7 +1810,6 @@ mod tests {
                 "code": "api_error",
             })
         );
-
         let mut oversized = Vec::from(&b"--b\r\n\r\n"[..]);
         oversized.extend(vec![b'x'; 5 * 1024 * 1024]);
         let too_large = send_raw(
@@ -1954,7 +1830,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn upload_e_index_folder_sem_sessao_respondem_401() {
         let (state, fixture) = knowledge_app().await;
@@ -1968,14 +1843,12 @@ mod tests {
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn index_folder_valida_caminho_e_corpo_json() {
         let (state, fixture) = knowledge_app().await;
         let (writer, _lease_dir) = knowledge_writer(fixture.db.path(), 500);
         let state = state.with_knowledge_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let empty = send(
             state.clone(),
             Method::POST,
@@ -1986,7 +1859,6 @@ mod tests {
         .await;
         assert_eq!(empty.status, StatusCode::BAD_REQUEST);
         assert_eq!(empty.json["code"], "api_error");
-
         let escape = send(
             state.clone(),
             Method::POST,
@@ -1996,7 +1868,6 @@ mod tests {
         )
         .await;
         assert_eq!(escape.status, StatusCode::BAD_REQUEST);
-
         let missing = send(
             state,
             Method::POST,

@@ -1,80 +1,68 @@
-//! Domínio `chat` (server/routes/chatRouter.ts) — Lote O da Fase 4.
-//!
-//! ## Enumeração das 21 rotas
-//!
-//! | # | Rota | Auth | Estado / banco | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /chat/preflight` | `requireAuth` | cofre de provedores + conectividade/config do Node | **migrada** |
-//! | 2 | `POST /chat/compare` | `requireAuth` | IA (2 modelos) | **migrada** |
-//! | 3 | `GET /chat/sessions` | `requireAuth` | lê `chat_sessions`/`chat_messages` | **migrada** |
-//! | 4 | `GET /chat/sessions/:id` | `requireAuth` | lê o banco + `tasks` da memória | **migrada** |
-//! | 5 | `PATCH /chat/sessions/:id` | `requireAuth` | grava `chat_sessions` | **migrada sob flag** |
-//! | 6 | `DELETE /chat/sessions/:id` | `requireAuth` | grava `chat_sessions` | **migrada sob flag** |
-//! | 7 | `POST /chat/sessions/:id/fork` | `requireAuth` | copia sessão + mensagens | **migrada sob flag** |
-//! | 8 | `POST /chat/sessions/:id/branch` | `requireAuth` | troca o branch ativo | **migrada sob flag** |
-//! | 9 | `GET /chat/search` | `requireAuth` | FTS5 + fallback LIKE | **migrada** |
-//! | 10 | `GET /chat/sessions/:id/export` | `requireAuth` | lê o banco → Markdown | **migrada** |
-//! | 11 | `POST /chat` | `requireAuth` | IA + persistência do turno | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
-//! | 12 | `POST /chat/stream` | `requireAuth` | IA/SSE | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
-//! | 13 | `GET /chat/runs` | `requireAuth` | motor de runs duráveis | **migrada** |
-//! | 14 | `GET /chat/runs/stats` | `requireAuth` | idem | **migrada** |
-//! | 15 | `GET /chat/runs/:runId` | `requireAuth` | idem | **migrada** |
-//! | 16 | `POST /chat/runs/:runId/sandbox` | `requireAuth` | executa comando no sandbox | **migrada sob flag** |
-//! | 17 | `POST /chat/runs/:runId/resume` | `requireAuth` | IA + retomada | **migrada sob flag** |
-//! | 18 | `GET /chat/runs/:runId/artifacts/:artifactId/download` | `requireAuth` | artefato binário | **migrada** |
-//! | 19 | `GET /tasks` | `requireAuth` | `tasksList` do Node via header | **migrada** |
-//! | 20 | `DELETE /tasks/:id` | `requireAuth` | memória + `app_tasks` | adiada (memória é a fonte do `deleted`) |
-//! | 21 | `POST /tasks/purge` | `requireAuth` | memória + `app_tasks` | adiada (idem, `max(mem, db)`) |
-//!
-//! ## Fronteira
-//!
-//! As 21 rotas do `chatRouter.ts` estão no Axum. `POST /chat` e
-//! `POST /chat/stream` existem só com `CALMON_RUST_ASSISTANT_LOOP=1` e
-//! provedor OpenAI-compatible configurado. `GET /chat/preflight` responde com
-//! o que este processo conhece: Gemini/Ollama nativos são `false`, o runtime
-//! injetado decide `ready` e o cofre entra só como contagem informativa. As
-//! mutações de `tasks` respondem a partir da memória do Node (`deleted` =
-//! memória OU banco; `purged_count` = `max(mem, db)`), que o Axum não reproduz
-//! sem o estado.
-//!
-//! ## Diferenças declaradas do `/chat/stream`
-//!
-//! - A orquestração multiagente (`planMultiAgentExecution`,
-//!   `selectSecondaryAgents`), a detecção do agente invocado e o orçamento de
-//!   iterações vêm de `control_plane/orchestration.rs`: os agentes secundários
-//!   rodam antes da inferência principal e seus pareceres entram nas notas do
-//!   contexto. A geração de mídia (`resolveNaturalChatMedia`) e a busca web
-//!   (grounding do Gemini) seguem fora: dependem de provedores que o runtime
-//!   OpenAI-compatible não tem.
-//! - `provider` é `openai_compatible` e `execution_mode` é `CLOUD` por
-//!   contrato do provedor injetado; `sources`/`citations`/`reasoning` saem
-//!   vazios e `routing_note` descreve a execução no runtime Rust.
-//! - Os passos de ferramenta são gravados quando o evento do loop chega, com o
-//!   resumo disponível (`status`), pois o evento não carrega o texto final da
-//!   ferramenta.
-//! - A contenção cobre o Kill Switch Global (header interno
-//!   `X-Calmon-Kill-Switch`) e a cota/rate limit; quarentena/pausa por agente
-//!   depende do estado em memória do Node e permanece no Express nesta fase.
-//!
-//! ## Leitura com estado do Node
-//!
-//! `GET /chat/sessions/:id` recebe `X-Calmon-Chat-Tasks` (tarefas da sessão) e
-//! `GET /tasks` recebe `X-Calmon-Tasks-List`; header ausente → 503 para o
-//! proxy cair no Express, inválido/acima do teto → 400. O estado grande é
-//! OMITIDO pelo proxy, nunca truncado.
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `chat`: lease → epoch → conexão
-//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Lease ocupado →
-//! 503 `writer_busy`; epoch antigo → 409 `stale_epoch`; coordenador → 503
-//! `writer_lease_error`; SQLite → 500.
-
+// Domínio `chat` (server/routes/chatRouter.ts) — Lote O da Fase 4.
+// ## Enumeração das 21 rotas
+// | # | Rota | Auth | Estado / banco | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /chat/preflight` | `requireAuth` | cofre de provedores + conectividade/config do Node | **migrada** |
+// | 2 | `POST /chat/compare` | `requireAuth` | IA (2 modelos) | **migrada** |
+// | 3 | `GET /chat/sessions` | `requireAuth` | lê `chat_sessions`/`chat_messages` | **migrada** |
+// | 4 | `GET /chat/sessions/:id` | `requireAuth` | lê o banco + `tasks` da memória | **migrada** |
+// | 5 | `PATCH /chat/sessions/:id` | `requireAuth` | grava `chat_sessions` | **migrada sob flag** |
+// | 6 | `DELETE /chat/sessions/:id` | `requireAuth` | grava `chat_sessions` | **migrada sob flag** |
+// | 7 | `POST /chat/sessions/:id/fork` | `requireAuth` | copia sessão + mensagens | **migrada sob flag** |
+// | 8 | `POST /chat/sessions/:id/branch` | `requireAuth` | troca o branch ativo | **migrada sob flag** |
+// | 9 | `GET /chat/search` | `requireAuth` | FTS5 + fallback LIKE | **migrada** |
+// | 10 | `GET /chat/sessions/:id/export` | `requireAuth` | lê o banco → Markdown | **migrada** |
+// | 11 | `POST /chat` | `requireAuth` | IA + persistência do turno | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
+// | 12 | `POST /chat/stream` | `requireAuth` | IA/SSE | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
+// | 13 | `GET /chat/runs` | `requireAuth` | motor de runs duráveis | **migrada** |
+// | 14 | `GET /chat/runs/stats` | `requireAuth` | idem | **migrada** |
+// | 15 | `GET /chat/runs/:runId` | `requireAuth` | idem | **migrada** |
+// | 16 | `POST /chat/runs/:runId/sandbox` | `requireAuth` | executa comando no sandbox | **migrada sob flag** |
+// | 17 | `POST /chat/runs/:runId/resume` | `requireAuth` | IA + retomada | **migrada sob flag** |
+// | 18 | `GET /chat/runs/:runId/artifacts/:artifactId/download` | `requireAuth` | artefato binário | **migrada** |
+// | 19 | `GET /tasks` | `requireAuth` | `tasksList` do Node via header | **migrada** |
+// | 20 | `DELETE /tasks/:id` | `requireAuth` | memória + `app_tasks` | adiada (memória é a fonte do `deleted`) |
+// | 21 | `POST /tasks/purge` | `requireAuth` | memória + `app_tasks` | adiada (idem, `max(mem, db)`) |
+// ## Fronteira
+// As 21 rotas do `chatRouter.ts` estão no Axum. `POST /chat` e
+// `POST /chat/stream` existem só com `CALMON_RUST_ASSISTANT_LOOP=1` e
+// provedor OpenAI-compatible configurado. `GET /chat/preflight` responde com
+// o que este processo conhece: Gemini/Ollama nativos são `false`, o runtime
+// injetado decide `ready` e o cofre entra só como contagem informativa. As
+// mutações de `tasks` respondem a partir da memória do Node (`deleted` =
+// memória OU banco; `purged_count` = `max(mem, db)`), que o Axum não reproduz
+// sem o estado.
+// ## Diferenças declaradas do `/chat/stream`
+// - A orquestração multiagente (`planMultiAgentExecution`,
+//   `selectSecondaryAgents`), a detecção do agente invocado e o orçamento de
+//   iterações vêm de `control_plane/orchestration.rs`: os agentes secundários
+//   rodam antes da inferência principal e seus pareceres entram nas notas do
+//   contexto. A geração de mídia (`resolveNaturalChatMedia`) e a busca web
+//   (grounding do Gemini) seguem fora: dependem de provedores que o runtime
+//   OpenAI-compatible não tem.
+// - `provider` é `openai_compatible` e `execution_mode` é `CLOUD` por
+//   contrato do provedor injetado; `sources`/`citations`/`reasoning` saem
+//   vazios e `routing_note` descreve a execução no runtime Rust.
+// - Os passos de ferramenta são gravados quando o evento do loop chega, com o
+//   resumo disponível (`status`), pois o evento não carrega o texto final da
+//   ferramenta.
+// - A contenção cobre o Kill Switch Global (header interno
+//   `X-Calmon-Kill-Switch`) e a cota/rate limit; quarentena/pausa por agente
+//   depende do estado em memória do Node e permanece no Express nesta fase.
+// ## Leitura com estado do Node
+// `GET /chat/sessions/:id` recebe `X-Calmon-Chat-Tasks` (tarefas da sessão) e
+// `GET /tasks` recebe `X-Calmon-Tasks-List`; header ausente → 503 para o
+// proxy cair no Express, inválido/acima do teto → 400. O estado grande é
+// OMITIDO pelo proxy, nunca truncado.
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `chat`: lease → epoch → conexão
+// gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Lease ocupado →
+// 503 `writer_busy`; epoch antigo → 409 `stale_epoch`; coordenador → 503
+// `writer_lease_error`; SQLite → 500.
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::path::{Path as FsPath, PathBuf};
 use std::time::Instant;
-
 use axum::extract::{Extension, Json, Path, RawQuery, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
@@ -90,7 +78,6 @@ use calmon_storage::{
 };
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
@@ -114,17 +101,14 @@ use crate::control_plane::turn_context::{
 use crate::error::ApiError;
 use crate::routes::control_plane::tool_context;
 use crate::state::AppState;
-
-/// `X-Calmon-Tasks-List` (projeção de `serverState.tasksList`).
+// `X-Calmon-Tasks-List` (projeção de `serverState.tasksList`).
 const TASKS_HEADER: &str = "x-calmon-tasks-list";
-/// `X-Calmon-Chat-Tasks` (tasks da sessão pedida em `GET /chat/sessions/:id`).
+// `X-Calmon-Chat-Tasks` (tasks da sessão pedida em `GET /chat/sessions/:id`).
 const SESSION_TASKS_HEADER: &str = "x-calmon-chat-tasks";
-
-/// Teto do estado de `tasksList`.
+// Teto do estado de `tasksList`.
 pub const MAX_TASKS_HEADER_BYTES: usize = 32_768;
-/// Teto das tarefas de uma sessão.
+// Teto das tarefas de uma sessão.
 pub const MAX_SESSION_TASKS_HEADER_BYTES: usize = 8_192;
-
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.chat_writer.is_some();
     let mut session_routes = Router::new()
@@ -165,9 +149,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state, require_session));
     Router::new().merge(session_routes)
 }
-
-/// Erro local do domínio: o Express responde `{detail, code}`, 422 de validação
-/// do Zod e, no export, 404 em texto puro.
+// Erro local do domínio: o Express responde `{detail, code}`, 422 de validação
+// do Zod e, no export, 404 em texto puro.
 pub(crate) enum ChatError {
     Api(ApiError),
     Detail {
@@ -193,13 +176,11 @@ pub(crate) enum ChatError {
         body: String,
     },
 }
-
 impl From<ApiError> for ChatError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for ChatError {
     fn into_response(self) -> Response {
         match self {
@@ -245,7 +226,6 @@ impl IntoResponse for ChatError {
         }
     }
 }
-
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, ChatError> {
     state
         .storage
@@ -255,13 +235,11 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, ChatError> {
             ApiError::service_unavailable("Storage SQLite não configurado para chat.").into()
         })
 }
-
 fn storage_error(err: StorageError) -> ChatError {
     tracing::warn!(error = %err, "falha ao consultar o domínio chat no SQLite");
     ApiError::internal("Falha ao consultar os dados de chat.").into()
 }
-
-/// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
+// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
 async fn run_read<T, F>(state: &AppState, op: F) -> Result<T, ChatError>
 where
     T: Send + 'static,
@@ -276,8 +254,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura do chat falhou: {err}")))?
     .map_err(storage_error)
 }
-
-/// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
+// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<T, ChatError>
 where
     T: Send + 'static,
@@ -299,10 +276,8 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita do chat falhou: {err}")))?
     .map_err(|err| ChatError::Api(err.into_api_error(domain)))
 }
-
 // ------------------------------------------------------------------ query string
-
-/// Pares `chave=valor` decodificados na ordem original (`querystring` do Node).
+// Pares `chave=valor` decodificados na ordem original (`querystring` do Node).
 pub(crate) fn parse_query(raw: Option<String>) -> Vec<(String, String)> {
     let Some(raw) = raw else {
         return Vec::new();
@@ -315,7 +290,6 @@ pub(crate) fn parse_query(raw: Option<String>) -> Vec<(String, String)> {
         })
         .collect()
 }
-
 fn decode_component(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
@@ -347,9 +321,8 @@ fn decode_component(raw: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-
-/// Valor só quando a chave aparece exatamente uma vez (array/objeto do Express
-/// não é string e é ignorado pelos filtros de sessão).
+// Valor só quando a chave aparece exatamente uma vez (array/objeto do Express
+// não é string e é ignorado pelos filtros de sessão).
 fn query_single<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
     let mut matches = pairs.iter().filter(|(name, _)| name == key);
     let first = matches.next()?;
@@ -358,9 +331,8 @@ fn query_single<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str>
     }
     Some(first.1.as_str())
 }
-
-/// `String(req.query[key] || '')`: uma ocorrência vira string; repetidas viram
-/// `a,b` (o `String(array)` do JS).
+// `String(req.query[key] || '')`: uma ocorrência vira string; repetidas viram
+// `a,b` (o `String(array)` do JS).
 pub(crate) fn query_js_string(pairs: &[(String, String)], key: &str) -> String {
     let values: Vec<&str> = pairs
         .iter()
@@ -373,11 +345,9 @@ pub(crate) fn query_js_string(pairs: &[(String, String)], key: &str) -> String {
         _ => values.join(","),
     }
 }
-
 // ------------------------------------------------------------------ headers
-
-/// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade);
-/// não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade);
+// não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -401,7 +371,6 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 fn parse_tasks_header(
     raw: &str,
     name: &str,
@@ -422,10 +391,8 @@ fn parse_tasks_header(
         .into()),
     }
 }
-
 // ------------------------------------------------------------------ validação de corpo
-
-/// Valida o corpo como um objeto estrito no espírito do Zod (`parseBody`).
+// Valida o corpo como um objeto estrito no espírito do Zod (`parseBody`).
 pub(crate) fn strict_object(
     body: &Value,
     allowed: &[&str],
@@ -449,13 +416,11 @@ pub(crate) fn strict_object(
     }
     Ok(object.clone())
 }
-
 pub(crate) fn validation_error(field: &str, message: impl Into<String>) -> ChatError {
     let mut fields = BTreeMap::new();
     fields.insert(field.to_owned(), message.into());
     ChatError::Validation { fields }
 }
-
 pub(crate) fn json_type_name(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
@@ -466,7 +431,6 @@ pub(crate) fn json_type_name(value: &Value) -> &'static str {
         Value::Object(_) => "object",
     }
 }
-
 pub(crate) fn optional_string(
     object: &Map<String, Value>,
     key: &str,
@@ -496,15 +460,12 @@ pub(crate) fn optional_string(
     }
     Ok(Some(Some(text.to_owned())))
 }
-
 fn body_object(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value)
         .unwrap_or_else(|| Value::Object(Map::new()))
 }
-
 // ------------------------------------------------------------------ leituras
-
-/// 3. `GET /chat/sessions`.
+// 3. `GET /chat/sessions`.
 async fn list_sessions(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -523,13 +484,11 @@ async fn list_sessions(
         repo.list_chat_sessions_for_user(&owner, folder.as_deref(), project.as_deref(), pinned)
     })
     .await?;
-
     Ok(Json(Value::Array(
         calmon_storage::chat_session_list_response(&rows),
     )))
 }
-
-/// 4. `GET /chat/sessions/:id`.
+// 4. `GET /chat/sessions/:id`.
 async fn get_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -567,7 +526,6 @@ async fn get_session(
             "messages": [],
         })));
     };
-
     let tasks_raw = state_header(
         &headers,
         SESSION_TASKS_HEADER,
@@ -575,7 +533,6 @@ async fn get_session(
         "invalid_chat_tasks_header",
     )?;
     let tasks = parse_tasks_header(tasks_raw, SESSION_TASKS_HEADER, "invalid_chat_tasks_header")?;
-
     let mut out = Map::new();
     out.insert(
         "session_id".to_owned(),
@@ -599,8 +556,7 @@ async fn get_session(
     out.insert("messages".to_owned(), Value::Array(detail.messages));
     Ok(Json(Value::Object(out)))
 }
-
-/// 9. `GET /chat/search?query=`.
+// 9. `GET /chat/search?query=`.
 async fn search(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -618,8 +574,7 @@ async fn search(
     .await?;
     Ok(Json(Value::Array(hits)))
 }
-
-/// 10. `GET /chat/sessions/:id/export` (Markdown ou 404 texto puro).
+// 10. `GET /chat/sessions/:id/export` (Markdown ou 404 texto puro).
 async fn export_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -646,9 +601,8 @@ async fn export_session(
         .into_response()),
     }
 }
-
-/// 19. `GET /tasks`: projeção de `tasksList`. Usa o header interno quando o
-/// proxy o injeta e, no frontdoor, lê a tabela `app_tasks` do SQLite.
+// 19. `GET /tasks`: projeção de `tasksList`. Usa o header interno quando o
+// proxy o injeta e, no frontdoor, lê a tabela `app_tasks` do SQLite.
 async fn list_tasks(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -683,10 +637,8 @@ async fn list_tasks(
         .collect();
     Ok(Json(Value::Array(map_tasks_list(&tasks))))
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// 5. `PATCH /chat/sessions/:id`.
+// 5. `PATCH /chat/sessions/:id`.
 async fn patch_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -753,8 +705,7 @@ async fn patch_session(
         }),
     }
 }
-
-/// 6. `DELETE /chat/sessions/:id`.
+// 6. `DELETE /chat/sessions/:id`.
 async fn delete_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -773,8 +724,7 @@ async fn delete_session(
     }
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
-
-/// 7. `POST /chat/sessions/:id/fork`.
+// 7. `POST /chat/sessions/:id/fork`.
 async fn fork_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -801,8 +751,7 @@ async fn fork_session(
         }),
     }
 }
-
-/// 8. `POST /chat/sessions/:id/branch`.
+// 8. `POST /chat/sessions/:id/branch`.
 async fn branch_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -868,10 +817,8 @@ async fn branch_session(
         serde_json::json!({ "switched": true, "session": updated }),
     ))
 }
-
 // ------------------------------------------------------------------ runs duráveis
-
-/// Lê as tabelas de runs em modo read-only (`DurableRunsRepository`).
+// Lê as tabelas de runs em modo read-only (`DurableRunsRepository`).
 async fn run_runs_read<T, F>(state: &AppState, op: F) -> Result<T, ChatError>
 where
     T: Send + 'static,
@@ -886,8 +833,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de runs falhou: {err}")))?
     .map_err(storage_error)
 }
-
-/// Escreve nas tabelas de runs sob o lease do domínio `chat`.
+// Escreve nas tabelas de runs sob o lease do domínio `chat`.
 async fn run_runs_write<T, F>(state: &AppState, op: F) -> Result<T, ChatError>
 where
     T: Send + 'static,
@@ -909,8 +855,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de runs falhou: {err}")))?
     .map_err(|err| ChatError::Api(err.into_api_error(domain)))
 }
-
-/// Executa uma escrita arbitrária no caminho do banco sob o lease `chat`.
+// Executa uma escrita arbitrária no caminho do banco sob o lease `chat`.
 async fn run_lease_write<T, F>(state: &AppState, op: F) -> Result<T, ChatError>
 where
     T: Send + 'static,
@@ -927,8 +872,7 @@ where
         .map_err(|err| ApiError::internal(format!("Tarefa de escrita do chat falhou: {err}")))?
         .map_err(|err| ChatError::Api(err.into_api_error(domain)))
 }
-
-/// Erro 503 antes de qualquer efeito quando não há escritor do chat.
+// Erro 503 antes de qualquer efeito quando não há escritor do chat.
 fn require_chat_writer(state: &AppState) -> Result<(), ChatError> {
     if state.chat_writer.is_none() {
         return Err(ApiError::service_unavailable(
@@ -938,8 +882,7 @@ fn require_chat_writer(state: &AppState) -> Result<(), ChatError> {
     }
     Ok(())
 }
-
-/// Diretório de dados do Node (`SQLITE_DATA_DIR`): pai do `brain.db`.
+// Diretório de dados do Node (`SQLITE_DATA_DIR`): pai do `brain.db`.
 fn data_dir(state: &AppState) -> Result<PathBuf, ChatError> {
     let path = storage_path(state)?;
     Ok(path
@@ -947,20 +890,17 @@ fn data_dir(state: &AppState) -> Result<PathBuf, ChatError> {
         .map(FsPath::to_path_buf)
         .unwrap_or_else(|| PathBuf::from(".")))
 }
-
-/// Storage local confinado dos artefatos (`{dataDir}/artifacts`).
+// Storage local confinado dos artefatos (`{dataDir}/artifacts`).
 fn artifacts_storage(state: &AppState) -> Result<LocalConfinedStorage, ChatError> {
     LocalConfinedStorage::new(data_dir(state)?.join("artifacts")).map_err(storage_error)
 }
-
-/// Tipo de contenção (`ContainmentKind` do `killSwitchGuard.ts`).
+// Tipo de contenção (`ContainmentKind` do `killSwitchGuard.ts`).
 #[derive(Clone, Copy)]
 pub(crate) enum ContainmentKind {
     ChatInference,
     AgentInference,
     Sandbox,
 }
-
 impl ContainmentKind {
     /// Rótulo em pt-BR da mensagem de contenção.
     fn label(self) -> &'static str {
@@ -971,10 +911,8 @@ impl ContainmentKind {
         }
     }
 }
-
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
-
-/// `serverState.killSwitchActive` via header interno (`1`/`0`, ausente = false).
+// `serverState.killSwitchActive` via header interno (`1`/`0`, ausente = false).
 pub(crate) fn kill_switch(headers: &HeaderMap) -> Result<bool, ChatError> {
     match headers.get(KILL_SWITCH_HEADER) {
         None => Ok(false),
@@ -989,11 +927,10 @@ pub(crate) fn kill_switch(headers: &HeaderMap) -> Result<bool, ChatError> {
         },
     }
 }
-
-/// `respondIfContained`: 423 `{detail, code}` quando o Kill Switch está ativo.
+// `respondIfContained`: 423 `{detail, code}` quando o Kill Switch está ativo.
 ///
-/// Quarentena/pausa por agente depende do estado em memória do Node
-/// (`quarantinedAgents`, `agentsList`) e permanece no Express nesta fase.
+// Quarentena/pausa por agente depende do estado em memória do Node
+// (`quarantinedAgents`, `agentsList`) e permanece no Express nesta fase.
 pub(crate) fn contain(kind: ContainmentKind, headers: &HeaderMap) -> Result<(), ChatError> {
     if kill_switch(headers)? {
         return Err(ChatError::Coded {
@@ -1004,8 +941,7 @@ pub(crate) fn contain(kind: ContainmentKind, headers: &HeaderMap) -> Result<(), 
     }
     Ok(())
 }
-
-/// `Number(text)` do JS para os valores de query string.
+// `Number(text)` do JS para os valores de query string.
 pub(crate) fn js_number(text: &str) -> f64 {
     let trimmed = js_trim(text);
     if trimmed.is_empty() {
@@ -1025,8 +961,7 @@ pub(crate) fn js_number(text: &str) -> f64 {
         _ => trimmed.parse::<f64>().unwrap_or(f64::NAN),
     }
 }
-
-/// `Math.max(1, Math.min(200, Number(limit || 40)))` do repositório Node.
+// `Math.max(1, Math.min(200, Number(limit || 40)))` do repositório Node.
 fn normalize_runs_limit(raw: &str) -> i64 {
     // `req.query.limit || 25` (string vazia é falsy).
     let number = if raw.is_empty() { 25.0 } else { js_number(raw) };
@@ -1038,11 +973,10 @@ fn normalize_runs_limit(raw: &str) -> i64 {
     };
     number.max(1.0).min(200.0) as i64
 }
-
-/// `String.prototype.replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,80) || 'artifact.txt'`.
+// `String.prototype.replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,80) || 'artifact.txt'`.
 ///
-/// A regex do Node (sem flag `u`) percorre unidades UTF-16: um caractere fora
-/// do BMP vira dois `_`. O corte em 80 também é por unidades UTF-16.
+// A regex do Node (sem flag `u`) percorre unidades UTF-16: um caractere fora
+// do BMP vira dois `_`. O corte em 80 também é por unidades UTF-16.
 fn safe_artifact_filename(title: &str) -> String {
     let mut cleaned = String::new();
     for character in title.chars() {
@@ -1061,8 +995,7 @@ fn safe_artifact_filename(title: &str) -> String {
         sliced
     }
 }
-
-/// `z.string().trim().min(1).max(N)` obrigatório.
+// `z.string().trim().min(1).max(N)` obrigatório.
 pub(crate) fn required_trimmed_string(
     object: &Map<String, Value>,
     key: &str,
@@ -1098,8 +1031,7 @@ pub(crate) fn required_trimmed_string(
         )),
     }
 }
-
-/// `z.array(z.string().max(item_max)).max(max_items).optional()`.
+// `z.array(z.string().max(item_max)).max(max_items).optional()`.
 fn optional_string_array(
     object: &Map<String, Value>,
     key: &str,
@@ -1147,8 +1079,7 @@ fn optional_string_array(
         )),
     }
 }
-
-/// `z.number().int().min(min).max(max).optional()`.
+// `z.number().int().min(min).max(max).optional()`.
 fn optional_int_in_range(
     object: &Map<String, Value>,
     key: &str,
@@ -1188,8 +1119,7 @@ fn optional_int_in_range(
     }
     Ok(Some(number))
 }
-
-/// 13. `GET /chat/runs`.
+// 13. `GET /chat/runs`.
 async fn list_runs(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1217,8 +1147,7 @@ async fn list_runs(
         "recoverable_count": recoverable,
     })))
 }
-
-/// 14. `GET /chat/runs/stats` (`computeRunObservabilityStats` + drivers).
+// 14. `GET /chat/runs/stats` (`computeRunObservabilityStats` + drivers).
 async fn run_stats(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1270,7 +1199,6 @@ async fn run_stats(
         ))
     })
     .await?;
-
     let sandbox_driver = SandboxConfig::new(&data_dir(&state)?).driver;
     let queue_driver = if std::env::var("REDIS_URL")
         .map(|value| !value.trim().is_empty())
@@ -1305,8 +1233,7 @@ async fn run_stats(
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// 15. `GET /chat/runs/:runId`.
+// 15. `GET /chat/runs/:runId`.
 async fn get_run(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1327,8 +1254,7 @@ async fn get_run(
         }),
     }
 }
-
-/// 16. `POST /chat/runs/:runId/sandbox`.
+// 16. `POST /chat/runs/:runId/sandbox`.
 async fn run_sandbox(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1342,7 +1268,6 @@ async fn run_sandbox(
     let command = required_trimmed_string(&object, "command", 128)?;
     let args = optional_string_array(&object, "args", 512, 32)?;
     require_chat_writer(&state)?;
-
     let owner = session.username;
     let existing = run_runs_read(&state, {
         let run_id = run_id.clone();
@@ -1354,7 +1279,6 @@ async fn run_sandbox(
         status: StatusCode::NOT_FOUND,
         detail: "Execução não encontrada ou sem permissão de acesso.".to_owned(),
     })?;
-
     let config = SandboxConfig::new(&data_dir(&state)?);
     let exec_owner = owner.clone();
     let execution = tokio::task::spawn_blocking(move || {
@@ -1370,7 +1294,6 @@ async fn run_sandbox(
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa do sandbox falhou: {err}")))?
     .map_err(|err| ApiError::internal(format!("Sandbox indisponível: {err}")))?;
-
     let display_cmd = execution.session.command.clone();
     let chosen_output = if !execution.session.stdout_excerpt.is_empty() {
         execution.session.stdout_excerpt.clone()
@@ -1388,7 +1311,6 @@ async fn run_sandbox(
     let step_index = existing.steps.len() as i64;
     let write_run_id = run_id.clone();
     let write_owner = owner.clone();
-
     let (session_record, step_record) = run_runs_write(&state, move |repo| {
         let session_record = repo.record_sandbox_session(RecordSandboxSessionInput {
             id: None,
@@ -1434,14 +1356,12 @@ async fn run_sandbox(
         Ok((session_record, step))
     })
     .await?;
-
     let detail = run_runs_read(&state, {
         let run_id = run_id.clone();
         let owner = owner.clone();
         move |repo| runs_engine::get_run_detail(repo, &run_id, &owner)
     })
     .await?;
-
     let mut out = Map::new();
     out.insert("allowed".to_owned(), Value::Bool(allowed));
     if let Some(reason) = reason {
@@ -1464,8 +1384,7 @@ async fn run_sandbox(
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// 17. `POST /chat/runs/:runId/resume`.
+// 17. `POST /chat/runs/:runId/resume`.
 async fn resume_run(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1478,7 +1397,6 @@ async fn resume_run(
     let object = strict_object(&body, &["from_step_index"])?;
     let from_step_index = optional_int_in_range(&object, "from_step_index", 0, 500)?;
     require_chat_writer(&state)?;
-
     let owner = session.username.clone();
     let preparation = run_runs_write(&state, {
         let run_id = run_id.clone();
@@ -1490,7 +1408,6 @@ async fn resume_run(
         status: StatusCode::NOT_FOUND,
         detail: "Execução não encontrada para retomada.".to_owned(),
     })?;
-
     // A conclusão roda numa tarefa própria: se o cliente cair, o run continua
     // (o handler do Node não é cancelado pelo socket fechado).
     let task_state = state.clone();
@@ -1596,8 +1513,7 @@ async fn resume_run(
         ApiError::internal(format!("Detalhe do run inválido: {err}"))
     })?))
 }
-
-/// 18. `GET /chat/runs/:runId/artifacts/:artifactId/download`.
+// 18. `GET /chat/runs/:runId/artifacts/:artifactId/download`.
 async fn download_artifact(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1620,7 +1536,6 @@ async fn download_artifact(
             status: StatusCode::NOT_FOUND,
             detail: "Artefato não encontrado nesta execução.".to_owned(),
         })?;
-
     let storage = artifacts_storage(&state)?;
     let storage_key = artifact.storage_key.clone();
     let content = tokio::task::spawn_blocking(move || storage.get_object(&storage_key))
@@ -1634,7 +1549,6 @@ async fn download_artifact(
             status: StatusCode::NOT_FOUND,
             detail: "Objeto não encontrado no storage.".to_owned(),
         })?;
-
     let filename = safe_artifact_filename(&artifact.title);
     let mime = if artifact.mime_type.is_empty() {
         "application/octet-stream".to_owned()
@@ -1654,10 +1568,8 @@ async fn download_artifact(
     );
     Ok(response)
 }
-
 // ------------------------------------------------------------------ stream do chat
-
-/// Entrada validada do `POST /chat/stream` (`ChatStreamSchema` + defaults do router).
+// Entrada validada do `POST /chat/stream` (`ChatStreamSchema` + defaults do router).
 #[derive(Debug, Clone)]
 struct ChatStreamInput {
     prompt: String,
@@ -1674,8 +1586,7 @@ struct ChatStreamInput {
     attachments: Value,
     assistant_name: Option<String>,
 }
-
-/// `z.boolean().optional()`.
+// `z.boolean().optional()`.
 fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>, ChatError> {
     match object.get(key) {
         None => Ok(None),
@@ -1689,8 +1600,7 @@ fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>,
         )),
     }
 }
-
-/// Valida o corpo estrito do `ChatStreamSchema` e aplica os defaults do router.
+// Valida o corpo estrito do `ChatStreamSchema` e aplica os defaults do router.
 fn validate_chat_stream_body(body: &Value, now_ms: i64) -> Result<ChatStreamInput, ChatError> {
     let object = strict_object(
         body,
@@ -1771,8 +1681,7 @@ fn validate_chat_stream_body(body: &Value, now_ms: i64) -> Result<ChatStreamInpu
         assistant_name,
     })
 }
-
-/// Estado do Node carregado de `app_state_snapshots` para montar o contexto.
+// Estado do Node carregado de `app_state_snapshots` para montar o contexto.
 #[derive(Debug, Default)]
 pub(crate) struct TurnSnapshots {
     pub(crate) agents: Vec<TurnAgent>,
@@ -1785,7 +1694,6 @@ pub(crate) struct TurnSnapshots {
     pub(crate) agent_routes: Vec<AgentRoute>,
     pub(crate) workspace_project_name: Option<String>,
 }
-
 fn load_or_default<T: serde::de::DeserializeOwned + Default>(
     repo: &calmon_storage::AgentsRepository,
     namespace: &str,
@@ -1795,8 +1703,7 @@ fn load_or_default<T: serde::de::DeserializeOwned + Default>(
         .flatten()
         .unwrap_or_default()
 }
-
-/// Lê os snapshots usados pelo `buildTurnContext` (o que existir; o resto fica vazio).
+// Lê os snapshots usados pelo `buildTurnContext` (o que existir; o resto fica vazio).
 pub(crate) fn load_turn_snapshots(
     path: &FsPath,
     project_id: Option<String>,
@@ -1827,8 +1734,7 @@ pub(crate) fn load_turn_snapshots(
         workspace_project_name,
     })
 }
-
-/// Contexto já resolvido antes de abrir o SSE.
+// Contexto já resolvido antes de abrir o SSE.
 struct PreparedChatStream {
     input: ChatStreamInput,
     attachments: AttachmentsValidation,
@@ -1847,8 +1753,7 @@ struct PreparedChatStream {
     existing_session: Option<calmon_storage::ChatSessionDetail>,
     merged_settings: Map<String, Value>,
 }
-
-/// Lê sessão/histórico/snapshots e monta o contexto do turno (como o Node antes do SSE).
+// Lê sessão/histórico/snapshots e monta o contexto do turno (como o Node antes do SSE).
 async fn prepare_chat_stream(
     state: &AppState,
     session: &SessionUser,
@@ -1863,7 +1768,6 @@ async fn prepare_chat_stream(
         move |repo| repo.get_chat_session_for_user(&session_id, &owner)
     })
     .await?;
-
     let mut merged_settings = existing_session
         .as_ref()
         .map(|detail| detail.record.settings.clone())
@@ -1872,7 +1776,6 @@ async fn prepare_chat_stream(
     for (key, value) in &input.session_settings {
         merged_settings.insert(key.clone(), value.clone());
     }
-
     let history_messages: Vec<HistoryMessage> = existing_session
         .as_ref()
         .map(|detail| {
@@ -1892,7 +1795,6 @@ async fn prepare_chat_stream(
                 .collect()
         })
         .unwrap_or_default();
-
     let path = storage_path(state)?;
     let project_id = input.project_id.clone();
     let snapshots = tokio::task::spawn_blocking(move || load_turn_snapshots(&path, project_id))
@@ -1901,13 +1803,11 @@ async fn prepare_chat_stream(
         .map_err(storage_error)?;
     let brain_memories_count = snapshots.brain_memories.len();
     let workspace_project_name = snapshots.workspace_project_name.clone();
-
     let assistant_name = input
         .assistant_name
         .clone()
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| crate::control_plane::orchestration::DEFAULT_ASSISTANT_NAME.to_owned());
-
     // Plano multiagente do turno (dono da sessão e agentes citados no pedido).
     let plan = crate::control_plane::orchestration::plan_multi_agent_execution(
         &input.prompt,
@@ -1924,7 +1824,6 @@ async fn prepare_chat_stream(
         },
     );
     let candidate_role = plan.invoked_agents.first().map(|agent| agent.role.clone());
-
     let mut extra_notes = Vec::new();
     if let Some(override_prompt) = merged_settings
         .get("system_prompt_override")
@@ -1968,7 +1867,6 @@ async fn prepare_chat_stream(
             selected_agents.push(agent.role.clone());
         }
     }
-
     let runtime = state
         .assistant_loop
         .clone()
@@ -1976,7 +1874,6 @@ async fn prepare_chat_stream(
     let requested_model = turn.runtime.resolved_model.requested_model.clone();
     let model =
         crate::control_plane::assistant_loop::runtime_model_for(&requested_model, &runtime.model);
-
     Ok(PreparedChatStream {
         input: input.clone(),
         attachments,
@@ -1993,16 +1890,14 @@ async fn prepare_chat_stream(
         merged_settings,
     })
 }
-
-/// Adiciona um passo ao run sob lease.
+// Adiciona um passo ao run sob lease.
 async fn append_run_step(
     state: &AppState,
     input: RecordStepInput,
 ) -> Result<AgentRunStep, ChatError> {
     run_runs_write(state, move |repo| runs_engine::record_step(repo, input)).await
 }
-
-/// 12. `POST /chat/stream` (SSE).
+// 12. `POST /chat/stream` (SSE).
 async fn chat_stream(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -2057,13 +1952,11 @@ async fn chat_stream(
         Ok(prepared) => prepared,
         Err(error) => return error.into_response(),
     };
-
     let (sender, receiver) = mpsc::unbounded_channel::<Value>();
     let task_state = state.clone();
     tokio::spawn(async move {
         run_chat_stream_task(task_state, session, prepared, runtime, sender).await;
     });
-
     let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|event| {
             let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_owned());
@@ -2083,8 +1976,7 @@ async fn chat_stream(
     );
     response
 }
-
-/// Regex de dica de erro de provedor (`/GEMINI_API_KEY|API[_ -]?KEY|não configurad|chave/i`).
+// Regex de dica de erro de provedor (`/GEMINI_API_KEY|API[_ -]?KEY|não configurad|chave/i`).
 fn provider_error_hint(message: &str) -> bool {
     static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     PATTERN
@@ -2094,8 +1986,7 @@ fn provider_error_hint(message: &str) -> bool {
         })
         .is_match(message)
 }
-
-/// Envia o passo de erro, falha o run e emite o evento `error` do contrato.
+// Envia o passo de erro, falha o run e emite o evento `error` do contrato.
 async fn emit_stream_failure(
     state: &AppState,
     sender: &mpsc::UnboundedSender<Value>,
@@ -2152,8 +2043,7 @@ async fn emit_stream_failure(
         "error": friendly,
     }));
 }
-
-/// Primeiro bloco de código cerca de 40+ caracteres (```lang\n...\n```).
+// Primeiro bloco de código cerca de 40+ caracteres (```lang\n...\n```).
 fn extract_code_block(text: &str) -> Option<(String, String)> {
     static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let pattern = PATTERN.get_or_init(|| {
@@ -2175,9 +2065,8 @@ fn extract_code_block(text: &str) -> Option<(String, String)> {
         )
     })
 }
-
-/// `serverState.brainAutoDistill` (default true; `CALMON_BRAIN_AUTO_DISTILL`
-/// desliga com `0`/`false`/`no`/`off`).
+// `serverState.brainAutoDistill` (default true; `CALMON_BRAIN_AUTO_DISTILL`
+// desliga com `0`/`false`/`no`/`off`).
 fn brain_auto_distill_enabled() -> bool {
     match std::env::var("CALMON_BRAIN_AUTO_DISTILL") {
         Ok(value) => !matches!(
@@ -2187,11 +2076,10 @@ fn brain_auto_distill_enabled() -> bool {
         Err(_) => true,
     }
 }
-
-/// Memória destilada do turno (`distillConversationToMemory` + id/timestamps).
+// Memória destilada do turno (`distillConversationToMemory` + id/timestamps).
 ///
-/// Só roda com material suficiente, como o Node (pedido >= 10 e resposta >= 30
-/// unidades UTF-16).
+// Só roda com material suficiente, como o Node (pedido >= 10 e resposta >= 30
+// unidades UTF-16).
 fn distill_turn_memory(
     prompt: &str,
     answer: &str,
@@ -2227,8 +2115,7 @@ fn distill_turn_memory(
     item.insert("updated_at".to_owned(), Value::String(now_iso.to_owned()));
     Some(Value::Object(item))
 }
-
-/// Registro de `serverState.telemetryRecords` do turno (`inf_<base36>`).
+// Registro de `serverState.telemetryRecords` do turno (`inf_<base36>`).
 fn telemetry_record(
     task_id: &str,
     agent_role: &str,
@@ -2252,8 +2139,7 @@ fn telemetry_record(
         "created_at": now_iso,
     })
 }
-
-/// `persistStateNamespace` de `telemetry_records`/`brain_memories` (cortes 500/250).
+// `persistStateNamespace` de `telemetry_records`/`brain_memories` (cortes 500/250).
 async fn persist_turn_snapshots(
     state: &AppState,
     telemetry_record: Value,
@@ -2282,10 +2168,9 @@ async fn persist_turn_snapshots(
     })
     .await
 }
-
-/// Persiste o turno do chat (sessão, mensagens, tarefa e uso) sob o lease `chat`.
+// Persiste o turno do chat (sessão, mensagens, tarefa e uso) sob o lease `chat`.
 ///
-/// Entrada toda emprestada; a cópia para a closure `'static` acontece aqui.
+// Entrada toda emprestada; a cópia para a closure `'static` acontece aqui.
 #[allow(clippy::too_many_arguments)]
 async fn persist_turn(
     state: &AppState,
@@ -2360,8 +2245,7 @@ async fn persist_turn(
     })
     .await
 }
-
-/// Inferência de texto simples (sem ferramentas) pelo provedor injetado.
+// Inferência de texto simples (sem ferramentas) pelo provedor injetado.
 pub(crate) async fn plain_inference(
     client: &calmon_services::provider::OpenAiClient,
     model: &str,
@@ -2388,8 +2272,7 @@ pub(crate) async fn plain_inference(
     }
     Ok(text)
 }
-
-/// Envia uma única vez cada aviso novo do orçamento como evento `status`.
+// Envia uma única vez cada aviso novo do orçamento como evento `status`.
 fn flush_budget_warnings(
     budget: &mut crate::control_plane::orchestration::IterationBudget,
     accumulated: &mut Vec<String>,
@@ -2406,8 +2289,7 @@ fn flush_budget_warnings(
     }
     *sent = accumulated.len();
 }
-
-/// Executa o turno e emite o contrato SSE do `streamOrchestrator.ts`.
+// Executa o turno e emite o contrato SSE do `streamOrchestrator.ts`.
 async fn run_chat_stream_task(
     state: AppState,
     session: SessionUser,
@@ -2461,7 +2343,6 @@ async fn run_chat_stream_task(
     let mut budget_warnings: Vec<String> = Vec::new();
     let mut sent_budget_warnings = 0_usize;
     budget.consume(2);
-
     let durable_run = run_runs_write(&state, {
         let owner = owner.clone();
         let session_id = session_id.clone();
@@ -2516,7 +2397,6 @@ async fn run_chat_stream_task(
         "type": "run_started",
         "run": durable_run,
     }));
-
     let plan_step = append_run_step(
         &state,
         RecordStepInput {
@@ -2556,7 +2436,6 @@ async fn run_chat_stream_task(
             return;
         }
     }
-
     let skills_names: Vec<String> = turn
         .runtime
         .skills_used
@@ -2605,7 +2484,6 @@ async fn run_chat_stream_task(
             return;
         }
     }
-
     let agent_meta = serde_json::json!({
         "role": &agent.role,
         "name": &agent.name,
@@ -2632,7 +2510,6 @@ async fn run_chat_stream_task(
             "Maestro delegando para {agent_display_name} · {plan_summary} · {requested_model}..."
         ),
     }));
-
     // Anexos no caminho OpenAI-compatible: texto entra no prompt, PDF deixa a
     // nota e imagens viram partes `image_url`.
     let text_attachments: String = attachments
@@ -2670,7 +2547,6 @@ async fn run_chat_stream_task(
         })
         .collect();
     let prompt_with_attachments = format!("{prompt}{text_attachments}{pdf_note}");
-
     // Agentes secundários do plano: cada parecer curto entra nas notas do
     // contexto final (como o handoff/roundtable do Node).
     let mut agent_outputs: Vec<Value> = Vec::new();
@@ -2778,7 +2654,6 @@ async fn run_chat_stream_task(
             "message": format!("{agent_display_name} sintetizando os pareceres da equipe..."),
         }));
     }
-
     // Contexto final com as notas da equipe e a recitação de progresso.
     let mut final_turn_input = turn_input;
     final_turn_input.extra_notes.extend(multi_agent_notes);
@@ -2885,7 +2760,6 @@ async fn run_chat_stream_task(
         )
         .await
     });
-
     let mut streamed_any_chunk = false;
     let mut step_cursor = 2_i64;
     while let Some(event) = assistant_receiver.recv().await {
@@ -2964,7 +2838,6 @@ async fn run_chat_stream_task(
             AssistantEvent::Done { .. } | AssistantEvent::Error { .. } => {}
         }
     }
-
     let turn_result = match turn_handle.await {
         Ok(result) => result,
         Err(join_error) => {
@@ -2993,14 +2866,12 @@ async fn run_chat_stream_task(
         &mut sent_budget_warnings,
         &sender,
     );
-
     if !streamed_any_chunk && !result.text.is_empty() {
         let _ = sender.send(serde_json::json!({
             "type": "token",
             "chunk": result.text,
         }));
     }
-
     // O primário entra na frente dos pareceres, como no Node.
     if !agent_outputs.is_empty() {
         let objective = plan
@@ -3027,7 +2898,6 @@ async fn run_chat_stream_task(
             }),
         );
     }
-
     let latency_ms = (run_started.elapsed().as_millis() as i64).max(1);
     let prompt_chars = js_len(&prompt) + js_len(&turn.runtime.system_instruction) + history_chars;
     let telemetry = estimate_inference_telemetry(InferenceTelemetryInput {
@@ -3042,7 +2912,6 @@ async fn run_chat_stream_task(
     });
     let mut telemetry_value = serde_json::to_value(&telemetry).unwrap_or(serde_json::Value::Null);
     calmon_storage::normalize_js_numbers(&mut telemetry_value);
-
     let model_step = append_run_step(
         &state,
         RecordStepInput {
@@ -3082,7 +2951,6 @@ async fn run_chat_stream_task(
             return;
         }
     }
-
     // Artefato estruturado do deliverable (PPTX/PDF/PNG) ou bloco de código.
     // A materialização binária do artefato pertence ao grupo de binários do
     // ADR-017; aqui o payload JSON é o que o run persiste, como no Node.
@@ -3199,7 +3067,6 @@ async fn run_chat_stream_task(
             }
         }
     }
-
     // Persistência do turno (sessão, mensagens, tarefa e uso).
     let last_activity = state.gateway.clock().now_iso();
     let title = existing_session
@@ -3244,7 +3111,6 @@ async fn run_chat_stream_task(
     }
     plan_steps.push(format!("Execução CLOUD via {model} em {latency_ms} ms"));
     plan_steps.push("Resposta validada".to_owned());
-
     let mut task_map = Map::new();
     task_map.insert("task_id".to_owned(), Value::String(task_id.clone()));
     task_map.insert("session_id".to_owned(), Value::String(session_id.clone()));
@@ -3333,7 +3199,6 @@ async fn run_chat_stream_task(
         Value::String(last_activity.clone()),
     );
     let stored_task = Value::Object(stored_task_map);
-
     let attachments_meta = Value::Array(
         attachments
             .valid
@@ -3348,7 +3213,6 @@ async fn run_chat_stream_task(
             })
             .collect(),
     );
-
     let project_id_for_turn = input.studio_project_id.clone().or_else(|| {
         existing_session
             .as_ref()
@@ -3391,7 +3255,6 @@ async fn run_chat_stream_task(
             return;
         }
     };
-
     // Snapshots do estado do Node: destilação de memória e telemetria.
     let owner_name = if session.display_name.is_empty() {
         assistant_name.clone()
@@ -3428,7 +3291,6 @@ async fn run_chat_stream_task(
         emit_stream_failure(&state, &sender, &run_id, run_started, &message).await;
         return;
     }
-
     let completed_run = run_runs_write(&state, {
         let run_id = run_id.clone();
         let model = model.clone();
@@ -3459,7 +3321,6 @@ async fn run_chat_stream_task(
             "run": run,
         }));
     }
-
     let plan_steps_value = task_data
         .get("plan_steps")
         .cloned()
@@ -3510,8 +3371,7 @@ async fn run_chat_stream_task(
     }
     let _ = sender.send(done);
 }
-
-/// Rate limit/cota do chat: 429 com o corpo do Node quando bloqueado.
+// Rate limit/cota do chat: 429 com o corpo do Node quando bloqueado.
 fn chat_rate_gate(state: &AppState, owner: &str, message: Option<&str>) -> Result<(), ChatError> {
     let mut activity = state
         .chat_activity
@@ -3529,12 +3389,11 @@ fn chat_rate_gate(state: &AppState, owner: &str, message: Option<&str>) -> Resul
         .unwrap_or(Value::Null);
     Err(ChatError::Body { status, body })
 }
-
-/// 1. `GET /chat/preflight`.
+// 1. `GET /chat/preflight`.
 ///
-/// O processo Rust só conhece o runtime OpenAI-compatible injetado: Gemini e
-/// Ollama nativos respondem `false` e o cofre entra apenas como contagem
-/// informativa (o caminho de credencial externa ainda não foi portado).
+// O processo Rust só conhece o runtime OpenAI-compatible injetado: Gemini e
+// Ollama nativos respondem `false` e o cofre entra apenas como contagem
+// informativa (o caminho de credencial externa ainda não foi portado).
 async fn preflight(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3558,7 +3417,6 @@ async fn preflight(
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa do preflight falhou: {err}")))?
     .map_err(storage_error)?;
-
     let runtime = state.assistant_loop.clone();
     let ready = runtime.is_some();
     let default_model = runtime
@@ -3578,8 +3436,7 @@ async fn preflight(
         "guidance": guidance,
     })))
 }
-
-/// 2. `POST /chat` (inferência síncrona).
+// 2. `POST /chat` (inferência síncrona).
 async fn chat_completion(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3610,7 +3467,6 @@ async fn chat_completion(
     let model = optional_string(&object, "model", 128, false)?.flatten();
     let enable_web_search = optional_bool(&object, "enable_web_search")?;
     let assistant_name = optional_string(&object, "assistant_name", 80, false)?.flatten();
-
     let stream_input = ChatStreamInput {
         prompt: prompt.clone(),
         session_id: session_id.clone(),
@@ -3704,7 +3560,6 @@ async fn chat_completion(
     });
     let mut telemetry_value = serde_json::to_value(&telemetry).unwrap_or(Value::Null);
     calmon_storage::normalize_js_numbers(&mut telemetry_value);
-
     let task_id = format!("tsk_{}", state.gateway.clock().now_ms());
     let last_activity = state.gateway.clock().now_iso();
     let skills_names: Vec<String> = prepared
@@ -3733,7 +3588,6 @@ async fn chat_completion(
     }
     plan_steps.push(format!("Motor utilizado: CLOUD via {model}"));
     plan_steps.push("Síntese final concluída".to_owned());
-
     let title = prepared
         .existing_session
         .as_ref()
@@ -3747,7 +3601,6 @@ async fn chat_completion(
                 sliced
             }
         });
-
     let mut task_map = Map::new();
     task_map.insert("task_id".to_owned(), Value::String(task_id.clone()));
     task_map.insert("session_id".to_owned(), Value::String(session_id.clone()));
@@ -3821,7 +3674,6 @@ async fn chat_completion(
         Value::String(last_activity.clone()),
     );
     let stored_task = Value::Object(stored_map);
-
     persist_turn(
         &state,
         &session.username,
@@ -3861,7 +3713,6 @@ async fn chat_completion(
         &last_activity,
     );
     persist_turn_snapshots(&state, telemetry_entry, None).await?;
-
     let mut response = match task_response {
         Value::Object(map) => map,
         _ => Map::new(),
@@ -3869,14 +3720,12 @@ async fn chat_completion(
     response.insert("telemetry".to_owned(), telemetry_value);
     Ok(Json(Value::Object(response)))
 }
-
-/// Lado de uma comparação (`runSide`/`formatSide` do `chatCompletionService`).
+// Lado de uma comparação (`runSide`/`formatSide` do `chatCompletionService`).
 struct CompareSide {
     value: Value,
     usage: Option<(String, String, i64, i64, i64, f64)>,
 }
-
-/// Executa um lado da comparação com o provedor injetado.
+// Executa um lado da comparação com o provedor injetado.
 async fn run_compare_side(
     client: &calmon_services::provider::OpenAiClient,
     model: &str,
@@ -3935,8 +3784,7 @@ async fn run_compare_side(
         },
     }
 }
-
-/// `POST /chat/compare`.
+// `POST /chat/compare`.
 async fn compare_chat(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3967,7 +3815,6 @@ async fn compare_chat(
                 .to_owned()
         });
     let system_prompt = js_slice(&system_prompt, 6_000);
-
     let runtime = state
         .assistant_loop
         .clone()
@@ -3976,7 +3823,6 @@ async fn compare_chat(
         run_compare_side(&runtime.client, &left_model, &system_prompt, &prompt),
         run_compare_side(&runtime.client, &right_model, &system_prompt, &prompt),
     );
-
     let owner = session.username;
     let sides: Vec<&CompareSide> = vec![&left, &right];
     for side in sides {
@@ -3999,15 +3845,13 @@ async fn compare_chat(
             .await?;
         }
     }
-
     Ok(Json(serde_json::json!({
         "prompt": prompt,
         "left": left.value,
         "right": right.value,
     })))
 }
-
-/// `z.string().trim().min(1).max(128).optional()` dos modelos do compare.
+// `z.string().trim().min(1).max(128).optional()` dos modelos do compare.
 fn optional_model(object: &Map<String, Value>, key: &str) -> Result<Option<String>, ChatError> {
     match object.get(key) {
         None => Ok(None),
@@ -4036,7 +3880,6 @@ fn optional_model(object: &Map<String, Value>, key: &str) -> Result<Option<Strin
         )),
     }
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -4044,12 +3887,9 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
-
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
@@ -4057,7 +3897,6 @@ mod tests {
         text: String,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -4097,7 +3936,6 @@ mod tests {
             json,
         }
     }
-
     const CHAT_DDL: &[&str] = &[
         "CREATE TABLE chat_sessions (
             id TEXT PRIMARY KEY,
@@ -4172,7 +4010,6 @@ mod tests {
             updated_at TEXT NOT NULL
         )",
     ];
-
     async fn chat_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         let pool = builder.pool();
@@ -4203,7 +4040,6 @@ mod tests {
             fixture,
         )
     }
-
     fn chat_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -4220,7 +4056,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     const RUNS_DDL: &str = "
         CREATE TABLE agent_runs (
           id TEXT PRIMARY KEY,
@@ -4285,7 +4120,6 @@ mod tests {
           created_at TEXT NOT NULL
         );
     ";
-
     const RUNS_SEED: &str = "
         INSERT INTO agent_runs (id, session_id, user_id, agent_role, agent_name, prompt, status,
             model_used, execution_mode, current_step_index, total_steps, final_summary,
@@ -4311,7 +4145,6 @@ mod tests {
         ('art_a1','run_a1','s1','ana','Relatório final','markdown','text/markdown',
             'local_confined','ana/run_a1/arquivo.md',9,'sha','# conteudo','2026-01-03T00:00:03.000Z');
     ";
-
     /// Cria as tabelas de runs e semeia dados de dois donos no banco do fixture.
     async fn runs_app() -> (AppState, Fixture) {
         let (state, fixture) = chat_app().await;
@@ -4320,12 +4153,10 @@ mod tests {
         repo.connection().execute_batch(RUNS_SEED).unwrap();
         (state, fixture)
     }
-
     /// Diretório de artefatos do fixture (pai do `brain.db`).
     fn artifacts_dir(fixture: &Fixture) -> std::path::PathBuf {
         fixture.db.path().parent().unwrap().join("artifacts")
     }
-
     #[tokio::test]
     async fn sem_sessao_responde_401_nas_leituras_e_escritas() {
         let (state, fixture) = chat_app().await;
@@ -4357,7 +4188,6 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn lista_sessoes_do_owner_com_a_ordem_do_express() {
         let (state, _fixture) = chat_app().await;
@@ -4377,7 +4207,6 @@ mod tests {
         assert_eq!(sessions[1]["task_count"], 2);
         assert_eq!(sessions[1]["first_intent"], "standard");
     }
-
     #[tokio::test]
     async fn detalhe_com_tasks_do_header_e_404_de_outro_dono() {
         let (state, _fixture) = chat_app().await;
@@ -4396,7 +4225,6 @@ mod tests {
         assert_eq!(response.json["tasks"], json!([{"task_id": "t1"}]));
         assert_eq!(response.json["messages"].as_array().unwrap().len(), 2);
         assert_eq!(response.json["messages"][1]["branch_count"], 2);
-
         // Sessão inexistente e sem mensagens → resposta default.
         let missing = send(
             state.clone(),
@@ -4408,7 +4236,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::OK);
         assert_eq!(missing.json["title"], "Nova conversa");
-
         // Sessão de outro dono com mensagens → 404 {detail, code}.
         let other = send(
             state,
@@ -4422,7 +4249,6 @@ mod tests {
         assert_eq!(other.json["code"], "not_found");
         assert_eq!(other.json["detail"], "Sessão não encontrada.");
     }
-
     #[tokio::test]
     async fn export_markdown_e_404_texto_puro() {
         let (state, _fixture) = chat_app().await;
@@ -4440,7 +4266,6 @@ mod tests {
             Some("text/markdown; charset=utf-8")
         );
         assert!(response.text.contains("### Você"));
-
         let missing = send(
             state,
             Method::GET,
@@ -4452,7 +4277,6 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.text, "Sessão não encontrada.");
     }
-
     #[tokio::test]
     async fn busca_do_owner_e_tasks_via_header() {
         let (state, _fixture) = chat_app().await;
@@ -4467,7 +4291,6 @@ mod tests {
         assert_eq!(found.status, StatusCode::OK);
         assert_eq!(found.json.as_array().unwrap().len(), 1);
         assert_eq!(found.json[0]["session_id"], "s1");
-
         let empty = send(
             state.clone(),
             Method::GET,
@@ -4477,7 +4300,6 @@ mod tests {
         )
         .await;
         assert_eq!(empty.json, json!([]));
-
         let tasks = send(
             state.clone(),
             Method::GET,
@@ -4495,7 +4317,6 @@ mod tests {
         assert_eq!(tasks.status, StatusCode::OK);
         assert_eq!(tasks.json[0]["id"], "t1");
         assert_eq!(tasks.json[0]["is_completed"], true);
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -4507,7 +4328,6 @@ mod tests {
         // Sem header (frontdoor): lê `app_tasks` do SQLite (vazio no fixture).
         assert_eq!(missing.status, StatusCode::OK);
         assert_eq!(missing.json, serde_json::json!([]));
-
         let invalid = send(
             state,
             Method::GET,
@@ -4522,7 +4342,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_tasks_header");
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = chat_app().await;
@@ -4553,14 +4372,12 @@ mod tests {
             assert_eq!(response.status, expected, "{uri}");
         }
     }
-
     #[tokio::test]
     async fn escritas_de_sessao_sob_lease() {
         let (state, fixture) = chat_app().await;
         let (writer, _lease_dir) = chat_writer(fixture.db.path(), 500);
         let state = state.with_chat_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let patched = send(
             state.clone(),
             Method::PATCH,
@@ -4572,7 +4389,6 @@ mod tests {
         assert_eq!(patched.status, StatusCode::OK);
         assert_eq!(patched.json["session"]["title"], "Renomeada");
         assert_eq!(patched.json["session"]["pinned"], true);
-
         let forked = send(
             state.clone(),
             Method::POST,
@@ -4587,7 +4403,6 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-
         let branched = send(
             state.clone(),
             Method::POST,
@@ -4599,7 +4414,6 @@ mod tests {
         assert_eq!(branched.status, StatusCode::OK);
         assert_eq!(branched.json["switched"], true);
         assert_eq!(branched.json["session"]["messages"][1]["id"], "m3");
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -4610,7 +4424,6 @@ mod tests {
         .await;
         assert_eq!(deleted.status, StatusCode::OK);
         assert_eq!(deleted.json, json!({"deleted": true}));
-
         let missing = send(
             state.clone(),
             Method::DELETE,
@@ -4620,7 +4433,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
-
         let invalid = send(
             state,
             Method::POST,
@@ -4632,7 +4444,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(invalid.json["error"]["code"], "validation_error");
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = chat_app().await;
@@ -4659,12 +4470,10 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     #[tokio::test]
     async fn runs_lista_filtra_por_sessao_e_limita() {
         let (state, _fixture) = runs_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let all = send(state.clone(), Method::GET, "/api/v1/chat/runs", &auth, None).await;
         assert_eq!(all.status, StatusCode::OK);
         let runs = all.json["runs"].as_array().unwrap();
@@ -4674,7 +4483,6 @@ mod tests {
         assert_eq!(all.json["recoverable_count"], 1);
         // checkpoint_json sai como string, igual ao modelo do Node.
         assert_eq!(runs[2]["checkpoint_json"], "{\"stage\":\"completed\"}");
-
         let by_session = send(
             state.clone(),
             Method::GET,
@@ -4684,7 +4492,6 @@ mod tests {
         )
         .await;
         assert_eq!(by_session.json["runs"].as_array().unwrap().len(), 2);
-
         let limited = send(
             state.clone(),
             Method::GET,
@@ -4694,12 +4501,10 @@ mod tests {
         )
         .await;
         assert_eq!(limited.json["runs"].as_array().unwrap().len(), 1);
-
         // `limit=0` cai no default 40 do repositório (0 é falsy no Node).
         let zero = send(state, Method::GET, "/api/v1/chat/runs?limit=0", &auth, None).await;
         assert_eq!(zero.json["runs"].as_array().unwrap().len(), 3);
     }
-
     #[tokio::test]
     async fn runs_stats_agrega_como_o_node() {
         let (state, _fixture) = runs_app().await;
@@ -4733,7 +4538,6 @@ mod tests {
         };
         assert_eq!(response.json["queue_driver"], expected_queue);
     }
-
     #[tokio::test]
     async fn runs_detalhe_com_404_de_outro_dono() {
         let (state, _fixture) = runs_app().await;
@@ -4750,7 +4554,6 @@ mod tests {
         assert_eq!(response.json["run"]["id"], "run_a1");
         assert_eq!(response.json["steps"].as_array().unwrap().len(), 2);
         assert_eq!(response.json["artifacts"][0]["id"], "art_a1");
-
         let other = send(state, Method::GET, "/api/v1/chat/runs/run_c1", &auth, None).await;
         assert_eq!(other.status, StatusCode::NOT_FOUND);
         assert_eq!(
@@ -4758,14 +4561,12 @@ mod tests {
             "Execução não encontrada ou sem permissão de acesso."
         );
     }
-
     #[tokio::test]
     async fn runs_sandbox_bloqueia_e_persiste_sessao_e_passo() {
         let (state, fixture) = runs_app().await;
         let (writer, _lease_dir) = chat_writer(fixture.db.path(), 500);
         let state = state.with_chat_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let blocked = send(
             state.clone(),
             Method::POST,
@@ -4790,13 +4591,11 @@ mod tests {
         assert_eq!(blocked.json["step"]["status"], "failed");
         assert_eq!(blocked.json["step"]["title"], "Sandbox · cat ../segredo");
         assert_eq!(blocked.json["detail"]["steps"].as_array().unwrap().len(), 3);
-
         let repo = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
         assert_eq!(
             repo.list_sandbox_sessions(Some("ana"), None).unwrap().len(),
             1
         );
-
         let kill = send(
             state.clone(),
             Method::POST,
@@ -4811,7 +4610,6 @@ mod tests {
             kill.json["detail"],
             "Kill Switch Global ativo: execução no Sandbox está contida."
         );
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -4821,7 +4619,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
-
         let invalid = send(
             state,
             Method::POST,
@@ -4833,7 +4630,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(invalid.json["error"]["code"], "validation_error");
     }
-
     #[tokio::test]
     async fn runs_sandbox_sem_escritor_responde_503() {
         let (state, _fixture) = runs_app().await;
@@ -4848,14 +4644,12 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn runs_resume_sem_provedor_faz_replay_local() {
         let (state, fixture) = runs_app().await;
         let (writer, _lease_dir) = chat_writer(fixture.db.path(), 500);
         let state = state.with_chat_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -4881,7 +4675,6 @@ mod tests {
         assert_eq!(steps[1]["title"], "Retomado do checkpoint #1 (MCP)");
         assert_eq!(steps[2]["kind"], "model");
         assert_eq!(steps[3]["kind"], "response");
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -4895,7 +4688,6 @@ mod tests {
             missing.json["detail"],
             "Execução não encontrada para retomada."
         );
-
         let invalid = send(
             state,
             Method::POST,
@@ -4910,7 +4702,6 @@ mod tests {
             "Invalid input: expected int, received number"
         );
     }
-
     #[tokio::test]
     async fn runs_download_de_artefato() {
         let (state, fixture) = runs_app().await;
@@ -4918,7 +4709,6 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("arquivo.md"), "# conteudo").unwrap();
         let auth = [("x-calmon-session", SESSION)];
-
         let response = send(
             state.clone(),
             Method::GET,
@@ -4934,7 +4724,6 @@ mod tests {
             response.content_disposition.as_deref(),
             Some("attachment; filename=\"Relat_rio_final\"")
         );
-
         let wrong_artifact = send(
             state.clone(),
             Method::GET,
@@ -4948,7 +4737,6 @@ mod tests {
             wrong_artifact.json["detail"],
             "Artefato não encontrado nesta execução."
         );
-
         let wrong_run = send(
             state.clone(),
             Method::GET,
@@ -4959,7 +4747,6 @@ mod tests {
         .await;
         assert_eq!(wrong_run.status, StatusCode::NOT_FOUND);
         assert_eq!(wrong_run.json["detail"], "Execução não encontrada.");
-
         std::fs::remove_file(dir.join("arquivo.md")).unwrap();
         let missing_object = send(
             state,
@@ -4975,28 +4762,22 @@ mod tests {
             "Objeto não encontrado no storage."
         );
     }
-
     // ---- `POST /chat/stream` (SSE) contra um provedor falso ----
-
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
-
     use axum::body::Bytes;
     use axum::extract::State as AxumState;
     use axum::response::Response as AxumResponse;
     use axum::routing::post as axum_post;
     use axum::Router as AxumRouter;
     use tokio::net::TcpListener;
-
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use calmon_services::provider::OpenAiClient;
-
     #[derive(Clone)]
     struct FakeProvider {
         scripts: Arc<Mutex<VecDeque<String>>>,
         captured: Arc<Mutex<Vec<Value>>>,
     }
-
     async fn provider_handler(
         AxumState(fake): AxumState<FakeProvider>,
         body: Bytes,
@@ -5017,7 +4798,6 @@ mod tests {
             .body(Body::from(script))
             .unwrap_or_default()
     }
-
     async fn spawn_fake(
         scripts: Vec<String>,
     ) -> (String, tokio::task::JoinHandle<()>, Arc<Mutex<Vec<Value>>>) {
@@ -5036,14 +4816,12 @@ mod tests {
         });
         (format!("http://{address}/v1"), task, captured)
     }
-
     fn sse(payload: Value) -> String {
         format!(
             "data: {}\n\n",
             serde_json::to_string(&payload).unwrap_or_default()
         )
     }
-
     fn text_round(text: &str) -> String {
         [
             sse(json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
@@ -5052,7 +4830,6 @@ mod tests {
         ]
         .concat()
     }
-
     /// App com runs + provedor falso + writer do chat; `scripts` alimenta o provedor.
     async fn stream_app(
         scripts: Vec<String>,
@@ -5078,14 +4855,12 @@ mod tests {
             .with_assistant_loop(Arc::new(runtime));
         (state, fixture, lease_dir, server)
     }
-
     fn parse_sse(text: &str) -> Vec<Value> {
         text.lines()
             .filter_map(|line| line.strip_prefix("data: "))
             .filter_map(|data| serde_json::from_str::<Value>(data).ok())
             .collect()
     }
-
     #[tokio::test]
     async fn stream_emite_o_contrato_e_persiste_o_turno() {
         let (state, fixture, _lease_dir, server) = stream_app(vec![text_round(
@@ -5101,7 +4876,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.content_type.as_deref(), Some("text/event-stream"));
         let events = parse_sse(&response.text);
@@ -5122,14 +4896,12 @@ mod tests {
         );
         assert!(kinds.contains(&"run_completed"));
         assert_eq!(kinds.last(), Some(&"done"));
-
         let meta = &events[3];
         assert_eq!(meta["session_id"], "s1");
         assert_eq!(meta["orchestration_mode"], "single");
         assert_eq!(meta["selected_agents"], json!(["calmon_master"]));
         assert!(meta["task_id"].as_str().unwrap().starts_with("tsk_"));
         assert_eq!(meta["agent_meta"]["role"], "calmon_master");
-
         let done = events.last().unwrap();
         assert_eq!(
             done["final_summary"],
@@ -5155,7 +4927,6 @@ mod tests {
         assert!(done["telemetry"]["total_tokens"].as_i64().unwrap() > 0);
         assert_eq!(done["task_data"]["is_completed"], true);
         assert_eq!(done["task_data"]["status"], Value::Null);
-
         // Run durável concluído.
         let run_id = done["run_id"].as_str().unwrap();
         let runs_repo = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
@@ -5167,7 +4938,6 @@ mod tests {
         assert_eq!(run.execution_mode, "CLOUD");
         assert!(run.checkpoint_json.contains("\"stage\":\"completed\""));
         assert_eq!(runs_repo.list_agent_run_steps(run_id).unwrap().len(), 3);
-
         // Turno persistido: mensagens, tarefa e uso.
         let chat_repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         let conn = chat_repo.connection();
@@ -5196,7 +4966,6 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM usage_ledger", [], |row| row.get(0))
             .unwrap();
         assert_eq!(usage, 1);
-
         // Snapshots do estado do Node: telemetria e memória destilada.
         let telemetry_raw: String = conn
             .query_row(
@@ -5209,7 +4978,6 @@ mod tests {
         assert_eq!(telemetry_records.as_array().unwrap().len(), 1);
         assert_eq!(telemetry_records[0]["task_id"], meta["task_id"]);
         assert_eq!(telemetry_records[0]["status"], "success");
-
         let memories_raw: String = conn
             .query_row(
                 "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'brain_memories'",
@@ -5222,12 +4990,10 @@ mod tests {
         assert!(memories[0]["id"].as_str().unwrap().starts_with("mem_"));
         assert_eq!(memories[0]["owner_user_id"], "ana");
     }
-
     #[tokio::test]
     async fn stream_valida_entrada_e_gates() {
         let (state, _fixture, _lease_dir, server) = stream_app(vec![text_round("ok")]).await;
         let auth = [("x-calmon-session", SESSION)];
-
         let missing_prompt = send(
             state.clone(),
             Method::POST,
@@ -5241,7 +5007,6 @@ mod tests {
             missing_prompt.json["error"]["fields"]["prompt"],
             "Invalid input: expected string, received undefined"
         );
-
         let extra_key = send(
             state.clone(),
             Method::POST,
@@ -5251,7 +5016,6 @@ mod tests {
         )
         .await;
         assert_eq!(extra_key.status, StatusCode::UNPROCESSABLE_ENTITY);
-
         let bad_attachment = send(
             state.clone(),
             Method::POST,
@@ -5267,7 +5031,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Tipo MIME não permitido"));
-
         let contained = send(
             state.clone(),
             Method::POST,
@@ -5282,7 +5045,6 @@ mod tests {
             contained.json["detail"],
             "Kill Switch Global ativo: inferência de chat está contida."
         );
-
         {
             let mut activity = state.chat_activity.lock().unwrap();
             activity.seed_rate_bucket(
@@ -5309,7 +5071,6 @@ mod tests {
             .contains("Limite de mensagens"));
         server.abort();
     }
-
     #[tokio::test]
     async fn stream_nao_existe_sem_runtime() {
         let (state, _fixture) = runs_app().await;
@@ -5323,9 +5084,7 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
     }
-
     // ---- chat síncrono, comparação e preflight ----
-
     #[tokio::test]
     async fn preflight_reflete_runtime_e_cofre() {
         let (state, fixture) = runs_app().await;
@@ -5340,7 +5099,6 @@ mod tests {
             )
             .unwrap();
         let auth = [("x-calmon-session", SESSION)];
-
         let sem_runtime = send(
             state.clone(),
             Method::GET,
@@ -5359,7 +5117,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Nenhum provedor"));
-
         let runtime = AssistantRuntime {
             client: OpenAiClient::builder("http://127.0.0.1:1/v1", "test")
                 .build()
@@ -5379,7 +5136,6 @@ mod tests {
         assert_eq!(com_runtime.json["default_model"], "meu-modelo");
         assert_eq!(com_runtime.json["guidance"], "Pronto para conversar.");
     }
-
     #[tokio::test]
     async fn chat_sincrono_responde_e_persiste() {
         let (state, fixture, _lease_dir, server) =
@@ -5393,7 +5149,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(
             response.json["final_summary"],
@@ -5406,7 +5161,6 @@ mod tests {
             .unwrap()
             .starts_with("tsk_"));
         assert!(response.json["telemetry"]["total_tokens"].as_i64().unwrap() > 0);
-
         let chat_repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         let conn = chat_repo.connection();
         let messages: i64 = conn
@@ -5430,7 +5184,6 @@ mod tests {
             1
         );
     }
-
     #[tokio::test]
     async fn chat_sincrono_502_quando_o_provedor_falha() {
         let (state, _fixture, _lease_dir, server) = stream_app(vec![format!(
@@ -5454,7 +5207,6 @@ mod tests {
             .unwrap()
             .contains("Configurações > Chaves de API"));
     }
-
     #[tokio::test]
     async fn chat_compare_roda_dois_lados_e_registra_uso() {
         let (state, fixture, _lease_dir, server) = stream_app(vec![
@@ -5473,7 +5225,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["prompt"], "Compare os dois");
         assert_eq!(response.json["left"]["requested_model"], "modelo-a");
@@ -5482,7 +5233,6 @@ mod tests {
         assert_eq!(response.json["right"]["text"], "parecer igual");
         assert_eq!(response.json["left"]["error"], Value::Null);
         assert_eq!(response.json["right"]["provider"], "openai_compatible");
-
         let chat_repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         let usage: i64 = chat_repo
             .connection()
@@ -5490,12 +5240,10 @@ mod tests {
             .unwrap();
         assert_eq!(usage, 2);
     }
-
     #[tokio::test]
     async fn chat_sincrono_e_compare_validam_gates() {
         let (state, _fixture, _lease_dir, server) = stream_app(vec![]).await;
         let auth = [("x-calmon-session", SESSION)];
-
         let sem_prompt = send(
             state.clone(),
             Method::POST,
@@ -5509,7 +5257,6 @@ mod tests {
             sem_prompt.json["error"]["fields"]["prompt"],
             "Invalid input: expected string, received undefined"
         );
-
         let extra = send(
             state.clone(),
             Method::POST,
@@ -5519,7 +5266,6 @@ mod tests {
         )
         .await;
         assert_eq!(extra.status, StatusCode::UNPROCESSABLE_ENTITY);
-
         let compare_invalido = send(
             state.clone(),
             Method::POST,
@@ -5533,7 +5279,6 @@ mod tests {
             compare_invalido.json["error"]["fields"]["left_model"],
             "Too small: expected string to have >= 1 characters"
         );
-
         let contained = send(
             state.clone(),
             Method::POST,
@@ -5544,7 +5289,6 @@ mod tests {
         .await;
         assert_eq!(contained.status, StatusCode::LOCKED);
         assert_eq!(contained.json["code"], "kill_switch_active");
-
         {
             let mut activity = state.chat_activity.lock().unwrap();
             activity.seed_rate_bucket(

@@ -1,65 +1,53 @@
-//! Domínio `integrations` (server/routes/integrationsRouter.ts) — Lote U.
-//!
-//! ## Enumeração das 18 rotas
-//!
-//! | # | Rota | Auth | Estado Node / SQLite / rede | Corpo/resposta | Situação |
-//! |---|---|---|---|---|---|
-//! | 1 | `GET /integrations` | sessão | `integrationConnectors`, `providerConnectivity`, `contextSets` | `{connectors,context_sets}` | **migrada** (estado via header) |
-//! | 2 | `PUT /integrations/:id` | sessão | muta conector + `integrationSecrets` (memória); grava `integration_connectors`+`context_sets` | conector; 404 | **migrada sob flag** |
-//! | 3 | `POST /integrations/github/inspect` | sessão | rede GitHub; muta conector; persiste | inspeção; 400 | adiada (rede + segredo em memória) |
-//! | 4 | `POST /integrations/github/import-skill` | sessão | rede GitHub; muta skills/contextSets; persiste | `{skill,context_set,inspection}`; 201/400 | adiada (rede + multi-namespace) |
-//! | 5 | `POST /integrations/figma/sync` | sessão | rede Figma + SSRF guard; muta conector/contextSets | `{pack,context_set,connector}`; 201/400 | adiada (rede externa) |
-//! | 6 | `POST /integrations/context-sets` | sessão | grava `context_sets` (+ conectores) | context set; 201/400 | **migrada sob flag** |
-//! | 7 | `PUT /integrations/context-sets/:id/agents` | sessão | muta context set; persiste | context set; 404 | **migrada sob flag** |
-//! | 8 | `DELETE /integrations/context-sets/:id` | sessão | remove context set; persiste | `{deleted:true}` | **migrada sob flag** |
-//! | 9 | `GET /github/history` | sessão | `githubInspectionStore` (Map em memória) + constante | `{examples,items}` | **migrada** (estado via header) |
-//! | 10 | `POST /github/inspect` | sessão | rede GitHub (+ IA opcional); muta o Map | inspeção; 400 | adiada (rede/IA) |
-//! | 11 | `POST /github/incorporate` | sessão | muta agents/skills/knowledge e persiste 4 namespaces | `{mode,inspection,created,message}`; 201/400/404 | adiada (memória do Node + multi-namespace) |
-//! | 12 | `GET /integrations/oauth/:provider/status` | sessão | `oauthClientCredentials` (Map em memória) + env | status; 404 | adiada (estado em memória) |
-//! | 13 | `POST /integrations/oauth/:provider/credentials` | sessão | grava `oauthClientCredentials` (memória) | status; 400/404 | adiada (estado em memória) |
-//! | 14 | `DELETE /integrations/oauth/:provider/credentials` | sessão | apaga `oauthClientCredentials` (memória) | status; 404 | adiada (estado em memória) |
-//! | 15 | `GET /integrations/oauth/github/start` | sessão | `oauthStates` em memória + redirect externo | 302; 501 | adiada (OAuth) |
-//! | 16 | `GET /integrations/oauth/github/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
-//! | 17 | `GET /integrations/oauth/google/start` | sessão | `oauthStates` em memória + redirect externo | 302; 501 | adiada (OAuth) |
-//! | 18 | `GET /integrations/oauth/google/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
-//!
-//! ## Fronteira declarada
-//!
-//! As 12 adiadas exigem algo que o Axum não possui hoje:
-//!
-//! - **rede externa**: 3, 4, 5, 10 (GitHub/Figma) e 16, 18 (troca do code
-//!   OAuth por token no GitHub/Google);
-//! - **IA opcional**: 10 (`inspectGitHubRepoDetailed`);
-//! - **segredos/mapas em memória do Express sem equivalente**: `integrationSecrets`
-//!   (3, 4, 5), `githubInspectionStore` (10, 11), `oauthClientCredentials`
-//!   (12-18) e `oauthStates` (15-18);
-//! - **mutações multi-namespace de outros domínios**: 4 (`skills_list`,
-//!   `context_sets` e snapshot do workspace), 11 (`skills_list`,
-//!   `knowledge_docs`, espelhos `agents`/`skills`/`knowledge`/`workflows` e
-//!   `agent_versions`) e 16/18 (conector + segredo em memória).
-//!
-//! Além disso, o proxy do Express (`server.ts`) só encaminha ao Axum as 6 rotas
-//! já migradas: nenhuma adiada recebe os headers de estado e, no modo frontdoor
-//! (Axum na frente), um 503 de POST não tem fallback. Migrá-las sem essa ligação
-//! as deixaria inalcançáveis ou quebradas. Elas seguem no Express.
-//!
-//! ## Leitura
-//!
-//! O Node é a fonte da verdade desta fase: o proxy injeta o estado em headers
-//! internos e o Axum só o serializa de volta na ordem do Express. Header
-//! ausente → **503**; inválido/acima do teto → **400**; acima do teto o proxy
-//! OMITE o header (nunca trunca) e o Express atende.
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `integrations`: lease → epoch →
-//! conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag
-//! as rotas de escrita não existem aqui e o Express atende como hoje. O
-//! `integrationSecrets` (token puro) é memória do Express: o proxy espelha o
-//! token recebido depois de um 2xx, porque o Axum nunca grava o segredo.
-
+// Domínio `integrations` (server/routes/integrationsRouter.ts) — Lote U.
+// ## Enumeração das 18 rotas
+// | # | Rota | Auth | Estado Node / SQLite / rede | Corpo/resposta | Situação |
+// |---|---|---|---|---|---|
+// | 1 | `GET /integrations` | sessão | `integrationConnectors`, `providerConnectivity`, `contextSets` | `{connectors,context_sets}` | **migrada** (estado via header) |
+// | 2 | `PUT /integrations/:id` | sessão | muta conector + `integrationSecrets` (memória); grava `integration_connectors`+`context_sets` | conector; 404 | **migrada sob flag** |
+// | 3 | `POST /integrations/github/inspect` | sessão | rede GitHub; muta conector; persiste | inspeção; 400 | adiada (rede + segredo em memória) |
+// | 4 | `POST /integrations/github/import-skill` | sessão | rede GitHub; muta skills/contextSets; persiste | `{skill,context_set,inspection}`; 201/400 | adiada (rede + multi-namespace) |
+// | 5 | `POST /integrations/figma/sync` | sessão | rede Figma + SSRF guard; muta conector/contextSets | `{pack,context_set,connector}`; 201/400 | adiada (rede externa) |
+// | 6 | `POST /integrations/context-sets` | sessão | grava `context_sets` (+ conectores) | context set; 201/400 | **migrada sob flag** |
+// | 7 | `PUT /integrations/context-sets/:id/agents` | sessão | muta context set; persiste | context set; 404 | **migrada sob flag** |
+// | 8 | `DELETE /integrations/context-sets/:id` | sessão | remove context set; persiste | `{deleted:true}` | **migrada sob flag** |
+// | 9 | `GET /github/history` | sessão | `githubInspectionStore` (Map em memória) + constante | `{examples,items}` | **migrada** (estado via header) |
+// | 10 | `POST /github/inspect` | sessão | rede GitHub (+ IA opcional); muta o Map | inspeção; 400 | adiada (rede/IA) |
+// | 11 | `POST /github/incorporate` | sessão | muta agents/skills/knowledge e persiste 4 namespaces | `{mode,inspection,created,message}`; 201/400/404 | adiada (memória do Node + multi-namespace) |
+// | 12 | `GET /integrations/oauth/:provider/status` | sessão | `oauthClientCredentials` (Map em memória) + env | status; 404 | adiada (estado em memória) |
+// | 13 | `POST /integrations/oauth/:provider/credentials` | sessão | grava `oauthClientCredentials` (memória) | status; 400/404 | adiada (estado em memória) |
+// | 14 | `DELETE /integrations/oauth/:provider/credentials` | sessão | apaga `oauthClientCredentials` (memória) | status; 404 | adiada (estado em memória) |
+// | 15 | `GET /integrations/oauth/github/start` | sessão | `oauthStates` em memória + redirect externo | 302; 501 | adiada (OAuth) |
+// | 16 | `GET /integrations/oauth/github/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
+// | 17 | `GET /integrations/oauth/google/start` | sessão | `oauthStates` em memória + redirect externo | 302; 501 | adiada (OAuth) |
+// | 18 | `GET /integrations/oauth/google/callback` | pública (state) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
+// ## Fronteira declarada
+// As 12 adiadas exigem algo que o Axum não possui hoje:
+// - **rede externa**: 3, 4, 5, 10 (GitHub/Figma) e 16, 18 (troca do code
+//   OAuth por token no GitHub/Google);
+// - **IA opcional**: 10 (`inspectGitHubRepoDetailed`);
+// - **segredos/mapas em memória do Express sem equivalente**: `integrationSecrets`
+//   (3, 4, 5), `githubInspectionStore` (10, 11), `oauthClientCredentials`
+//   (12-18) e `oauthStates` (15-18);
+// - **mutações multi-namespace de outros domínios**: 4 (`skills_list`,
+//   `context_sets` e snapshot do workspace), 11 (`skills_list`,
+//   `knowledge_docs`, espelhos `agents`/`skills`/`knowledge`/`workflows` e
+//   `agent_versions`) e 16/18 (conector + segredo em memória).
+// Além disso, o proxy do Express (`server.ts`) só encaminha ao Axum as 6 rotas
+// já migradas: nenhuma adiada recebe os headers de estado e, no modo frontdoor
+// (Axum na frente), um 503 de POST não tem fallback. Migrá-las sem essa ligação
+// as deixaria inalcançáveis ou quebradas. Elas seguem no Express.
+// ## Leitura
+// O Node é a fonte da verdade desta fase: o proxy injeta o estado em headers
+// internos e o Axum só o serializa de volta na ordem do Express. Header
+// ausente → **503**; inválido/acima do teto → **400**; acima do teto o proxy
+// OMITE o header (nunca trunca) e o Express atende.
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `integrations`: lease → epoch →
+// conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag
+// as rotas de escrita não existem aqui e o Express atende como hoje. O
+// `integrationSecrets` (token puro) é memória do Express: o proxy espelha o
+// token recebido depois de um 2xx, porque o Axum nunca grava o segredo.
 use std::cmp::Ordering;
-
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -68,30 +56,26 @@ use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{IntegrationsError, IntegrationsRepository};
 use serde_json::{json, Map, Value};
-
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
 use crate::error::ApiError;
 use crate::state::AppState;
-
-/// Lista de conectores serializada pelo proxy (JSON em ASCII).
+// Lista de conectores serializada pelo proxy (JSON em ASCII).
 const INTEGRATION_CONNECTORS_HEADER: &str = "x-calmon-integration-connectors";
-/// `providerConnectivity.huggingface_connected` (`0|1`), mesma semântica do
-/// header usado pelo domínio models.
+// `providerConnectivity.huggingface_connected` (`0|1`), mesma semântica do
+// header usado pelo domínio models.
 const HF_CONNECTED_HEADER: &str = "x-calmon-hf-connected";
-/// `serverState.contextSets` serializado pelo proxy.
+// `serverState.contextSets` serializado pelo proxy.
 const CONTEXT_SETS_HEADER: &str = "x-calmon-context-sets";
-/// `Array.from(serverState.githubInspectionStore.values())` do proxy.
+// `Array.from(serverState.githubInspectionStore.values())` do proxy.
 const GITHUB_INSPECTIONS_HEADER: &str = "x-calmon-github-inspections";
-
-/// Teto da lista de conectores (5 registros pequenos).
+// Teto da lista de conectores (5 registros pequenos).
 pub const MAX_INTEGRATION_CONNECTORS_HEADER_BYTES: usize = 8_192;
-/// Teto dos context sets (conteúdo de até 2.400 unidades por item).
+// Teto dos context sets (conteúdo de até 2.400 unidades por item).
 pub const MAX_CONTEXT_SETS_HEADER_BYTES: usize = 12_288;
-/// Teto do histórico de inspeções em memória.
+// Teto do histórico de inspeções em memória.
 pub const MAX_GITHUB_INSPECTIONS_HEADER_BYTES: usize = 12_288;
-
-/// `CURATED_GITHUB_EXAMPLES` de `src/services/studios/githubImporterEngine.ts`
-/// (constante exportada; o contrato compara Express × Axum byte a byte).
+// `CURATED_GITHUB_EXAMPLES` de `src/services/studios/githubImporterEngine.ts`
+// (constante exportada; o contrato compara Express × Axum byte a byte).
 const CURATED_GITHUB_EXAMPLES: [(&str, &str, &str); 4] = [
     (
         "n8n-io/n8n",
@@ -114,7 +98,6 @@ const CURATED_GITHUB_EXAMPLES: [(&str, &str, &str); 4] = [
         "SDK de aplicações e agentes de IA",
     ),
 ];
-
 fn curated_github_examples() -> Value {
     Value::Array(
         CURATED_GITHUB_EXAMPLES
@@ -123,7 +106,6 @@ fn curated_github_examples() -> Value {
             .collect(),
     )
 }
-
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.integrations_writer.is_some();
     let mut session_routes = Router::new()
@@ -149,11 +131,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(session_routes)
 }
-
-/// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -176,7 +156,6 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 fn array_header(
     headers: &HeaderMap,
     name: &str,
@@ -191,7 +170,6 @@ fn array_header(
         )
     })
 }
-
 fn set_field(record: &mut Value, key: &str, value: Value) {
     if let Value::Object(map) = record {
         map.insert(key.to_owned(), value);
@@ -201,9 +179,8 @@ fn set_field(record: &mut Value, key: &str, value: Value) {
     map.insert(key.to_owned(), value);
     *record = Value::Object(map);
 }
-
-/// 1. `GET /integrations`: espelha o map do Express, sincronizando o
-/// `connected` do Hugging Face com `providerConnectivity`.
+// 1. `GET /integrations`: espelha o map do Express, sincronizando o
+// `connected` do Hugging Face com `providerConnectivity`.
 async fn list_integrations(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let mut connectors = array_header(
         &headers,
@@ -237,15 +214,13 @@ async fn list_integrations(headers: HeaderMap) -> Result<Json<Value>, ApiError> 
         MAX_CONTEXT_SETS_HEADER_BYTES,
         "invalid_context_sets_header",
     )?;
-
     let mut out = Map::new();
     out.insert("connectors".to_owned(), Value::Array(connectors));
     out.insert("context_sets".to_owned(), Value::Array(context_sets));
     Ok(Json(Value::Object(out)))
 }
-
-/// 9. `GET /github/history`: o Map do Node chega como lista e é ordenado com o
-/// mesmo comparador do Express (`a.inspectedAt < b.inspectedAt ? 1 : -1`).
+// 9. `GET /github/history`: o Map do Node chega como lista e é ordenado com o
+// mesmo comparador do Express (`a.inspectedAt < b.inspectedAt ? 1 : -1`).
 async fn github_history(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let mut items = array_header(
         &headers,
@@ -270,17 +245,14 @@ async fn github_history(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
             Ordering::Less
         }
     });
-
     let mut out = Map::new();
     out.insert("examples".to_owned(), curated_github_examples());
     out.insert("items".to_owned(), Value::Array(items));
     Ok(Json(Value::Object(out)))
 }
-
 // --------------------------------------------------------------- escrita
-
-/// Erro local: 400/404 de handler saem `{detail, code}` (o wrapper do Express
-/// acrescenta o code); [`ApiError`] fica para 401/403/503/500.
+// Erro local: 400/404 de handler saem `{detail, code}` (o wrapper do Express
+// acrescenta o code); [`ApiError`] fica para 401/403/503/500.
 enum IntegrationsRouteError {
     Api(ApiError),
     Detail {
@@ -289,7 +261,6 @@ enum IntegrationsRouteError {
         code: &'static str,
     },
 }
-
 impl IntegrationsRouteError {
     fn detail(status: StatusCode, detail: impl Into<String>) -> Self {
         Self::Detail {
@@ -303,13 +274,11 @@ impl IntegrationsRouteError {
         }
     }
 }
-
 impl From<ApiError> for IntegrationsRouteError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl From<IntegrationsError> for IntegrationsRouteError {
     fn from(value: IntegrationsError) -> Self {
         match value {
@@ -325,7 +294,6 @@ impl From<IntegrationsError> for IntegrationsRouteError {
         }
     }
 }
-
 impl axum::response::IntoResponse for IntegrationsRouteError {
     fn into_response(self) -> axum::response::Response {
         match self {
@@ -345,9 +313,8 @@ impl axum::response::IntoResponse for IntegrationsRouteError {
         }
     }
 }
-
-/// Executa uma operação de escrita sob lease (`spawn_blocking`: rusqlite é
-/// síncrono e a espera pelo lease não pode bloquear o runtime).
+// Executa uma operação de escrita sob lease (`spawn_blocking`: rusqlite é
+// síncrono e a espera pelo lease não pode bloquear o runtime).
 async fn run_integrations_write<T, F>(state: &AppState, op: F) -> Result<T, IntegrationsRouteError>
 where
     T: Send + 'static,
@@ -374,12 +341,10 @@ where
         crate::writer::DomainWriteError::Domain(domain_err) => domain_err.into(),
     })
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// 2. `PUT /integrations/:id` (200/404).
+// 2. `PUT /integrations/:id` (200/404).
 async fn update_connector(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -399,8 +364,7 @@ async fn update_connector(
         )),
     }
 }
-
-/// 6. `POST /integrations/context-sets` (201/400).
+// 6. `POST /integrations/context-sets` (201/400).
 async fn create_context_set(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -413,8 +377,7 @@ async fn create_context_set(
     .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
-/// 7. `PUT /integrations/context-sets/:id/agents` (200/404).
+// 7. `PUT /integrations/context-sets/:id/agents` (200/404).
 async fn update_context_set_agents(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -434,8 +397,7 @@ async fn update_context_set_agents(
         )),
     }
 }
-
-/// 8. `DELETE /integrations/context-sets/:id` (200 sempre).
+// 8. `DELETE /integrations/context-sets/:id` (200 sempre).
 async fn delete_context_set(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -447,7 +409,6 @@ async fn delete_context_set(
     .await?;
     Ok(Json(json!({ "deleted": true })))
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -455,37 +416,29 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
-
     const BASE_DDL: &[&str] = &["CREATE TABLE app_state_snapshots (
             namespace TEXT PRIMARY KEY,
             payload_json TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )"];
-
     const CONNECTORS: &str = r#"[
         {"id":"github","name":"GitHub","connected":false,"masked_token":"","target_ref":"","allowed_agents":[]},
         {"id":"huggingface","name":"Hugging Face","connected":false,"masked_token":"","target_ref":"","allowed_agents":[]}
     ]"#;
-
     const CONTEXT_SETS: &str = r#"[
         {"id":"ctx_1","name":"Contexto 1","description":"d","source_type":"markdown","source_ref":"manual.md","content":"c","token_estimate":40,"allowed_agents":["calmon_master"],"tags":["contexto"],"created_at":"2026-01-01T00:00:00.000Z","updated_at":"2026-01-01T00:00:00.000Z"}
     ]"#;
-
     /// Header HTTP não aceita quebras de linha: o proxy envia o JSON compacto.
     fn compact(raw: &str) -> String {
         serde_json::to_string(&serde_json::from_str::<Value>(raw).unwrap()).unwrap()
     }
-
     struct Response {
         status: StatusCode,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -511,7 +464,6 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
     }
-
     async fn integrations_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
@@ -536,7 +488,6 @@ mod tests {
             fixture,
         )
     }
-
     fn integrations_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -553,7 +504,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     fn read_headers(connectors: &str, hf: &str, context_sets: &str) -> Vec<(String, String)> {
         vec![
             ("x-calmon-session".to_owned(), SESSION.to_owned()),
@@ -565,7 +515,6 @@ mod tests {
             ("x-calmon-context-sets".to_owned(), compact(context_sets)),
         ]
     }
-
     #[tokio::test]
     async fn leitura_sem_sessao_responde_401() {
         let (state, _fixture) = integrations_app().await;
@@ -574,7 +523,6 @@ mod tests {
         assert_eq!(response.json["code"], "unauthorized");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn integracoes_exige_headers_de_estado() {
         let (state, _fixture) = integrations_app().await;
@@ -588,7 +536,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(missing.json["code"], "service_unavailable");
-
         let invalid = send(
             state,
             Method::GET,
@@ -607,7 +554,6 @@ mod tests {
             "invalid_integration_connectors_header"
         );
     }
-
     #[tokio::test]
     async fn lista_integracoes_sincroniza_huggingface() {
         let (state, _fixture) = integrations_app().await;
@@ -624,7 +570,6 @@ mod tests {
         assert_eq!(response.json["connectors"][1]["connected"], true);
         assert_eq!(response.json["context_sets"][0]["id"], "ctx_1");
     }
-
     #[tokio::test]
     async fn historico_github_ordena_por_inspected_at_desc() {
         let (state, _fixture) = integrations_app().await;
@@ -656,7 +601,6 @@ mod tests {
             .collect();
         assert_eq!(ids, vec!["c", "b", "a"]);
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = integrations_app().await;
@@ -695,14 +639,12 @@ mod tests {
         .await;
         assert_eq!(delete.status, StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn escritas_sob_lease_quando_o_escritor_existe() {
         let (state, fixture) = integrations_app().await;
         let (writer, _lease_dir) = integrations_writer(fixture.db.path(), 500);
         let state = state.with_integrations_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let updated = send(
             state.clone(),
             Method::PUT,
@@ -716,7 +658,6 @@ mod tests {
         assert_eq!(updated.json["masked_token"], "ghp_••••••ijkl");
         assert_eq!(updated.json["target_ref"], "acme/repo");
         assert_eq!(updated.json["allowed_agents"], json!(["dev", "2"]));
-
         let missing = send(
             state.clone(),
             Method::PUT,
@@ -729,7 +670,6 @@ mod tests {
         assert_eq!(missing.json["detail"], "Integração não encontrada.");
         assert_eq!(missing.json["code"], "not_found");
         assert!(missing.json.get("error").is_none());
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -746,7 +686,6 @@ mod tests {
         let created_id = created.json["id"].as_str().unwrap().to_owned();
         assert!(created_id.starts_with("ctx_"));
         assert_eq!(created_id.len(), 14);
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -761,7 +700,6 @@ mod tests {
             "Nome e conteúdo são obrigatórios para o Context Set."
         );
         assert_eq!(invalid.json["code"], "api_error");
-
         let assigned = send(
             state.clone(),
             Method::PUT,
@@ -772,7 +710,6 @@ mod tests {
         .await;
         assert_eq!(assigned.status, StatusCode::OK);
         assert_eq!(assigned.json["allowed_agents"], json!(["a", "b"]));
-
         let missing_ctx = send(
             state.clone(),
             Method::PUT,
@@ -783,7 +720,6 @@ mod tests {
         .await;
         assert_eq!(missing_ctx.status, StatusCode::NOT_FOUND);
         assert_eq!(missing_ctx.json["detail"], "Context Set não encontrado.");
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -795,7 +731,6 @@ mod tests {
         assert_eq!(deleted.status, StatusCode::OK);
         assert_eq!(deleted.json, json!({ "deleted": true }));
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = integrations_app().await;
@@ -822,7 +757,6 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     /// As 12 rotas adiadas não existem no Axum (404 do envelope); o proxy do
     /// Express continua atendendo cada uma. Inclui as 3 de credenciais OAuth e
     /// os 2 callbacks públicos.

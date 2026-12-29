@@ -1,30 +1,25 @@
-//! Domínio `skills` (server/routes/skillsRouter.ts) — Lote A da Fase 4.
-//!
-//! ## Enumeração das 8 rotas
-//!
-//! | Rota | Situação | Motivo |
-//! |---|---|---|
-//! | `GET /api/v1/skills` | **migrada** | só lê `serverState.skillsList`; o proxy injeta o estado no header interno |
-//! | `GET /api/v1/skills/ponytail` | **migrada** | só lê `serverState.ponytailState` (estado pequeno no header) |
-//! | `POST /api/v1/skills/:id/toggle` | **migrada sob flag** | muta `skillsList` e persiste sob lease `skills` |
-//! | `POST /api/v1/skills/:id/assign-agents` | **migrada sob flag** | muta `skillsList`/`agentsList` e persiste (skills + agents + agent_skills) |
-//! | `POST /api/v1/skills/ponytail` | **migrada sob flag** | estado em memória de `AppState.ponytail`; o proxy atualiza a memória do Express com a resposta |
-//! | `POST /api/v1/skills/create` | **migrada sob flag** | cria em `skillsList` e persiste no SQLite |
-//! | `POST /api/v1/skills/import-ecc` | **migrada sob flag** | cria em `skillsList` e persiste no SQLite |
-//! | `DELETE /api/v1/skills/:id` | **migrada sob flag** | remove de `skillsList` e persiste no SQLite (o sync upsert-only não apaga a linha) |
-//!
-//! O Node é o **único escritor** do SQLite por padrão: as 6 rotas de escrita
-//! ficam no Express e o Axum nem as expõe (o teste de fronteira abaixo garante
-//! 404/405). Com `CALMON_RUST_WRITES=skills` (porta G9), as mesmas 6 rotas
-//! passam a existir aqui e cada escrita do domínio executa sob o lease do
-//! [`crate::writer::DomainWriter`]; o proxy do Express não cai no
-//! handler Express quando a flag está ligada. As 2 rotas de leitura recebem o
-//! estado atual do Node por headers internos injetados pelo proxy
-//! (`server.ts`), com teto de tamanho e validação; nada é truncado.
-
+// Domínio `skills` (server/routes/skillsRouter.ts) — Lote A da Fase 4.
+// ## Enumeração das 8 rotas
+// | Rota | Situação | Motivo |
+// |---|---|---|
+// | `GET /api/v1/skills` | **migrada** | só lê `serverState.skillsList`; o proxy injeta o estado no header interno |
+// | `GET /api/v1/skills/ponytail` | **migrada** | só lê `serverState.ponytailState` (estado pequeno no header) |
+// | `POST /api/v1/skills/:id/toggle` | **migrada sob flag** | muta `skillsList` e persiste sob lease `skills` |
+// | `POST /api/v1/skills/:id/assign-agents` | **migrada sob flag** | muta `skillsList`/`agentsList` e persiste (skills + agents + agent_skills) |
+// | `POST /api/v1/skills/ponytail` | **migrada sob flag** | estado em memória de `AppState.ponytail`; o proxy atualiza a memória do Express com a resposta |
+// | `POST /api/v1/skills/create` | **migrada sob flag** | cria em `skillsList` e persiste no SQLite |
+// | `POST /api/v1/skills/import-ecc` | **migrada sob flag** | cria em `skillsList` e persiste no SQLite |
+// | `DELETE /api/v1/skills/:id` | **migrada sob flag** | remove de `skillsList` e persiste no SQLite (o sync upsert-only não apaga a linha) |
+// O Node é o **único escritor** do SQLite por padrão: as 6 rotas de escrita
+// ficam no Express e o Axum nem as expõe (o teste de fronteira abaixo garante
+// 404/405). Com `CALMON_RUST_WRITES=skills` (porta G9), as mesmas 6 rotas
+// passam a existir aqui e cada escrita do domínio executa sob o lease do
+// [`crate::writer::DomainWriter`]; o proxy do Express não cai no
+// handler Express quando a flag está ligada. As 2 rotas de leitura recebem o
+// estado atual do Node por headers internos injetados pelo proxy
+// (`server.ts`), com teto de tamanho e validação; nada é truncado.
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
-
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -37,20 +32,17 @@ use calmon_storage::{
     SkillsRepository, StorageError,
 };
 use serde_json::{json, Value};
-
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
 use crate::error::ApiError;
 use crate::state::AppState;
-
-/// Lista completa de habilidades serializada pelo proxy (JSON em ASCII).
+// Lista completa de habilidades serializada pelo proxy (JSON em ASCII).
 const SKILLS_LIST_HEADER: &str = "x-calmon-skills-list";
-/// Estado do "ponytail" serializado pelo proxy.
+// Estado do "ponytail" serializado pelo proxy.
 const PONYTAIL_STATE_HEADER: &str = "x-calmon-ponytail-state";
-/// Mesmo teto adotado pelo proxy do Express (abaixo do limite de header HTTP).
+// Mesmo teto adotado pelo proxy do Express (abaixo do limite de header HTTP).
 pub const MAX_SKILLS_LIST_HEADER_BYTES: usize = 12_288;
-/// Estado pequeno e estável: mesmo teto usado pelas rotas `system`.
+// Estado pequeno e estável: mesmo teto usado pelas rotas `system`.
 pub const MAX_PONYTAIL_STATE_HEADER_BYTES: usize = 2_048;
-
 pub fn router(state: AppState) -> Router<AppState> {
     // As 6 rotas de escrita só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES=skills`). Flag desligada = fronteira da Fase 4.
@@ -72,11 +64,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(session_routes)
 }
-
-/// Espelha `GET /skills`: devolve exatamente a lista que o Node enviou.
+// Espelha `GET /skills`: devolve exatamente a lista que o Node enviou.
 async fn list_skills(headers: HeaderMap) -> Result<Json<Vec<SkillRecord>>, ApiError> {
     let raw = state_header(
         &headers,
@@ -92,8 +82,7 @@ async fn list_skills(headers: HeaderMap) -> Result<Json<Vec<SkillRecord>>, ApiEr
     })?;
     Ok(Json(skills))
 }
-
-/// Espelha `GET /skills/ponytail`.
+// Espelha `GET /skills/ponytail`.
 async fn ponytail(headers: HeaderMap) -> Result<Json<PonytailState>, ApiError> {
     let raw = state_header(
         &headers,
@@ -109,9 +98,8 @@ async fn ponytail(headers: HeaderMap) -> Result<Json<PonytailState>, ApiError> {
     })?;
     Ok(Json(state))
 }
-
-/// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade e não
-/// há fallback local no Axum); não ASCII, acima do teto ou JSON inválido → 400.
+// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade e não
+// há fallback local no Axum); não ASCII, acima do teto ou JSON inválido → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -134,13 +122,11 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 // --------------------------------------------------------------- escrita (G9)
-
-/// Executa uma operação de escrita do repositório sob lease.
+// Executa uma operação de escrita do repositório sob lease.
 ///
-/// `spawn_blocking`: o repositório é `rusqlite` síncrono e a espera pelo lease
-/// não pode bloquear uma worker thread do runtime.
+// `spawn_blocking`: o repositório é `rusqlite` síncrono e a espera pelo lease
+// não pode bloquear uma worker thread do runtime.
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<T, ApiError>
 where
     T: Send + 'static,
@@ -164,16 +150,14 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de skills falhou: {err}")))?
     .map_err(|err| err.into_api_error(domain))
 }
-
-/// Erro local: os 400/404 de handler do Express respondem só `{detail}` (o
-/// 404 do DELETE ainda inclui `deleted`/`status`); [`ApiError`] cobre
-/// 401/403/503/500.
+// Erro local: os 400/404 de handler do Express respondem só `{detail}` (o
+// 404 do DELETE ainda inclui `deleted`/`status`); [`ApiError`] cobre
+// 401/403/503/500.
 #[derive(Debug)]
 enum SkillsError {
     Api(ApiError),
     Detail { status: StatusCode, body: Value },
 }
-
 impl SkillsError {
     fn detail(status: StatusCode, detail: impl Into<String>) -> Self {
         Self::Detail {
@@ -181,11 +165,9 @@ impl SkillsError {
             body: json!({ "detail": detail.into() }),
         }
     }
-
     fn skill_not_found() -> Self {
         Self::detail(StatusCode::NOT_FOUND, "Habilidade não encontrada.")
     }
-
     /// `res.status(404).json({ detail, deleted: false, status: 'not_found' })`.
     fn skill_not_found_on_delete() -> Self {
         Self::Detail {
@@ -198,13 +180,11 @@ impl SkillsError {
         }
     }
 }
-
 impl From<ApiError> for SkillsError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for SkillsError {
     fn into_response(self) -> Response {
         match self {
@@ -213,30 +193,26 @@ impl IntoResponse for SkillsError {
         }
     }
 }
-
-/// Corpo JSON cru: o Express aceita qualquer JSON (não há schema zod nestas
-/// rotas) e coage campo a campo, então os tipos são reproduzidos no handler.
+// Corpo JSON cru: o Express aceita qualquer JSON (não há schema zod nestas
+// rotas) e coage campo a campo, então os tipos são reproduzidos no handler.
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// `String(value || fallback)` do Express.
+// `String(value || fallback)` do Express.
 fn body_string_or(body: &Value, key: &str, fallback: &str) -> String {
     match body.get(key) {
         Some(value) if js_truthy(value) => js_to_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// `Array.isArray(value) ? value.map(String) : []`.
+// `Array.isArray(value) ? value.map(String) : []`.
 fn body_string_array(body: &Value, key: &str) -> Vec<String> {
     match body.get(key) {
         Some(Value::Array(items)) => items.iter().map(js_to_string).collect(),
         _ => Vec::new(),
     }
 }
-
-/// `POST /api/v1/skills/{id}/toggle` sob lease.
+// `POST /api/v1/skills/{id}/toggle` sob lease.
 async fn toggle_skill(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -249,8 +225,7 @@ async fn toggle_skill(
     .await?;
     toggled.map(Json).ok_or_else(SkillsError::skill_not_found)
 }
-
-/// `POST /api/v1/skills/{id}/assign-agents` sob lease.
+// `POST /api/v1/skills/{id}/assign-agents` sob lease.
 async fn assign_agents(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -268,8 +243,7 @@ async fn assign_agents(
     .await?;
     assigned.map(Json).ok_or_else(SkillsError::skill_not_found)
 }
-
-/// `POST /api/v1/skills/create` sob lease (201 como o Express).
+// `POST /api/v1/skills/create` sob lease (201 como o Express).
 async fn create_skill(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -299,9 +273,8 @@ async fn create_skill(
     .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
-/// `DELETE /api/v1/skills/{id}` sob lease (mesma semântica do Node: remove da
-/// lista e persiste; o sync upsert-only não apaga a linha de `skills`).
+// `DELETE /api/v1/skills/{id}` sob lease (mesma semântica do Node: remove da
+// lista e persiste; o sync upsert-only não apaga a linha de `skills`).
 async fn delete_skill(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -316,10 +289,9 @@ async fn delete_skill(
     }
     Ok(Json(json!({ "deleted": true, "status": "deleted" })))
 }
-
-/// `POST /api/v1/skills/ponytail`: estado do Axum persistido em
-/// `app_state_snapshots['ponytail_state']` sob o lease `skills`, para o
-/// supervisor/Express (que lê o mesmo namespace) ficar coerente entre leituras.
+// `POST /api/v1/skills/ponytail`: estado do Axum persistido em
+// `app_state_snapshots['ponytail_state']` sob o lease `skills`, para o
+// supervisor/Express (que lê o mesmo namespace) ficar coerente entre leituras.
 async fn set_ponytail(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -357,8 +329,7 @@ async fn set_ponytail(
     }
     Ok(Json(updated))
 }
-
-/// `POST /api/v1/skills/import-ecc` sob lease.
+// `POST /api/v1/skills/import-ecc` sob lease.
 async fn import_ecc(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -376,7 +347,6 @@ async fn import_ecc(
         ));
     }
     let meta = parse_ecc_markdown(&raw)?;
-
     let skill = run_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let content_hash = format!("sha256:{}", repo.random_hex(6)?);
@@ -434,15 +404,13 @@ async fn import_ecc(
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "skill": skill }))))
 }
-
 fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
 }
-
-/// `Date.now().toString(36)` do Node.
+// `Date.now().toString(36)` do Node.
 fn base36(mut value: u128) -> String {
     const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     if value == 0 {
@@ -456,8 +424,7 @@ fn base36(mut value: u128) -> String {
     out.reverse();
     String::from_utf8(out).unwrap_or_else(|_| "0".to_owned())
 }
-
-/// `meta.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')...slice(0, 32) || 'skill'`.
+// `meta.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')...slice(0, 32) || 'skill'`.
 fn ecc_slug(name: &str) -> String {
     let mut out = String::new();
     let mut underscore = false;
@@ -477,8 +444,7 @@ fn ecc_slug(name: &str) -> String {
         slug
     }
 }
-
-/// Campos do frontmatter ECC crus (o corte do Node é aplicado na montagem).
+// Campos do frontmatter ECC crus (o corte do Node é aplicado na montagem).
 struct EccMeta {
     name: String,
     license: String,
@@ -487,16 +453,14 @@ struct EccMeta {
     domain: String,
     body: String,
 }
-
-/// Delimitador do frontmatter: `---` seguido só de espaços, como o
-/// `\r?\n---\s*` do regex do Node (a linha precisa começar em `---`).
+// Delimitador do frontmatter: `---` seguido só de espaços, como o
+// `\r?\n---\s*` do regex do Node (a linha precisa começar em `---`).
 fn is_frontmatter_delimiter(line: &str) -> bool {
     line.strip_prefix("---")
         .map(|rest| rest.trim().is_empty())
         .unwrap_or(false)
 }
-
-/// `val.slice(1, -1)` quando o valor começa e termina com a MESMA aspa.
+// `val.slice(1, -1)` quando o valor começa e termina com a MESMA aspa.
 fn strip_yaml_quotes(value: &str) -> String {
     let Some(first) = value.chars().next() else {
         return String::new();
@@ -509,9 +473,8 @@ fn strip_yaml_quotes(value: &str) -> String {
     }
     value.to_owned()
 }
-
-/// Parser equivalente ao regex de frontmatter do `skillsRouter.ts`:
-/// `/^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n([\s\S]*))?$/`.
+// Parser equivalente ao regex de frontmatter do `skillsRouter.ts`:
+// `/^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n([\s\S]*))?$/`.
 fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, SkillsError> {
     // Sem normalizar CRLF: o corpo do Node preserva os `\r\n` internos.
     let mut lines = raw.split('\n');
@@ -541,7 +504,6 @@ fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, SkillsError> {
     if !in_body {
         return Err(frontmatter_error());
     }
-
     let mut meta: HashMap<String, String> = HashMap::new();
     for line in yaml_lines {
         let Some(colon) = line.find(':') else {
@@ -557,7 +519,6 @@ fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, SkillsError> {
         let value = strip_yaml_quotes(line[colon + 1..].trim());
         meta.insert(key.to_owned(), value);
     }
-
     let name = meta.get("name").cloned().unwrap_or_default();
     let license = meta.get("license").cloned().unwrap_or_default();
     if name.is_empty() || license.is_empty() {
@@ -566,7 +527,6 @@ fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, SkillsError> {
             "Frontmatter ECC deve declarar os campos obrigatórios \"name\" e \"license\".",
         ));
     }
-
     Ok(EccMeta {
         name,
         license,
@@ -576,21 +536,19 @@ fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, SkillsError> {
         body: js_trim(&body_lines.join("\n")).to_owned(),
     })
 }
-
 fn frontmatter_error() -> SkillsError {
     SkillsError::detail(
         StatusCode::BAD_REQUEST,
         "Frontmatter YAML obrigatório (delimitado por ---).",
     )
 }
-
-/// Injeção de crash para o teste de migração controlada (porta G9).
+// Injeção de crash para o teste de migração controlada (porta G9).
 ///
-/// Compilada SÓ em builds de debug e ativada por
-/// `CALMON_TEST_CRASH_IN_TX=1`: abre uma transação `BEGIN IMMEDIATE`, grava
-/// skill + snapshot parciais e aborta o processo sem COMMIT. O binário de
-/// release não contém este caminho. A reabertura pelo WAL descarta a
-/// transação inteira (rollback), provando que não sobra estado parcial.
+// Compilada SÓ em builds de debug e ativada por
+// `CALMON_TEST_CRASH_IN_TX=1`: abre uma transação `BEGIN IMMEDIATE`, grava
+// skill + snapshot parciais e aborta o processo sem COMMIT. O binário de
+// release não contém este caminho. A reabertura pelo WAL descarta a
+// transação inteira (rollback), provando que não sobra estado parcial.
 #[cfg(debug_assertions)]
 fn maybe_crash_in_transaction(repo: &SkillsRepository) {
     if std::env::var("CALMON_TEST_CRASH_IN_TX").as_deref() != Ok("1") {
@@ -608,37 +566,31 @@ fn maybe_crash_in_transaction(repo: &SkillsRepository) {
     eprintln!("[G9] CALMON_TEST_CRASH_IN_TX: abortando no meio da transação");
     std::process::abort();
 }
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
     use std::time::Duration;
-
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use sqlx::Row;
     use tower::ServiceExt;
-
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
     use calmon_storage::WriterCoordinator;
-
     const SESSION: &str = "sess-ana";
     // Headers HTTP só aceitam ASCII: os testes usam conteúdo sem acentos para
     // comparar o corpo byte a byte (o proxy real escapa não-ASCII como \uXXXX).
     const SKILL_RAW: &str = r#"{"id":"skill_x","name":"Habilidade X","version":"1.0.0","origin":"builtin","license":"MIT","description":"Descricao.","domain":"security","allowed_tools":["read_file"],"required_permissions":["skills:read"],"assigned_agents":["sentinel_security"],"content_hash":"sha256:00","is_approved":true,"is_revoked":false,"instructions":"Instrucoes.","created_at":"2026-01-01T00:00:00.000Z","updated_at":"2026-01-01T00:00:00.000Z"}"#;
     const PONYTAIL_RAW: &str =
         r#"{"level":"senior","active":true,"description":"Validacao de contexto."}"#;
-
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
         body: String,
         json: serde_json::Value,
     }
-
     async fn request(
         state: AppState,
         method: Method,
@@ -647,7 +599,6 @@ mod tests {
     ) -> Response {
         send(state, method, uri, headers, None).await
     }
-
     /// Variante com corpo JSON (o `content-type` precisa vir nos headers).
     async fn send(
         state: AppState,
@@ -683,11 +634,9 @@ mod tests {
             json,
         }
     }
-
     async fn get(uri: &str, headers: &[(&str, &str)]) -> Response {
         request(AppState::new("4.2.1"), Method::GET, uri, headers).await
     }
-
     /// Estado com sessão válida. O `Fixture` precisa sobreviver ao teste para
     /// manter o banco temporário em disco.
     async fn authenticated_app() -> (AppState, Fixture) {
@@ -695,13 +644,11 @@ mod tests {
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
     }
-
     /// Skills e agentes semeados no snapshot `skills_list` e na tabela `agents`.
     const SEED_SKILLS: &str = r#"[
       {"id":"skill_x","name":"Habilidade X","version":"1.0.0","origin":"builtin","license":"MIT","description":"Descricao.","domain":"security","allowed_tools":["read_file"],"required_permissions":["skills:read"],"assigned_agents":["sentinel_security"],"content_hash":"sha256:00","is_approved":true,"is_revoked":false,"instructions":"Instrucoes.","created_at":"2026-01-01T00:00:00.000Z","updated_at":"2026-01-01T00:00:00.000Z"},
       {"id":"skill_y","name":"Habilidade Y","origin":"user","domain":"geral","assigned_agents":[],"is_approved":false,"updated_at":"2026-01-01T00:00:00.000Z"}
     ]"#;
-
     /// Schema mínimo do domínio `skills` (mesmas colunas do `models.ts`).
     const SKILLS_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS agents (
@@ -746,7 +693,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
   updated_at TEXT NOT NULL
 )
 "#;
-
     /// Banco do fixture com o domínio skills semeado e um escritor de lease
     /// apontando para o mesmo arquivo (o `TempDir` do lease fica vivo no teste).
     async fn writable_app() -> (AppState, Fixture, tempfile::TempDir) {
@@ -794,18 +740,15 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             lease_dir,
         )
     }
-
     fn json_headers() -> Vec<(&'static str, &'static str)> {
         vec![
             ("x-calmon-session", SESSION),
             ("content-type", "application/json"),
         ]
     }
-
     fn auth_headers() -> Vec<(&'static str, &'static str)> {
         vec![("x-calmon-session", SESSION)]
     }
-
     /// Snapshot `skills_list` gravado no SQLite.
     async fn skills_snapshot(fixture: &Fixture) -> serde_json::Value {
         let rows = fixture
@@ -818,7 +761,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .unwrap();
         serde_json::from_str(rows[0].get::<String, _>("payload_json").as_str()).unwrap()
     }
-
     /// `installed_skills_json` persistido para um papel.
     async fn installed_skills(fixture: &Fixture, role: &str) -> serde_json::Value {
         let rows = fixture
@@ -831,7 +773,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .unwrap();
         serde_json::from_str(rows[0].get::<String, _>("installed_skills_json").as_str()).unwrap()
     }
-
     #[tokio::test]
     async fn skills_sem_sessao_responde_401_mesmo_com_header_de_estado() {
         let header = format!("[{SKILL_RAW}]");
@@ -840,13 +781,11 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             &[("X-Calmon-Skills-List", header.as_str())],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
         // Mesma forma do requireAuth do Express: {detail, code}, sem `error`.
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn ponytail_sem_sessao_responde_401() {
         let response = get(
@@ -854,11 +793,9 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             &[("X-Calmon-Ponytail-State", PONYTAIL_RAW)],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn skills_com_sessao_valida_devolve_o_json_do_node_byte_a_byte() {
         let (state, _fixture) = authenticated_app().await;
@@ -873,12 +810,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         assert_eq!(response.body, header);
     }
-
     #[tokio::test]
     async fn ponytail_com_sessao_valida_devolve_o_json_do_node_byte_a_byte() {
         let (state, _fixture) = authenticated_app().await;
@@ -892,12 +827,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         assert_eq!(response.body, PONYTAIL_RAW);
     }
-
     #[tokio::test]
     async fn skills_sem_header_de_estado_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -908,7 +841,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             &[("x-calmon-session", SESSION)],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
         assert!(response.json["detail"]
@@ -916,7 +848,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .unwrap()
             .contains("x-calmon-skills-list"));
     }
-
     #[tokio::test]
     async fn ponytail_sem_header_de_estado_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -927,11 +858,9 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             &[("x-calmon-session", SESSION)],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn skills_com_header_json_invalido_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -945,12 +874,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_skills_header");
         assert_eq!(response.json["detail"], response.json["error"]);
     }
-
     #[tokio::test]
     async fn ponytail_com_header_json_invalido_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -964,11 +891,9 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_ponytail_state_header");
     }
-
     #[tokio::test]
     async fn skills_com_header_acima_do_teto_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -986,11 +911,9 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_skills_header");
     }
-
     #[tokio::test]
     async fn ponytail_com_header_acima_do_teto_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -1008,11 +931,9 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_ponytail_state_header");
     }
-
     #[tokio::test]
     async fn skills_com_cookie_de_sessao_nao_exige_csrf_em_get() {
         let (state, _fixture) = authenticated_app().await;
@@ -1027,11 +948,9 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body, header);
     }
-
     #[tokio::test]
     async fn skills_com_troca_de_senha_pendente_responde_403() {
         let (state, _fixture) = authenticated_app().await;
@@ -1046,12 +965,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::FORBIDDEN);
         assert_eq!(response.json["code"], "password_change_required");
         assert_eq!(response.json["must_change_password"], true);
     }
-
     /// Sem escritor as 6 rotas de escrita continuam no Express: o Axum não
     /// pode expô-las. `POST /skills/ponytail` responde 405 porque o caminho
     /// existe só para GET (as camadas de sessão rodam antes do método); as
@@ -1087,7 +1004,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
                 StatusCode::NOT_FOUND,
             ),
         ];
-
         for (method, uri, expected) in deferred {
             let response = request(
                 state.clone(),
@@ -1106,12 +1022,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             }
         }
     }
-
     #[tokio::test]
     async fn toggle_sob_lease_alterna_aprovacao_e_persiste() {
         let (state, fixture, _lease) = writable_app().await;
         let auth = auth_headers();
-
         let first = send(
             state.clone(),
             Method::POST,
@@ -1125,7 +1039,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         assert_eq!(first.json["is_approved"], false);
         assert_ne!(first.json["updated_at"], "2026-01-01T00:00:00.000Z");
         assert_eq!(skills_snapshot(&fixture).await[0]["is_approved"], false);
-
         let second = send(
             state.clone(),
             Method::POST,
@@ -1136,7 +1049,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         .await;
         assert_eq!(second.json["is_approved"], true);
         assert_eq!(skills_snapshot(&fixture).await[0]["is_approved"], true);
-
         let missing = send(
             state,
             Method::POST,
@@ -1151,12 +1063,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             serde_json::json!({"detail": "Habilidade não encontrada."})
         );
     }
-
     #[tokio::test]
     async fn assign_agents_sob_lease_deduplica_e_recalcula_installed_skills() {
         let (state, fixture, _lease) = writable_app().await;
         let headers = json_headers();
-
         let assigned = send(
             state.clone(),
             Method::POST,
@@ -1178,7 +1088,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             installed_skills(&fixture, "calmon_master").await,
             serde_json::json!(["Habilidade X"])
         );
-
         // Corpo sem array zera os papéis, como `Array.isArray ? ... : []`.
         let cleared = send(
             state.clone(),
@@ -1194,7 +1103,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             installed_skills(&fixture, "sentinel_security").await,
             serde_json::json!([])
         );
-
         let missing = send(
             state,
             Method::POST,
@@ -1209,12 +1117,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             serde_json::json!({"detail": "Habilidade não encontrada."})
         );
     }
-
     #[tokio::test]
     async fn ponytail_post_atualiza_estado_em_memoria() {
         let (state, _fixture, _lease) = writable_app().await;
         let headers = json_headers();
-
         let set = send(
             state.clone(),
             Method::POST,
@@ -1230,7 +1136,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .as_str()
             .unwrap()
             .contains("Validação de contexto"));
-
         // `String(level || 'senior')`: falsy cai no default.
         for body in [
             r#"{"level":""}"#,
@@ -1249,7 +1154,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .await;
             assert_eq!(response.json["level"], "senior", "{body}");
         }
-
         let truthy = send(
             state.clone(),
             Method::POST,
@@ -1259,7 +1163,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         )
         .await;
         assert_eq!(truthy.json["level"], "42");
-
         // GET continua lendo o estado injetado pelo proxy no header.
         let header = r#"{"level":"master","active":true,"description":"Validacao."}"#;
         let got = request(
@@ -1275,12 +1178,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         assert_eq!(got.status, StatusCode::OK);
         assert_eq!(got.body, header);
     }
-
     #[tokio::test]
     async fn create_sob_lease_usa_defaults_e_coercao_do_express() {
         let (state, fixture, _lease) = writable_app().await;
         let headers = json_headers();
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -1309,7 +1210,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .unwrap()
             .starts_with("sha256:"));
         assert_eq!(skills_snapshot(&fixture).await[0]["id"], "skill_nova");
-
         let generated = send(
             state.clone(),
             Method::POST,
@@ -1320,7 +1220,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         .await;
         assert_eq!(generated.status, StatusCode::CREATED);
         assert!(generated.json["id"].as_str().unwrap().starts_with("skill_"));
-
         let coerced = send(
             state.clone(),
             Method::POST,
@@ -1332,7 +1231,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         assert_eq!(coerced.json["name"], "42");
         assert_eq!(coerced.json["domain"], "general");
         assert_eq!(coerced.json["description"], "");
-
         // JSON malformado: o `express.json()` do Node também responde 400.
         let malformed = send(
             state,
@@ -1344,7 +1242,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         .await;
         assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
     }
-
     #[tokio::test]
     async fn import_ecc_sob_lease_cria_skill_com_metadados() {
         let (state, fixture, _lease) = writable_app().await;
@@ -1359,7 +1256,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             Some(&body),
         )
         .await;
-
         assert_eq!(response.status, StatusCode::CREATED);
         let skill = &response.json["skill"];
         assert_eq!(skill["name"], "ECC Teste");
@@ -1376,12 +1272,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         assert!(skill["id"].as_str().unwrap().starts_with("ecc_ecc_teste_"));
         assert_eq!(skills_snapshot(&fixture).await[0]["id"], skill["id"]);
     }
-
     #[tokio::test]
     async fn import_ecc_validacoes_400_com_mensagem_do_express() {
         let (state, _fixture, _lease) = writable_app().await;
         let headers = json_headers();
-
         let no_frontmatter = send(
             state.clone(),
             Method::POST,
@@ -1395,7 +1289,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             no_frontmatter.json,
             serde_json::json!({"detail": "Frontmatter YAML obrigatório (delimitado por ---)."})
         );
-
         let missing_license = send(
             state.clone(),
             Method::POST,
@@ -1409,7 +1302,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             missing_license.json,
             serde_json::json!({"detail": "Frontmatter ECC deve declarar os campos obrigatórios \"name\" e \"license\"."})
         );
-
         for body in [
             "{}".to_owned(),
             r#"{"content":""}"#.to_owned(),
@@ -1432,7 +1324,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
                 "{body}"
             );
         }
-
         let malformed = send(
             state,
             Method::POST,
@@ -1443,12 +1334,10 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         .await;
         assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
     }
-
     #[tokio::test]
     async fn delete_sob_lease_remove_e_reproduz_o_404_do_express() {
         let (state, fixture, _lease) = writable_app().await;
         let auth = auth_headers();
-
         let removed = send(
             state.clone(),
             Method::DELETE,
@@ -1468,7 +1357,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .unwrap()
             .iter()
             .all(|skill| skill["id"] != "skill_x"));
-
         let missing = send(state, Method::DELETE, "/api/v1/skills/skill_x", &auth, None).await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(
@@ -1480,7 +1368,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             })
         );
     }
-
     #[tokio::test]
     async fn escritas_de_skills_sem_sessao_respondem_401() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -1504,7 +1391,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ),
             (Method::DELETE, "/api/v1/skills/skill_x", None),
         ];
-
         for (method, uri, body) in cases {
             let headers: Vec<(&str, &str)> = if body.is_some() {
                 vec![("content-type", "application/json")]
@@ -1517,7 +1403,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             assert!(response.json.get("error").is_none(), "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn run_write_sem_escritor_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -1526,7 +1411,6 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         assert_eq!(error.code, "service_unavailable");
         assert!(error.detail.contains("CALMON_RUST_WRITES=skills"));
     }
-
     #[test]
     fn parser_ecc_replica_o_regex_do_node() {
         // `---\n---` não casa no regex: o newline da abertura não pode servir
@@ -1546,18 +1430,15 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             ),
             _ => panic!("delimitador deveria ter sido aceito"),
         }
-
         // O corpo preserva os `\r\n` internos, como o grupo 2 do Node.
         let meta =
             super::parse_ecc_markdown("---\r\nname: X\r\nlicense: MIT\r\n---\r\nlinha1\r\nlinha2")
                 .unwrap();
         assert_eq!(meta.body, "linha1\r\nlinha2");
-
         // Só remove aspas quando a abertura e o fechamento são a MESMA aspa.
         let meta = super::parse_ecc_markdown("---\nname: \"X'\nlicense: 'MIT'\n---\n").unwrap();
         assert_eq!(meta.name, "\"X'");
         assert_eq!(meta.license, "MIT");
-
         // `  ---` não fecha: o regex exige `---` no início da linha.
         match super::parse_ecc_markdown("---\nname: X\nlicense: MIT\n  ---\ncorpo") {
             Err(super::SkillsError::Detail { body, .. }) => assert_eq!(

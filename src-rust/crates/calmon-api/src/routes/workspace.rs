@@ -1,62 +1,52 @@
-//! Domínio `workspace` (server/routes/workspaceRouter.ts) — Lote E da Fase 4.
-//!
-//! ## Enumeração das 21 rotas
-//!
-//! | Rota | Situação | Motivo |
-//! |---|---|---|
-//! | `GET /workspace/projects` | **migrada** | só lê `workspaceProjects` (header interno) |
-//! | `GET /workspace/projects/:id/memory` | **migrada** | só lê `projectMemories` |
-//! | `GET /workspace/projects/:id/git-history` | **migrada** | só lê `ideCheckpoints` |
-//! | `GET /workspace/projects/:id/preview` | **migrada** | só lê `workspaceProjects`; HTML puro |
-//! | `GET /workspace/projects/:id/file` | **migrada** | `ideFiles`/`workspaceProjects`/Vault por header + arquivo do disco |
-//! | `POST /workspace/open-root` | **migrada** | POST sem efeito: resposta estática (web mode) |
-//! | `POST /workspace/projects/:id/open-folder` | **migrada** | só lê `workspaceProjects` |
-//! | `POST /workspace/projects/:id/open-code` | **migrada** | POST sem efeito: resposta estática |
-//! | `GET /ide/workspace` | **migrada** | só lê `ideFiles`/`ideCheckpoints`/`vaultLocked` |
-//! | `GET /architecture/analyze` | **migrada** | analisador portado em `control_plane/architecture.rs` (raiz = cwd) |
-//! | `POST /workspace/symbols` | **migrada** | cliente do worker Python (`calmon-services::python_worker`) com confinamento do caminho ao cwd |
-//! | `DELETE /workspace/projects/:id` | **migrada sob flag** | muta projeto/memória e persiste 4 namespaces |
-//! | `POST /workspace/projects/:id/memory` | **migrada sob flag** | `unshift` em `projectMemories` + persistência |
-//! | `POST /workspace/projects/:id/rollback` | **migrada sob flag** | muta `ideFiles` a partir do checkpoint |
-//! | `POST /workspace/projects/:id/dockerize` | **migrada sob flag** | cria/atualiza `Dockerfile` em `ideFiles` |
-//! | `POST /workspace/projects/:id/files/write` | **migrada sob flag** | muta `ideFiles`+checkpoints (path guard/vault) |
-//! | `POST /workspace/import` | **migrada sob flag** | lista a pasta (disco) e insere o projeto no snapshot |
-//! | `POST /ide/propose` | **migrada sob flag** | permissão da matriz + IA opcional no runtime (timeout 5 s) + incidente sob lease `workspace` |
-//! | `POST /ide/apply` | **migrada sob flag** | `ideFiles`+checkpoint + `audit_logs`; evento WS pela ponte (se configurada) |
-//! | `POST /ide/checkpoints/:id/restore` | **migrada sob flag** | rollback de checkpoint + `audit_logs`; evento WS pela ponte |
-//! | `GET /workspace/projects/:id/export-zip` | **migrada** | ZIP armazenado gerado por `control_plane/zip.rs` |
-//!
-//! ## Leitura (sem flag)
-//!
-//! O estado em memória do Node chega por headers internos injetados pelo proxy
-//! (`server.ts`): `X-Calmon-Workspace-Projects`, `X-Calmon-Project-Memories`,
-//! `X-Calmon-Ide-Files`, `X-Calmon-Ide-Checkpoints` e `X-Calmon-Vault-Locked`.
-//! Header ausente → **503** (o Node é a fonte da verdade); inválido ou acima
-//! do teto → **400**. Nada é truncado: estado grande é omitido no proxy e o
-//! Axum responde 503 para o Express atender.
-//!
-//! `GET /workspace/projects/:id/file` também lê o arquivo do disco do processo
-//! (mesmo path guard `resolveSafeProjectPath`), cortado em 200 000 unidades
-//! UTF-16 como o `slice(0, 200_000)` do Node.
-//!
-//! ## Escrita (Lote E, sob `CALMON_RUST_WRITES=workspace`)
-//!
-//! Cada escrita roda sob o lease do [`crate::writer::DomainWriter`] com uma
-//! conexão gravável de vida curta e `BEGIN IMMEDIATE`; o snapshot de
-//! `app_state_snapshots` é a fonte da verdade (sem headers de estado). O proxy
-//! do Express não cai no handler Express quando a flag está ligada.
-//!
-//! `POST /ide/apply` e `POST /ide/checkpoints/:id/restore` gravam a auditoria em
-//! `audit_logs` (mesmo `recordAuditEntry` do Node) na MESMA transação da
-//! mutação. O `broadcastRealtimeEvent` do Express vira uma entrega best-effort
-//! no hub do WebSocket nativo (`CALMON_RUST_WS=1`) ou, sem ele, um POST à
-//! ponte [`crate::event_bridge`] do endpoint interno do Express.
-//!
-//! Regras de segurança preservadas nas rotas migradas: path guard
-//! (`resolveSafeProjectFilePath`), hard-block de segredos/bancos, Vault Lock e
-//! allowlist de extensões (`normalizeSafeIdePath`, usada por `ide/apply`).
-//! `GET /workspace/projects/:id/export-zip` é servido pelo Axum (ZIP armazenado).
-
+// Domínio `workspace` (server/routes/workspaceRouter.ts) — Lote E da Fase 4.
+// ## Enumeração das 21 rotas
+// | Rota | Situação | Motivo |
+// |---|---|---|
+// | `GET /workspace/projects` | **migrada** | só lê `workspaceProjects` (header interno) |
+// | `GET /workspace/projects/:id/memory` | **migrada** | só lê `projectMemories` |
+// | `GET /workspace/projects/:id/git-history` | **migrada** | só lê `ideCheckpoints` |
+// | `GET /workspace/projects/:id/preview` | **migrada** | só lê `workspaceProjects`; HTML puro |
+// | `GET /workspace/projects/:id/file` | **migrada** | `ideFiles`/`workspaceProjects`/Vault por header + arquivo do disco |
+// | `POST /workspace/open-root` | **migrada** | POST sem efeito: resposta estática (web mode) |
+// | `POST /workspace/projects/:id/open-folder` | **migrada** | só lê `workspaceProjects` |
+// | `POST /workspace/projects/:id/open-code` | **migrada** | POST sem efeito: resposta estática |
+// | `GET /ide/workspace` | **migrada** | só lê `ideFiles`/`ideCheckpoints`/`vaultLocked` |
+// | `GET /architecture/analyze` | **migrada** | analisador portado em `control_plane/architecture.rs` (raiz = cwd) |
+// | `POST /workspace/symbols` | **migrada** | cliente do worker Python (`calmon-services::python_worker`) com confinamento do caminho ao cwd |
+// | `DELETE /workspace/projects/:id` | **migrada sob flag** | muta projeto/memória e persiste 4 namespaces |
+// | `POST /workspace/projects/:id/memory` | **migrada sob flag** | `unshift` em `projectMemories` + persistência |
+// | `POST /workspace/projects/:id/rollback` | **migrada sob flag** | muta `ideFiles` a partir do checkpoint |
+// | `POST /workspace/projects/:id/dockerize` | **migrada sob flag** | cria/atualiza `Dockerfile` em `ideFiles` |
+// | `POST /workspace/projects/:id/files/write` | **migrada sob flag** | muta `ideFiles`+checkpoints (path guard/vault) |
+// | `POST /workspace/import` | **migrada sob flag** | lista a pasta (disco) e insere o projeto no snapshot |
+// | `POST /ide/propose` | **migrada sob flag** | permissão da matriz + IA opcional no runtime (timeout 5 s) + incidente sob lease `workspace` |
+// | `POST /ide/apply` | **migrada sob flag** | `ideFiles`+checkpoint + `audit_logs`; evento WS pela ponte (se configurada) |
+// | `POST /ide/checkpoints/:id/restore` | **migrada sob flag** | rollback de checkpoint + `audit_logs`; evento WS pela ponte |
+// | `GET /workspace/projects/:id/export-zip` | **migrada** | ZIP armazenado gerado por `control_plane/zip.rs` |
+// ## Leitura (sem flag)
+// O estado em memória do Node chega por headers internos injetados pelo proxy
+// (`server.ts`): `X-Calmon-Workspace-Projects`, `X-Calmon-Project-Memories`,
+// `X-Calmon-Ide-Files`, `X-Calmon-Ide-Checkpoints` e `X-Calmon-Vault-Locked`.
+// Header ausente → **503** (o Node é a fonte da verdade); inválido ou acima
+// do teto → **400**. Nada é truncado: estado grande é omitido no proxy e o
+// Axum responde 503 para o Express atender.
+// `GET /workspace/projects/:id/file` também lê o arquivo do disco do processo
+// (mesmo path guard `resolveSafeProjectPath`), cortado em 200 000 unidades
+// UTF-16 como o `slice(0, 200_000)` do Node.
+// ## Escrita (Lote E, sob `CALMON_RUST_WRITES=workspace`)
+// Cada escrita roda sob o lease do [`crate::writer::DomainWriter`] com uma
+// conexão gravável de vida curta e `BEGIN IMMEDIATE`; o snapshot de
+// `app_state_snapshots` é a fonte da verdade (sem headers de estado). O proxy
+// do Express não cai no handler Express quando a flag está ligada.
+// `POST /ide/apply` e `POST /ide/checkpoints/:id/restore` gravam a auditoria em
+// `audit_logs` (mesmo `recordAuditEntry` do Node) na MESMA transação da
+// mutação. O `broadcastRealtimeEvent` do Express vira uma entrega best-effort
+// no hub do WebSocket nativo (`CALMON_RUST_WS=1`) ou, sem ele, um POST à
+// ponte [`crate::event_bridge`] do endpoint interno do Express.
+// Regras de segurança preservadas nas rotas migradas: path guard
+// (`resolveSafeProjectFilePath`), hard-block de segredos/bancos, Vault Lock e
+// allowlist de extensões (`normalizeSafeIdePath`, usada por `ide/apply`).
+// `GET /workspace/projects/:id/export-zip` é servido pelo Axum (ZIP armazenado).
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -70,35 +60,30 @@ use calmon_storage::{
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
-
-/// `serverState.workspaceProjects`.
+// `serverState.workspaceProjects`.
 const WORKSPACE_PROJECTS_HEADER: &str = "x-calmon-workspace-projects";
-/// `Array.from(serverState.projectMemories.entries())`.
+// `Array.from(serverState.projectMemories.entries())`.
 const PROJECT_MEMORIES_HEADER: &str = "x-calmon-project-memories";
-/// `serverState.ideFiles`.
+// `serverState.ideFiles`.
 const IDE_FILES_HEADER: &str = "x-calmon-ide-files";
-/// `serverState.ideCheckpoints`.
+// `serverState.ideCheckpoints`.
 const IDE_CHECKPOINTS_HEADER: &str = "x-calmon-ide-checkpoints";
-/// `serverState.vaultLocked` (`"1"`/`"0"`).
+// `serverState.vaultLocked` (`"1"`/`"0"`).
 const VAULT_LOCKED_HEADER: &str = "x-calmon-vault-locked";
-
-/// Tetos idênticos aos do proxy (abaixo do limite de header HTTP).
+// Tetos idênticos aos do proxy (abaixo do limite de header HTTP).
 pub const MAX_WORKSPACE_PROJECTS_HEADER_BYTES: usize = 8_192;
 pub const MAX_PROJECT_MEMORIES_HEADER_BYTES: usize = 12_288;
 pub const MAX_IDE_FILES_HEADER_BYTES: usize = 12_288;
 pub const MAX_IDE_CHECKPOINTS_HEADER_BYTES: usize = 12_288;
-
 pub fn router(state: AppState) -> Router<AppState> {
     // As 5 escritas só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `workspace`).
     let writes_enabled = state.workspace_writer.is_some();
-
     let memory_route = if writes_enabled {
         get(project_memory).post(add_memory)
     } else {
@@ -143,18 +128,14 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/workspace/projects/{id}/rollback", post(rollback))
             .route("/api/v1/workspace/projects/{id}/dockerize", post(dockerize));
     }
-
     // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha.
     let routes = routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(routes)
 }
-
 // ------------------------------------------------------------------ leituras
-
 async fn list_projects(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let raw = state_header(
         &headers,
@@ -168,7 +149,6 @@ async fn list_projects(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
         "invalid_workspace_projects_header",
     )?)))
 }
-
 async fn project_memory(
     Path(id): Path<String>,
     headers: HeaderMap,
@@ -195,7 +175,6 @@ async fn project_memory(
     }
     Ok(Json(Value::Array(Vec::new())))
 }
-
 async fn git_history(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -239,7 +218,6 @@ async fn git_history(
         "date": now_iso(&state).await?,
     }])))
 }
-
 async fn preview(Path(id): Path<String>, headers: HeaderMap) -> Result<Html<String>, ApiError> {
     let raw = state_header(
         &headers,
@@ -262,7 +240,6 @@ async fn preview(Path(id): Path<String>, headers: HeaderMap) -> Result<Html<Stri
         "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>{title}</title></head><body style=\"font-family:sans-serif;padding:24px;background:#0b0d12;color:#f1f5f9\"><h1>{title}</h1><p>Pré-visualização ativa do projeto no Workspace calmon.</p></body></html>"
     )))
 }
-
 async fn open_root() -> Json<Value> {
     Json(json!({
         "status": "web_mode",
@@ -270,9 +247,8 @@ async fn open_root() -> Json<Value> {
         "message": "Ambiente em navegador/servidor: utilize a IDE integrada ou Exportar ZIP para acessar os arquivos.",
     }))
 }
-
-/// Lê `workspace_projects` do snapshot SQLite (usado quando o header interno do
-/// proxy não está presente, ex.: topologia frontdoor).
+// Lê `workspace_projects` do snapshot SQLite (usado quando o header interno do
+// proxy não está presente, ex.: topologia frontdoor).
 async fn load_workspace_projects_from_storage(state: &AppState) -> Result<Vec<Value>, ApiError> {
     let storage = state.storage.as_deref().ok_or_else(|| {
         ApiError::service_unavailable("Storage SQLite não configurado para workspace.")
@@ -288,7 +264,6 @@ async fn load_workspace_projects_from_storage(state: &AppState) -> Result<Vec<Va
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de workspace falhou: {err}")))?
     .map_err(|err| ApiError::internal(format!("Falha ao ler os projetos do workspace: {err}")))
 }
-
 async fn open_folder(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -324,7 +299,6 @@ async fn open_folder(
         "message": "Ambiente web ativo: navegue pelos arquivos na IDE ou baixe o pacote ZIP do projeto.",
     })))
 }
-
 async fn open_code(Path(id): Path<String>) -> Json<Value> {
     Json(json!({
         "status": "web_mode",
@@ -332,7 +306,6 @@ async fn open_code(Path(id): Path<String>) -> Json<Value> {
         "message": "Abra o projeto diretamente na aba IDE & Código ou exporte em ZIP para editar no VS Code local.",
     }))
 }
-
 async fn ide_workspace(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -350,7 +323,6 @@ async fn ide_workspace(
         "invalid_ide_checkpoints_header",
     )?;
     let vault_locked = vault_locked_value(&state, &headers).await?;
-
     let files = parse_array(files_raw, IDE_FILES_HEADER, "invalid_ide_files_header")?;
     let checkpoints = parse_array(
         checkpoints_raw,
@@ -363,10 +335,9 @@ async fn ide_workspace(
         "vault_locked": vault_locked,
     })))
 }
-
-/// `GET /workspace/projects/:id/file`: `ideFiles` (header) vence o disco;
-/// sem correspondência, resolve o caminho dentro da pasta do projeto e lê o
-/// arquivo cortado em 200 000 unidades UTF-16 (`slice(0, 200_000)` do Node).
+// `GET /workspace/projects/:id/file`: `ideFiles` (header) vence o disco;
+// sem correspondência, resolve o caminho dentro da pasta do projeto e lê o
+// arquivo cortado em 200 000 unidades UTF-16 (`slice(0, 200_000)` do Node).
 async fn project_file(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -388,7 +359,6 @@ async fn project_file(
             "Acesso a segredos e bancos de dados é bloqueado nesta rota.",
         ));
     }
-
     let files_raw = state_header(
         &headers,
         IDE_FILES_HEADER,
@@ -412,7 +382,6 @@ async fn project_file(
         body.insert("source".to_owned(), Value::String("ide_store".to_owned()));
         return Ok(Json(Value::Object(body)));
     }
-
     let projects_raw = state_header(
         &headers,
         WORKSPACE_PROJECTS_HEADER,
@@ -476,9 +445,8 @@ async fn project_file(
         "source": "workspace_fs",
     })))
 }
-
-/// `req.query.path` do Express (qs): valores repetidos viram array e o
-/// `String(...)` da rota junta com vírgula; `+` decodifica como espaço.
+// `req.query.path` do Express (qs): valores repetidos viram array e o
+// `String(...)` da rota junta com vírgula; `+` decodifica como espaço.
 fn query_path_value(raw: Option<&str>) -> String {
     let Some(raw) = raw else {
         return String::new();
@@ -495,9 +463,8 @@ fn query_path_value(raw: Option<&str>) -> String {
     }
     values.join(",")
 }
-
-/// `decodeURIComponent` com `+` como espaço (form do `qs`): percentual
-/// malformado permanece literal e bytes inválidos viram U+FFFD.
+// `decodeURIComponent` com `+` como espaço (form do `qs`): percentual
+// malformado permanece literal e bytes inválidos viram U+FFFD.
 fn form_decode(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -533,7 +500,6 @@ fn form_decode(raw: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-
 fn hex_value(byte: u8) -> Option<u8> {
     match byte {
         b'0'..=b'9' => Some(byte - b'0'),
@@ -542,9 +508,8 @@ fn hex_value(byte: u8) -> Option<u8> {
         _ => None,
     }
 }
-
-/// `projectRelativeFilePath`: o import grava `files` prefixados com a pasta do
-/// projeto, então o prefixo é removido antes de resolver no disco.
+// `projectRelativeFilePath`: o import grava `files` prefixados com a pasta do
+// projeto, então o prefixo é removido antes de resolver no disco.
 fn project_relative_file_path(project_path: &str, file_path: &str) -> String {
     let base = project_path.replace('\\', "/");
     let base = base.trim_end_matches('/');
@@ -556,7 +521,6 @@ fn project_relative_file_path(project_path: &str, file_path: &str) -> String {
     }
     file_path.to_owned()
 }
-
 async fn now_iso(state: &AppState) -> Result<String, ApiError> {
     use sqlx::Row;
     let storage = state.storage.as_deref().ok_or_else(|| {
@@ -569,26 +533,22 @@ async fn now_iso(state: &AppState) -> Result<String, ApiError> {
     row.and_then(|row| row.get::<Option<String>, _>("now"))
         .ok_or_else(|| ApiError::internal("Relógio do SQLite indisponível."))
 }
-
-/// `String.prototype.slice(-n)` em unidades UTF-16 (aproximação declarada).
+// `String.prototype.slice(-n)` em unidades UTF-16 (aproximação declarada).
 fn last_utf16_units(text: &str, count: usize) -> String {
     let units: Vec<u16> = text.encode_utf16().collect();
     let start = units.len().saturating_sub(count);
     String::from_utf16_lossy(&units[start..])
 }
-
-/// `str.replace(/[<>&"]/g, '')`.
+// `str.replace(/[<>&"]/g, '')`.
 fn sanitize_html(text: &str) -> String {
     text.chars()
         .filter(|character| !matches!(character, '<' | '>' | '&' | '"'))
         .collect()
 }
-
 // ------------------------------------------------------------------ escrita
-
-/// Erro das rotas de escrita: 400/403/404 do Express saem como
-/// `{error:{code,message}}` (`fail`), enquanto lease/SQLite usa o envelope
-/// padrão `{detail,error,code}`.
+// Erro das rotas de escrita: 400/403/404 do Express saem como
+// `{error:{code,message}}` (`fail`), enquanto lease/SQLite usa o envelope
+// padrão `{detail,error,code}`.
 enum WorkspaceRouteError {
     Api(ApiError),
     Fail {
@@ -597,13 +557,11 @@ enum WorkspaceRouteError {
         message: String,
     },
 }
-
 impl From<ApiError> for WorkspaceRouteError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl From<WorkspaceError> for WorkspaceRouteError {
     fn from(value: WorkspaceError) -> Self {
         match value {
@@ -628,7 +586,6 @@ impl From<WorkspaceError> for WorkspaceRouteError {
         }
     }
 }
-
 impl IntoResponse for WorkspaceRouteError {
     fn into_response(self) -> Response {
         match self {
@@ -645,12 +602,10 @@ impl IntoResponse for WorkspaceRouteError {
         }
     }
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// Executa uma operação de escrita do repositório de workspace sob lease.
+// Executa uma operação de escrita do repositório de workspace sob lease.
 async fn run_workspace_write<T, F>(state: &AppState, op: F) -> Result<T, WorkspaceRouteError>
 where
     T: Send + 'static,
@@ -671,15 +626,13 @@ where
     })
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de workspace falhou: {err}")))?;
-
     match outcome {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => Err(error.into()),
         Err(error) => Err(error.into_api_error(domain).into()),
     }
 }
-
-/// `DELETE /workspace/projects/:id` sob lease.
+// `DELETE /workspace/projects/:id` sob lease.
 async fn delete_project(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -689,8 +642,7 @@ async fn delete_project(
         run_workspace_write(&state, move |repo, _now| repo.delete_project(&project_id)).await?;
     Ok(Json(response))
 }
-
-/// `POST /workspace/projects/:id/memory` sob lease (201).
+// `POST /workspace/projects/:id/memory` sob lease (201).
 async fn add_memory(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -703,8 +655,7 @@ async fn add_memory(
     .await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
-
-/// `POST /workspace/projects/:id/rollback` sob lease.
+// `POST /workspace/projects/:id/rollback` sob lease.
 async fn rollback(
     State(state): State<AppState>,
     Path(_id): Path<String>,
@@ -712,8 +663,7 @@ async fn rollback(
     let response = run_workspace_write(&state, move |repo, now| repo.rollback(now)).await?;
     Ok(Json(response))
 }
-
-/// `POST /workspace/projects/:id/dockerize` sob lease.
+// `POST /workspace/projects/:id/dockerize` sob lease.
 async fn dockerize(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -727,8 +677,7 @@ async fn dockerize(
         run_workspace_write(&state, move |repo, now| repo.dockerize(&project_id, now)).await?;
     Ok(Json(response))
 }
-
-/// `POST /workspace/projects/:id/files/write` sob lease.
+// `POST /workspace/projects/:id/files/write` sob lease.
 async fn write_project_file(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -768,7 +717,6 @@ async fn write_project_file(
     } else {
         user.username.clone()
     };
-
     let response = run_workspace_write(&state, move |repo, now| {
         repo.write_project_file(WriteProjectFileInput {
             project_id: &id,
@@ -784,9 +732,7 @@ async fn write_project_file(
     .await?;
     Ok(Json(response))
 }
-
 // ------------------------------------------------- escritas adicionais
-
 fn fail_error(
     status: StatusCode,
     code: &'static str,
@@ -798,9 +744,8 @@ fn fail_error(
         message: message.into(),
     }
 }
-
-/// `BEGIN IMMEDIATE` … `COMMIT`, com `ROLLBACK` quando a operação falha (a
-/// conexão também desfaz a transação aberta no `Drop`).
+// `BEGIN IMMEDIATE` … `COMMIT`, com `ROLLBACK` quando a operação falha (a
+// conexão também desfaz a transação aberta no `Drop`).
 fn in_immediate_tx<T>(
     repo: &WorkspaceRepository,
     op: impl FnOnce() -> Result<T, WorkspaceError>,
@@ -817,18 +762,15 @@ fn in_immediate_tx<T>(
         }
     }
 }
-
-/// `saveStateNamespace` (`maintenanceRepo.ts`): upsert do snapshot na
-/// conexão do lease (mesma SQL do `calmon-storage`).
+// `saveStateNamespace` (`maintenanceRepo.ts`): upsert do snapshot na
+// conexão do lease (mesma SQL do `calmon-storage`).
 const SAVE_STATE_SQL: &str = "INSERT INTO app_state_snapshots \
      (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3) \
      ON CONFLICT(namespace) DO UPDATE SET \
      payload_json = excluded.payload_json, updated_at = excluded.updated_at";
-
-/// `appendAuditLog` do store (`sqliteBrainStore.ts`).
+// `appendAuditLog` do store (`sqliteBrainStore.ts`).
 const INSERT_AUDIT_LOG_SQL: &str = "INSERT INTO audit_logs \
      (id, action, actor, resource, detail, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
-
 fn save_workspace_namespace(
     repo: &WorkspaceRepository,
     namespace: &str,
@@ -842,8 +784,7 @@ fn save_workspace_namespace(
         .execute((namespace, raw, now))?;
     Ok(())
 }
-
-/// `persistWorkspace`: os quatro namespaces com checkpoints cortados em 60.
+// `persistWorkspace`: os quatro namespaces com checkpoints cortados em 60.
 fn persist_workspace_state(
     repo: &WorkspaceRepository,
     projects: &[Value],
@@ -882,9 +823,8 @@ fn persist_workspace_state(
     )?;
     Ok(())
 }
-
-/// `recordAuditEntry(entry, store)` → `appendAuditLog`: id
-/// `aud_<ms base36>_<16 hex>` e ator vazio vira `system`.
+// `recordAuditEntry(entry, store)` → `appendAuditLog`: id
+// `aud_<ms base36>_<16 hex>` e ator vazio vira `system`.
 fn append_workspace_audit(
     repo: &WorkspaceRepository,
     action: &str,
@@ -901,16 +841,14 @@ fn append_workspace_audit(
     )?;
     Ok(())
 }
-
-/// `Date.now()`.
+// `Date.now()`.
 fn epoch_millis() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
 }
-
-/// `Number.prototype.toString(36)`.
+// `Number.prototype.toString(36)`.
 fn base36(mut value: u128) -> String {
     const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     if value == 0 {
@@ -924,12 +862,11 @@ fn base36(mut value: u128) -> String {
     digits.reverse();
     String::from_utf8(digits).expect("base36 é ASCII")
 }
-
-/// `POST /workspace/import` sob lease: lista até 40 entradas da pasta (disco),
-/// cria o projeto e persiste os quatro namespaces (201).
+// `POST /workspace/import` sob lease: lista até 40 entradas da pasta (disco),
+// cria o projeto e persiste os quatro namespaces (201).
 ///
-/// Diferença declarada: a ordem de `readdir` é a do sistema de arquivos (como
-/// no Node), então a lista de arquivos pode variar entre execuções.
+// Diferença declarada: a ordem de `readdir` é a do sistema de arquivos (como
+// no Node), então a lista de arquivos pode variar entre execuções.
 async fn import_project(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -1001,7 +938,6 @@ async fn import_project(
         base36(epoch_millis())
     );
     let file_count = files.len();
-
     let response = run_workspace_write(&state, move |repo, now| {
         in_immediate_tx(repo, || {
             let mut projects = repo.load_projects()?;
@@ -1033,8 +969,7 @@ async fn import_project(
     .await?;
     Ok((StatusCode::CREATED, Json(response)))
 }
-
-/// `toLowerCase().replace(/[^a-z0-9]+/g, '_')` do id do projeto importado.
+// `toLowerCase().replace(/[^a-z0-9]+/g, '_')` do id do projeto importado.
 fn project_slug(name: &str) -> String {
     let lowered = name.to_lowercase();
     let mut out = String::new();
@@ -1050,8 +985,7 @@ fn project_slug(name: &str) -> String {
     }
     out
 }
-
-/// `normalizeSafeIdePath`: path guard contra o cwd + allowlist de extensões.
+// `normalizeSafeIdePath`: path guard contra o cwd + allowlist de extensões.
 fn normalize_safe_ide_path(raw_path: &str) -> Result<String, String> {
     let root = std::env::current_dir()
         .map_err(|_| "Diretório atual do projeto indisponível.".to_owned())?;
@@ -1076,21 +1010,19 @@ fn normalize_safe_ide_path(raw_path: &str) -> Result<String, String> {
     }
     Ok(rel)
 }
-
-/// `path.extname` (último ponto fora da posição 0: `.env` → `""`,
-/// `..a` → `.a`, `a.` → `.`).
+// `path.extname` (último ponto fora da posição 0: `.env` → `""`,
+// `..a` → `.a`, `a.` → `.`).
 fn js_extname(base: &str) -> String {
     match base.rfind('.') {
         None | Some(0) => String::new(),
         Some(index) => base[index..].to_owned(),
     }
 }
-
-/// Emite um evento WS pelo destino do processo: hub nativo do Axum
-/// (`CALMON_RUST_WS=1`) ou ponte Axum → Express.
+// Emite um evento WS pelo destino do processo: hub nativo do Axum
+// (`CALMON_RUST_WS=1`) ou ponte Axum → Express.
 ///
-/// Best-effort, como o `broadcastRealtimeEvent` do Node (que não falha a
-/// rota); sem destino o evento é descartado.
+// Best-effort, como o `broadcastRealtimeEvent` do Node (que não falha a
+// rota); sem destino o evento é descartado.
 async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
     let _ = state
         .emit_realtime(crate::event_bridge::RealtimeEvent::broadcast(
@@ -1098,9 +1030,8 @@ async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
         ))
         .await;
 }
-
-/// `POST /ide/apply` sob lease: valida o caminho (allowlist), grava arquivo e
-/// checkpoint em `ide_files`/`ide_checkpoints`, audita e persiste.
+// `POST /ide/apply` sob lease: valida o caminho (allowlist), grava arquivo e
+// checkpoint em `ide_files`/`ide_checkpoints`, audita e persiste.
 async fn ide_apply(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1180,14 +1111,12 @@ async fn ide_apply(
         user.username.clone()
     };
     let event_path = file_path.clone();
-
     let (file, checkpoint) = run_workspace_write(&state, move |repo, now| {
         in_immediate_tx(repo, || {
             let projects = repo.load_projects()?;
             let mut files = repo.load_ide_files()?;
             let mut checkpoints = repo.load_checkpoints()?;
             let memories = repo.load_memories()?;
-
             let index = files.iter().position(|file| {
                 matches!(file.get("path"), Some(Value::String(path)) if path == &file_path)
             });
@@ -1242,7 +1171,6 @@ async fn ide_apply(
         })
     })
     .await?;
-
     emit_realtime(
         &state,
         "ide_checkpoint_created",
@@ -1251,9 +1179,8 @@ async fn ide_apply(
     .await;
     Ok(Json(json!({ "file": file, "checkpoint": checkpoint })))
 }
-
-/// `POST /ide/checkpoints/:id/restore` sob lease: desfaz o checkpoint no
-/// arquivo, cria o checkpoint de reversão, audita e persiste.
+// `POST /ide/checkpoints/:id/restore` sob lease: desfaz o checkpoint no
+// arquivo, cria o checkpoint de reversão, audita e persiste.
 async fn ide_restore(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1265,14 +1192,12 @@ async fn ide_restore(
         user.username.clone()
     };
     let checkpoint_id = id.clone();
-
     let (file, revert) = run_workspace_write(&state, move |repo, now| {
         in_immediate_tx(repo, || {
             let projects = repo.load_projects()?;
             let mut files = repo.load_ide_files()?;
             let mut checkpoints = repo.load_checkpoints()?;
             let memories = repo.load_memories()?;
-
             let Some(index) = checkpoints.iter().position(|checkpoint| {
                 matches!(checkpoint.get("id"), Some(Value::String(value)) if value == &checkpoint_id)
             }) else {
@@ -1292,7 +1217,6 @@ async fn ide_restore(
                     "Arquivo associado ao checkpoint não encontrado.",
                 ));
             };
-
             let before_revert = files[file_index].get("content").cloned();
             let restored_content = checkpoint.get("previous_content").cloned();
             {
@@ -1341,7 +1265,6 @@ async fn ide_restore(
             revert.insert("created_at".to_owned(), Value::String(now.to_owned()));
             let revert = Value::Object(revert);
             checkpoints.insert(0, revert.clone());
-
             append_workspace_audit(
                 repo,
                 "ide.restore_checkpoint",
@@ -1355,7 +1278,6 @@ async fn ide_restore(
         })
     })
     .await?;
-
     emit_realtime(
         &state,
         "ide_checkpoint_created",
@@ -1366,11 +1288,9 @@ async fn ide_restore(
         json!({ "restored": true, "file": file, "checkpoint": revert }),
     ))
 }
-
 // ------------------------------------------------------------- headers
-
-/// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade);
-/// não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade);
+// não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -1393,7 +1313,6 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 fn parse_array(
     raw: &str,
     header_name: &str,
@@ -1413,7 +1332,6 @@ fn parse_array(
         )),
     }
 }
-
 fn vault_locked_header(headers: &HeaderMap) -> Result<bool, ApiError> {
     let value = headers.get(VAULT_LOCKED_HEADER).ok_or_else(|| {
         ApiError::service_unavailable(format!(
@@ -1429,10 +1347,9 @@ fn vault_locked_header(headers: &HeaderMap) -> Result<bool, ApiError> {
         )),
     }
 }
-
-/// Estado do Vault Lock: usa o header interno quando presente e cai para
-/// `security_flags.vaultLocked` do SQLite (topologia frontdoor, na qual o
-/// Express não injeta os headers de estado no Axum).
+// Estado do Vault Lock: usa o header interno quando presente e cai para
+// `security_flags.vaultLocked` do SQLite (topologia frontdoor, na qual o
+// Express não injeta os headers de estado no Axum).
 async fn vault_locked_value(state: &AppState, headers: &HeaderMap) -> Result<bool, ApiError> {
     if headers.contains_key(VAULT_LOCKED_HEADER) {
         return vault_locked_header(headers);
@@ -1457,23 +1374,20 @@ async fn vault_locked_value(state: &AppState, headers: &HeaderMap) -> Result<boo
         .map(|value| js_truthy(&value))
         .unwrap_or(false))
 }
-
 fn js_truthy(value: &Value) -> bool {
     calmon_storage::js_truthy(value)
 }
-
 fn js_string(value: &Value) -> String {
     calmon_storage::js_string(value)
 }
-
-/// `POST /ide/propose`: propõe um Diff para um arquivo da IDE.
+// `POST /ide/propose`: propõe um Diff para um arquivo da IDE.
 ///
-/// Peças puras em `control_plane/ide_proposal.rs`; aqui ficam a leitura de
-/// `ide_files`/`permissions_matrix`, a tentativa de IA opcional (timeout de
-/// 5 s), o incidente da Sentinela em caminho protegido e a resposta JSON.
+// Peças puras em `control_plane/ide_proposal.rs`; aqui ficam a leitura de
+// `ide_files`/`permissions_matrix`, a tentativa de IA opcional (timeout de
+// 5 s), o incidente da Sentinela em caminho protegido e a resposta JSON.
 ///
-/// Diferença declarada: o Vault Lock não é observável no processo Rust, então
-/// caminho protegido é tratado como trancado (o Node usa `serverState`).
+// Diferença declarada: o Vault Lock não é observável no processo Rust, então
+// caminho protegido é tratado como trancado (o Node usa `serverState`).
 async fn ide_propose(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionUser>,
@@ -1484,7 +1398,6 @@ async fn ide_propose(
         build_deterministic_ide_proposal, build_simple_unified_diff,
         evaluate_agent_folder_permission,
     };
-
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let string_field = |key: &str| -> String {
         match body.get(key) {
@@ -1529,7 +1442,6 @@ async fn ide_propose(
         return ApiError::service_unavailable("Storage SQLite não configurado para workspace.")
             .into_response();
     };
-
     let lookup_path = path.clone();
     let lookup_role = agent_role.clone();
     let lookup_file = file_path.clone();
@@ -1583,7 +1495,6 @@ async fn ide_propose(
         true,
         kill_switch_active,
     );
-
     if !decision.allowed {
         if calmon_storage::is_protected_secret_path(&file_path) {
             if let Some(writer) = state.workspace_writer.clone() {
@@ -1625,7 +1536,6 @@ async fn ide_propose(
         }))
         .into_response();
     }
-
     let now_iso = state.gateway.clock().now_iso();
     let today_pt_br = if now_iso.len() >= 10 {
         format!("{}/{}/{}", &now_iso[8..10], &now_iso[5..7], &now_iso[0..4])
@@ -1636,7 +1546,6 @@ async fn ide_propose(
         build_deterministic_ide_proposal(&file_path, &original, &instruction, &today_pt_br);
     let mut proposed = fallback.proposed;
     let mut summary = fallback.summary;
-
     if let Some(runtime) = state.assistant_loop.clone() {
         let prompt = format!(
             "Você é Dante, engenheiro sênior da IDE calmon.\nRetorne APENAS o conteúdo completo atualizado do arquivo \"{file_path}\" em um único bloco de código (sem texto extra fora do bloco).\nInstrução do usuário: {instruction}\n\nConteúdo atual:\n```\n{original}\n```"
@@ -1667,7 +1576,6 @@ async fn ide_propose(
             }
         }
     }
-
     let diff = build_simple_unified_diff(&file_path, &original, &proposed);
     Json(json!({
         "file_path": file_path,
@@ -1679,8 +1587,7 @@ async fn ide_propose(
     }))
     .into_response()
 }
-
-/// Primeiro bloco cercado por ``` (`/```[a-zA-Z0-9_-]*\n([\s\S]*?)```/`).
+// Primeiro bloco cercado por ``` (`/```[a-zA-Z0-9_-]*\n([\s\S]*?)```/`).
 fn extract_fenced_code(text: &str) -> Option<String> {
     static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let pattern = PATTERN.get_or_init(|| {
@@ -1692,17 +1599,15 @@ fn extract_fenced_code(text: &str) -> Option<String> {
         .and_then(|captures| captures.get(1))
         .map(|matched| matched.as_str().to_owned())
 }
-
-/// Sufixo hexadecimal aleatório (`crypto.randomBytes(n).toString('hex')`).
+// Sufixo hexadecimal aleatório (`crypto.randomBytes(n).toString('hex')`).
 fn hex_suffix(bytes: usize) -> String {
     let mut buffer = vec![0_u8; bytes];
     let _ = getrandom::getrandom(&mut buffer);
     buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
-/// `path.resolve(root, requested)` do Node: junta, absolutiza e resolve `.`/`..`
-/// lexicalmente. `std::path::absolute` preserva `..`, o que deixaria o caminho
-/// escapar da raiz (`<root>/../fora` ainda "começa com" `<root>`).
+// `path.resolve(root, requested)` do Node: junta, absolutiza e resolve `.`/`..`
+// lexicalmente. `std::path::absolute` preserva `..`, o que deixaria o caminho
+// escapar da raiz (`<root>/../fora` ainda "começa com" `<root>`).
 fn resolve_workspace_path(root: &std::path::Path, requested: &str) -> PathBuf {
     let joined = if std::path::Path::new(requested).is_absolute() {
         PathBuf::from(requested)
@@ -1721,13 +1626,12 @@ fn resolve_workspace_path(root: &std::path::Path, requested: &str) -> PathBuf {
     }
     out
 }
-
-/// `POST /workspace/symbols`: extrai símbolos de código pelo worker Python.
+// `POST /workspace/symbols`: extrai símbolos de código pelo worker Python.
 ///
-/// O caminho do projeto é resolvido contra o cwd e precisa ficar dentro dele
-/// (403 fora da raiz). Worker offline responde `{ok:false, worker_online:false,
-/// count:0, symbols:[]}`; online devolve o JSON do worker com
-/// `worker_online:true`. `max_files` é clampado em 10..2000 (default 300).
+// O caminho do projeto é resolvido contra o cwd e precisa ficar dentro dele
+// (403 fora da raiz). Worker offline responde `{ok:false, worker_online:false,
+// count:0, symbols:[]}`; online devolve o JSON do worker com
+// `worker_online:true`. `max_files` é clampado em 10..2000 (default 300).
 async fn workspace_symbols(State(state): State<AppState>, body: Option<Json<Value>>) -> Response {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let root = match std::env::current_dir() {
@@ -1791,8 +1695,7 @@ async fn workspace_symbols(State(state): State<AppState>, body: Option<Json<Valu
         }
     }
 }
-
-/// `GET /architecture/analyze`: relatório da arquitetura do projeto no cwd.
+// `GET /architecture/analyze`: relatório da arquitetura do projeto no cwd.
 async fn architecture_analyze(State(state): State<AppState>) -> Response {
     let analyzed_at = state.gateway.clock().now_iso();
     let root = match std::env::current_dir() {
@@ -1832,15 +1735,13 @@ async fn architecture_analyze(State(state): State<AppState>) -> Response {
             .into_response(),
     }
 }
-
-/// `GET /workspace/projects/:id/export-zip`.
+// `GET /workspace/projects/:id/export-zip`.
 ///
-/// Empacota os arquivos da IDE (snapshot `ide_files`) em um ZIP armazenado, com
-/// a mesma allowlist de caminho e o mesmo bloqueio de segredo do Node, mais o
-/// `README.calmon.md`. O ZIP é gerado por `control_plane/zip.rs` (sem crate).
+// Empacota os arquivos da IDE (snapshot `ide_files`) em um ZIP armazenado, com
+// a mesma allowlist de caminho e o mesmo bloqueio de segredo do Node, mais o
+// `README.calmon.md`. O ZIP é gerado por `control_plane/zip.rs` (sem crate).
 async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     use crate::control_plane::zip::ZipWriter;
-
     let project_id: String = id
         .chars()
         .map(|character| {
@@ -1892,7 +1793,6 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
         .and_then(|project| project.get("name").and_then(Value::as_str))
         .unwrap_or(&project_id)
         .to_owned();
-
     let mut zip = ZipWriter::new();
     for file in &ide_files {
         let Some(raw_path) = file.get("path").and_then(Value::as_str) else {
@@ -1916,7 +1816,6 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
             return ApiError::internal(format!("Falha ao gerar o ZIP: {error}")).into_response()
         }
     };
-
     let mut response = Response::new(axum::body::Body::from(bytes));
     response.headers_mut().insert(
         axum::http::header::CONTENT_TYPE,
@@ -1931,19 +1830,15 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
     }
     response
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
-
     #[tokio::test]
     async fn ide_propose_gera_diff_e_bloqueia_por_permissao() {
         let (state, fixture) = workspace_app().await;
@@ -1961,7 +1856,6 @@ mod tests {
             r#"[{"agent_role":"coding_agent","proper_name":"Dante","folder_scope":"projeto","mode":"autonomous","capabilities":{"read":true,"modify_diff":true}}]"#,
         );
         let auth = [("x-calmon-session", SESSION)];
-
         let proposed = send(
             state.clone(),
             Method::POST,
@@ -1982,7 +1876,6 @@ mod tests {
             .unwrap()
             .starts_with("diff --git a/src/a.ts"));
         assert_eq!(proposed.json["requires_approval"], false);
-
         seed_matrix(
             r#"[{"agent_role":"coding_agent","proper_name":"Dante","folder_scope":"projeto","mode":"blocked","capabilities":{}}]"#,
         );
@@ -2000,7 +1893,6 @@ mod tests {
             "O agente Dante está explicitamente bloqueado na Matriz de Permissões."
         );
         assert_eq!(blocked.json["proposed"], "a");
-
         let missing = send(
             state,
             Method::POST,
@@ -2012,7 +1904,6 @@ mod tests {
         assert_eq!(missing.status, StatusCode::BAD_REQUEST);
         assert_eq!(missing.json["error"], "missing_diff_input");
     }
-
     async fn fake_worker() -> (String, tokio::task::JoinHandle<()>) {
         async fn handler(
             axum::Json(body): axum::Json<serde_json::Value>,
@@ -2032,7 +1923,6 @@ mod tests {
         });
         (format!("http://{address}"), task)
     }
-
     #[tokio::test]
     async fn workspace_symbols_chama_o_worker_e_bloqueia_escape() {
         let (state, _fixture) = workspace_app().await;
@@ -2053,7 +1943,6 @@ mod tests {
         assert_eq!(response.json["worker_online"], true);
         assert_eq!(response.json["count"], 1);
         assert_eq!(response.json["echo"], 2000);
-
         let escape = send(
             state,
             Method::POST,
@@ -2065,7 +1954,6 @@ mod tests {
         assert_eq!(escape.status, StatusCode::FORBIDDEN);
         assert_eq!(escape.json["error"], "forbidden_project_path");
     }
-
     #[tokio::test]
     async fn architecture_analyze_devolve_o_relatorio() {
         let (state, _fixture) = workspace_app().await;
@@ -2083,7 +1971,6 @@ mod tests {
         assert!(response.json["layers"].is_array());
         assert!(response.json["analyzedAt"].as_str().unwrap().ends_with('Z'));
     }
-
     #[tokio::test]
     async fn export_zip_empacota_os_arquivos_da_ide() {
         let (state, fixture) = workspace_app().await;
@@ -2130,21 +2017,18 @@ mod tests {
             .unwrap();
         assert!(String::from_utf8_lossy(&readme.data).contains("Exportado em"));
     }
-
     const PROJECTS: &str =
         r#"[{"id":"p1","name":"Projeto <A> & \"B\"","path":"server"},{"id":"p2","name":"Outro"}]"#;
     const MEMORIES: &str = r#"[["p1",[{"id":"m1","texto":"lembrar"}]],["p2",[{"id":"m2"}]]]"#;
     const FILES: &str = r#"[{"path":"src/a.ts","language":"typescript","content":"const a = 1;","protected":false}]"#;
     // Header HTTP é ASCII: JSON com não-ASCII escapado (\uXXXX), como o proxy.
     const CHECKPOINTS: &str = r#"[{"id":"chk_1234567","label":"Edi\u00e7\u00e3o","file_path":"src/a.ts","agent_name":"ana","created_at":"2026-01-01T00:00:00.000Z"}]"#;
-
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
         body: String,
         json: serde_json::Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -2179,13 +2063,11 @@ mod tests {
             json,
         }
     }
-
     async fn authenticated_app() -> (AppState, Fixture) {
         let fixture = fixture().await;
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
     }
-
     fn read_headers() -> Vec<(&'static str, &'static str)> {
         vec![
             ("x-calmon-session", SESSION),
@@ -2196,7 +2078,6 @@ mod tests {
             ("X-Calmon-Vault-Locked", "0"),
         ]
     }
-
     #[tokio::test]
     async fn workspace_sem_sessao_responde_401_mesmo_com_headers_de_estado() {
         // Sem credencial: o middleware responde 401 antes de qualquer header.
@@ -2215,12 +2096,10 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn leituras_migradas_devolvem_o_estado_do_node() {
         let (state, _fixture) = authenticated_app().await;
         let headers = read_headers();
-
         let projects = send(
             state.clone(),
             Method::GET,
@@ -2231,7 +2110,6 @@ mod tests {
         .await;
         assert_eq!(projects.status, StatusCode::OK);
         assert_eq!(projects.body, PROJECTS);
-
         let memory = send(
             state.clone(),
             Method::GET,
@@ -2242,7 +2120,6 @@ mod tests {
         .await;
         assert_eq!(memory.status, StatusCode::OK);
         assert_eq!(memory.body, r#"[{"id":"m1","texto":"lembrar"}]"#);
-
         let empty_memory = send(
             state.clone(),
             Method::GET,
@@ -2252,7 +2129,6 @@ mod tests {
         )
         .await;
         assert_eq!(empty_memory.body, "[]");
-
         let history = send(
             state.clone(),
             Method::GET,
@@ -2264,7 +2140,6 @@ mod tests {
         assert_eq!(history.status, StatusCode::OK);
         assert_eq!(history.json[0]["hash"], "1234567");
         assert_eq!(history.json[0]["message"], "Edição (src/a.ts)");
-
         let preview = send(
             state.clone(),
             Method::GET,
@@ -2284,7 +2159,6 @@ mod tests {
             "{}",
             preview.body
         );
-
         let ide = send(
             state.clone(),
             Method::GET,
@@ -2299,7 +2173,6 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(FILES).unwrap()
         );
         assert_eq!(ide.json["vault_locked"], false);
-
         let root = send(
             state.clone(),
             Method::POST,
@@ -2310,7 +2183,6 @@ mod tests {
         .await;
         assert_eq!(root.status, StatusCode::OK);
         assert_eq!(root.json["status"], "web_mode");
-
         let folder = send(
             state.clone(),
             Method::POST,
@@ -2321,7 +2193,6 @@ mod tests {
         .await;
         assert_eq!(folder.status, StatusCode::OK);
         assert_eq!(folder.json["path"], "server");
-
         let code = send(
             state,
             Method::POST,
@@ -2333,12 +2204,10 @@ mod tests {
         assert_eq!(code.status, StatusCode::OK);
         assert_eq!(code.json["project_id"], "p1");
     }
-
     #[tokio::test]
     async fn headers_invalidos_ausentes_e_acima_do_teto() {
         let (state, _fixture) = authenticated_app().await;
         let auth = ("x-calmon-session", SESSION);
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -2349,7 +2218,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(missing.json["code"], "service_unavailable");
-
         let invalid = send(
             state.clone(),
             Method::GET,
@@ -2360,7 +2228,6 @@ mod tests {
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_workspace_projects_header");
-
         let oversized = format!(
             r#"["{}"]"#,
             "x".repeat(super::MAX_WORKSPACE_PROJECTS_HEADER_BYTES)
@@ -2374,7 +2241,6 @@ mod tests {
         )
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
-
         let invalid_vault = send(
             state,
             Method::GET,
@@ -2391,7 +2257,6 @@ mod tests {
         assert_eq!(invalid_vault.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid_vault.json["code"], "invalid_vault_locked_header");
     }
-
     #[tokio::test]
     async fn git_history_sem_checkpoints_usa_o_fallback_do_express() {
         let (state, _fixture) = authenticated_app().await;
@@ -2410,9 +2275,7 @@ mod tests {
         assert_eq!(response.json[0]["hash"], "a1b2c3d");
         assert_eq!(response.json[0]["author"], "admin");
     }
-
     // ------------------------------------------------------------ escrita
-
     async fn workspace_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         let pool = builder.pool();
@@ -2461,7 +2324,6 @@ mod tests {
             fixture,
         )
     }
-
     /// Regrava um namespace de `app_state_snapshots` depois do fixture estar
     /// somente-leitura na API (mesma técnica do teste do `/ide/propose`).
     fn seed_namespace(fixture: &Fixture, namespace: &str, payload: &str) {
@@ -2474,7 +2336,6 @@ mod tests {
             )
             .unwrap();
     }
-
     /// Lê um namespace de `app_state_snapshots` pela conexão somente-leitura.
     async fn load_snapshot(fixture: &Fixture, namespace: &str) -> serde_json::Value {
         use calmon_storage::Param;
@@ -2490,7 +2351,6 @@ mod tests {
         row.map(|row| serde_json::from_str(&row.get::<String, _>("payload_json")).unwrap())
             .unwrap_or(serde_json::Value::Null)
     }
-
     /// Ações de `audit_logs` na ordem de inserção.
     async fn audit_actions(fixture: &Fixture) -> Vec<String> {
         use sqlx::Row;
@@ -2519,7 +2379,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     #[tokio::test]
     async fn escritas_sob_lease_quando_o_escritor_existe() {
         let (state, fixture) = workspace_app().await;
@@ -2529,7 +2388,6 @@ mod tests {
             ("x-calmon-session", SESSION),
             ("X-Calmon-Vault-Locked", "0"),
         ];
-
         let memory = send(
             state.clone(),
             Method::POST,
@@ -2541,7 +2399,6 @@ mod tests {
         assert_eq!(memory.status, StatusCode::CREATED);
         assert_eq!(memory.json["texto"], "nova memória");
         assert!(memory.json["id"].as_str().unwrap().starts_with("pm_"));
-
         let written = send(
             state.clone(),
             Method::POST,
@@ -2554,7 +2411,6 @@ mod tests {
         assert_eq!(written.json["status"], "saved");
         assert_eq!(written.json["file"]["content"], "const a = 2;");
         assert_eq!(written.json["checkpoint"]["agent_name"], "ana");
-
         let docker = send(
             state.clone(),
             Method::POST,
@@ -2565,7 +2421,6 @@ mod tests {
         .await;
         assert_eq!(docker.status, StatusCode::OK);
         assert_eq!(docker.json["files"][0], "Dockerfile");
-
         let rolled = send(
             state.clone(),
             Method::POST,
@@ -2576,7 +2431,6 @@ mod tests {
         .await;
         assert_eq!(rolled.status, StatusCode::OK);
         assert_eq!(rolled.json["status"], "rolled_back");
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -2590,7 +2444,6 @@ mod tests {
             deleted.json,
             serde_json::json!({"deleted":true,"project_id":"p1"})
         );
-
         let missing = send(
             state,
             Method::DELETE,
@@ -2602,7 +2455,6 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["error"]["code"], "project_not_found");
     }
-
     #[tokio::test]
     async fn escrita_de_workspace_sem_sessao_responde_401() {
         let (state, fixture) = workspace_app().await;
@@ -2618,7 +2470,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
     }
-
     #[tokio::test]
     async fn escrita_de_workspace_com_lease_ocupado_responde_503_writer_busy() {
         let (state, fixture) = workspace_app().await;
@@ -2647,16 +2498,13 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ------------------------------------------------- escritas adicionais
-
     #[tokio::test]
     async fn import_le_a_pasta_e_persiste_o_projeto() {
         let (state, fixture) = workspace_app().await;
         let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
         let state = state.with_workspace_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -2685,7 +2533,6 @@ mod tests {
         let projects = load_snapshot(&fixture, "workspace_projects").await;
         assert_eq!(projects[0]["id"], created.json["id"]);
         assert_eq!(projects[1]["id"], "p1");
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -2696,7 +2543,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::BAD_REQUEST);
         assert_eq!(missing.json["error"]["code"], "missing_folder_path");
-
         let escape = send(
             state.clone(),
             Method::POST,
@@ -2707,7 +2553,6 @@ mod tests {
         .await;
         assert_eq!(escape.status, StatusCode::BAD_REQUEST);
         assert_eq!(escape.json["error"]["code"], "invalid_folder_path");
-
         let absent = send(
             state.clone(),
             Method::POST,
@@ -2718,7 +2563,6 @@ mod tests {
         .await;
         assert_eq!(absent.status, StatusCode::NOT_FOUND);
         assert_eq!(absent.json["error"]["code"], "folder_not_found");
-
         let unauthenticated = send(
             state,
             Method::POST,
@@ -2729,7 +2573,6 @@ mod tests {
         .await;
         assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
     }
-
     #[tokio::test]
     async fn project_file_le_do_ide_store_e_do_disco_com_guardas() {
         let (state, _fixture) = authenticated_app().await;
@@ -2749,7 +2592,6 @@ mod tests {
             ),
             ("X-Calmon-Vault-Locked", "0"),
         ];
-
         let ide = send(
             state.clone(),
             Method::GET,
@@ -2761,7 +2603,6 @@ mod tests {
         assert_eq!(ide.status, StatusCode::OK);
         assert_eq!(ide.json["source"], "ide_store");
         assert_eq!(ide.json["content"], "const x = 1;");
-
         let disk = send(
             state.clone(),
             Method::GET,
@@ -2774,7 +2615,6 @@ mod tests {
         assert_eq!(disk.json["source"], "workspace_fs");
         assert_eq!(disk.json["path"], "docs/a.md");
         assert_eq!(disk.json["content"], "olá mundo");
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -2785,7 +2625,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::BAD_REQUEST);
         assert_eq!(missing.json["error"]["code"], "missing_file_path");
-
         let blocked = send(
             state.clone(),
             Method::GET,
@@ -2796,7 +2635,6 @@ mod tests {
         .await;
         assert_eq!(blocked.status, StatusCode::FORBIDDEN);
         assert_eq!(blocked.json["error"]["code"], "protected_file");
-
         let escape = send(
             state.clone(),
             Method::GET,
@@ -2807,7 +2645,6 @@ mod tests {
         .await;
         assert_eq!(escape.status, StatusCode::BAD_REQUEST);
         assert_eq!(escape.json["error"]["code"], "path_outside_workspace");
-
         let mut locked_headers = headers.clone();
         locked_headers[3] = ("X-Calmon-Vault-Locked", "1");
         let locked = send(
@@ -2820,7 +2657,6 @@ mod tests {
         .await;
         assert_eq!(locked.status, StatusCode::FORBIDDEN);
         assert_eq!(locked.json["error"]["code"], "vault_locked");
-
         let not_found = send(
             state.clone(),
             Method::GET,
@@ -2831,7 +2667,6 @@ mod tests {
         .await;
         assert_eq!(not_found.status, StatusCode::NOT_FOUND);
         assert_eq!(not_found.json["error"]["code"], "file_not_found");
-
         let no_state = send(
             state.clone(),
             Method::GET,
@@ -2841,7 +2676,6 @@ mod tests {
         )
         .await;
         assert_eq!(no_state.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let unauthenticated = send(
             state,
             Method::GET,
@@ -2852,7 +2686,6 @@ mod tests {
         .await;
         assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
     }
-
     #[tokio::test]
     async fn ide_apply_grava_checkpoint_e_auditoria() {
         let (state, fixture) = workspace_app().await;
@@ -2862,7 +2695,6 @@ mod tests {
             ("x-calmon-session", SESSION),
             ("X-Calmon-Vault-Locked", "0"),
         ];
-
         let applied = send(
             state.clone(),
             Method::POST,
@@ -2879,7 +2711,6 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("chk_"));
-
         let again = send(
             state.clone(),
             Method::POST,
@@ -2894,7 +2725,6 @@ mod tests {
             "Alteração aplicada em src/a.ts"
         );
         assert_eq!(again.json["checkpoint"]["previous_content"], "const a = 1;");
-
         let files = load_snapshot(&fixture, "ide_files").await;
         assert_eq!(files[0]["content"], "const a = 2;");
         let checkpoints = load_snapshot(&fixture, "ide_checkpoints").await;
@@ -2902,7 +2732,6 @@ mod tests {
         let actions = audit_actions(&fixture).await;
         assert_eq!(actions.len(), 2);
         assert!(actions.iter().all(|action| action == "ide.apply_diff"));
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -2913,7 +2742,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::BAD_REQUEST);
         assert_eq!(missing.json["error"]["code"], "missing_file_path");
-
         let extension = send(
             state.clone(),
             Method::POST,
@@ -2924,7 +2752,6 @@ mod tests {
         .await;
         assert_eq!(extension.status, StatusCode::BAD_REQUEST);
         assert_eq!(extension.json["error"]["code"], "invalid_file_path");
-
         let escape = send(
             state.clone(),
             Method::POST,
@@ -2935,7 +2762,6 @@ mod tests {
         .await;
         assert_eq!(escape.status, StatusCode::BAD_REQUEST);
         assert_eq!(escape.json["error"]["code"], "invalid_file_path");
-
         let kill_switch = send(
             state.clone(),
             Method::POST,
@@ -2946,7 +2772,6 @@ mod tests {
         .await;
         assert_eq!(kill_switch.status, StatusCode::FORBIDDEN);
         assert_eq!(kill_switch.json["error"]["code"], "kill_switch_active");
-
         let protected = send(
             state.clone(),
             Method::POST,
@@ -2957,7 +2782,6 @@ mod tests {
         .await;
         assert_eq!(protected.status, StatusCode::FORBIDDEN);
         assert_eq!(protected.json["error"]["code"], "protected_file");
-
         let vault_locked = send(
             state.clone(),
             Method::POST,
@@ -2971,7 +2795,6 @@ mod tests {
         .await;
         assert_eq!(vault_locked.status, StatusCode::FORBIDDEN);
         assert_eq!(vault_locked.json["error"]["code"], "vault_locked");
-
         let unauthenticated = send(
             state,
             Method::POST,
@@ -2982,7 +2805,6 @@ mod tests {
         .await;
         assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
     }
-
     #[tokio::test]
     async fn ide_apply_emite_checkpoint_no_hub_nativo_do_axum() {
         let (state, fixture) = workspace_app().await;
@@ -2992,7 +2814,6 @@ mod tests {
         state
             .realtime
             .register(Some("ana".into()), Some(SESSION.into()), tx);
-
         let applied = send(
             state,
             Method::POST,
@@ -3005,7 +2826,6 @@ mod tests {
         )
         .await;
         assert_eq!(applied.status, StatusCode::OK, "{}", applied.body);
-
         // Com o WebSocket nativo o evento vai direto ao hub, sem ponte HTTP.
         let frame: serde_json::Value =
             serde_json::from_str(&rx.try_recv().expect("evento entregue no hub")).unwrap();
@@ -3014,7 +2834,6 @@ mod tests {
         assert_eq!(frame["payload"]["checkpoint"]["label"], "hub");
         assert!(frame["timestamp"].as_str().unwrap().ends_with('Z'));
     }
-
     #[tokio::test]
     async fn ide_restore_desfaz_checkpoint_e_audita() {
         let (state, fixture) = workspace_app().await;
@@ -3031,7 +2850,6 @@ mod tests {
         let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
         let state = state.with_workspace_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let restored = send(
             state.clone(),
             Method::POST,
@@ -3057,7 +2875,6 @@ mod tests {
             audit_actions(&fixture).await,
             vec!["ide.restore_checkpoint"]
         );
-
         let unknown = send(
             state.clone(),
             Method::POST,
@@ -3068,7 +2885,6 @@ mod tests {
         .await;
         assert_eq!(unknown.status, StatusCode::NOT_FOUND);
         assert_eq!(unknown.json["error"]["code"], "checkpoint_not_found");
-
         seed_namespace(
             &fixture,
             "ide_checkpoints",
@@ -3087,7 +2903,6 @@ mod tests {
             without_file.json["error"]["code"],
             "checkpoint_file_not_found"
         );
-
         let unauthenticated = send(
             state,
             Method::POST,
@@ -3098,7 +2913,6 @@ mod tests {
         .await;
         assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
     }
-
     /// Sem a flag, as escritas continuam no Express: o Axum não as expõe.
     /// `GET .../file` é leitura e agora existe (responde 503 sem os headers).
     #[tokio::test]

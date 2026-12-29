@@ -1,122 +1,101 @@
-//! Domínio `voice` (`server/routes/voiceCompanionRouter.ts`) — Lote R da Fase 4.
-//!
-//! ## Enumeração das 22 rotas
-//!
-//! | # | Rota | Auth | Estado Node / SQLite / IA / WS | Corpo/resposta | Situação |
-//! |---|---|---|---|---|---|
-//! | 1 | `GET /voice/briefing` | sessão | `userProfiles`, `approvals`, `sentinelIncidents`, `savedWorkflows` (headers) + função pura | 200 `{assistant_name,user_name,greeting,briefing_line,pending_approvals,open_incidents,active_workflows,quick_prompts,generated_at}` | **migrada** |
-//! | 2 | `POST /voice/converse` | sessão | IA (`runHybridInference`) + estado do Node | `{transcript,practice_mode,attachment_*}` → `{reply,detected_wake_word,...,timestamp}`; 400 | adiada (IA) |
-//! | 3 | `GET /voice/engines` | sessão | probes HTTP de Kokoro (`KOKORO_TTS_URL`) e do worker Python | 200 `{engines,voices,localStatus,manifest}` | **migrada** |
-//! | 4 | `GET /voice/local-models` | sessão | constante + `PIPER_BIN_PATH` | 200 `{manifest,piperConfigured}` | **migrada** |
-//! | 5 | `POST /voice/tts/sentences` | sessão | função pura (`splitSpeechSentences`) | `{text}` → `{sentences}` | **migrada** |
-//! | 6 | `POST /voice/tts` | sessão | worker local `/tts` (nuvem adiada) | `{text,model,voice,speed}` → áudio base64 normalizado; 400 | **migrada** |
-//! | 7 | `POST /voice/transcribe` | sessão + rate limit | worker local `/voice/transcribe` (nuvem adiada) + áudio base64 (10 MB) | `{audio_base64,mime_type,language}` → `{text,...}`; 400/422/429 | **migrada** |
-//! | 8 | `GET /push/config` | sessão | `pushBridgeConfig` + notificações (header) | 200 payload de `getPushConfigPayload()` | **migrada** |
-//! | 9 | `PUT /push/config` | sessão | grava `push_bridge_config` + memória | patch → mesmo payload; 400 | **migrada sob flag** |
-//! | 10 | `POST /push/test` | sessão | memória (`CompanionState`) + WebSocket `push_notification` | `{channel,title,body}` → `{notification,config}` | **migrada** (evento best-effort) |
-//! | 11 | `GET /companion/state` | sessão | pareamento/dispositivos/comandos (header) + estado local | 200 `{pairing_code,pairing_url,qr_payload,expires_at,devices,commands}` | **migrada** |
-//! | 12 | `POST /companion/pair` | sessão | código efêmero em `CompanionState` | `{}` → mesmo payload de 11 | **migrada** |
-//! | 13 | `POST /companion/heartbeat` | auth própria (sessão/código/token) | `CompanionState` + WebSocket | `{pairing_code,device_token,device_name,cpu_percent,...}` → `{ok,vault_locked,pending_commands}`; 401 | **migrada** |
-//! | 14 | `POST /companion/commands` | sessão | memória + auditoria + WebSocket | `{command,device_id,source}` → `{command,state}`; 400/403 | adiada (estado do Node) |
-//! | 15 | `POST /companion/commands/:id/decide` | sessão | memória + WebSocket | `{decision}` → `{command,state}`; 404/403 | adiada (estado do Node) |
-//! | 16 | `GET /companion/script` | sessão | script gerado no Node (host + código) via header | `?device_name` → `{filename,script,pairing_code}` | **migrada** |
-//! | 17 | `GET /devices` | sessão | dispositivos + sessão de pareamento (header) + estado local | 200 `{devices,pairing}` | **migrada** |
-//! | 18 | `POST /devices/pair/init` | sessão | memória (sessão de pareamento) | `{serverUrl,brainName,assistantName}` → sessão; 400 | **migrada** |
-//! | 19 | `POST /devices/pair/confirm` | sessão | memória + grava `paired_devices` | `{pairingCode,deviceName,model,osVersion}` → 201 `{device,devices,pairing}`; 400 | **migrada sob flag** |
-//! | 20 | `DELETE /devices/:id` | sessão | grava `paired_devices` + memória | `{deleted,devices}` | **migrada sob flag** |
-//! | 21 | `POST /android-app/preview` | sessão | ZIP em memória + HTML de preview | config → `{config,files,preview_html,zip_size_bytes,filename}`; 400 | **migrada** |
-//! | 22 | `POST /android-app/package.zip` | sessão | download ZIP binário | config → `application/zip`; 400 | **migrada** |
-//!
-//! ## Fronteira
-//!
-//! As 3 adiadas dependem de IA (`converse`, `runHybridInference` + credenciais e
-//! estado do Node) ou do estado de comandos remotos do Node (`commands`,
-//! `decide`), que vive em `serverState.remoteCommands` (memória efêmera) e não
-//! tem equivalente no `CompanionState` deste processo.
-//!
-//! ## App mobile Android
-//!
-//! `POST /android-app/preview` e `POST /android-app/package.zip` portam
-//! `resolveAndroidMobileConfig`, `buildAndroidMobileProjectFiles`,
-//! `buildAndroidMobilePreviewHtml` e `packageAndroidProjectToZip` de
-//! `androidAppEngine.ts`/`androidAppServer.ts`: mesmos 10 arquivos, na mesma
-//! ordem, com o `www/index.html` igual ao preview. A URL do Cérebro passa pela
-//! [`validate_brain_server_url`] portada (mesma diferença declarada do parser
-//! WHATWG) e o erro 400 sai `{error, code:"api_error"}`. O ZIP usa o
-//! [`ZipWriter`] do control plane: entradas armazenadas (método 0) em vez do
-//! DEFLATE do jszip, com os mesmos nomes, ordem (diretórios implícitos como no
-//! jszip) e conteúdos.
-//!
-//! ## Companion migrado
-//!
-//! `push/test`, `companion/pair`, `companion/heartbeat`, `devices/pair/init` e
-//! `devices/pair/confirm` usam [`crate::state::CompanionState`] (memória do
-//! processo, como o `serverState` do Node). Os GETs do domínio continuam lendo
-//! o payload do proxy por header e sobrepõem o que este processo mutou (código
-//! de pareamento, sessão ativa, dispositivos e pushes recentes). O heartbeat
-//! autentica por sessão (opcional), código de pareamento ativo ou token de
-//! dispositivo pareado, como o Express. `devices/pair/confirm` grava a linha em
-//! `paired_devices` pelo lease do domínio `voice`, então exige a flag.
-//!
-//! ## Voz local (TTS/STT) e catálogo
-//!
-//! `POST /voice/tts` e `POST /voice/transcribe` falam com o worker FastAPI
-//! local (`calmon_services::python_worker`): `/tts` e `/voice/transcribe`. A
-//! cascata do Node tem provedores de nuvem que exigem chave/rede externa e
-//! ficam adiados: no TTS, Kokoro HTTP direto (`KOKORO_TTS_URL`), Google Chirp 3,
-//! ElevenLabs Flash, Cartesia Sonic, OpenAI TTS e Edge Neural; no STT, Groq,
-//! OpenAI e Gemini. Sem motor disponível o Node devolve o fallback do TTS
-//! (`{audioBase64:null, mimeType:'audio/mpeg', provider:'none', fallback:true}`,
-//! que o navegador lê em voz alta) e o 422 da transcrição; o Axum reproduz
-//! esses desfechos. `GET /voice/engines` sonda `/health` do Kokoro (800 ms) e do
-//! worker (600 ms) como o Node; serviço fora do ar vira
-//! `nao_iniciado`/`nao_configurado`.
-//!
-//! Diferenças declaradas: o cooldown de 60 s após 503 do worker no TTS
-//! (`sidecarUnavailableUntilMs`) é estado de módulo do Node e não foi portado;
-//! os timeouts do worker são os do cliente Rust (`LONG_TIMEOUT_MS`, 30 s) em
-//! vez dos 6 s/12 s do Node; e o corpo do `/voice/transcribe` aceita até 12 MiB
-//! no Axum (o parser do Node corta em 8 MiB, abaixo do teto de 10 MB do
-//! handler), o que deixa o 400 de áudio grande observável.
-//!
-//! ## Estado via headers internos (o Node segue fonte da verdade)
-//!
-//! O proxy serializa o que a rota Express leria da memória e o Axum re-serializa
-//! na mesma ordem. Header ausente → **503** (o proxy cai no Express);
-//! inválido/acima do teto → **400**; estado grande é OMITIDO, nunca truncado.
-//!
-//! ## Escrita
-//!
-//! `PUT /push/config`, `DELETE /devices/:id`, `POST /devices/pair/confirm` e as
-//! rotas de estado do companion (`push/test`, `companion/pair|heartbeat`,
-//! `devices/pair/init`) existem aqui só com `CALMON_RUST_WRITES` contendo
-//! `voice`: lease → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação →
-//! fecha → libera (o pair/confirm grava `paired_devices`). Sem a flag o Express
-//! atende.
-//!
-//! ## Perfis de voz e transcrições (domínio Rust, dono das próprias tabelas)
-//!
-//! Rotas novas, sem equivalente no Express, sempre por sessão:
-//!
-//! | Rota | Resposta |
-//! |---|---|
-//! | `GET /voice/profiles` | `{profiles}` (só do usuário) |
-//! | `POST /voice/profiles` | 201 `{profile}`; 400 |
-//! | `PUT /voice/profiles/:id` | 200 `{profile}`; 400/404 |
-//! | `DELETE /voice/profiles/:id` | `{deleted,id,profiles}`; 404 |
-//! | `GET /voice/transcripts` | `{transcripts}` (últimas 30, mais recentes primeiro) |
-//! | `POST /voice/transcripts` | 201 `{transcript}`; 400 |
-//! | `DELETE /voice/transcripts/:id` | `{deleted,id}`; 404 |
-//!
-//! As leituras abrem o SQLite em modo READ-ONLY e sempre existem; as escritas
-//! seguem a mesma regra do lease `voice`. Isolamento por `owner_user_id` (o
-//! username da sessão): id de outro usuário responde 404, nunca 403. Teto de 20
-//! perfis e 30 transcrições por usuário: ao passar, **400** de limite (nada é
-//! descartado em silêncio). `speed` é clampado em 0.75–1.8 e o máximo de um
-//! perfil default por usuário é mantido no mesmo lease (e por índice parcial).
-
+// Domínio `voice` (`server/routes/voiceCompanionRouter.ts`) — Lote R da Fase 4.
+// ## Enumeração das 22 rotas
+// | # | Rota | Auth | Estado Node / SQLite / IA / WS | Corpo/resposta | Situação |
+// |---|---|---|---|---|---|
+// | 1 | `GET /voice/briefing` | sessão | `userProfiles`, `approvals`, `sentinelIncidents`, `savedWorkflows` (headers) + função pura | 200 `{assistant_name,user_name,greeting,briefing_line,pending_approvals,open_incidents,active_workflows,quick_prompts,generated_at}` | **migrada** |
+// | 2 | `POST /voice/converse` | sessão | IA (`runHybridInference`) + estado do Node | `{transcript,practice_mode,attachment_*}` → `{reply,detected_wake_word,...,timestamp}`; 400 | adiada (IA) |
+// | 3 | `GET /voice/engines` | sessão | probes HTTP de Kokoro (`KOKORO_TTS_URL`) e do worker Python | 200 `{engines,voices,localStatus,manifest}` | **migrada** |
+// | 4 | `GET /voice/local-models` | sessão | constante + `PIPER_BIN_PATH` | 200 `{manifest,piperConfigured}` | **migrada** |
+// | 5 | `POST /voice/tts/sentences` | sessão | função pura (`splitSpeechSentences`) | `{text}` → `{sentences}` | **migrada** |
+// | 6 | `POST /voice/tts` | sessão | worker local `/tts` (nuvem adiada) | `{text,model,voice,speed}` → áudio base64 normalizado; 400 | **migrada** |
+// | 7 | `POST /voice/transcribe` | sessão + rate limit | worker local `/voice/transcribe` (nuvem adiada) + áudio base64 (10 MB) | `{audio_base64,mime_type,language}` → `{text,...}`; 400/422/429 | **migrada** |
+// | 8 | `GET /push/config` | sessão | `pushBridgeConfig` + notificações (header) | 200 payload de `getPushConfigPayload()` | **migrada** |
+// | 9 | `PUT /push/config` | sessão | grava `push_bridge_config` + memória | patch → mesmo payload; 400 | **migrada sob flag** |
+// | 10 | `POST /push/test` | sessão | memória (`CompanionState`) + WebSocket `push_notification` | `{channel,title,body}` → `{notification,config}` | **migrada** (evento best-effort) |
+// | 11 | `GET /companion/state` | sessão | pareamento/dispositivos/comandos (header) + estado local | 200 `{pairing_code,pairing_url,qr_payload,expires_at,devices,commands}` | **migrada** |
+// | 12 | `POST /companion/pair` | sessão | código efêmero em `CompanionState` | `{}` → mesmo payload de 11 | **migrada** |
+// | 13 | `POST /companion/heartbeat` | auth própria (sessão/código/token) | `CompanionState` + WebSocket | `{pairing_code,device_token,device_name,cpu_percent,...}` → `{ok,vault_locked,pending_commands}`; 401 | **migrada** |
+// | 14 | `POST /companion/commands` | sessão | memória + auditoria + WebSocket | `{command,device_id,source}` → `{command,state}`; 400/403 | adiada (estado do Node) |
+// | 15 | `POST /companion/commands/:id/decide` | sessão | memória + WebSocket | `{decision}` → `{command,state}`; 404/403 | adiada (estado do Node) |
+// | 16 | `GET /companion/script` | sessão | script gerado no Node (host + código) via header | `?device_name` → `{filename,script,pairing_code}` | **migrada** |
+// | 17 | `GET /devices` | sessão | dispositivos + sessão de pareamento (header) + estado local | 200 `{devices,pairing}` | **migrada** |
+// | 18 | `POST /devices/pair/init` | sessão | memória (sessão de pareamento) | `{serverUrl,brainName,assistantName}` → sessão; 400 | **migrada** |
+// | 19 | `POST /devices/pair/confirm` | sessão | memória + grava `paired_devices` | `{pairingCode,deviceName,model,osVersion}` → 201 `{device,devices,pairing}`; 400 | **migrada sob flag** |
+// | 20 | `DELETE /devices/:id` | sessão | grava `paired_devices` + memória | `{deleted,devices}` | **migrada sob flag** |
+// | 21 | `POST /android-app/preview` | sessão | ZIP em memória + HTML de preview | config → `{config,files,preview_html,zip_size_bytes,filename}`; 400 | **migrada** |
+// | 22 | `POST /android-app/package.zip` | sessão | download ZIP binário | config → `application/zip`; 400 | **migrada** |
+// ## Fronteira
+// As 3 adiadas dependem de IA (`converse`, `runHybridInference` + credenciais e
+// estado do Node) ou do estado de comandos remotos do Node (`commands`,
+// `decide`), que vive em `serverState.remoteCommands` (memória efêmera) e não
+// tem equivalente no `CompanionState` deste processo.
+// ## App mobile Android
+// `POST /android-app/preview` e `POST /android-app/package.zip` portam
+// `resolveAndroidMobileConfig`, `buildAndroidMobileProjectFiles`,
+// `buildAndroidMobilePreviewHtml` e `packageAndroidProjectToZip` de
+// `androidAppEngine.ts`/`androidAppServer.ts`: mesmos 10 arquivos, na mesma
+// ordem, com o `www/index.html` igual ao preview. A URL do Cérebro passa pela
+// [`validate_brain_server_url`] portada (mesma diferença declarada do parser
+// WHATWG) e o erro 400 sai `{error, code:"api_error"}`. O ZIP usa o
+// [`ZipWriter`] do control plane: entradas armazenadas (método 0) em vez do
+// DEFLATE do jszip, com os mesmos nomes, ordem (diretórios implícitos como no
+// jszip) e conteúdos.
+// ## Companion migrado
+// `push/test`, `companion/pair`, `companion/heartbeat`, `devices/pair/init` e
+// `devices/pair/confirm` usam [`crate::state::CompanionState`] (memória do
+// processo, como o `serverState` do Node). Os GETs do domínio continuam lendo
+// o payload do proxy por header e sobrepõem o que este processo mutou (código
+// de pareamento, sessão ativa, dispositivos e pushes recentes). O heartbeat
+// autentica por sessão (opcional), código de pareamento ativo ou token de
+// dispositivo pareado, como o Express. `devices/pair/confirm` grava a linha em
+// `paired_devices` pelo lease do domínio `voice`, então exige a flag.
+// ## Voz local (TTS/STT) e catálogo
+// `POST /voice/tts` e `POST /voice/transcribe` falam com o worker FastAPI
+// local (`calmon_services::python_worker`): `/tts` e `/voice/transcribe`. A
+// cascata do Node tem provedores de nuvem que exigem chave/rede externa e
+// ficam adiados: no TTS, Kokoro HTTP direto (`KOKORO_TTS_URL`), Google Chirp 3,
+// ElevenLabs Flash, Cartesia Sonic, OpenAI TTS e Edge Neural; no STT, Groq,
+// OpenAI e Gemini. Sem motor disponível o Node devolve o fallback do TTS
+// (`{audioBase64:null, mimeType:'audio/mpeg', provider:'none', fallback:true}`,
+// que o navegador lê em voz alta) e o 422 da transcrição; o Axum reproduz
+// esses desfechos. `GET /voice/engines` sonda `/health` do Kokoro (800 ms) e do
+// worker (600 ms) como o Node; serviço fora do ar vira
+// `nao_iniciado`/`nao_configurado`.
+// Diferenças declaradas: o cooldown de 60 s após 503 do worker no TTS
+// (`sidecarUnavailableUntilMs`) é estado de módulo do Node e não foi portado;
+// os timeouts do worker são os do cliente Rust (`LONG_TIMEOUT_MS`, 30 s) em
+// vez dos 6 s/12 s do Node; e o corpo do `/voice/transcribe` aceita até 12 MiB
+// no Axum (o parser do Node corta em 8 MiB, abaixo do teto de 10 MB do
+// handler), o que deixa o 400 de áudio grande observável.
+// ## Estado via headers internos (o Node segue fonte da verdade)
+// O proxy serializa o que a rota Express leria da memória e o Axum re-serializa
+// na mesma ordem. Header ausente → **503** (o proxy cai no Express);
+// inválido/acima do teto → **400**; estado grande é OMITIDO, nunca truncado.
+// ## Escrita
+// `PUT /push/config`, `DELETE /devices/:id`, `POST /devices/pair/confirm` e as
+// rotas de estado do companion (`push/test`, `companion/pair|heartbeat`,
+// `devices/pair/init`) existem aqui só com `CALMON_RUST_WRITES` contendo
+// `voice`: lease → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação →
+// fecha → libera (o pair/confirm grava `paired_devices`). Sem a flag o Express
+// atende.
+// ## Perfis de voz e transcrições (domínio Rust, dono das próprias tabelas)
+// Rotas novas, sem equivalente no Express, sempre por sessão:
+// | Rota | Resposta |
+// |---|---|
+// | `GET /voice/profiles` | `{profiles}` (só do usuário) |
+// | `POST /voice/profiles` | 201 `{profile}`; 400 |
+// | `PUT /voice/profiles/:id` | 200 `{profile}`; 400/404 |
+// | `DELETE /voice/profiles/:id` | `{deleted,id,profiles}`; 404 |
+// | `GET /voice/transcripts` | `{transcripts}` (últimas 30, mais recentes primeiro) |
+// | `POST /voice/transcripts` | 201 `{transcript}`; 400 |
+// | `DELETE /voice/transcripts/:id` | `{deleted,id}`; 404 |
+// As leituras abrem o SQLite em modo READ-ONLY e sempre existem; as escritas
+// seguem a mesma regra do lease `voice`. Isolamento por `owner_user_id` (o
+// username da sessão): id de outro usuário responde 404, nunca 403. Teto de 20
+// perfis e 30 transcrições por usuário: ao passar, **400** de limite (nada é
+// descartado em silêncio). `speed` é clampado em 0.75–1.8 e o máximo de um
+// perfil default por usuário é mantido no mesmo lease (e por índice parcial).
 use std::sync::MutexGuard;
-
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Extension, Json, Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -132,7 +111,6 @@ use calmon_storage::{
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-
 use crate::auth::{
     csrf_origin_guard, lookup_session, require_password_change_cleared, require_session,
     SessionUser,
@@ -145,7 +123,6 @@ use crate::error::ApiError;
 use crate::event_bridge::RealtimeEvent;
 use crate::state::{AppState, CompanionState};
 use crate::writer::DomainWriteError;
-
 const ASSISTANT_NAME_HEADER: &str = "x-calmon-assistant-name";
 const USER_NAME_HEADER: &str = "x-calmon-user-name";
 const LOCAL_HOUR_HEADER: &str = "x-calmon-local-hour";
@@ -159,43 +136,38 @@ const DEVICES_STATE_HEADER: &str = "x-calmon-devices-state";
 const PUSH_BRIDGE_CONFIG_HEADER: &str = "x-calmon-push-bridge-config";
 const RECENT_PUSH_NOTIFICATIONS_HEADER: &str = "x-calmon-recent-push-notifications";
 const PAIRED_DEVICES_HEADER: &str = "x-calmon-paired-devices";
-
-/// Teto dos payloads de estado (abaixo do limite de header do Node/hyper).
+// Teto dos payloads de estado (abaixo do limite de header do Node/hyper).
 pub const MAX_VOICE_STATE_HEADER_BYTES: usize = 12_288;
-/// Teto da configuração bruta de push (inclui o token, curto).
+// Teto da configuração bruta de push (inclui o token, curto).
 pub const MAX_PUSH_BRIDGE_CONFIG_HEADER_BYTES: usize = 4_096;
-/// Teto das notificações recentes (20 itens).
+// Teto das notificações recentes (20 itens).
 pub const MAX_RECENT_PUSH_NOTIFICATIONS_HEADER_BYTES: usize = 8_192;
-/// Teto da lista de dispositivos pareados da memória do Node.
+// Teto da lista de dispositivos pareados da memória do Node.
 pub const MAX_PAIRED_DEVICES_HEADER_BYTES: usize = 8_192;
-
-/// URL default do Kokoro (mesma de `audioSynthesis.ts`/`voiceCompanionRouter.ts`).
+// URL default do Kokoro (mesma de `audioSynthesis.ts`/`voiceCompanionRouter.ts`).
 pub const DEFAULT_KOKORO_TTS_URL: &str = "http://127.0.0.1:8880";
-/// Timeout da sonda `/health` do Kokoro em `GET /voice/engines`.
+// Timeout da sonda `/health` do Kokoro em `GET /voice/engines`.
 pub const KOKORO_HEALTH_TIMEOUT_MS: u64 = 800;
-/// Timeout da sonda `/health` do worker Python em `GET /voice/engines`.
+// Timeout da sonda `/health` do worker Python em `GET /voice/engines`.
 pub const SIDECAR_HEALTH_TIMEOUT_MS: u64 = 600;
-/// `rawText.slice(0, 1200)` do `POST /voice/tts`.
+// `rawText.slice(0, 1200)` do `POST /voice/tts`.
 pub const TTS_TEXT_MAX_UNITS: usize = 1_200;
-/// Teto de `audio_base64` do `POST /voice/transcribe` (10 MB de caracteres).
+// Teto de `audio_base64` do `POST /voice/transcribe` (10 MB de caracteres).
 pub const MAX_AUDIO_BASE64_CHARS: usize = 10 * 1024 * 1024;
-/// Limite de corpo do Axum para o áudio (12 MiB): acima do teto de 10 MB do
-/// handler, para o 400 do Node continuar observável.
+// Limite de corpo do Axum para o áudio (12 MiB): acima do teto de 10 MB do
+// handler, para o 400 do Node continuar observável.
 pub const MAX_TRANSCRIBE_BODY_BYTES: usize = 12 * 1024 * 1024;
-/// `RATE_LIMITS.voiceTranscribe` (20 por minuto).
+// `RATE_LIMITS.voiceTranscribe` (20 por minuto).
 pub const VOICE_TRANSCRIBE_RATE_LIMIT: u32 = 20;
-/// Janela do rate limit de `POST /voice/transcribe`.
+// Janela do rate limit de `POST /voice/transcribe`.
 pub const VOICE_TRANSCRIBE_WINDOW_MS: u64 = 60_000;
-
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.voice_writer.is_some();
-
     let push_config = if writes_enabled {
         get(push_config_get).put(push_config_put)
     } else {
         get(push_config_get)
     };
-
     let mut routes = Router::new()
         .route("/api/v1/voice/briefing", get(briefing))
         .route("/api/v1/voice/engines", get(voice_engines))
@@ -238,12 +210,10 @@ pub fn router(state: AppState) -> Router<AppState> {
                 axum::routing::delete(voice_transcript_delete),
             );
     }
-
     let session_routes = routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     // O heartbeat tem autenticação própria (sessão OPCIONAL, código de
     // pareamento ou token de dispositivo): fica fora dos guards de sessão.
     let heartbeat = if writes_enabled {
@@ -253,11 +223,9 @@ pub fn router(state: AppState) -> Router<AppState> {
     };
     heartbeat.merge(session_routes)
 }
-
 // ------------------------------------------------------------------- erros
-
-/// Erro local do domínio: 400 de handler sai `{detail, code}` (o wrapper do
-/// Express acrescenta o code) e o parser de corpo responde `invalid_json`.
+// Erro local do domínio: 400 de handler sai `{detail, code}` (o wrapper do
+// Express acrescenta o code) e o parser de corpo responde `invalid_json`.
 enum VoiceError {
     Api(ApiError),
     InvalidJson,
@@ -274,7 +242,6 @@ enum VoiceError {
         code: &'static str,
     },
 }
-
 impl VoiceError {
     fn detail(status: StatusCode, detail: impl Into<String>, code: &'static str) -> Self {
         Self::Detail {
@@ -283,7 +250,6 @@ impl VoiceError {
             code,
         }
     }
-
     fn error_field(status: StatusCode, error: impl Into<String>, code: &'static str) -> Self {
         Self::ErrorField {
             status,
@@ -292,13 +258,11 @@ impl VoiceError {
         }
     }
 }
-
 impl From<ApiError> for VoiceError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl From<VoiceDataError> for VoiceError {
     fn from(value: VoiceDataError) -> Self {
         match value {
@@ -316,7 +280,6 @@ impl From<VoiceDataError> for VoiceError {
         }
     }
 }
-
 impl IntoResponse for VoiceError {
     fn into_response(self) -> Response {
         match self {
@@ -344,10 +307,8 @@ impl IntoResponse for VoiceError {
         }
     }
 }
-
 // ------------------------------------------------------------------ headers
-
-/// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -370,7 +331,6 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 fn json_header(
     headers: &HeaderMap,
     name: &str,
@@ -382,7 +342,6 @@ fn json_header(
         ApiError::bad_request(invalid_code, format!("Header {name} deve ser JSON válido."))
     })
 }
-
 fn object_header(
     headers: &HeaderMap,
     name: &str,
@@ -399,7 +358,6 @@ fn object_header(
         ))
     }
 }
-
 fn array_header(
     headers: &HeaderMap,
     name: &str,
@@ -414,7 +372,6 @@ fn array_header(
         )),
     }
 }
-
 fn count_header(headers: &HeaderMap, name: &str, code: &'static str) -> Result<u64, ApiError> {
     state_header(headers, name, 20, code)?
         .parse::<u64>()
@@ -425,10 +382,8 @@ fn count_header(headers: &HeaderMap, name: &str, code: &'static str) -> Result<u
             )
         })
 }
-
 // ----------------------------------------------------------------- leituras
-
-/// 1. `GET /voice/briefing`.
+// 1. `GET /voice/briefing`.
 async fn briefing(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -467,7 +422,6 @@ async fn briefing(
         ACTIVE_WORKFLOWS_HEADER,
         "invalid_active_workflows_header",
     )?;
-
     let (greeting, briefing_line) = build_contextual_greeting(
         &user_name,
         &assistant_name,
@@ -484,7 +438,6 @@ async fn briefing(
     ]
     .into_iter()
     .collect();
-
     Ok(Json(BriefingResponse {
         assistant_name,
         user_name,
@@ -497,7 +450,6 @@ async fn briefing(
         generated_at: now_iso(&state).await?,
     }))
 }
-
 #[derive(Debug, Serialize)]
 pub struct BriefingResponse {
     assistant_name: String,
@@ -510,8 +462,7 @@ pub struct BriefingResponse {
     quick_prompts: Vec<String>,
     generated_at: String,
 }
-
-/// 4. `GET /voice/local-models`.
+// 4. `GET /voice/local-models`.
 async fn local_models() -> Json<LocalModelsResponse> {
     Json(LocalModelsResponse {
         manifest: LOCAL_VOICE_MODEL_MANIFEST.to_vec(),
@@ -520,7 +471,6 @@ async fn local_models() -> Json<LocalModelsResponse> {
             .unwrap_or(false),
     })
 }
-
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LocalVoiceModel {
     pub id: &'static str,
@@ -533,8 +483,7 @@ pub struct LocalVoiceModel {
     #[serde(rename = "sizeHintMb")]
     pub size_hint_mb: u32,
 }
-
-/// `LOCAL_VOICE_MODEL_MANIFEST` de `ttsEngine.ts:201-218`.
+// `LOCAL_VOICE_MODEL_MANIFEST` de `ttsEngine.ts:201-218`.
 pub const LOCAL_VOICE_MODEL_MANIFEST: [LocalVoiceModel; 2] = [
     LocalVoiceModel {
         id: "kokoro-82m",
@@ -553,15 +502,13 @@ pub const LOCAL_VOICE_MODEL_MANIFEST: [LocalVoiceModel; 2] = [
         size_hint_mb: 64,
     },
 ];
-
 #[derive(Debug, Serialize)]
 pub struct LocalModelsResponse {
     manifest: Vec<LocalVoiceModel>,
     #[serde(rename = "piperConfigured")]
     piper_configured: bool,
 }
-
-/// 5. `POST /voice/tts/sentences` (função pura, sem estado).
+// 5. `POST /voice/tts/sentences` (função pura, sem estado).
 async fn tts_sentences(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, VoiceError> {
     let value = parse_json_body(&headers, &body)?;
     let raw = match value.get("text") {
@@ -571,23 +518,19 @@ async fn tts_sentences(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, V
     let sentences = split_speech_sentences(js_trim(&raw));
     Ok(Json(json!({ "sentences": sentences })))
 }
-
 // ---------------------------------------------------------- voz local (TTS/STT)
-
-/// Configuração do worker: a injetada no estado ou, em produção, a do ambiente.
+// Configuração do worker: a injetada no estado ou, em produção, a do ambiente.
 pub(crate) fn worker_config(state: &AppState) -> PythonWorkerConfig {
     match state.python_worker.as_deref() {
         Some(config) => config.clone(),
         None => PythonWorkerConfig::from_env(),
     }
 }
-
-/// `GET {url}/health` com timeout curto: `None` quando o serviço não responde.
+// `GET {url}/health` com timeout curto: `None` quando o serviço não responde.
 async fn probe_health(config: &PythonWorkerConfig, timeout_ms: u64) -> Option<Value> {
     call_worker_route(config, "/health", "GET", None, Some(timeout_ms)).await
 }
-
-/// 3. `GET /voice/engines`: catálogo de vozes + sondas do Kokoro e do worker.
+// 3. `GET /voice/engines`: catálogo de vozes + sondas do Kokoro e do worker.
 async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
     let kokoro_url = std::env::var("KOKORO_TTS_URL")
         .ok()
@@ -596,7 +539,6 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
         .unwrap_or_else(|| DEFAULT_KOKORO_TTS_URL.to_owned());
     let kokoro_config = PythonWorkerConfig::new(kokoro_url);
     let sidecar_config = worker_config(&state);
-
     // Node sonda em sequência; em paralelo o pior caso cai de 1,4 s para 800 ms.
     let (kokoro_probe, sidecar_probe) = tokio::join!(
         probe_health(&kokoro_config, KOKORO_HEALTH_TIMEOUT_MS),
@@ -605,7 +547,6 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
     let kokoro_online = kokoro_probe.is_some();
     let sidecar_online = sidecar_probe.is_some();
     let sidecar_payload = sidecar_probe.unwrap_or(Value::Null);
-
     // `payload.sidecar?.embeddings || payload.embeddings || 'fallback'`.
     let sidecar_embeddings = sidecar_payload
         .get("sidecar")
@@ -630,7 +571,6 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
     let piper_bin = std::env::var("PIPER_BIN_PATH")
         .map(|value| !value.is_empty())
         .unwrap_or(false);
-
     Json(json!({
         "engines": voice_engine_labels_pt(),
         "voices": voice_catalog_pt_br(),
@@ -643,12 +583,11 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
         "manifest": LOCAL_VOICE_MODEL_MANIFEST.to_vec(),
     }))
 }
-
-/// 6. `POST /voice/tts`: sintetiza pelo worker local.
+// 6. `POST /voice/tts`: sintetiza pelo worker local.
 ///
-/// Só os motores locais (`kokoro_local`/`piper_local`) chamam o worker, como no
-/// Node; os motores de nuvem (Google/ElevenLabs/Cartesia/OpenAI) e o Edge
-/// Neural ficam adiados, então o desfecho é o fallback que o navegador lê.
+// Só os motores locais (`kokoro_local`/`piper_local`) chamam o worker, como no
+// Node; os motores de nuvem (Google/ElevenLabs/Cartesia/OpenAI) e o Edge
+// Neural ficam adiados, então o desfecho é o fallback que o navegador lê.
 async fn voice_tts(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -669,7 +608,6 @@ async fn voice_tts(
             "api_error",
         ));
     }
-
     // `String(req.body?.model || '')`, `String(req.body?.voice || 'female_1')`.
     let engine = match value.get("model") {
         Some(model) if js_truthy(model) => js_trim(&js_string(model)).to_owned(),
@@ -694,7 +632,6 @@ async fn voice_tts(
     } else {
         speed.min(1.8).max(0.75)
     };
-
     let mut result: Option<Value> = None;
     if engine == "kokoro_local" || engine == "piper_local" {
         // `synthesizeSpeech`: no motor Kokoro local tenta o servidor HTTP do
@@ -735,7 +672,6 @@ async fn voice_tts(
             }
         }
     }
-
     // `EMPTY_RESULT` de `audioSynthesis.ts`: nenhum motor respondeu.
     let payload = result.unwrap_or_else(|| {
         json!({
@@ -747,8 +683,7 @@ async fn voice_tts(
     });
     Ok(Json(normalize_tts_audio_payload(payload)))
 }
-
-/// URL do servidor HTTP do Kokoro (`KOKORO_TTS_URL`, default local).
+// URL do servidor HTTP do Kokoro (`KOKORO_TTS_URL`, default local).
 fn kokoro_tts_url() -> String {
     std::env::var("KOKORO_TTS_URL")
         .ok()
@@ -756,13 +691,11 @@ fn kokoro_tts_url() -> String {
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_KOKORO_TTS_URL.to_owned())
 }
-
-/// Voz padrão do Kokoro (pt-BR), a mesma que o worker usa quando não recebe voz.
+// Voz padrão do Kokoro (pt-BR), a mesma que o worker usa quando não recebe voz.
 pub const DEFAULT_KOKORO_VOICE: &str = "pf_dora";
-
-/// `true` para nomes de voz do Kokoro (`<idioma><gênero>_<nome>`, ex.: pf_dora,
-/// af_heart, ef_dora). Letras de idioma do modelo v1.0: a/b inglês, e espanhol,
-/// f francês, h hindi, i italiano, j japonês, k coreano, p português, z chinês.
+// `true` para nomes de voz do Kokoro (`<idioma><gênero>_<nome>`, ex.: pf_dora,
+// af_heart, ef_dora). Letras de idioma do modelo v1.0: a/b inglês, e espanhol,
+// f francês, h hindi, i italiano, j japonês, k coreano, p português, z chinês.
 fn is_known_kokoro_voice(voice: &str) -> bool {
     let bytes = voice.as_bytes();
     if bytes.len() < 4 || bytes[2] != b'_' {
@@ -773,8 +706,7 @@ fn is_known_kokoro_voice(voice: &str) -> bool {
         b'a' | b'b' | b'e' | b'f' | b'h' | b'i' | b'j' | b'k' | b'p' | b'z'
     ) && matches!(bytes[1], b'f' | b'm')
 }
-
-/// Voz efetiva enviada ao worker: válida para o Kokoro ou a padrão pt-BR.
+// Voz efetiva enviada ao worker: válida para o Kokoro ou a padrão pt-BR.
 fn resolve_kokoro_voice(requested: &str, engine: &str) -> String {
     let clean = requested.trim();
     // Piper usa id de modelo próprio; preserva o que veio.
@@ -787,11 +719,10 @@ fn resolve_kokoro_voice(requested: &str, engine: &str) -> String {
         DEFAULT_KOKORO_VOICE.to_owned()
     }
 }
-
-/// `tryKokoro` de `audioSynthesis.ts`: `POST {url}/v1/audio/speech` (10 s).
+// `tryKokoro` de `audioSynthesis.ts`: `POST {url}/v1/audio/speech` (10 s).
 ///
-/// Devolve `None` em qualquer falha de rede/status, como o `catch` do Node; o
-/// corpo de áudio vira base64 com o mesmo alfabeto do `Buffer.toString`.
+// Devolve `None` em qualquer falha de rede/status, como o `catch` do Node; o
+// corpo de áudio vira base64 com o mesmo alfabeto do `Buffer.toString`.
 async fn try_kokoro_tts(
     client: &reqwest::Client,
     kokoro_url: &str,
@@ -823,11 +754,10 @@ async fn try_kokoro_tts(
         "provider": "kokoro-82m-local",
     }))
 }
-
-/// 7. `POST /voice/transcribe`: transcreve pelo worker local.
+// 7. `POST /voice/transcribe`: transcreve pelo worker local.
 ///
-/// Texto/transcrição já fornecidos voltam como `client_bridge`; áudio inválido
-/// ou acima de 10 MB → 400; sem provedor disponível → 422, como no Node.
+// Texto/transcrição já fornecidos voltam como `client_bridge`; áudio inválido
+// ou acima de 10 MB → 400; sem provedor disponível → 422, como no Node.
 async fn voice_transcribe(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -853,7 +783,6 @@ async fn voice_transcribe(
             "rate_limited",
         ));
     }
-
     // `String(req.body?.text || req.body?.transcript || '')`.
     let provided = match value.get("text") {
         Some(text) if js_truthy(text) => js_string(text),
@@ -870,7 +799,6 @@ async fn voice_transcribe(
             "engine": "client_bridge",
         })));
     }
-
     let raw_base64 = match value.get("audio_base64") {
         Some(audio) if js_truthy(audio) => js_string(audio),
         _ => String::new(),
@@ -889,7 +817,6 @@ async fn voice_transcribe(
         _ => "pt".to_owned(),
     };
     let language = js_slice(&language, 5);
-
     let worker = PythonWorker::new(worker_config(&state));
     let payload = json!({ "audio_base64": raw_base64, "language": language });
     if let Some(data) = worker.transcribe(&payload).await {
@@ -905,15 +832,13 @@ async fn voice_transcribe(
             })));
         }
     }
-
     Err(VoiceError::detail(
         StatusCode::UNPROCESSABLE_ENTITY,
         "Nenhum provedor de transcrição (Groq, OpenAI, Gemini ou Whisper local) disponível. Adicione uma chave em Configurações → Modelos & Provedores.",
         "unprocessable_entity",
     ))
 }
-
-/// 8. `GET /push/config`.
+// 8. `GET /push/config`.
 async fn push_config_get(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -930,8 +855,7 @@ async fn push_config_get(
     }
     Ok(Json(payload))
 }
-
-/// 11. `GET /companion/state`.
+// 11. `GET /companion/state`.
 async fn companion_state(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -946,8 +870,7 @@ async fn companion_state(
     merge_companion_payload(&mut payload, &local, &headers);
     Ok(Json(payload))
 }
-
-/// 16. `GET /companion/script`.
+// 16. `GET /companion/script`.
 async fn companion_script(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let payload = object_header(
         &headers,
@@ -976,8 +899,7 @@ async fn companion_script(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// 17. `GET /devices`.
+// 17. `GET /devices`.
 async fn devices_get(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1022,10 +944,8 @@ async fn devices_get(
     out.insert("pairing".to_owned(), pairing);
     Ok(Json(Value::Object(out)))
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// 9. `PUT /push/config` (só com a flag `voice`).
+// 9. `PUT /push/config` (só com a flag `voice`).
 async fn push_config_put(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1055,7 +975,6 @@ async fn push_config_put(
         &json!({ "recent_notifications": recent }),
     ));
     let patch = parse_json_body(&headers, &body)?;
-
     let merged = merge_push_config(&current, &patch).map_err(|err| {
         VoiceError::detail(
             StatusCode::BAD_REQUEST,
@@ -1063,13 +982,11 @@ async fn push_config_put(
             "api_error",
         )
     })?;
-
     let config = merged.clone();
     run_voice_write(&state, move |repo| repo.save_push_config(&config)).await?;
     Ok(Json(build_push_config_payload(&merged, &recent)))
 }
-
-/// 20. `DELETE /devices/:id` (só com a flag `voice`).
+// 20. `DELETE /devices/:id` (só com a flag `voice`).
 async fn devices_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1086,10 +1003,8 @@ async fn devices_delete(
         .into_iter()
         .filter(|device| device.get("id").and_then(Value::as_str) != Some(id.as_str()))
         .collect();
-
     let revoked_id = id.clone();
     run_voice_write(&state, move |repo| repo.revoke_paired_device(&revoked_id)).await?;
-
     {
         // A lista mutada aqui passa a ser a fonte deste processo.
         let mut local = lock_companion(&state);
@@ -1101,37 +1016,31 @@ async fn devices_delete(
     out.insert("devices".to_owned(), Value::Array(remaining));
     Ok(Json(Value::Object(out)))
 }
-
 // ------------------------------------------------- companion migrado
-
-/// TTL do código do companion (`30 * 60 * 1000` no Express).
+// TTL do código do companion (`30 * 60 * 1000` no Express).
 pub const COMPANION_PAIRING_TTL_MS: i64 = 30 * 60 * 1000;
-/// TTL da sessão de pareamento do app Android (`10 * 60 * 1000`).
+// TTL da sessão de pareamento do app Android (`10 * 60 * 1000`).
 pub const DEVICE_PAIRING_TTL_MS: i64 = 10 * 60 * 1000;
-
 fn lock_companion(state: &AppState) -> MutexGuard<'_, CompanionState> {
     state
         .companion
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
-
 fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
     headers
         .get(name)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("")
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn string_or(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// `String(x).trim().slice(0, max) || fallback`.
+// `String(x).trim().slice(0, max) || fallback`.
 fn trimmed_slice_or(raw: &str, max: usize, fallback: &str) -> String {
     let sliced = js_slice(js_trim(raw), max);
     if sliced.is_empty() {
@@ -1140,13 +1049,11 @@ fn trimmed_slice_or(raw: &str, max: usize, fallback: &str) -> String {
         sliced
     }
 }
-
-/// `makePairingCode()`: `JRVS-` + 2 bytes em hex MAIÚSCULO.
+// `makePairingCode()`: `JRVS-` + 2 bytes em hex MAIÚSCULO.
 fn make_pairing_code() -> String {
     format!("JRVS-{}", OsIdSource.random_hex(2).to_uppercase())
 }
-
-/// `req.protocol` + `req.get('host')` (o proxy repassa o host original).
+// `req.protocol` + `req.get('host')` (o proxy repassa o host original).
 fn request_origin(headers: &HeaderMap) -> String {
     let proto = match header_text(headers, "x-forwarded-proto").trim() {
         "" => "http",
@@ -1161,15 +1068,13 @@ fn request_origin(headers: &HeaderMap) -> String {
     };
     format!("{proto}://{host}")
 }
-
-/// Base pública já presente no payload do Node (`pairing_url`), quando há.
+// Base pública já presente no payload do Node (`pairing_url`), quando há.
 fn origin_from_pairing_url(payload: &Value) -> Option<String> {
     let url = payload.get("pairing_url")?.as_str()?;
     let index = url.find("/companion")?;
     Some(url[..index].to_owned())
 }
-
-/// Concatena listas removendo duplicatas do lado remoto pela chave.
+// Concatena listas removendo duplicatas do lado remoto pela chave.
 fn merge_by_key(local: &[Value], remote: &[Value], key: &str) -> Vec<Value> {
     let mut out = local.to_vec();
     for item in remote {
@@ -1180,9 +1085,8 @@ fn merge_by_key(local: &[Value], remote: &[Value], key: &str) -> Vec<Value> {
     }
     out
 }
-
-/// Notificações de push: as criadas aqui vêm antes das do header (o Node não
-/// as vê enquanto os dois rodam), limitadas às 20 do `getPushConfigPayload`.
+// Notificações de push: as criadas aqui vêm antes das do header (o Node não
+// as vê enquanto os dois rodam), limitadas às 20 do `getPushConfigPayload`.
 fn merged_recent_push(state: &AppState, payload: &Value) -> Vec<Value> {
     let mut out = lock_companion(state).recent_push.clone();
     out.extend(
@@ -1195,8 +1099,7 @@ fn merged_recent_push(state: &AppState, payload: &Value) -> Vec<Value> {
     out.truncate(20);
     out
 }
-
-/// Sobrepõe ao payload de `getCompanionStatePayload` o que este processo mutou.
+// Sobrepõe ao payload de `getCompanionStatePayload` o que este processo mutou.
 fn merge_companion_payload(payload: &mut Value, local: &CompanionState, headers: &HeaderMap) {
     let origin = origin_from_pairing_url(payload).unwrap_or_else(|| request_origin(headers));
     let Some(object) = payload.as_object_mut() else {
@@ -1235,9 +1138,8 @@ fn merge_companion_payload(payload: &mut Value, local: &CompanionState, headers:
         );
     }
 }
-
-/// 10. `POST /push/test`: monta a notificação, guarda na memória do processo e
-/// emite `push_notification` (best-effort).
+// 10. `POST /push/test`: monta a notificação, guarda na memória do processo e
+// emite `push_notification` (best-effort).
 async fn push_test(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1273,7 +1175,6 @@ async fn push_test(
         "Conexão Push ativa! Você receberá alertas de tarefas concluídas, recados e aprovações no celular.",
     ))
     .to_owned();
-
     let mut delivered = Vec::new();
     if payload
         .get("web_push_enabled")
@@ -1302,7 +1203,6 @@ async fn push_test(
     if delivered.is_empty() {
         delivered.push(Value::String("Canal Interno WS".to_owned()));
     }
-
     let notification = json!({
         "id": format!("push_{}", OsIdSource.random_hex(4)),
         "channel": channel,
@@ -1323,7 +1223,6 @@ async fn push_test(
     {
         tracing::warn!(error = %err, "destino de eventos indisponível em POST /push/test");
     }
-
     let mut config = payload;
     let recent = merged_recent_push(&state, &config);
     if let Some(object) = config.as_object_mut() {
@@ -1333,8 +1232,7 @@ async fn push_test(
         json!({ "notification": notification, "config": config }),
     ))
 }
-
-/// 12. `POST /companion/pair`: rotaciona o código efêmero e devolve o estado.
+// 12. `POST /companion/pair`: rotaciona o código efêmero e devolve o estado.
 async fn companion_pair(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1356,8 +1254,7 @@ async fn companion_pair(
     merge_companion_payload(&mut payload, &local, &headers);
     Ok(Json(payload))
 }
-
-/// `Number(x) || fallback`.
+// `Number(x) || fallback`.
 fn number_or(value: Option<&Value>, fallback: f64) -> f64 {
     // `Number(undefined)` é NaN (falsy), como o `||` do Express.
     let number = value.map(js_number).unwrap_or(f64::NAN);
@@ -1367,14 +1264,12 @@ fn number_or(value: Option<&Value>, fallback: f64) -> f64 {
         number
     }
 }
-
-/// `Math.min(100, Math.max(0, value))`.
+// `Math.min(100, Math.max(0, value))`.
 fn clamp_percent(value: f64) -> f64 {
     value.clamp(0.0, 100.0)
 }
-
-/// Número JSON como o `JSON.stringify` do Node: inteiro sem casa decimal e
-/// não finitos viram `null`.
+// Número JSON como o `JSON.stringify` do Node: inteiro sem casa decimal e
+// não finitos viram `null`.
 fn js_number_value(value: f64) -> Value {
     if !value.is_finite() {
         return Value::Null;
@@ -1386,14 +1281,12 @@ fn js_number_value(value: f64) -> Value {
         .map(Value::Number)
         .unwrap_or(Value::Null)
 }
-
-/// Flag booleana vinda de header interno (`1`/`true`).
+// Flag booleana vinda de header interno (`1`/`true`).
 fn flag_header(headers: &HeaderMap, name: &str) -> bool {
     matches!(header_text(headers, name).trim(), "1" | "true")
 }
-
-/// Token aceito se for o id ou o `token_hint` de um dispositivo pareado
-/// (SQLite é a fonte durável; o header cobre o estado do Node em teste).
+// Token aceito se for o id ou o `token_hint` de um dispositivo pareado
+// (SQLite é a fonte durável; o header cobre o estado do Node em teste).
 async fn paired_device_token_matches(
     state: &AppState,
     headers: &HeaderMap,
@@ -1426,10 +1319,9 @@ async fn paired_device_token_matches(
             || device.get("token_hint").and_then(Value::as_str) == Some(token)
     }))
 }
-
-/// 13. `POST /companion/heartbeat`: auth própria (sessão OPCIONAL, código de
-/// pareamento ativo ou token de dispositivo pareado), atualiza a telemetria do
-/// companion e emite `companion_update`.
+// 13. `POST /companion/heartbeat`: auth própria (sessão OPCIONAL, código de
+// pareamento ativo ou token de dispositivo pareado), atualiza a telemetria do
+// companion e emite `companion_update`.
 async fn companion_heartbeat(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1440,7 +1332,6 @@ async fn companion_heartbeat(
         Some(storage) => lookup_session(storage, &headers).await?,
         None => None,
     };
-
     let code = js_trim(&js_string(
         &body
             .get("pairing_code")
@@ -1461,7 +1352,6 @@ async fn companion_heartbeat(
             }),
     ))
     .to_owned();
-
     let local = lock_companion(&state).clone();
     let node_state = headers
         .get(COMPANION_STATE_HEADER)
@@ -1489,7 +1379,6 @@ async fn companion_heartbeat(
             .unwrap_or(false);
     let has_valid_paired_device_token = !device_token.is_empty()
         && paired_device_token_matches(&state, &headers, &device_token).await?;
-
     if session.is_none() && !has_valid_pairing_code && !has_valid_paired_device_token {
         return Err(VoiceError::detail(
             StatusCode::UNAUTHORIZED,
@@ -1497,7 +1386,6 @@ async fn companion_heartbeat(
             "unauthorized",
         ));
     }
-
     let vault_locked = flag_header(&headers, "x-calmon-vault-locked");
     let device_name = js_trim(&string_or(body.get("device_name"), "Notebook Companion")).to_owned();
     let now = crate::routes::auth::now_iso();
@@ -1583,7 +1471,6 @@ async fn companion_heartbeat(
         );
     }
     lock_companion(&state).devices = devices;
-
     if let Err(err) = state
         .emit_realtime(RealtimeEvent::broadcast(
             "companion_update",
@@ -1593,7 +1480,6 @@ async fn companion_heartbeat(
     {
         tracing::warn!(error = %err, "destino de eventos indisponível em POST /companion/heartbeat");
     }
-
     let pending_commands: u64 = header_text(&headers, "x-calmon-pending-commands")
         .trim()
         .parse()
@@ -1604,12 +1490,11 @@ async fn companion_heartbeat(
         "pending_commands": pending_commands,
     })))
 }
-
-/// `validateBrainServerUrl` (`androidAppEngine.ts`): devolve a origem
-/// (`scheme://authority`) ou a mensagem de erro do Express.
+// `validateBrainServerUrl` (`androidAppEngine.ts`): devolve a origem
+// (`scheme://authority`) ou a mensagem de erro do Express.
 ///
-/// Diferença declarada: sem o parser WHATWG completo, valida o scheme, a
-/// autoridade sem credenciais e as faixas locais aceitas no HTTP.
+// Diferença declarada: sem o parser WHATWG completo, valida o scheme, a
+// autoridade sem credenciais e as faixas locais aceitas no HTTP.
 pub fn validate_brain_server_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -1653,7 +1538,6 @@ pub fn validate_brain_server_url(raw: &str) -> Result<String, String> {
     }
     Ok(format!("{scheme}://{}", authority.to_ascii_lowercase()))
 }
-
 fn trusted_local_host(host: &str) -> bool {
     host == "localhost"
         || host == "127.0.0.1"
@@ -1662,7 +1546,6 @@ fn trusted_local_host(host: &str) -> bool {
         || dotted_prefix(host, &["10"])
         || is_private_172(host)
 }
-
 fn dotted_prefix(host: &str, prefix: &[&str]) -> bool {
     let parts: Vec<&str> = host.split('.').collect();
     parts.len() == 4
@@ -1674,7 +1557,6 @@ fn dotted_prefix(host: &str, prefix: &[&str]) -> bool {
             .iter()
             .all(|part| (1..=3).contains(&part.len()) && part.chars().all(|ch| ch.is_ascii_digit()))
 }
-
 fn is_private_172(host: &str) -> bool {
     let parts: Vec<&str> = host.split('.').collect();
     parts.len() == 4
@@ -1687,9 +1569,8 @@ fn is_private_172(host: &str) -> bool {
             .iter()
             .all(|part| (1..=3).contains(&part.len()) && part.chars().all(|ch| ch.is_ascii_digit()))
 }
-
-/// `createFreshPairingSession` (`serverState.ts`): código `XXXX-XXXX`, validade
-/// de 10 minutos e QR do app Android.
+// `createFreshPairingSession` (`serverState.ts`): código `XXXX-XXXX`, validade
+// de 10 minutos e QR do app Android.
 pub fn create_fresh_pairing_session(
     server_url: String,
     brain_name: String,
@@ -1715,8 +1596,7 @@ pub fn create_fresh_pairing_session(
         "qr_payload": qr_payload,
     })
 }
-
-/// 18. `POST /devices/pair/init`: cria a sessão de pareamento do app Android.
+// 18. `POST /devices/pair/init`: cria a sessão de pareamento do app Android.
 async fn devices_pair_init(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1747,8 +1627,7 @@ async fn devices_pair_init(
     lock_companion(&state).active_pairing = Some(session.clone());
     Ok(Json(session))
 }
-
-/// 19. `POST /devices/pair/confirm` (sob flag: grava `paired_devices`).
+// 19. `POST /devices/pair/confirm` (sob flag: grava `paired_devices`).
 async fn devices_pair_confirm(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1765,7 +1644,6 @@ async fn devices_pair_confirm(
         &js_trim(&string_or(body.get("osVersion"), "Android 15")),
         28,
     );
-
     let local = lock_companion(&state).clone();
     let node_pairing = headers
         .get(DEVICES_STATE_HEADER)
@@ -1802,7 +1680,6 @@ async fn devices_pair_confirm(
             "api_error",
         ));
     }
-
     let token_raw = OsIdSource.random_hex(8);
     let now = crate::routes::auth::now_iso();
     let created = json!({
@@ -1818,7 +1695,6 @@ async fn devices_pair_confirm(
     });
     let stored = created.clone();
     run_voice_write(&state, move |repo| repo.save_paired_device(&stored)).await?;
-
     // Rotaciona o código efêmero após uso único (o Node não reusa o
     // assistant_name da sessão anterior: o default volta a valer).
     let server_url = pairing
@@ -1832,7 +1708,6 @@ async fn devices_pair_confirm(
         .unwrap_or("Cérebro Casa · Local")
         .to_owned();
     let fresh = create_fresh_pairing_session(server_url, brain_name, "Calmon IA".to_owned());
-
     let mut devices = headers
         .get(DEVICES_STATE_HEADER)
         .and_then(|value| value.to_str().ok())
@@ -1855,10 +1730,8 @@ async fn devices_pair_confirm(
         })),
     ))
 }
-
 // ------------------------------------------------ app mobile Android (Fase 7)
-
-/// `DEFAULT_ANDROID_CAPABILITIES` de `androidAppEngine.ts`.
+// `DEFAULT_ANDROID_CAPABILITIES` de `androidAppEngine.ts`.
 const DEFAULT_ANDROID_CAPABILITIES: [(&str, bool); 7] = [
     ("voiceWakeWord", true),
     ("homeScreenWidget", true),
@@ -1868,10 +1741,9 @@ const DEFAULT_ANDROID_CAPABILITIES: [(&str, bool); 7] = [
     ("biometricLock", true),
     ("offlineQueue", true),
 ];
-
-/// `normalizeAndroidAppId`: minúsculas, só `[a-z0-9.]`, pontos colapsados e
-/// sem bordas; cada parte começa com letra (`app` na frente se não) e no
-/// máximo 4 partes. Sem 2 partes válidas, o default é `br.calmon.mobile`.
+// `normalizeAndroidAppId`: minúsculas, só `[a-z0-9.]`, pontos colapsados e
+// sem bordas; cada parte começa com letra (`app` na frente se não) e no
+// máximo 4 partes. Sem 2 partes válidas, o default é `br.calmon.mobile`.
 pub fn normalize_android_app_id(raw: &str) -> String {
     let mut cleaned = String::new();
     for character in raw.to_lowercase().chars() {
@@ -1914,8 +1786,7 @@ pub fn normalize_android_app_id(raw: &str) -> String {
     }
     parts.into_iter().take(4).collect::<Vec<_>>().join(".")
 }
-
-/// `/^#[0-9a-fA-F]{6}$/` com o fallback laranja do `sanitizeColor`.
+// `/^#[0-9a-fA-F]{6}$/` com o fallback laranja do `sanitizeColor`.
 fn sanitize_android_color(hex: &str) -> String {
     let bytes = hex.as_bytes();
     if bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit) {
@@ -1923,8 +1794,7 @@ fn sanitize_android_color(hex: &str) -> String {
     }
     "#f97316".to_owned()
 }
-
-/// `escapeXml` de `androidAppEngine.ts`.
+// `escapeXml` de `androidAppEngine.ts`.
 fn escape_xml(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -1933,8 +1803,7 @@ fn escape_xml(value: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
-
-/// `escapeHtml` de `androidAppEngine.ts` (sem o `'`).
+// `escapeHtml` de `androidAppEngine.ts` (sem o `'`).
 fn escape_html(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -1942,20 +1811,17 @@ fn escape_html(value: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
-
-/// `value.slice(0, 1).toUpperCase()`: como [`js_slice`], um par substituto
-/// cortado ao meio é descartado inteiro (o JS manteria o high surrogate).
+// `value.slice(0, 1).toUpperCase()`: como [`js_slice`], um par substituto
+// cortado ao meio é descartado inteiro (o JS manteria o high surrogate).
 fn js_first_upper(value: &str) -> String {
     js_slice(value, 1).to_uppercase()
 }
-
-/// `JSON.stringify(string)`.
+// `JSON.stringify(string)`.
 fn json_string(value: &str) -> String {
     Value::String(value.to_owned()).to_string()
 }
-
-/// `{...DEFAULT_ANDROID_CAPABILITIES, ...(raw || {})}`: objeto, array e string
-/// espalham como no JS (chaves existentes mantêm a posição).
+// `{...DEFAULT_ANDROID_CAPABILITIES, ...(raw || {})}`: objeto, array e string
+// espalham como no JS (chaves existentes mantêm a posição).
 fn android_capabilities(raw: Option<&Value>) -> Value {
     let mut map = Map::new();
     for (key, value) in DEFAULT_ANDROID_CAPABILITIES {
@@ -1985,10 +1851,9 @@ fn android_capabilities(raw: Option<&Value>) -> Value {
     }
     Value::Object(map)
 }
-
-/// `resolveAndroidMobileConfig` de `androidAppServer.ts`: normaliza nome,
-/// pacote, cérebro, cor e capacidades; URL inválida devolve a mensagem do
-/// Express (400).
+// `resolveAndroidMobileConfig` de `androidAppServer.ts`: normaliza nome,
+// pacote, cérebro, cor e capacidades; URL inválida devolve a mensagem do
+// Express (400).
 fn resolve_android_mobile_config(raw: &Value) -> Result<Value, String> {
     let assistant_name = {
         let owned = string_or(raw.get("assistantName"), "Calmon IA");
@@ -2022,7 +1887,6 @@ fn resolve_android_mobile_config(raw: &Value) -> Result<Value, String> {
     };
     let accent_color = sanitize_android_color(&string_or(raw.get("accentColor"), ""));
     let capabilities = android_capabilities(raw.get("capabilities"));
-
     let mut out = Map::new();
     out.insert("appName".to_owned(), Value::String(app_name));
     out.insert("assistantName".to_owned(), Value::String(assistant_name));
@@ -2033,8 +1897,7 @@ fn resolve_android_mobile_config(raw: &Value) -> Result<Value, String> {
     out.insert("capabilities".to_owned(), capabilities);
     Ok(Value::Object(out))
 }
-
-/// `buildAndroidMobilePreviewHtml` de `androidAppEngine.ts`.
+// `buildAndroidMobilePreviewHtml` de `androidAppEngine.ts`.
 fn build_android_mobile_preview_html(config: &Value) -> String {
     let accent = sanitize_android_color(&string_or(config.get("accentColor"), ""));
     let assistant = string_or(config.get("assistantName"), "Calmon IA");
@@ -2046,7 +1909,6 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
     let safe_brain = escape_html(&brain);
     let safe_url = escape_html(&url);
     let safe_initial = js_first_upper(&safe_assistant);
-
     let template = r###"<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -2155,7 +2017,6 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
       <span id="brainLabel">__SAFE_BRAIN__</span>
     </button>
   </header>
-
   <section class="voice-hero">
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <strong style="font-size:0.88rem;">Voz Mãos-Livres · "Ei __SAFE_ASSISTANT_NAME__"</strong>
@@ -2166,7 +2027,6 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
     </div>
     <button type="button" class="voice-btn" id="micBtn">Falar agora com __SAFE_ASSISTANT_NAME__</button>
   </section>
-
   <section class="grid">
     <button type="button" class="action-card" id="shareTestBtn">
       <strong>Enviar Link à Kira</strong>
@@ -2185,19 +2045,16 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
       <span id="offlineCounter">0 pendente(s)</span>
     </button>
   </section>
-
   <section class="log-box" id="feed">
     <div style="font-size:0.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;">Atividade Recente</div>
     <div class="msg bot"><strong>__SAFE_ASSISTANT_NAME__:</strong> Conectado ao Cérebro com segurança via Android Keystore. Pronto para comandos de voz, câmera ou links compartilhados.</div>
   </section>
-
   <nav class="footer-nav">
     <button type="button" class="nav-item active">Início</button>
     <button type="button" class="nav-item">Chat</button>
     <button type="button" class="nav-item">Kira</button>
     <button type="button" class="nav-item">Cérebros</button>
   </nav>
-
   <script>
     const brains = [
       { label: __JSON_BRAIN__, url: __JSON_SERVER__ },
@@ -2207,7 +2064,6 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
     let brainIdx = 0;
     let offlineCount = 0;
     const feed = document.getElementById('feed');
-
     function addMsg(kind, author, text) {
       const el = document.createElement('div');
       el.className = 'msg ' + kind;
@@ -2218,14 +2074,12 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
       feed.appendChild(el);
       feed.scrollTop = feed.scrollHeight;
     }
-
     document.getElementById('brainSwitchBtn').addEventListener('click', () => {
       brainIdx = (brainIdx + 1) % brains.length;
       document.getElementById('brainLabel').textContent = brains[brainIdx].label;
       document.getElementById('brainSub').textContent = brains[brainIdx].url;
       addMsg('bot', __JSON_ASSISTANT__, 'Cérebro alternado para ' + brains[brainIdx].label + '.');
     });
-
     const micBtn = document.getElementById('micBtn');
     const voiceStatus = document.getElementById('voiceStatus');
     let listening = false;
@@ -2239,20 +2093,16 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
         addMsg('bot', __JSON_ASSISTANT__, 'Você tem 3 tarefas prioritárias e 1 fluxo pronto. Tudo sincronizado com seu Cérebro.');
       }
     });
-
     document.getElementById('shareTestBtn').addEventListener('click', () => {
       addMsg('user', 'Compartilhado (WhatsApp)', 'https://promo-suspeita-exemplo.xyz/resgate');
       addMsg('bot', 'Kira Sentinela', 'Alerta: link de domínio recém-criado detectado. Recomendado não informar senhas nem Pix.');
     });
-
     document.getElementById('qrPairBtn').addEventListener('click', () => {
       addMsg('bot', 'Scanner QR', 'Câmera pronta para ler o QR Code do seu PC ou container Docker sem digitar IPs.');
     });
-
     document.getElementById('approvalBtn').addEventListener('click', () => {
       addMsg('bot', 'Notificação Push', 'Aprovação confirmada em 1 toque com biometria Android.');
     });
-
     document.getElementById('offlineBtn').addEventListener('click', () => {
       offlineCount += 1;
       document.getElementById('offlineCounter').textContent = offlineCount + ' pendente(s)';
@@ -2261,7 +2111,6 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
   </script>
 </body>
 </html>"###;
-
     template
         .replace("__ACCENT__", &accent)
         .replace("__SAFE_APP__", &safe_app)
@@ -2273,9 +2122,8 @@ fn build_android_mobile_preview_html(config: &Value) -> String {
         .replace("__JSON_SERVER__", &json_string(&url))
         .replace("__JSON_ASSISTANT__", &json_string(&assistant))
 }
-
-/// `buildAndroidMobileProjectFiles` de `androidAppEngine.ts`: os 10 arquivos do
-/// projeto Capacitor 6 na mesma ordem (o `www/index.html` é o preview).
+// `buildAndroidMobileProjectFiles` de `androidAppEngine.ts`: os 10 arquivos do
+// projeto Capacitor 6 na mesma ordem (o `www/index.html` é o preview).
 fn build_android_mobile_project_files(config: &Value) -> Result<Vec<Value>, String> {
     let package_id = normalize_android_app_id(&string_or(config.get("packageId"), ""));
     let server_url = validate_brain_server_url(&string_or(config.get("serverUrl"), ""))?;
@@ -2290,7 +2138,6 @@ fn build_android_mobile_project_files(config: &Value) -> Result<Vec<Value>, Stri
         .unwrap_or_else(|| json!({}));
     let cap = |name: &str| capabilities.get(name).map(js_truthy).unwrap_or(false);
     let package_path = package_id.replace('.', "/");
-
     // `const config = {...rawConfig, appName, assistantName, packageId, serverUrl, accentColor}`.
     let mut normalized = config.clone();
     if let Some(object) = normalized.as_object_mut() {
@@ -2306,7 +2153,6 @@ fn build_android_mobile_project_files(config: &Value) -> Result<Vec<Value>, Stri
             Value::String(accent_color.clone()),
         );
     }
-
     // package.json (JSON.stringify com 2 espaços, mesma ordem de chaves).
     let mut package_json = Map::new();
     package_json.insert(
@@ -2383,10 +2229,8 @@ fn build_android_mobile_project_files(config: &Value) -> Result<Vec<Value>, Stri
     );
     let package_json_text = serde_json::to_string_pretty(&Value::Object(package_json))
         .map_err(|error| error.to_string())?;
-
     // capacitor.config.ts (`'` do nome escapado como no Node).
     let capacitor_config = r#"import type { CapacitorConfig } from '@capacitor/cli';
-
 const config: CapacitorConfig = {
   appId: '__PACKAGE_ID__',
   appName: '__APP_NAME__',
@@ -2408,13 +2252,11 @@ const config: CapacitorConfig = {
     },
   },
 };
-
 export default config;
 "#
     .replace("__PACKAGE_ID__", &package_id)
     .replace("__APP_NAME__", &app_name.replace('\'', "\\'"))
     .replace("__SERVER_URL__", &server_url);
-
     // AndroidManifest.xml.
     let mut permissions = vec![
         "    <uses-permission android:name=\"android.permission.INTERNET\" />".to_owned(),
@@ -2449,7 +2291,6 @@ export default config;
             "    <uses-permission android:name=\"android.permission.USE_BIOMETRIC\" />".to_owned(),
         );
     }
-
     let share_intent = if cap("shareIntent") {
         r#"
             <!-- Compartilhar links do WhatsApp, PDFs e imagens direto para a Kira / Maestro -->
@@ -2471,7 +2312,6 @@ export default config;
     } else {
         ""
     };
-
     let widget_receiver = if cap("homeScreenWidget") {
         format!(
             r#"
@@ -2491,12 +2331,9 @@ export default config;
     } else {
         String::new()
     };
-
     let android_manifest = r#"<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
 __PERMISSIONS__
-
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -2505,14 +2342,12 @@ __PERMISSIONS__
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
-
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/AppTheme.NoActionBarLaunch">
-
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -2525,7 +2360,6 @@ __PERMISSIONS__
     .replace("__APP_NAME__", &escape_xml(&app_name))
     .replace("__SHARE_INTENT__", share_intent)
     .replace("__WIDGET_RECEIVER__", &widget_receiver);
-
     // network_security_config.xml: host do Cérebro (o `new URL().hostname`).
     let parsed_host =
         android_url_hostname(&server_url).unwrap_or_else(|| "192.168.1.50".to_owned());
@@ -2537,7 +2371,6 @@ __PERMISSIONS__
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-
     <!-- Tráfego HTTP permitido apenas para o Cérebro confiável na sua rede local -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">localhost</domain>
@@ -2547,9 +2380,7 @@ __PERMISSIONS__
 </network-security-config>
 "#
     .replace("__PARSED_HOST__", &escape_xml(&parsed_host));
-
     let voice_widget_kt = r#"package __PACKAGE_ID__
-
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -2557,7 +2388,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.RemoteViews
-
 /**
  * Widget oficial de tela inicial: abre o __ASSISTANT_NAME__ Mobile já ouvindo voz imediatamente.
  */
@@ -2589,7 +2419,6 @@ class calmonVoiceWidgetProvider : AppWidgetProvider() {
 "#
     .replace("__PACKAGE_ID__", &package_id)
     .replace("__ASSISTANT_NAME__", &assistant_name);
-
     let voice_widget_layout = r##"<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/calmon_widget_root"
@@ -2599,7 +2428,6 @@ class calmonVoiceWidgetProvider : AppWidgetProvider() {
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:padding="14dp">
-
     <TextView
         android:layout_width="36dp"
         android:layout_height="36dp"
@@ -2609,14 +2437,12 @@ class calmonVoiceWidgetProvider : AppWidgetProvider() {
         android:textColor="#FFFFFF"
         android:textSize="16sp"
         android:textStyle="bold" />
-
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
-
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -2624,7 +2450,6 @@ class calmonVoiceWidgetProvider : AppWidgetProvider() {
             android:textColor="#F8FAFC"
             android:textSize="15sp"
             android:textStyle="bold" />
-
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -2640,15 +2465,12 @@ class calmonVoiceWidgetProvider : AppWidgetProvider() {
         &js_first_upper(&escape_xml(&assistant_name)),
     )
     .replace("__ASSISTANT_NAME__", &escape_xml(&assistant_name));
-
     let github_actions = r#"name: Build calmon Mobile Android (APK & AAB)
-
 on:
   workflow_dispatch:
   push:
     tags:
       - 'v*'
-
 jobs:
   android-release:
     runs-on: ubuntu-latest
@@ -2661,19 +2483,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-
       - name: Install dependencies and sync Capacitor
         run: |
           npm ci
           npm run android:sync
-
       - name: Decode upload keystore (from GitHub Secrets)
         if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
-
       - name: Build APK and Play Store AAB
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -2682,7 +2501,6 @@ jobs:
         run: |
           cd android
           ./gradlew assembleRelease bundleRelease
-
       - name: Upload APK & AAB artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -2691,13 +2509,10 @@ jobs:
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
 "#;
-
     let apply_overlay = r#"import fs from 'node:fs';
 import path from 'node:path';
-
 const srcBase = path.resolve('android-overlay');
 const dstBase = path.resolve('android');
-
 function copyRecursive(src, dst) {
   if (!fs.existsSync(src)) return;
   const stat = fs.statSync(src);
@@ -2711,50 +2526,38 @@ function copyRecursive(src, dst) {
     fs.copyFileSync(src, dst);
   }
 }
-
 if (!fs.existsSync(dstBase)) {
   console.log('Pasta android/ ainda não existe. Rode primeiro: npx cap add android');
   process.exit(0);
 }
-
 copyRecursive(srcBase, dstBase);
 console.log('Overlay nativo do __APP_NAME__ aplicado com sucesso em android/!');
 "#
     .replace("__APP_NAME__", &app_name);
-
     let readme = r#"# __APP_NAME__ — Projeto Android Oficial (.apk e .aab)
-
 Este pacote foi gerado pelo **Calmon Studio (Fase 7)** com Capacitor 6, permissões Android configuradas, segurança de rede estrita, compartilhamento nativo (Share Intent) e Widget de voz na tela inicial.
-
 ## Dados do Projeto
 - **Nome do App**: __APP_NAME__
 - **Application ID**: `__PACKAGE_ID__`
 - **Cérebro padrão**: __BRAIN_NAME__ (`__SERVER_URL__`)
 - **Assistente de voz**: "Ei __ASSISTANT_NAME__"
-
 ## Pré-requisitos
 1. **Node.js 20+**
 2. **JDK 17+** (Temurin)
 3. **Android Studio** com **Android SDK 34/35**
-
 ## Passo a Passo para Gerar o APK (Instalação Direta) ou AAB (Play Store)
-
 ```bash
 # 1. Instalar dependências do Capacitor e plugins nativos
 npm install
-
 # 2. Criar o projeto nativo Android e aplicar permissões, Widget e Share Intent
 npm run android:init
-
 # 3. Abrir no Android Studio
 npm run android:open
 ```
-
 No Android Studio:
 - Para testar no celular via USB: clique em **Run (▶)**.
 - Para gerar **APK instalável**: menu `Build > Build Bundle(s) / APK(s) > Build APK(s)` ou rode `npm run android:apk`.
 - Para publicar na **Google Play Store (.aab)**: menu `Build > Generate Signed Bundle / APK > Android App Bundle` ou rode `npm run android:aab`.
-
 ## Criando sua chave de assinatura (fora do Git)
 ```bash
 keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias calmon-release
@@ -2766,7 +2569,6 @@ Nunca salve a senha ou o arquivo `.jks` dentro de repositórios públicos — us
     .replace("__BRAIN_NAME__", &string_or(config.get("brainName"), "Cérebro Casa · Local"))
     .replace("__SERVER_URL__", &server_url)
     .replace("__ASSISTANT_NAME__", &assistant_name);
-
     Ok(vec![
         android_file(
             "package.json",
@@ -2832,8 +2634,7 @@ Nunca salve a senha ou o arquivo `.jks` dentro de repositórios públicos — us
         ),
     ])
 }
-
-/// Entrada de `GeneratedAndroidFile` (ordem path, language, description, content).
+// Entrada de `GeneratedAndroidFile` (ordem path, language, description, content).
 fn android_file(path: &str, language: &str, description: &str, content: String) -> Value {
     json!({
         "path": path,
@@ -2842,8 +2643,7 @@ fn android_file(path: &str, language: &str, description: &str, content: String) 
         "content": content,
     })
 }
-
-/// `new URL(origin).hostname` para a origem já validada (sem credenciais).
+// `new URL(origin).hostname` para a origem já validada (sem credenciais).
 fn android_url_hostname(origin: &str) -> Option<String> {
     let authority = origin.split_once("://")?.1;
     let authority = authority.split(['/', '?', '#']).next().unwrap_or(authority);
@@ -2867,9 +2667,8 @@ fn android_url_hostname(origin: &str) -> Option<String> {
         Some(host.to_ascii_lowercase())
     }
 }
-
-/// `packageAndroidProjectToZip` de `androidAppServer.ts`: arquivos gerados,
-/// ZIP `folder/<path>` (entradas de diretório como o jszip) e nome do arquivo.
+// `packageAndroidProjectToZip` de `androidAppServer.ts`: arquivos gerados,
+// ZIP `folder/<path>` (entradas de diretório como o jszip) e nome do arquivo.
 fn package_android_project_to_zip(config: &Value) -> Result<(Vec<Value>, Vec<u8>, String), String> {
     let files = build_android_mobile_project_files(config)?;
     let folder_name = format!(
@@ -2908,9 +2707,8 @@ fn package_android_project_to_zip(config: &Value) -> Result<(Vec<Value>, Vec<u8>
     let bytes = writer.finish().map_err(|error| error.to_string())?;
     Ok((files, bytes, filename))
 }
-
-/// 21. `POST /android-app/preview`: config resolvida, arquivos, HTML e tamanho
-/// do ZIP (sem devolver o binário).
+// 21. `POST /android-app/preview`: config resolvida, arquivos, HTML e tamanho
+// do ZIP (sem devolver o binário).
 async fn android_app_preview(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, VoiceError> {
     let raw = parse_json_body(&headers, &body)?;
     let config = resolve_android_mobile_config(&raw).map_err(|message| {
@@ -2928,9 +2726,8 @@ async fn android_app_preview(headers: HeaderMap, body: Bytes) -> Result<Json<Val
     out.insert("filename".to_owned(), Value::String(filename));
     Ok(Json(Value::Object(out)))
 }
-
-/// 22. `POST /android-app/package.zip`: o ZIP binário com os cabeçalhos do
-/// Node (`application/zip` + `attachment; filename=...`).
+// 22. `POST /android-app/package.zip`: o ZIP binário com os cabeçalhos do
+// Node (`application/zip` + `attachment; filename=...`).
 async fn android_app_package_zip(headers: HeaderMap, body: Bytes) -> Result<Response, VoiceError> {
     let raw = parse_json_body(&headers, &body)?;
     let config = resolve_android_mobile_config(&raw).map_err(|message| {
@@ -2951,7 +2748,6 @@ async fn android_app_package_zip(headers: HeaderMap, body: Bytes) -> Result<Resp
         .insert(header::CONTENT_DISPOSITION, disposition);
     Ok(response)
 }
-
 async fn run_voice_write<T, F>(state: &AppState, op: F) -> Result<T, VoiceError>
 where
     T: Send + 'static,
@@ -2973,14 +2769,11 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de voice falhou: {err}")))?
     .map_err(|err| VoiceError::Api(err.into_api_error(domain)))
 }
-
 // ----------------------------------------- perfis e transcrições persistidos
-
 fn not_found(detail: &'static str) -> VoiceError {
     VoiceError::detail(StatusCode::NOT_FOUND, detail, "not_found")
 }
-
-/// Caminho do SQLite compartilhado (leitura sempre disponível).
+// Caminho do SQLite compartilhado (leitura sempre disponível).
 fn voice_storage_path(state: &AppState) -> Result<std::path::PathBuf, ApiError> {
     state
         .storage
@@ -2988,8 +2781,7 @@ fn voice_storage_path(state: &AppState) -> Result<std::path::PathBuf, ApiError> 
         .map(|storage| storage.path().to_path_buf())
         .ok_or_else(|| ApiError::service_unavailable("Storage SQLite não configurado para voice."))
 }
-
-/// Lê numa conexão READ-ONLY (`rusqlite` é síncrono).
+// Lê numa conexão READ-ONLY (`rusqlite` é síncrono).
 async fn run_voice_read<T, F>(state: &AppState, op: F) -> Result<T, VoiceError>
 where
     T: Send + 'static,
@@ -3008,9 +2800,8 @@ where
         )))
     })
 }
-
-/// Escrita sob lease do domínio `voice`, preservando o erro de domínio
-/// (validação/limite) em vez de esmagá-lo em erro de storage.
+// Escrita sob lease do domínio `voice`, preservando o erro de domínio
+// (validação/limite) em vez de esmagá-lo em erro de storage.
 async fn run_voice_data_write<T, F>(state: &AppState, op: F) -> Result<T, VoiceError>
 where
     T: Send + 'static,
@@ -3035,8 +2826,7 @@ where
         DomainWriteError::Domain(err) => err.into(),
     })
 }
-
-/// `GET /voice/profiles`: só os perfis do usuário da sessão.
+// `GET /voice/profiles`: só os perfis do usuário da sessão.
 async fn voice_profiles_list(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3045,8 +2835,7 @@ async fn voice_profiles_list(
     let profiles = run_voice_read(&state, move |repo| repo.list_profiles(&owner)).await?;
     Ok(Json(json!({ "profiles": profiles })))
 }
-
-/// `POST /voice/profiles`: 201 com o perfil criado; 400 de validação/limite.
+// `POST /voice/profiles`: 201 com o perfil criado; 400 de validação/limite.
 async fn voice_profile_create(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3059,8 +2848,7 @@ async fn voice_profile_create(
         run_voice_data_write(&state, move |repo| repo.create_profile(&owner, &input)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "profile": profile }))))
 }
-
-/// `PUT /voice/profiles/:id`: patch; 404 para id ausente ou de outro dono.
+// `PUT /voice/profiles/:id`: patch; 404 para id ausente ou de outro dono.
 async fn voice_profile_update(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -3077,8 +2865,7 @@ async fn voice_profile_update(
         None => Err(not_found("Perfil de voz não encontrado.")),
     }
 }
-
-/// `DELETE /voice/profiles/:id` → `{deleted,id,profiles}`; 404.
+// `DELETE /voice/profiles/:id` → `{deleted,id,profiles}`; 404.
 async fn voice_profile_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -3098,8 +2885,7 @@ async fn voice_profile_delete(
         None => Err(not_found("Perfil de voz não encontrado.")),
     }
 }
-
-/// `GET /voice/transcripts`: últimas 30 do usuário, mais recentes primeiro.
+// `GET /voice/transcripts`: últimas 30 do usuário, mais recentes primeiro.
 async fn voice_transcripts_list(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3108,8 +2894,7 @@ async fn voice_transcripts_list(
     let transcripts = run_voice_read(&state, move |repo| repo.list_transcripts(&owner)).await?;
     Ok(Json(json!({ "transcripts": transcripts })))
 }
-
-/// `POST /voice/transcripts`: 201 com a transcrição; 400 de validação/limite.
+// `POST /voice/transcripts`: 201 com a transcrição; 400 de validação/limite.
 async fn voice_transcript_create(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3125,8 +2910,7 @@ async fn voice_transcript_create(
         Json(json!({ "transcript": transcript })),
     ))
 }
-
-/// `DELETE /voice/transcripts/:id` → `{deleted,id}`; 404.
+// `DELETE /voice/transcripts/:id` → `{deleted,id}`; 404.
 async fn voice_transcript_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -3144,10 +2928,8 @@ async fn voice_transcript_delete(
     }
     Ok(Json(json!({ "deleted": true, "id": deleted_id })))
 }
-
 // -------------------------------------------------------------- corpo JSON
-
-/// `express.json()`: só interpreta `application/json`; JSON inválido → 400.
+// `express.json()`: só interpreta `application/json`; JSON inválido → 400.
 fn parse_json_body(headers: &HeaderMap, body: &Bytes) -> Result<Value, VoiceError> {
     let is_json = headers
         .get(header::CONTENT_TYPE)
@@ -3162,10 +2944,8 @@ fn parse_json_body(headers: &HeaderMap, body: &Bytes) -> Result<Value, VoiceErro
     }
     serde_json::from_slice(body).map_err(|_| VoiceError::InvalidJson)
 }
-
 // ------------------------------------------------------- funções puras (Node)
-
-/// `VOICE_ENGINE_LABELS_PT` de `ttsEngine.ts:21-29` (mesma ordem de chaves).
+// `VOICE_ENGINE_LABELS_PT` de `ttsEngine.ts:21-29` (mesma ordem de chaves).
 pub fn voice_engine_labels_pt() -> Value {
     json!({
         "google_chirp3": "Google Chirp 3 HD / Gemini TTS",
@@ -3177,8 +2957,7 @@ pub fn voice_engine_labels_pt() -> Value {
         "edge_neural": "Edge Neural PT-BR (Gratuito)",
     })
 }
-
-/// `VOICE_CATALOG_PT_BR` de `ttsEngine.ts:31-120`.
+// `VOICE_CATALOG_PT_BR` de `ttsEngine.ts:31-120`.
 pub fn voice_catalog_pt_br() -> Value {
     json!([
         { "id": "pt-BR-Chirp3-HD-Aoede", "engine": "google_chirp3", "label": "Google Aoede (Natural PT-BR)", "locale": "pt-BR", "gender": "feminina", "offlineCapable": false },
@@ -3194,10 +2973,9 @@ pub fn voice_catalog_pt_br() -> Value {
         { "id": "pt-BR-FranciscaNeural", "engine": "edge_neural", "label": "Francisca Neural (Edge PT-BR)", "locale": "pt-BR", "gender": "feminina", "offlineCapable": false },
     ])
 }
-
-/// `normalizeTtsAudioPayload` de `ttsEngine.ts:167-179`: mantém o payload e
-/// garante `audioBase64`/`audio_base64` e `mimeType`/`mime_type` (camelCase e
-/// alias snake_case), preservando a ordem de chaves do spread do Node.
+// `normalizeTtsAudioPayload` de `ttsEngine.ts:167-179`: mantém o payload e
+// garante `audioBase64`/`audio_base64` e `mimeType`/`mime_type` (camelCase e
+// alias snake_case), preservando a ordem de chaves do spread do Node.
 pub fn normalize_tts_audio_payload(payload: Value) -> Value {
     let mut map = match payload {
         Value::Object(map) => map,
@@ -3227,8 +3005,7 @@ pub fn normalize_tts_audio_payload(payload: Value) -> Value {
     map.insert("mime_type".to_owned(), Value::String(mime_type));
     Value::Object(map)
 }
-
-/// `buildContextualGreeting` de `voiceCompanion.ts:97-127`.
+// `buildContextualGreeting` de `voiceCompanion.ts:97-127`.
 pub fn build_contextual_greeting(
     user_name: &str,
     assistant_name: &str,
@@ -3250,7 +3027,6 @@ pub fn build_contextual_greeting(
         assistant_name
     };
     let assistant = js_trim(assistant_owned);
-
     let salutation = if (5..12).contains(&hour) {
         "Bom dia"
     } else if (12..18).contains(&hour) {
@@ -3259,7 +3035,6 @@ pub fn build_contextual_greeting(
         "Boa noite"
     };
     let greeting = format!("{salutation}, {name}! Aqui é {assistant}. Como está sendo o seu dia?");
-
     let mut parts: Vec<String> = Vec::new();
     if pending_approvals > 0 {
         parts.push(format!("{pending_approvals} aprovação(ões) pendente(s)"));
@@ -3285,8 +3060,7 @@ pub fn build_contextual_greeting(
     };
     (greeting, briefing_line)
 }
-
-/// `\s` do JavaScript (inclui NBSP, ideográfico e BOM; exclui U+0085).
+// `\s` do JavaScript (inclui NBSP, ideográfico e BOM; exclui U+0085).
 pub fn is_js_space(character: char) -> bool {
     matches!(
         character,
@@ -3303,17 +3077,14 @@ pub fn is_js_space(character: char) -> bool {
             | '\u{feff}'
     )
 }
-
-/// Marcadores de linha do flag `m` do JS (`\n`, `\r`, U+2028, U+2029`).
+// Marcadores de linha do flag `m` do JS (`\n`, `\r`, U+2028, U+2029`).
 fn is_js_line_terminator(character: char) -> bool {
     matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
-
 fn js_trim_str(text: &str) -> &str {
     text.trim_matches(is_js_space)
 }
-
-/// `formatTextForNaturalSpeech` de `ttsEngine.ts:126-149`.
+// `formatTextForNaturalSpeech` de `ttsEngine.ts:126-149`.
 pub fn format_text_for_natural_speech(raw: &str) -> String {
     if raw.is_empty() {
         return String::new();
@@ -3332,8 +3103,7 @@ pub fn format_text_for_natural_speech(raw: &str) -> String {
     text = collapse_whitespace(&text);
     js_trim_str(&text).to_owned()
 }
-
-/// `splitSpeechSentences` de `ttsEngine.ts:154-161`.
+// `splitSpeechSentences` de `ttsEngine.ts:154-161`.
 pub fn split_speech_sentences(text: &str) -> Vec<String> {
     let clean = format_text_for_natural_speech(text);
     if clean.is_empty() {
@@ -3361,7 +3131,6 @@ pub fn split_speech_sentences(text: &str) -> Vec<String> {
         .filter(|sentence| !sentence.is_empty())
         .collect()
 }
-
 fn replace_fenced_code(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -3381,7 +3150,6 @@ fn replace_fenced_code(text: &str) -> String {
     }
     out
 }
-
 fn replace_inline_code(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -3405,7 +3173,6 @@ fn replace_inline_code(text: &str) -> String {
     }
     out
 }
-
 fn replace_markdown_links(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -3435,7 +3202,6 @@ fn replace_markdown_links(text: &str) -> String {
     out.push_str(rest);
     out
 }
-
 fn strip_bare_urls(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -3464,7 +3230,6 @@ fn strip_bare_urls(text: &str) -> String {
     }
     out
 }
-
 fn replace_markdown_headings(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -3490,7 +3255,6 @@ fn replace_markdown_headings(text: &str) -> String {
     }
     out
 }
-
 fn remove_emphasis_markers(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -3510,7 +3274,6 @@ fn remove_emphasis_markers(text: &str) -> String {
     }
     out
 }
-
 fn remove_numeric_citations(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -3531,7 +3294,6 @@ fn remove_numeric_citations(text: &str) -> String {
     }
     out
 }
-
 fn replace_list_markers(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -3560,7 +3322,6 @@ fn replace_list_markers(text: &str) -> String {
     }
     out
 }
-
 fn replace_newline_runs(text: &str) -> String {
     let mut out = String::new();
     let mut previous_newline = false;
@@ -3577,7 +3338,6 @@ fn replace_newline_runs(text: &str) -> String {
     }
     out
 }
-
 fn collapse_dot_space_dot(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -3599,7 +3359,6 @@ fn collapse_dot_space_dot(text: &str) -> String {
     }
     out
 }
-
 fn collapse_whitespace(text: &str) -> String {
     let mut out = String::new();
     let mut in_space = false;
@@ -3616,8 +3375,7 @@ fn collapse_whitespace(text: &str) -> String {
     }
     out
 }
-
-/// `nowIso()` pelo relógio do SQLite (mesmo formato).
+// `nowIso()` pelo relógio do SQLite (mesmo formato).
 async fn now_iso(state: &AppState) -> Result<String, ApiError> {
     use sqlx::Row;
     let storage = state.storage.as_deref().ok_or_else(|| {
@@ -3630,7 +3388,6 @@ async fn now_iso(state: &AppState) -> Result<String, ApiError> {
     row.and_then(|row| row.get::<Option<String>, _>("now"))
         .ok_or_else(|| ApiError::internal("Relógio do SQLite indisponível."))
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -3638,17 +3395,13 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
-
     struct Response {
         status: StatusCode,
         json: Value,
     }
-
     async fn request(
         state: AppState,
         method: Method,
@@ -3676,7 +3429,6 @@ mod tests {
             json: serde_json::from_str(&text).unwrap_or(Value::Null),
         }
     }
-
     async fn voice_app() -> (AppState, Fixture) {
         let fixture = FixtureBuilder::new().await.finish().await;
         (
@@ -3684,7 +3436,6 @@ mod tests {
             fixture,
         )
     }
-
     fn briefing_headers() -> Vec<(&'static str, &'static str)> {
         vec![
             ("x-calmon-session", SESSION),
@@ -3696,7 +3447,6 @@ mod tests {
             ("x-calmon-active-workflows", "3"),
         ]
     }
-
     #[tokio::test]
     async fn rotas_migradas_sem_sessao_respondem_401() {
         let (state, _fixture) = voice_app().await;
@@ -3720,7 +3470,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn briefing_monta_saudacao_e_resumo_como_o_express() {
         let (state, _fixture) = voice_app().await;
@@ -3764,7 +3513,6 @@ mod tests {
             ]
         );
     }
-
     #[tokio::test]
     async fn briefing_sem_header_responde_503_e_hora_invalida_400() {
         let (state, _fixture) = voice_app().await;
@@ -3777,7 +3525,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let mut headers = briefing_headers();
         headers.retain(|(name, _)| *name != "x-calmon-local-hour");
         headers.push(("x-calmon-local-hour", "24"));
@@ -3785,7 +3532,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_local_hour_header");
     }
-
     #[test]
     fn saudacao_cobre_as_tres_faixas_e_limites() {
         use super::build_contextual_greeting;
@@ -3807,7 +3553,6 @@ mod tests {
             .0
             .starts_with("Boa noite, !"));
     }
-
     #[tokio::test]
     async fn local_models_devolve_o_manifesto_do_engine() {
         let (state, _fixture) = voice_app().await;
@@ -3829,7 +3574,6 @@ mod tests {
         assert_eq!(response.json["manifest"][0]["sizeHintMb"], 82);
         assert_eq!(response.json["piperConfigured"], false);
     }
-
     #[tokio::test]
     async fn sentences_quebra_textos_como_o_express() {
         let (state, _fixture) = voice_app().await;
@@ -3872,7 +3616,6 @@ mod tests {
             assert_eq!(response.json["sentences"], expected, "{text}");
         }
     }
-
     #[tokio::test]
     async fn sentences_com_texto_ausente_devolve_lista_vazia_e_json_invalido_400() {
         let (state, _fixture) = voice_app().await;
@@ -3886,7 +3629,6 @@ mod tests {
         .await;
         assert_eq!(empty.status, StatusCode::OK);
         assert_eq!(empty.json, json!({ "sentences": [] }));
-
         let invalid = request(
             state,
             Method::POST,
@@ -3898,9 +3640,7 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_json");
     }
-
     // ------------------------------------------------- voz local (worker falso)
-
     /// Worker FastAPI falso em porta efêmera com os contratos do worker real.
     async fn fake_voice_worker() -> (String, tokio::task::JoinHandle<()>) {
         async fn health() -> axum::Json<Value> {
@@ -3941,7 +3681,6 @@ mod tests {
         });
         (format!("http://{address}"), task)
     }
-
     /// JSON seguro para header HTTP: escapa não-ASCII como o proxy faz
     /// (`headerSafeJson`), já que `HeaderValue` só aceita ASCII visível.
     fn header_json(value: &serde_json::Value) -> String {
@@ -3958,7 +3697,6 @@ mod tests {
         }
         out
     }
-
     fn worker_state(state: AppState, url: &str) -> AppState {
         // Kokoro inalcançável de propósito: o teste do worker não depende de um
         // servidor real na porta default.
@@ -3966,7 +3704,6 @@ mod tests {
             .with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(url))
             .with_kokoro_tts_url("http://127.0.0.1:1")
     }
-
     #[tokio::test]
     async fn tts_kokoro_local_tenta_o_servidor_http_antes_do_worker() {
         async fn speech() -> impl axum::response::IntoResponse {
@@ -3981,7 +3718,6 @@ mod tests {
             let app = axum::Router::new().route("/v1/audio/speech", axum::routing::post(speech));
             let _ = axum::serve(listener, app).await;
         });
-
         let (state, _fixture) = voice_app().await;
         let state = state.with_kokoro_tts_url(format!("http://{address}"));
         let response = request(
@@ -3998,7 +3734,6 @@ mod tests {
         assert_eq!(response.json["mimeType"], "audio/mpeg");
         assert_eq!(response.json["provider"], "kokoro-82m-local");
     }
-
     #[tokio::test]
     async fn tts_local_chama_o_worker_e_normaliza_o_payload() {
         let (state, _fixture) = voice_app().await;
@@ -4039,7 +3774,6 @@ mod tests {
             ]
         );
     }
-
     #[tokio::test]
     async fn tts_sem_voz_ou_com_voz_desconhecida_usa_a_voz_pt_br() {
         let captured: std::sync::Arc<std::sync::Mutex<Vec<Value>>> =
@@ -4067,10 +3801,8 @@ mod tests {
                 .route("/tts", axum::routing::post(tts));
             let _ = axum::serve(listener, app).await;
         });
-
         let (state, _fixture) = voice_app().await;
         let state = worker_state(state, &format!("http://{address}"));
-
         for (body, expected) in [
             (r#"{"text":"Olá","model":"kokoro_local"}"#, "pf_dora"),
             (
@@ -4104,7 +3836,6 @@ mod tests {
             .collect();
         assert_eq!(voices, vec!["pf_dora", "pf_dora", "af_heart", "pf_dora"]);
     }
-
     #[tokio::test]
     async fn tts_com_texto_vazio_responde_400() {
         let (state, _fixture) = voice_app().await;
@@ -4124,7 +3855,6 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn transcribe_chama_o_worker_e_devolve_o_contrato_do_node() {
         let (state, _fixture) = voice_app().await;
@@ -4149,7 +3879,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn transcribe_com_texto_ja_fornecido_nao_chama_o_worker() {
         let (state, _fixture) = voice_app().await;
@@ -4173,7 +3902,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn transcribe_com_audio_ausente_ou_grande_responde_400() {
         let (state, _fixture) = voice_app().await;
@@ -4192,7 +3920,6 @@ mod tests {
                 "{body}"
             );
         }
-
         // Acima dos 10 MB de caracteres do handler (o corpo cabe nos 12 MiB).
         let oversized = json!({ "audio_base64": "A".repeat(10 * 1024 * 1024 + 1) }).to_string();
         let too_large = request(
@@ -4209,12 +3936,10 @@ mod tests {
             "Áudio inválido ou acima do limite permitido."
         );
     }
-
     #[tokio::test]
     async fn worker_offline_mantem_o_desfecho_do_node() {
         let (state, _fixture) = voice_app().await;
         let state = worker_state(state, "http://127.0.0.1:1");
-
         let tts = request(
             state.clone(),
             Method::POST,
@@ -4228,7 +3953,6 @@ mod tests {
         assert_eq!(tts.json["provider"], "none");
         assert_eq!(tts.json["fallback"], true);
         assert_eq!(tts.json["mimeType"], "audio/mpeg");
-
         let transcribe = request(
             state,
             Method::POST,
@@ -4243,7 +3967,6 @@ mod tests {
             "Nenhum provedor de transcrição (Groq, OpenAI, Gemini ou Whisper local) disponível. Adicione uma chave em Configurações → Modelos & Provedores."
         );
     }
-
     #[tokio::test]
     async fn engines_devolve_catalogo_e_status_das_sondas() {
         let (state, _fixture) = voice_app().await;
@@ -4288,7 +4011,6 @@ mod tests {
             .collect();
         assert_eq!(keys, vec!["engines", "voices", "localStatus", "manifest"]);
     }
-
     #[tokio::test]
     async fn transcribe_respeita_o_rate_limit_por_sessao() {
         let (state, _fixture) = voice_app().await;
@@ -4317,7 +4039,6 @@ mod tests {
             .unwrap()
             .starts_with("Limite de requisições atingido em voice/transcribe."));
     }
-
     #[tokio::test]
     async fn leituras_de_estado_repassam_o_header() {
         let (state, _fixture) = voice_app().await;
@@ -4337,7 +4058,6 @@ mod tests {
         let mut expected = payload.clone();
         expected["recent_notifications"] = json!([]);
         assert_eq!(response.json, expected);
-
         let missing = request(
             state.clone(),
             Method::GET,
@@ -4347,7 +4067,6 @@ mod tests {
         )
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-
         let invalid = request(
             state,
             Method::GET,
@@ -4362,7 +4081,6 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_push_config_header");
     }
-
     #[tokio::test]
     async fn companion_state_script_e_devices_repassam_o_payload() {
         let (state, _fixture) = voice_app().await;
@@ -4387,7 +4105,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json, companion);
-
         let script = json!({
             "filename": "calmon-companion.mjs",
             "script": "#!/usr/bin/env node\nconsole.log('ok');",
@@ -4406,7 +4123,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json, script);
-
         let devices = json!({
             "devices": [{ "id": "dev_1", "name": "Celular" }],
             "pairing": { "pairing_code": "ABCD-1234" }
@@ -4425,7 +4141,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json, devices);
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = voice_app().await;
@@ -4438,7 +4153,6 @@ mod tests {
         )
         .await;
         assert_eq!(put.status, StatusCode::METHOD_NOT_ALLOWED);
-
         let delete = request(
             state.clone(),
             Method::DELETE,
@@ -4448,7 +4162,6 @@ mod tests {
         )
         .await;
         assert_eq!(delete.status, StatusCode::NOT_FOUND);
-
         // As rotas de companion migradas também só existem sob a flag.
         for uri in [
             "/api/v1/push/test",
@@ -4468,7 +4181,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
         }
     }
-
     #[tokio::test]
     async fn rotas_adiadas_nao_existem_no_axum() {
         let (state, _fixture) = voice_app().await;
@@ -4488,7 +4200,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
         }
     }
-
     /// Payload de `getCompanionStatePayload` que o proxy injeta.
     fn companion_state_header() -> String {
         json!({
@@ -4511,7 +4222,6 @@ mod tests {
         })
         .to_string()
     }
-
     /// Payload de `getPushConfigPayload` que o proxy injeta.
     fn push_payload_header() -> String {
         json!({
@@ -4532,7 +4242,6 @@ mod tests {
         })
         .to_string()
     }
-
     #[tokio::test]
     async fn push_test_monta_a_notificacao_e_atualiza_a_config() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4576,7 +4285,6 @@ mod tests {
         assert_eq!(frame["type"], "push_notification");
         assert_eq!(frame["payload"]["title"], "Olá");
     }
-
     #[tokio::test]
     async fn push_test_sem_canais_configurados_usa_o_canal_interno() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4610,7 +4318,6 @@ mod tests {
             "Calmon Studio · Teste de Push"
         );
     }
-
     #[tokio::test]
     async fn companion_pair_rotaciona_o_codigo_e_o_get_reflete() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4643,7 +4350,6 @@ mod tests {
         assert_eq!(qr["code"], code);
         assert_eq!(qr["protocol"], "calmon-companion-v1");
         assert!(response.json["expires_at"].as_str().unwrap().ends_with('Z'));
-
         // O GET com o MESMO header do Node reflete o código deste processo.
         let get = request(
             state,
@@ -4658,7 +4364,6 @@ mod tests {
         .await;
         assert_eq!(get.json["pairing_code"], code);
     }
-
     #[tokio::test]
     async fn heartbeat_sem_credencial_responde_401_do_express() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4679,7 +4384,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn heartbeat_com_sessao_cria_dispositivo_e_emite_evento() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4715,7 +4419,6 @@ mod tests {
         assert_eq!(frame["type"], "companion_update");
         assert_eq!(frame["payload"]["device_name"], "Phone");
     }
-
     #[tokio::test]
     async fn heartbeat_aceita_codigo_de_pareamento_ativo_sem_sessao() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4746,7 +4449,6 @@ mod tests {
             super::lock_companion(&state).devices[0]["owner"],
             "Pareado via QR"
         );
-
         // Código expirado volta a 401.
         super::lock_companion(&state).pairing_expires_at =
             Some("2000-01-01T00:00:00.000Z".to_owned());
@@ -4760,7 +4462,6 @@ mod tests {
         .await;
         assert_eq!(expired.status, StatusCode::UNAUTHORIZED);
     }
-
     #[tokio::test]
     async fn heartbeat_atualiza_dispositivo_existente_com_limites_do_express() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4797,7 +4498,6 @@ mod tests {
         assert_eq!(device["ollama_online"], true);
         assert_eq!(device["ollama_models"].as_array().unwrap().len(), 12);
     }
-
     #[tokio::test]
     async fn devices_pair_init_valida_a_url_e_gera_a_sessao() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -4820,7 +4520,6 @@ mod tests {
         assert_eq!(qr["brain"], "Casa");
         assert_eq!(qr["assistant"], "Calmon IA");
         assert_eq!(qr["code"], code);
-
         let bad = request(
             state,
             Method::POST,
@@ -4838,7 +4537,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn devices_pair_confirm_grava_o_dispositivo_e_rotaciona_o_codigo() {
         let (state, fixture, _lease) = writable_app().await;
@@ -4874,7 +4572,6 @@ mod tests {
             .starts_with("ks_"));
         assert_ne!(confirm.json["pairing"]["pairing_code"], code.as_str());
         assert_eq!(confirm.json["devices"].as_array().unwrap().len(), 1);
-
         use sqlx::Row as _;
         let row = fixture
             .db
@@ -4883,7 +4580,6 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(row.get::<String, _>("name"), "Moto");
-
         // GET /devices usa a lista local depois da mutação.
         let header = json!({ "devices": [], "pairing": null }).to_string();
         let get = request(
@@ -4899,7 +4595,6 @@ mod tests {
         .await;
         assert_eq!(get.json["devices"].as_array().unwrap().len(), 1);
         assert_eq!(get.json["devices"][0]["name"], "Moto");
-
         let invalid = request(
             state,
             Method::POST,
@@ -4917,7 +4612,6 @@ mod tests {
             })
         );
     }
-
     fn voice_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -4934,7 +4628,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     async fn writable_app() -> (AppState, Fixture, tempfile::TempDir) {
         let builder = FixtureBuilder::new().await;
         sqlx::query(
@@ -4969,7 +4662,6 @@ mod tests {
             lease,
         )
     }
-
     #[tokio::test]
     async fn push_config_grava_snapshot_sob_lease() {
         let (state, fixture, _lease) = writable_app().await;
@@ -5005,14 +4697,12 @@ mod tests {
             ),
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["web_push_enabled"], false);
         assert_eq!(response.json["webhook_url"], "https://example.com/hook");
         assert_eq!(response.json["channels"]["task_completed"], false);
         assert_eq!(response.json["telegram_bot_masked"], "1234••••••redo");
         assert!(response.json.get("telegram_bot_token").is_none());
-
         let repo = calmon_storage::VoiceRepository::writable(fixture.db.path()).unwrap();
         let saved: String = repo
             .connection()
@@ -5026,7 +4716,6 @@ mod tests {
         assert_eq!(saved["webhook_url"], "https://example.com/hook");
         assert_eq!(saved["telegram_bot_token"], "123456789:segredo");
     }
-
     #[tokio::test]
     async fn push_config_recusa_webhook_local_e_nao_grava() {
         let (state, fixture, _lease) = writable_app().await;
@@ -5049,7 +4738,6 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("URL de webhook inválida:"));
-
         let repo = calmon_storage::VoiceRepository::writable(fixture.db.path()).unwrap();
         let count: i64 = repo
             .connection()
@@ -5061,7 +4749,6 @@ mod tests {
             .unwrap();
         assert_eq!(count, 0);
     }
-
     #[tokio::test]
     async fn devices_delete_revoga_e_devolve_a_lista_filtrada() {
         let (state, fixture, _lease) = writable_app().await;
@@ -5075,7 +4762,6 @@ mod tests {
             )
             .unwrap();
         drop(repo);
-
         let devices = json!([
             { "id": "dev_2", "name": "Tablet" },
             { "id": "dev_1", "name": "Celular" }
@@ -5097,7 +4783,6 @@ mod tests {
             response.json["devices"],
             json!([{ "id": "dev_2", "name": "Tablet" }])
         );
-
         let repo = calmon_storage::VoiceRepository::writable(fixture.db.path()).unwrap();
         let revoked: Option<String> = repo
             .connection()
@@ -5108,7 +4793,6 @@ mod tests {
             )
             .unwrap();
         assert!(revoked.is_some());
-
         // Já revogado/ausente da memória: `deleted:false`, mas a rota não falha.
         let again = request(
             state,
@@ -5125,7 +4809,6 @@ mod tests {
         assert_eq!(again.json["deleted"], false);
         assert_eq!(again.json["devices"], json!([]));
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture, _lease) = writable_app().await;
@@ -5155,9 +4838,7 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ------------------------------------- perfis e transcrições persistidos
-
     #[tokio::test]
     async fn rotas_de_perfis_e_transcricoes_sem_sessao_respondem_401() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -5177,7 +4858,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn troca_de_senha_pendente_responde_403_nas_rotas_novas() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -5199,12 +4879,10 @@ mod tests {
             assert_eq!(response.json["must_change_password"], true);
         }
     }
-
     #[tokio::test]
     async fn crud_de_perfis_e_transcricoes_sob_lease() {
         let (state, _fixture, _lease) = writable_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let created = request(
             state.clone(),
             Method::POST,
@@ -5241,7 +4919,6 @@ mod tests {
                 "updated_at"
             ]
         );
-
         let listed = request(
             state.clone(),
             Method::GET,
@@ -5251,7 +4928,6 @@ mod tests {
         )
         .await;
         assert_eq!(listed.json["profiles"].as_array().unwrap().len(), 1);
-
         let updated = request(
             state.clone(),
             Method::PUT,
@@ -5264,7 +4940,6 @@ mod tests {
         assert_eq!(updated.json["profile"]["name"], "Locutora");
         assert_eq!(updated.json["profile"]["speed"], 0.75);
         assert_eq!(updated.json["profile"]["engine"], "kokoro_local");
-
         // Transcrições: duas, a mais recente primeiro na listagem.
         let first = request(
             state.clone(),
@@ -5289,7 +4964,6 @@ mod tests {
         .await;
         let second_id = second.json["transcript"]["id"].as_str().unwrap().to_owned();
         let first_id = first.json["transcript"]["id"].as_str().unwrap().to_owned();
-
         let transcripts = request(
             state.clone(),
             Method::GET,
@@ -5310,7 +4984,6 @@ mod tests {
             transcript_keys,
             vec!["id", "text", "engine", "language", "source", "created_at"]
         );
-
         let deleted_transcript = request(
             state.clone(),
             Method::DELETE,
@@ -5324,7 +4997,6 @@ mod tests {
             deleted_transcript.json,
             json!({ "deleted": true, "id": second_id })
         );
-
         let deleted = request(
             state.clone(),
             Method::DELETE,
@@ -5338,7 +5010,6 @@ mod tests {
         assert_eq!(deleted.json["id"], id.as_str());
         assert_eq!(deleted.json["profiles"], json!([]));
     }
-
     #[tokio::test]
     async fn validacao_400_das_rotas_novas() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -5365,7 +5036,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(response.json["code"], "api_error", "{body}");
         }
-
         let response = request(
             state.clone(),
             Method::POST,
@@ -5377,7 +5047,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["detail"], "Informe o texto da transcrição.");
     }
-
     #[tokio::test]
     async fn ids_ausentes_respondem_404() {
         let (state, _fixture, _lease) = writable_app().await;
@@ -5392,13 +5061,11 @@ mod tests {
             assert_eq!(response.json["code"], "not_found", "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn isolamento_entre_dois_usuarios() {
         let (state, _fixture, _lease) = writable_app().await;
         let ana = [("x-calmon-session", "sess-ana")];
         let carla = [("x-calmon-session", "sess-carla")];
-
         let created = request(
             state.clone(),
             Method::POST,
@@ -5420,7 +5087,6 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-
         let carla_profiles = request(
             state.clone(),
             Method::GET,
@@ -5439,7 +5105,6 @@ mod tests {
         )
         .await;
         assert_eq!(carla_transcripts.json, json!({ "transcripts": [] }));
-
         // Id de outro usuário é 404, nunca 403, e nada muda.
         for (method, uri, body) in [
             (
@@ -5458,7 +5123,6 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
             assert_eq!(response.json["code"], "not_found", "{method} {uri}");
         }
-
         let ana_profiles = request(
             state.clone(),
             Method::GET,
@@ -5484,12 +5148,10 @@ mod tests {
             1
         );
     }
-
     #[tokio::test]
     async fn um_default_por_usuario_no_mesmo_lease() {
         let (state, _fixture, _lease) = writable_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let first = request(
             state.clone(),
             Method::POST,
@@ -5508,7 +5170,6 @@ mod tests {
         )
         .await;
         let second_id = second.json["profile"]["id"].as_str().unwrap().to_owned();
-
         let defaults = |payload: &Value| -> Vec<String> {
             payload["profiles"]
                 .as_array()
@@ -5527,7 +5188,6 @@ mod tests {
         )
         .await;
         assert_eq!(defaults(&listed.json), vec![second_id.clone()]);
-
         let promoted = request(
             state.clone(),
             Method::PUT,
@@ -5547,12 +5207,10 @@ mod tests {
         .await;
         assert_eq!(defaults(&listed.json), vec![first_id]);
     }
-
     #[tokio::test]
     async fn tetos_de_perfis_e_transcricoes_respondem_400() {
         let (state, _fixture, _lease) = writable_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         for index in 0..20 {
             let response = request(
                 state.clone(),
@@ -5580,7 +5238,6 @@ mod tests {
             over_profiles.json["detail"],
             "Limite de 20 perfis de voz por usuário atingido."
         );
-
         for index in 0..30 {
             let response = request(
                 state.clone(),
@@ -5603,12 +5260,10 @@ mod tests {
         assert_eq!(over_transcripts.status, StatusCode::BAD_REQUEST);
         assert_eq!(over_transcripts.json["code"], "limit_reached");
     }
-
     #[tokio::test]
     async fn csrf_bloqueia_escrita_autenticada_por_cookie_nas_rotas_novas() {
         let (state, _fixture, _lease) = writable_app().await;
         let body = r#"{"name":"n","engine":"e","voice_id":"v"}"#;
-
         let blocked = request(
             state.clone(),
             Method::POST,
@@ -5620,7 +5275,6 @@ mod tests {
         assert_eq!(blocked.status, StatusCode::FORBIDDEN);
         assert_eq!(blocked.json["code"], "forbidden");
         assert!(blocked.json.get("error").is_none());
-
         // Leitura (método seguro) com o mesmo cookie continua liberada.
         let listed = request(
             state.clone(),
@@ -5631,7 +5285,6 @@ mod tests {
         )
         .await;
         assert_eq!(listed.status, StatusCode::OK);
-
         // Com o token double-submit a escrita passa.
         let allowed = request(
             state,
@@ -5646,12 +5299,10 @@ mod tests {
         .await;
         assert_eq!(allowed.status, StatusCode::CREATED, "{:?}", allowed.json);
     }
-
     #[tokio::test]
     async fn perfis_e_transcricoes_sem_flag_so_leem() {
         let (state, _fixture) = voice_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let post = request(
             state.clone(),
             Method::POST,
@@ -5679,7 +5330,6 @@ mod tests {
         )
         .await;
         assert_eq!(delete.status, StatusCode::NOT_FOUND);
-
         // Leitura continua disponível (tabelas ausentes → listas vazias).
         for uri in ["/api/v1/voice/profiles", "/api/v1/voice/transcripts"] {
             let listed = request(state.clone(), Method::GET, uri, &auth, None).await;
@@ -5698,7 +5348,6 @@ mod tests {
             request(state, Method::GET, "/api/v1/voice/transcripts", &auth, None).await;
         assert_eq!(transcripts.json, json!({ "transcripts": [] }));
     }
-
     #[tokio::test]
     async fn lease_ocupado_responde_503_nas_rotas_novas() {
         let (state, fixture, _lease) = writable_app().await;
@@ -5725,9 +5374,7 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ------------------------------------------------ app mobile Android
-
     /// Requisição que devolve status, cabeçalhos e bytes (ZIP binário).
     async fn request_raw(
         state: AppState,
@@ -5753,7 +5400,6 @@ mod tests {
         let body = response.into_body().collect().await.unwrap().to_bytes();
         (status, headers, body.to_vec())
     }
-
     /// Corpo compartilhado dos testes do app Android (config não default).
     const ANDROID_BODY: &str = r##"{
         "appName": "  Meu App  ",
@@ -5764,7 +5410,6 @@ mod tests {
         "accentColor": "#abcdef",
         "capabilities": { "cameraAndQr": false, "offlineQueue": false, "extra": true }
     }"##;
-
     #[test]
     fn normalize_android_app_id_segue_o_node() {
         use super::normalize_android_app_id;
@@ -5780,7 +5425,6 @@ mod tests {
             assert_eq!(normalize_android_app_id(raw), expected, "{raw}");
         }
     }
-
     #[test]
     fn escape_html_e_escape_xml_seguem_o_node() {
         use super::{escape_html, escape_xml};
@@ -5788,7 +5432,6 @@ mod tests {
         assert_eq!(escape_xml("<b>&\"'"), "&lt;b&gt;&amp;&quot;&apos;");
         assert_eq!(escape_html(""), "");
     }
-
     #[tokio::test]
     async fn android_preview_gera_config_arquivos_html_e_zip() {
         let (state, _fixture) = voice_app().await;
@@ -5818,7 +5461,6 @@ mod tests {
                 "filename"
             ]
         );
-
         let config = &response.json["config"];
         assert_eq!(
             config,
@@ -5841,7 +5483,6 @@ mod tests {
                 }
             })
         );
-
         let files = response.json["files"].as_array().unwrap();
         assert_eq!(files.len(), 10);
         assert_eq!(files[0]["path"], "package.json");
@@ -5873,7 +5514,6 @@ mod tests {
             .unwrap()
             .contains("android.permission.CAMERA"));
         assert!(files[5]["content"].as_str().unwrap().contains("#abcdef"));
-
         let preview = response.json["preview_html"].as_str().unwrap();
         assert!(preview.starts_with("<!DOCTYPE html>"));
         assert!(preview.contains("<title>Meu App</title>"));
@@ -5883,7 +5523,6 @@ mod tests {
         assert!(response.json["zip_size_bytes"].as_u64().unwrap() > 0);
         assert_eq!(response.json["filename"], "br-calmon-meuapp-android.zip");
     }
-
     #[tokio::test]
     async fn android_preview_usa_os_defaults_do_express() {
         let (state, _fixture) = voice_app().await;
@@ -5917,7 +5556,6 @@ mod tests {
         );
         assert_eq!(response.json["filename"], "br-calmon-mobile-android.zip");
     }
-
     #[tokio::test]
     async fn android_preview_e_zip_respondem_400_de_validacao() {
         let (state, _fixture) = voice_app().await;
@@ -5942,7 +5580,6 @@ mod tests {
                 }),
                 "{uri}"
             );
-
             let external = request(
                 state.clone(),
                 Method::POST,
@@ -5956,7 +5593,6 @@ mod tests {
                 external.json["error"],
                 "Para endereços externos fora da sua rede Wi-Fi local, use sempre HTTPS (ex.: Tailscale ou domínio com SSL)."
             );
-
             let invalid_json = request(
                 state.clone(),
                 Method::POST,
@@ -5969,7 +5605,6 @@ mod tests {
             assert_eq!(invalid_json.json["code"], "invalid_json", "{uri}");
         }
     }
-
     #[tokio::test]
     async fn android_package_zip_devolve_o_binario_com_os_cabecalhos_do_node() {
         let (state, _fixture) = voice_app().await;

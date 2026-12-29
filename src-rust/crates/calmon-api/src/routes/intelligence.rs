@@ -1,43 +1,33 @@
-//! Domínio `intelligence` (server/routes/intelligenceRouter.ts) — Lote X da Fase 4.
-//!
-//! ## Enumeração das 3 rotas (todas `requireAuth`)
-//!
-//! | Rota | Papel | Estado Node / disco | Situação |
-//! |---|---|---|---|
-//! | `GET /api/v1/intelligence/productivity-roi` | admin | `tasksList`, `telemetryRecords` | **migrada** |
-//! | `GET /api/v1/intelligence/tech-debt/:projectId` | sessão | `workspaceProjects`, `ideFiles`, arquivos do disco em `process.cwd()` | **migrada** |
-//! | `GET /api/v1/intelligence/executive-report` | sessão | os mesmos acima + papel da sessão | **migrada** |
-//!
-//! ## Estado por headers internos (o Node segue fonte da verdade)
-//!
-//! O proxy (`server.ts`) injeta o estado atual em headers internos com teto:
-//!
-//! - `X-Calmon-Tasks-List`: projeção `{is_completed, status}` de cada tarefa;
-//! - `X-Calmon-Telemetry-Records`: projeção
-//!   `{provider, prompt_tokens, completion_tokens, cost_usd}` de cada registro;
-//! - `X-Calmon-Workspace-Projects`: `serverState.workspaceProjects`;
-//! - `X-Calmon-Ide-Files`: `content` dos 60 primeiros `ideFiles` (janela que a
-//!   rota usa);
-//! - `X-Calmon-Process-Cwd`: `process.cwd()` do Node como string JSON (a única
-//!   forma exata de resolver os mesmos caminhos que o Express lê do disco);
-//! - `X-Calmon-Local-Offset-Minutes`: `new Date().getTimezoneOffset()` para o
-//!   `toLocaleString('pt-BR')` do relatório.
-//!
-//! Header ausente → **503**; não ASCII, JSON inválido ou acima do teto → **400**.
-//! Acima do teto o proxy OMITE o header (nunca trunca) e o Express atende.
-//!
-//! ## Disco
-//!
-//! `scanProject` resolve cada caminho declarado pelo projeto com
-//! `resolveSafeProjectFilePath(process.cwd(), rel)` e lê até 60 arquivos
-//! (200.000 unidades UTF-16 cada). O porte abaixo usa o MESMO `cwd` recebido do
-//! Node e reproduz o path guard de `serverHardening.ts` (normalização lexical,
-//! bloqueio de `.git`, NUL e fuga do diretório-base). O fallback para
-//! `ideFiles` e para `metadata` é idêntico ao Express.
-
+// Domínio `intelligence` (server/routes/intelligenceRouter.ts) — Lote X da Fase 4.
+// ## Enumeração das 3 rotas (todas `requireAuth`)
+// | Rota | Papel | Estado Node / disco | Situação |
+// |---|---|---|---|
+// | `GET /api/v1/intelligence/productivity-roi` | admin | `tasksList`, `telemetryRecords` | **migrada** |
+// | `GET /api/v1/intelligence/tech-debt/:projectId` | sessão | `workspaceProjects`, `ideFiles`, arquivos do disco em `process.cwd()` | **migrada** |
+// | `GET /api/v1/intelligence/executive-report` | sessão | os mesmos acima + papel da sessão | **migrada** |
+// ## Estado por headers internos (o Node segue fonte da verdade)
+// O proxy (`server.ts`) injeta o estado atual em headers internos com teto:
+// - `X-Calmon-Tasks-List`: projeção `{is_completed, status}` de cada tarefa;
+// - `X-Calmon-Telemetry-Records`: projeção
+//   `{provider, prompt_tokens, completion_tokens, cost_usd}` de cada registro;
+// - `X-Calmon-Workspace-Projects`: `serverState.workspaceProjects`;
+// - `X-Calmon-Ide-Files`: `content` dos 60 primeiros `ideFiles` (janela que a
+//   rota usa);
+// - `X-Calmon-Process-Cwd`: `process.cwd()` do Node como string JSON (a única
+//   forma exata de resolver os mesmos caminhos que o Express lê do disco);
+// - `X-Calmon-Local-Offset-Minutes`: `new Date().getTimezoneOffset()` para o
+//   `toLocaleString('pt-BR')` do relatório.
+// Header ausente → **503**; não ASCII, JSON inválido ou acima do teto → **400**.
+// Acima do teto o proxy OMITE o header (nunca trunca) e o Express atende.
+// ## Disco
+// `scanProject` resolve cada caminho declarado pelo projeto com
+// `resolveSafeProjectFilePath(process.cwd(), rel)` e lê até 60 arquivos
+// (200.000 unidades UTF-16 cada). O porte abaixo usa o MESMO `cwd` recebido do
+// Node e reproduz o path guard de `serverHardening.ts` (normalização lexical,
+// bloqueio de `.git`, NUL e fuga do diretório-base). O fallback para
+// `ideFiles` e para `metadata` é idêntico ao Express.
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::OnceLock;
-
 use axum::extract::{Path, RawQuery, Request};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -47,32 +37,28 @@ use axum::{Json, Router};
 use calmon_storage::{js_slice, js_string, js_to_fixed, js_truthy, json_number};
 use regex::Regex;
 use serde_json::{json, Map, Value};
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::error::ApiError;
 use crate::routes::auth::now_iso;
 use crate::state::AppState;
-
 const TASKS_LIST_HEADER: &str = "x-calmon-tasks-list";
 const TELEMETRY_HEADER: &str = "x-calmon-telemetry-records";
 const WORKSPACE_PROJECTS_HEADER: &str = "x-calmon-workspace-projects";
 const IDE_FILES_HEADER: &str = "x-calmon-ide-files";
 const PROCESS_CWD_HEADER: &str = "x-calmon-process-cwd";
 const LOCAL_OFFSET_HEADER: &str = "x-calmon-local-offset-minutes";
-
-/// Teto da lista de tarefas projetada (`{is_completed,status}`).
+// Teto da lista de tarefas projetada (`{is_completed,status}`).
 pub const MAX_TASKS_LIST_HEADER_BYTES: usize = 32_768;
-/// Teto da telemetria projetada (4 campos por registro).
+// Teto da telemetria projetada (4 campos por registro).
 pub const MAX_TELEMETRY_HEADER_BYTES: usize = 32_768;
-/// Mesmo teto do domínio `workspace` para `workspaceProjects`.
+// Mesmo teto do domínio `workspace` para `workspaceProjects`.
 pub const MAX_WORKSPACE_PROJECTS_HEADER_BYTES: usize = 8_192;
-/// Teto do `content` dos 60 primeiros arquivos da IDE.
+// Teto do `content` dos 60 primeiros arquivos da IDE.
 pub const MAX_IDE_FILES_HEADER_BYTES: usize = 32_768;
-/// Um caminho absoluto do processo Node.
+// Um caminho absoluto do processo Node.
 pub const MAX_PROCESS_CWD_HEADER_BYTES: usize = 1_024;
-
 const CLOUD_REFERENCE_USD_PER_1K_TOKENS: f64 = 0.005;
 const BRL_PER_USD: f64 = 5.4;
 const HOURS_SAVED_PER_TASK: f64 = 0.42;
@@ -80,14 +66,12 @@ const TOKENS_PER_TASK_ESTIMATE: f64 = 4_500.0;
 const MAX_SCANNED_FILES: usize = 60;
 const LARGE_FILE_LINES: usize = 500;
 const MAX_FILE_CHARS: usize = 200_000;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScanSource {
     WorkspaceFiles,
     IdeStore,
     Metadata,
 }
-
 impl ScanSource {
     fn as_str(self) -> &'static str {
         match self {
@@ -97,7 +81,6 @@ impl ScanSource {
         }
     }
 }
-
 #[derive(Debug, Default)]
 struct ScanResult {
     source: ScanSource,
@@ -108,14 +91,12 @@ struct ScanResult {
     largest_file_lines: usize,
     large_files: usize,
 }
-
 impl Default for ScanSource {
     fn default() -> Self {
         Self::Metadata
     }
 }
-
-/// Dívida técnica calculada: o JSON da rota + os números que o Markdown usa.
+// Dívida técnica calculada: o JSON da rota + os números que o Markdown usa.
 struct TechDebt {
     score: i64,
     grade: &'static str,
@@ -124,7 +105,6 @@ struct TechDebt {
     scan: ScanResult,
     recommendations: Vec<String>,
 }
-
 pub fn router(state: AppState) -> Router<AppState> {
     // `requireRole('admin')` só no ROI; as outras duas rotas exigem apenas sessão.
     let admin_routes = Router::new()
@@ -133,14 +113,12 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(productivity_roi),
         )
         .route_layer(middleware::from_fn(require_admin_role));
-
     let session_routes = Router::new()
         .route("/api/v1/intelligence/tech-debt/{projectId}", get(tech_debt))
         .route(
             "/api/v1/intelligence/executive-report",
             get(executive_report),
         );
-
     admin_routes
         .merge(session_routes)
         // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha → papel.
@@ -148,11 +126,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session))
 }
-
 // ------------------------------------------------------------------- papéis
-
-/// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
-/// acrescenta o code; o corpo original só tem `detail`).
+// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
+// acrescenta o code; o corpo original só tem `detail`).
 async fn require_admin_role(request: Request, next: Next) -> Response {
     let Some(session) = request.extensions().get::<SessionUser>().cloned() else {
         return ApiError::unauthorized("Sessão não autenticada. Faça login para continuar.")
@@ -170,12 +146,10 @@ async fn require_admin_role(request: Request, next: Next) -> Response {
     )
         .into_response()
 }
-
 // ------------------------------------------------------------------- erros
-
-/// O `fail(...)` do intelligenceRouter responde `{error:{code,message}}` (o
-/// wrapper da API não altera porque `error.code` existe); o envelope padrão
-/// [`ApiError`] continua nos 400/503 de header.
+// O `fail(...)` do intelligenceRouter responde `{error:{code,message}}` (o
+// wrapper da API não altera porque `error.code` existe); o envelope padrão
+// [`ApiError`] continua nos 400/503 de header.
 enum IntelligenceError {
     Api(ApiError),
     Fail {
@@ -183,13 +157,11 @@ enum IntelligenceError {
         message: &'static str,
     },
 }
-
 impl From<ApiError> for IntelligenceError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for IntelligenceError {
     fn into_response(self) -> Response {
         match self {
@@ -202,10 +174,8 @@ impl IntoResponse for IntelligenceError {
         }
     }
 }
-
 // ------------------------------------------------------------------ handlers
-
-/// Espelha `GET /intelligence/productivity-roi` (`requireAuth` + admin).
+// Espelha `GET /intelligence/productivity-roi` (`requireAuth` + admin).
 async fn productivity_roi(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let tasks = parse_array_header(
         &headers,
@@ -221,8 +191,7 @@ async fn productivity_roi(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     )?;
     Ok(Json(build_roi(&tasks, &telemetry)))
 }
-
-/// Espelha `GET /intelligence/tech-debt/:projectId`.
+// Espelha `GET /intelligence/tech-debt/:projectId`.
 async fn tech_debt(
     Path(project_id): Path<String>,
     headers: HeaderMap,
@@ -238,7 +207,6 @@ async fn tech_debt(
         message: "Projeto não encontrado para análise de dívida técnica.",
     })?;
     let (ide_files, cwd) = read_scan_inputs(&headers)?;
-
     let debt = build_tech_debt(project, &ide_files, &cwd);
     Ok(Json(json!({
         "project_id": js_or_string(project.get("id"), &Value::Null),
@@ -258,8 +226,7 @@ async fn tech_debt(
         "generated_at": now_iso(),
     })))
 }
-
-/// Espelha `GET /intelligence/executive-report` (`requireAuth` + papel).
+// Espelha `GET /intelligence/executive-report` (`requireAuth` + papel).
 async fn executive_report(
     headers: HeaderMap,
     session: axum::Extension<SessionUser>,
@@ -276,7 +243,6 @@ async fn executive_report(
         code: "project_not_found",
         message: "Projeto não encontrado para o relatório executivo.",
     })?;
-
     let (ide_files, cwd) = read_scan_inputs(&headers)?;
     let tasks = parse_array_header(
         &headers,
@@ -291,7 +257,6 @@ async fn executive_report(
         "invalid_telemetry_records_header",
     )?;
     let offset = offset_header(&headers)?;
-
     let debt = build_tech_debt(project, &ide_files, &cwd);
     let markdown = build_executive_markdown(
         project,
@@ -301,7 +266,6 @@ async fn executive_report(
         &telemetry,
         offset,
     );
-
     let mut body = Map::new();
     // `res.json` do Express omite chaves `undefined`: só entram se existirem.
     if let Some(id) = project.get("id") {
@@ -316,10 +280,8 @@ async fn executive_report(
     body.insert("generated_at".to_owned(), Value::String(now_iso()));
     Ok(Json(Value::Object(body)))
 }
-
 // ------------------------------------------------------------------ headers
-
-/// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -342,7 +304,6 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 fn parse_array_header(
     headers: &HeaderMap,
     name: &str,
@@ -358,7 +319,6 @@ fn parse_array_header(
         )),
     }
 }
-
 fn parse_json_string_header(
     headers: &HeaderMap,
     name: &str,
@@ -374,8 +334,7 @@ fn parse_json_string_header(
         )),
     }
 }
-
-/// Lê `ideFiles` (janela usada pela rota) e o `cwd` do processo Node.
+// Lê `ideFiles` (janela usada pela rota) e o `cwd` do processo Node.
 fn read_scan_inputs(headers: &HeaderMap) -> Result<(Vec<Value>, String), ApiError> {
     let ide_files = parse_array_header(
         headers,
@@ -391,8 +350,7 @@ fn read_scan_inputs(headers: &HeaderMap) -> Result<(Vec<Value>, String), ApiErro
     )?;
     Ok((ide_files, cwd))
 }
-
-/// `new Date().getTimezoneOffset()` (minutos UTC−local) em `[-1440, 1440]`.
+// `new Date().getTimezoneOffset()` (minutos UTC−local) em `[-1440, 1440]`.
 fn offset_header(headers: &HeaderMap) -> Result<i64, ApiError> {
     let raw = state_header(
         headers,
@@ -414,9 +372,7 @@ fn offset_header(headers: &HeaderMap) -> Result<i64, ApiError> {
     }
     Ok(offset)
 }
-
 // ------------------------------------------------------------ regras puras
-
 fn find_project<'a>(projects: &'a [Value], project_id: &str) -> Option<&'a Value> {
     if project_id.is_empty() {
         return projects.first();
@@ -426,12 +382,11 @@ fn find_project<'a>(projects: &'a [Value], project_id: &str) -> Option<&'a Value
         js_or_string(project.get("id"), &Value::String(String::new())).to_lowercase() == wanted
     })
 }
-
-/// `req.query.project_id ? String(req.query.project_id) : ''` do Express.
+// `req.query.project_id ? String(req.query.project_id) : ''` do Express.
 ///
-/// Chave repetida vira array no parser do Express e o `String(array)` junta com
-/// vírgula; chaves aninhadas (`project_id[x]`) não são `project_id` e ficam de
-/// fora (documentado no contrato).
+// Chave repetida vira array no parser do Express e o `String(array)` junta com
+// vírgula; chaves aninhadas (`project_id[x]`) não são `project_id` e ficam de
+// fora (documentado no contrato).
 fn query_project_id(query: Option<&str>) -> String {
     let mut values: Vec<String> = Vec::new();
     for pair in query.unwrap_or("").split('&') {
@@ -450,8 +405,7 @@ fn query_project_id(query: Option<&str>) -> String {
         _ => values.join(","),
     }
 }
-
-/// `+` → espaço e `%XX` → byte, mantendo o literal quando a sequência é inválida.
+// `+` → espaço e `%XX` → byte, mantendo o literal quando a sequência é inválida.
 fn decode_form_component(raw: &str) -> String {
     let replaced = raw.replace('+', " ");
     let bytes = replaced.as_bytes();
@@ -473,7 +427,6 @@ fn decode_form_component(raw: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-
 fn hex_value(byte: u8) -> Option<u8> {
     match byte {
         b'0'..=b'9' => Some(byte - b'0'),
@@ -482,15 +435,13 @@ fn hex_value(byte: u8) -> Option<u8> {
         _ => None,
     }
 }
-
-/// `String(value || fallback)`; `fallback` ausente representa `undefined`.
+// `String(value || fallback)`; `fallback` ausente representa `undefined`.
 fn js_or_string(value: Option<&Value>, fallback: &Value) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => js_string(fallback),
     }
 }
-
 fn project_name(project: &Value) -> String {
     let name = project.get("name");
     if name.is_some_and(js_truthy) {
@@ -502,8 +453,7 @@ fn project_name(project: &Value) -> String {
     }
     "Projeto".to_owned()
 }
-
-/// `Number(value)` para os tipos que chegam em JSON (NaN fora dos numéricos).
+// `Number(value)` para os tipos que chegam em JSON (NaN fora dos numéricos).
 fn js_number_of(value: &Value) -> f64 {
     match value {
         Value::Null => 0.0,
@@ -526,8 +476,7 @@ fn js_number_of(value: &Value) -> f64 {
         Value::Array(_) | Value::Object(_) => f64::NAN,
     }
 }
-
-/// `String(number)` para números que vêm de contas internas.
+// `String(number)` para números que vêm de contas internas.
 fn js_number_string(value: f64) -> String {
     if value.is_nan() {
         return "NaN".to_owned();
@@ -540,26 +489,22 @@ fn js_number_string(value: f64) -> String {
     }
     format!("{value}")
 }
-
-/// `String.prototype.trim` (inclui o BOM U+FEFF, que o Rust não trata como espaço).
+// `String.prototype.trim` (inclui o BOM U+FEFF, que o Rust não trata como espaço).
 fn js_trim(text: &str) -> &str {
     text.trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
 }
-
 fn js_or_zero(record: &Value, key: &str) -> f64 {
     match record.get(key) {
         Some(value) if js_truthy(value) => js_number_of(value),
         _ => 0.0,
     }
 }
-
 fn provider_name(record: &Value) -> String {
     match record.get("provider") {
         Some(value) if js_truthy(value) => js_string(value).to_lowercase(),
         _ => String::new(),
     }
 }
-
 fn build_roi(tasks: &[Value], telemetry: &[Value]) -> Value {
     let completed = tasks
         .iter()
@@ -568,12 +513,10 @@ fn build_roi(tasks: &[Value], telemetry: &[Value]) -> Value {
                 || task.get("status").and_then(Value::as_str) == Some("completed")
         })
         .count();
-
     let local: Vec<&Value> = telemetry
         .iter()
         .filter(|record| provider_name(record) == "ollama")
         .collect();
-
     let sum_tokens = |records: &[&Value]| -> f64 {
         records
             .iter()
@@ -582,7 +525,6 @@ fn build_roi(tasks: &[Value], telemetry: &[Value]) -> Value {
             })
             .sum()
     };
-
     let local_tokens = sum_tokens(&local);
     let all: Vec<&Value> = telemetry.iter().collect();
     let total_tokens = sum_tokens(&all);
@@ -601,7 +543,6 @@ fn build_roi(tasks: &[Value], telemetry: &[Value]) -> Value {
     )
     .parse()
     .unwrap_or(0.0);
-
     json!({
         "total_tasks_completed": completed,
         "engineering_hours_saved": json_number(
@@ -626,9 +567,7 @@ fn build_roi(tasks: &[Value], telemetry: &[Value]) -> Value {
         "generated_at": now_iso(),
     })
 }
-
 // ------------------------------------------------------------------- scan
-
 fn todo_regex() -> &'static Regex {
     static TODO: OnceLock<Regex> = OnceLock::new();
     TODO.get_or_init(|| {
@@ -636,8 +575,7 @@ fn todo_regex() -> &'static Regex {
         Regex::new(r"(?-u:\b)(TODO|FIXME|HACK|XXX)(?-u:\b)").expect("regex de marcadores")
     })
 }
-
-/// `content.split(/\r?\n/)`: só remove o `\r` que precede um `\n`.
+// `content.split(/\r?\n/)`: só remove o `\r` que precede um `\n`.
 fn js_lines(content: &str) -> impl Iterator<Item = &str> {
     let mut parts = content.split('\n').peekable();
     std::iter::from_fn(move || {
@@ -649,7 +587,6 @@ fn js_lines(content: &str) -> impl Iterator<Item = &str> {
         }
     })
 }
-
 fn analyze_source(content: &str) -> (usize, usize, usize) {
     let mut lines = 0;
     let mut comments = 0;
@@ -666,7 +603,6 @@ fn analyze_source(content: &str) -> (usize, usize, usize) {
     let todos = todo_regex().find_iter(content).count();
     (lines, comments, todos)
 }
-
 fn accumulate(scan: &mut ScanResult, content: &str) {
     let (lines, comments, todos) = analyze_source(content);
     scan.files_read += 1;
@@ -678,16 +614,13 @@ fn accumulate(scan: &mut ScanResult, content: &str) {
         scan.large_files += 1;
     }
 }
-
 fn scan_project(project: &Value, ide_files: &[Value], cwd: &str) -> ScanResult {
     let mut scan = ScanResult::default();
-
     let declared: Vec<&str> = project
         .get("files")
         .and_then(Value::as_array)
         .map(|items| items.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-
     for relative in declared.into_iter().take(MAX_SCANNED_FILES) {
         let Some(absolute) = resolve_safe_project_file_path(cwd, relative) else {
             continue;
@@ -704,12 +637,10 @@ fn scan_project(project: &Value, ide_files: &[Value], cwd: &str) -> ScanResult {
         let content = String::from_utf8_lossy(&bytes);
         accumulate(&mut scan, &js_slice(&content, MAX_FILE_CHARS));
     }
-
     if scan.files_read > 0 {
         scan.source = ScanSource::WorkspaceFiles;
         return scan;
     }
-
     for file in ide_files.iter().take(MAX_SCANNED_FILES) {
         if let Some(content) = file.get("content").and_then(Value::as_str) {
             accumulate(&mut scan, content);
@@ -720,9 +651,8 @@ fn scan_project(project: &Value, ide_files: &[Value], cwd: &str) -> ScanResult {
     }
     scan
 }
-
-/// `resolveSafeProjectFilePath` de `serverHardening.ts` (resolução lexical,
-/// sem tocar no disco, como o `path.resolve` do Node).
+// `resolveSafeProjectFilePath` de `serverHardening.ts` (resolução lexical,
+// sem tocar no disco, como o `path.resolve` do Node).
 fn resolve_safe_project_file_path(base_dir: &str, relative: &str) -> Option<PathBuf> {
     let cleaned = relative.replace('\\', "/");
     let cleaned = cleaned.trim_start_matches('/');
@@ -733,7 +663,6 @@ fn resolve_safe_project_file_path(base_dir: &str, relative: &str) -> Option<Path
     if git_dir_regex().is_match(cleaned) {
         return None;
     }
-
     let base = lexical_resolve(FsPath::new(base_dir), FsPath::new(""));
     let target = lexical_resolve(&base, FsPath::new(cleaned));
     if target != base && !target.starts_with(&base) {
@@ -741,14 +670,12 @@ fn resolve_safe_project_file_path(base_dir: &str, relative: &str) -> Option<Path
     }
     Some(target)
 }
-
 fn git_dir_regex() -> &'static Regex {
     static GIT: OnceLock<Regex> = OnceLock::new();
     GIT.get_or_init(|| Regex::new(r"(?i)(^|/)\.git(/|$)").expect("regex .git"))
 }
-
-/// Equivalente lexical de `path.resolve(base, subject)`: junta, remove `.` e
-/// aplica `..` sem consultar o disco (o `path.resolve` do Node também não).
+// Equivalente lexical de `path.resolve(base, subject)`: junta, remove `.` e
+// aplica `..` sem consultar o disco (o `path.resolve` do Node também não).
 fn lexical_resolve(base: &FsPath, subject: &FsPath) -> PathBuf {
     let joined = if subject.is_absolute() {
         subject.to_path_buf()
@@ -769,7 +696,6 @@ fn lexical_resolve(base: &FsPath, subject: &FsPath) -> PathBuf {
     }
     out
 }
-
 fn build_tech_debt(project: &Value, ide_files: &[Value], cwd: &str) -> TechDebt {
     let scan = scan_project(project, ide_files, cwd);
     let comment_ratio: f64 = if scan.total_lines > 0 {
@@ -796,10 +722,8 @@ fn build_tech_debt(project: &Value, ide_files: &[Value], cwd: &str) -> TechDebt 
         };
         raw
     };
-
     let mut score: i64 = 100;
     let mut recommendations: Vec<String> = Vec::new();
-
     if scan.total_lines > 0 {
         if comment_ratio < 5.0 {
             score -= 25;
@@ -815,7 +739,6 @@ fn build_tech_debt(project: &Value, ide_files: &[Value], cwd: &str) -> TechDebt 
             ));
         }
     }
-
     if scan.todo_markers > 0 {
         score -= (4 + scan.todo_markers as i64 * 2).min(20);
         recommendations.push(format!(
@@ -823,7 +746,6 @@ fn build_tech_debt(project: &Value, ide_files: &[Value], cwd: &str) -> TechDebt 
             scan.todo_markers
         ));
     }
-
     if scan.large_files > 0 {
         score -= (scan.large_files as i64 * 5).min(15);
         recommendations.push(format!(
@@ -831,19 +753,16 @@ fn build_tech_debt(project: &Value, ide_files: &[Value], cwd: &str) -> TechDebt 
             scan.large_files, LARGE_FILE_LINES
         ));
     }
-
     if scan.source == ScanSource::Metadata {
         recommendations.push(
             "Conteúdo dos arquivos indisponível no ambiente atual: métricas de linhas e comentários não puderam ser calculadas."
                 .to_owned(),
         );
     }
-
     if recommendations.is_empty() {
         recommendations
             .push("Nenhuma dívida técnica crítica detectada no escopo analisado.".to_owned());
     }
-
     score = score.clamp(0, 100);
     TechDebt {
         score,
@@ -854,7 +773,6 @@ fn build_tech_debt(project: &Value, ide_files: &[Value], cwd: &str) -> TechDebt 
         recommendations,
     }
 }
-
 fn grade_for(score: i64) -> &'static str {
     if score >= 90 {
         "A"
@@ -868,9 +786,7 @@ fn grade_for(score: i64) -> &'static str {
         "E"
     }
 }
-
 // --------------------------------------------------------------- markdown
-
 fn build_executive_markdown(
     project: &Value,
     is_admin: bool,
@@ -885,7 +801,6 @@ fn build_executive_markdown(
         _ => "—".to_owned(),
     };
     let generated = format_pt_br(now_ms(), offset_minutes);
-
     let mut lines: Vec<String> = vec![
         format!("# Relatório Executivo — {}", project_title(project)),
         String::new(),
@@ -947,7 +862,6 @@ fn build_executive_markdown(
     ];
     lines.extend(debt.recommendations.iter().map(|rec| format!("- {rec}")));
     lines.push(String::new());
-
     if is_admin {
         lines.extend([
             "## 3. Uso e produtividade (visão global)".to_owned(),
@@ -988,7 +902,6 @@ fn build_executive_markdown(
             String::new(),
         ]);
     }
-
     lines.extend([
         "## 4. Observações".to_owned(),
         String::new(),
@@ -998,7 +911,6 @@ fn build_executive_markdown(
             .to_owned(),
         String::new(),
     ]);
-
     // `lines.filter((line, index, all) => !(line === '' && all[index - 1] === ''))`.
     let mut joined: Vec<&str> = Vec::new();
     for (index, line) in lines.iter().enumerate() {
@@ -1009,7 +921,6 @@ fn build_executive_markdown(
     }
     joined.join("\n")
 }
-
 fn declared_file_count(project: &Value) -> Value {
     match project.get("file_count") {
         Some(value) if !value.is_null() => value.clone(),
@@ -1022,9 +933,8 @@ fn declared_file_count(project: &Value) -> Value {
         ),
     }
 }
-
-/// `project.name || project.id` em template literal (sem fallback: `undefined`
-/// e `null` viram texto como no JS).
+// `project.name || project.id` em template literal (sem fallback: `undefined`
+// e `null` viram texto como no JS).
 fn project_title(project: &Value) -> String {
     let name = project.get("name");
     if name.is_some_and(js_truthy) {
@@ -1035,29 +945,24 @@ fn project_title(project: &Value) -> String {
         None => "undefined".to_owned(),
     }
 }
-
 fn format_usd(value: f64) -> String {
     format!("US$ {}", js_to_fixed(value, 2))
 }
-
 // -------------------------------------------------------------- datas
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as i64)
         .unwrap_or(0)
 }
-
-/// `new Date(raw).toLocaleString('pt-BR')`: `Invalid Date` quando não parseia.
+// `new Date(raw).toLocaleString('pt-BR')`: `Invalid Date` quando não parseia.
 fn format_js_date(raw: &str, offset_minutes: i64) -> String {
     match parse_iso_ms(raw) {
         Some(ms) => format_pt_br(ms, offset_minutes),
         None => "Invalid Date".to_owned(),
     }
 }
-
-/// `dd/mm/aaaa, hh:mm:ss` no fuso local (offset do Node, minutos UTC−local).
+// `dd/mm/aaaa, hh:mm:ss` no fuso local (offset do Node, minutos UTC−local).
 fn format_pt_br(ms: i64, offset_minutes: i64) -> String {
     let local = ms - offset_minutes * 60_000;
     let days = local.div_euclid(86_400_000);
@@ -1070,12 +975,11 @@ fn format_pt_br(ms: i64, offset_minutes: i64) -> String {
         second_of_day % 60
     )
 }
-
-/// ISO-8601 (`AAAA-MM-DD[THH:MM[:SS[.sss]]][Z|±HH:MM]`) → ms desde a epoch.
+// ISO-8601 (`AAAA-MM-DD[THH:MM[:SS[.sss]]][Z|±HH:MM]`) → ms desde a epoch.
 ///
-/// O `updated_at` do Node é sempre `toISOString()`; datas sem fuso são tratadas
-/// como UTC (o `Date` do JS as trataria como locais) e formatos fora do ISO
-/// devolvem `None` (`Invalid Date`).
+// O `updated_at` do Node é sempre `toISOString()`; datas sem fuso são tratadas
+// como UTC (o `Date` do JS as trataria como locais) e formatos fora do ISO
+// devolvem `None` (`Invalid Date`).
 fn parse_iso_ms(raw: &str) -> Option<i64> {
     let text = js_trim(raw);
     let bytes = text.as_bytes();
@@ -1088,7 +992,6 @@ fn parse_iso_ms(raw: &str) -> Option<i64> {
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
-
     let mut index = 10;
     let (mut hour, mut minute, mut second, mut millis) = (0i64, 0i64, 0i64, 0i64);
     if matches!(bytes.get(index).copied(), Some(b'T') | Some(b' ')) {
@@ -1123,7 +1026,6 @@ fn parse_iso_ms(raw: &str) -> Option<i64> {
             }
         }
     }
-
     let mut offset_minutes = 0i64;
     match bytes.get(index).copied() {
         None => {}
@@ -1145,15 +1047,13 @@ fn parse_iso_ms(raw: &str) -> Option<i64> {
     if index != bytes.len() {
         return None;
     }
-
     let days = days_from_civil(year, month, day);
     Some(
         days * 86_400_000 + (hour * 3_600 + minute * 60 + second) * 1_000 + millis
             - offset_minutes * 60_000,
     )
 }
-
-/// Algoritmo civil de Howard Hinnant (`days` desde 1970-01-01).
+// Algoritmo civil de Howard Hinnant (`days` desde 1970-01-01).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -1167,8 +1067,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
-
-/// Inverso de [`civil_from_days`].
+// Inverso de [`civil_from_days`].
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -1178,27 +1077,22 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era - 719_468
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
     use axum::http::{header, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-
     use crate::auth::test_support::{fixture, Fixture};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
     const NON_ADMIN_SESSION: &str = "sess-carla";
-
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
         body: String,
         json: serde_json::Value,
     }
-
     async fn request(state: AppState, uri: &str, headers: &[(&str, &str)]) -> Response {
         let mut builder = Request::builder().method("GET").uri(uri);
         for (name, value) in headers {
@@ -1223,13 +1117,11 @@ mod tests {
             json,
         }
     }
-
     async fn authenticated_app() -> (AppState, Fixture) {
         let fixture = fixture().await;
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
     }
-
     fn roi_headers<'a>(tasks: &'a str, telemetry: &'a str) -> Vec<(&'static str, &'a str)> {
         vec![
             ("x-calmon-session", SESSION),
@@ -1237,7 +1129,6 @@ mod tests {
             ("X-Calmon-Telemetry-Records", telemetry),
         ]
     }
-
     #[tokio::test]
     async fn roi_sem_sessao_responde_401_mesmo_com_headers() {
         let response = request(
@@ -1249,12 +1140,10 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn roi_exige_papel_admin_com_o_corpo_do_express() {
         let (state, _fixture) = authenticated_app().await;
@@ -1268,7 +1157,6 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::FORBIDDEN);
         assert_eq!(response.json["code"], "forbidden");
         assert_eq!(
@@ -1276,7 +1164,6 @@ mod tests {
             "Permissão insuficiente. Esta ação requer perfil: admin."
         );
     }
-
     #[tokio::test]
     async fn roi_calcula_tokens_estimados_e_envelope_completo() {
         let (state, _fixture) = authenticated_app().await;
@@ -1287,7 +1174,6 @@ mod tests {
             &roi_headers(tasks, "[]"),
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         let json = &response.json;
@@ -1304,7 +1190,6 @@ mod tests {
         assert_eq!(json["assumptions"]["tokens_source"], "tasks_estimate");
         assert!(json["generated_at"].is_string());
     }
-
     #[tokio::test]
     async fn roi_usa_telemetria_local_quando_existe() {
         let (state, _fixture) = authenticated_app().await;
@@ -1315,7 +1200,6 @@ mod tests {
             &roi_headers("[]", telemetry),
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["total_inferences"], 2);
         assert_eq!(response.json["local_inferences"], 1);
@@ -1327,7 +1211,6 @@ mod tests {
         );
         assert_eq!(response.json["measured_cost_usd"], 0.0123);
     }
-
     #[tokio::test]
     async fn roi_com_header_ausente_responde_503_e_invalido_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -1339,7 +1222,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(missing.json["code"], "service_unavailable");
-
         let invalid = request(
             state,
             "/api/v1/intelligence/productivity-roi",
@@ -1349,11 +1231,9 @@ mod tests {
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.json["code"], "invalid_tasks_list_header");
     }
-
     const PROJECTS: &str = r#"[{"id":"proj-a","name":"Projeto A","type":"web","mode":"managed","path":"/p","file_count":2,"files":[],"updated_at":"2026-01-02T03:04:05.000Z"}]"#;
     const IDE_FILES: &str =
         r#"[{"content":"// um\nconst x = 1; // TODO ajustar\n"},{"path":"sem-conteudo.ts"}]"#;
-
     /// Diretório temporário com um arquivo de código e o header JSON do cwd.
     fn temp_workspace() -> (tempfile::TempDir, String, &'static str) {
         let dir = tempfile::tempdir().unwrap();
@@ -1366,7 +1246,6 @@ mod tests {
         let cwd = serde_json::to_string(&dir.path().to_string_lossy()).unwrap();
         (dir, cwd, file)
     }
-
     #[tokio::test]
     async fn tech_debt_le_arquivos_do_disco_pelo_cwd_do_node() {
         let (state, _fixture) = authenticated_app().await;
@@ -1384,7 +1263,6 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         // O arquivo existe no cwd enviado: a fonte é o disco, não a IDE.
         assert_eq!(response.json["source"], "workspace_files");
@@ -1394,7 +1272,6 @@ mod tests {
         assert_eq!(response.json["metrics"]["total_lines_of_code"], 3);
         assert_eq!(response.json["metrics"]["todo_markers"], 1);
     }
-
     #[tokio::test]
     async fn tech_debt_cai_para_ide_files_quando_o_disco_nao_tem_arquivos() {
         let (state, _fixture) = authenticated_app().await;
@@ -1412,14 +1289,12 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["source"], "ide_store");
         assert_eq!(response.json["metrics"]["files_analyzed"], 1);
         assert_eq!(response.json["metrics"]["total_lines_of_code"], 3);
         assert_eq!(response.json["metrics"]["todo_markers"], 1);
     }
-
     #[tokio::test]
     async fn tech_debt_respeita_o_path_guard_do_express() {
         let (state, _fixture) = authenticated_app().await;
@@ -1437,13 +1312,11 @@ mod tests {
                 ],
             )
             .await;
-
             assert_eq!(response.status, StatusCode::OK, "{escape}");
             assert_eq!(response.json["source"], "metadata", "{escape}");
             assert_eq!(response.json["metrics"]["files_analyzed"], 0, "{escape}");
         }
     }
-
     #[tokio::test]
     async fn tech_debt_de_projeto_inexistente_responde_404_no_envelope_do_express() {
         let (state, _fixture) = authenticated_app().await;
@@ -1459,12 +1332,10 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::NOT_FOUND);
         assert_eq!(response.json["error"]["code"], "project_not_found");
         assert!(response.json.get("detail").is_none());
     }
-
     #[tokio::test]
     async fn tech_debt_com_projetos_ausentes_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -1474,11 +1345,9 @@ mod tests {
             &[("x-calmon-session", SESSION)],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn executive_report_monta_markdown_completo_para_admin() {
         let (state, _fixture) = authenticated_app().await;
@@ -1498,7 +1367,6 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["project_id"], "proj-a");
         assert_eq!(response.json["project_name"], "Projeto A");
@@ -1510,7 +1378,6 @@ mod tests {
         assert!(markdown.contains("- **Custo medido:** US$ 0.00"));
         assert!(!markdown.contains("\n\n\n"));
     }
-
     #[tokio::test]
     async fn executive_report_de_nao_admin_esconde_o_roi_global() {
         let (state, _fixture) = authenticated_app().await;
@@ -1529,13 +1396,11 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         let markdown = response.json["markdown"].as_str().unwrap();
         assert!(markdown.contains("## 3. Uso e produtividade\n\n- Indicadores globais de ROI disponíveis apenas para administradores."));
         assert!(!markdown.contains("visão global"));
     }
-
     #[tokio::test]
     async fn executive_report_sem_projeto_responde_404() {
         let (state, _fixture) = authenticated_app().await;
@@ -1550,11 +1415,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::NOT_FOUND);
         assert_eq!(response.json["error"]["code"], "project_not_found");
     }
-
     #[tokio::test]
     async fn executive_report_com_offset_invalido_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -1573,11 +1436,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_local_offset_header");
     }
-
     #[test]
     fn iso_e_pt_br_replicam_o_date_do_js() {
         use super::{format_js_date, parse_iso_ms};
@@ -1602,7 +1463,6 @@ mod tests {
         );
         assert_eq!(format_js_date("invalido", 0), "Invalid Date");
     }
-
     #[test]
     fn analise_de_fonte_conta_linhas_crlf_comentarios_e_todos() {
         use super::analyze_source;

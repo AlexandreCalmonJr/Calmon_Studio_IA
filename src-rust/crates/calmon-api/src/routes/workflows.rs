@@ -1,46 +1,39 @@
-//! Domínio `workflows` (server/routes/workflowsRouter.ts) — Lotes D e F da Fase 4.
-//!
-//! ## Enumeração das 10 rotas
-//!
-//! | Rota | Situação | Motivo |
-//! |---|---|---|
-//! | `GET /api/v1/office/state` | **migrada** | só lê `serverState.officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` (estado via headers) |
-//! | `GET /api/v1/workflows` | **migrada** | só lê `serverState.savedWorkflows`/`workflowRuns` (estado via headers) + `workflowTemplates` estático; `?limit=` 1..60 como o Node |
-//! | `POST /api/v1/workflows` | **migrada sob flag** | escrita no SQLite (snapshot + espelho `workflows`); `CALMON_RUST_WRITES=workflows` |
-//! | `POST /api/v1/workflows/generate` | **migrada sob flag** | parser determinístico do Flow Architect (sem IA) + escrita |
-//! | `PUT /api/v1/workflows/:id` | **migrada sob flag** | muta o fluxo do snapshot e persiste |
-//! | `DELETE /api/v1/workflows/:id` | **migrada sob flag** | remove do snapshot e persiste |
-//! | `POST /api/v1/workflows/:id/cancel` | **migrada** | só marca a execução ativa do processo (sem SQLite) |
-//! | `POST /api/v1/office/roundtable` | **migrada** | deliberação no runtime OpenAI-compatible; veredito no Cérebro sob lease `workflows`; eventos WS pela ponte Axum → Express |
-//! | `POST /api/v1/workflows/:id/run` | **migrada sob flag** | executa os nós (IA no runtime OpenAI-compatible), grava fluxo/execuções/cérebro no snapshot sob lease; eventos WS de progresso pela ponte |
-//! | `POST /api/v1/artifacts/generate` | **migrada** | fábrica de artefatos (PPTX/PDF/PNG) no runtime OpenAI-compatible; o motor portado devolve o payload estruturado |
-//!
-//! ## Escrita (Lote F)
-//!
-//! Por padrão o Node é o **único escritor**: as 4 rotas de CRUD ficam no Express
-//! e o Axum nem as expõe (o teste de fronteira garante 404/405). Com
-//! `CALMON_RUST_WRITES` contendo `workflows` (porta G9), as mesmas 4 rotas
-//! existem aqui e cada escrita roda sob o lease do [`crate::writer::DomainWriter`]
-//! com uma conexão gravável de vida curta e `BEGIN IMMEDIATE`; o proxy do
-//! Express não cai no handler Express. `POST /workflows/:id/run` também
-//! roda a IA no runtime injetado. `POST /office/roundtable` foi migrada junto:
-//! delibera no mesmo runtime, grava o veredito em `brain_memories` sob o lease
-//! `workflows` e emite os eventos WS pela ponte; o estado em memória do
-//! escritório (`officeAgentStatuses`, `activeRoundtable`, `recentRoundtables`)
-//! continua no Express.
-//!
-//! As 2 leituras recebem o estado atual do Node por headers internos injetados
-//! pelo proxy (`server.ts`), com teto de tamanho e validação; nada é truncado —
-//! se o estado não couber, o header é omitido e o Axum responde 503 para o
-//! proxy cair no Express.
-//!
-//! `GET /workflows` também devolve `templates`. A lista é uma constante privada
-//! de `workflowsRouter.ts` (não exportada), então o proxy não consegue
-//! repassá-la sem editar o router; ela foi portada para [`WORKFLOW_TEMPLATES_JSON`]
-//! e o contrato Express × Axum compara os dois lados byte a byte, impedindo
-//! divergência silenciosa. O Axum aplica os mesmos cortes de leitura do Express:
-//! `workflowRuns` em 20 e `recentRoundtables` em 6.
-
+// Domínio `workflows` (server/routes/workflowsRouter.ts) — Lotes D e F da Fase 4.
+// ## Enumeração das 10 rotas
+// | Rota | Situação | Motivo |
+// |---|---|---|
+// | `GET /api/v1/office/state` | **migrada** | só lê `serverState.officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` (estado via headers) |
+// | `GET /api/v1/workflows` | **migrada** | só lê `serverState.savedWorkflows`/`workflowRuns` (estado via headers) + `workflowTemplates` estático; `?limit=` 1..60 como o Node |
+// | `POST /api/v1/workflows` | **migrada sob flag** | escrita no SQLite (snapshot + espelho `workflows`); `CALMON_RUST_WRITES=workflows` |
+// | `POST /api/v1/workflows/generate` | **migrada sob flag** | parser determinístico do Flow Architect (sem IA) + escrita |
+// | `PUT /api/v1/workflows/:id` | **migrada sob flag** | muta o fluxo do snapshot e persiste |
+// | `DELETE /api/v1/workflows/:id` | **migrada sob flag** | remove do snapshot e persiste |
+// | `POST /api/v1/workflows/:id/cancel` | **migrada** | só marca a execução ativa do processo (sem SQLite) |
+// | `POST /api/v1/office/roundtable` | **migrada** | deliberação no runtime OpenAI-compatible; veredito no Cérebro sob lease `workflows`; eventos WS pela ponte Axum → Express |
+// | `POST /api/v1/workflows/:id/run` | **migrada sob flag** | executa os nós (IA no runtime OpenAI-compatible), grava fluxo/execuções/cérebro no snapshot sob lease; eventos WS de progresso pela ponte |
+// | `POST /api/v1/artifacts/generate` | **migrada** | fábrica de artefatos (PPTX/PDF/PNG) no runtime OpenAI-compatible; o motor portado devolve o payload estruturado |
+// ## Escrita (Lote F)
+// Por padrão o Node é o **único escritor**: as 4 rotas de CRUD ficam no Express
+// e o Axum nem as expõe (o teste de fronteira garante 404/405). Com
+// `CALMON_RUST_WRITES` contendo `workflows` (porta G9), as mesmas 4 rotas
+// existem aqui e cada escrita roda sob o lease do [`crate::writer::DomainWriter`]
+// com uma conexão gravável de vida curta e `BEGIN IMMEDIATE`; o proxy do
+// Express não cai no handler Express. `POST /workflows/:id/run` também
+// roda a IA no runtime injetado. `POST /office/roundtable` foi migrada junto:
+// delibera no mesmo runtime, grava o veredito em `brain_memories` sob o lease
+// `workflows` e emite os eventos WS pela ponte; o estado em memória do
+// escritório (`officeAgentStatuses`, `activeRoundtable`, `recentRoundtables`)
+// continua no Express.
+// As 2 leituras recebem o estado atual do Node por headers internos injetados
+// pelo proxy (`server.ts`), com teto de tamanho e validação; nada é truncado —
+// se o estado não couber, o header é omitido e o Axum responde 503 para o
+// proxy cair no Express.
+// `GET /workflows` também devolve `templates`. A lista é uma constante privada
+// de `workflowsRouter.ts` (não exportada), então o proxy não consegue
+// repassá-la sem editar o router; ela foi portada para [`WORKFLOW_TEMPLATES_JSON`]
+// e o contrato Express × Axum compara os dois lados byte a byte, impedindo
+// divergência silenciosa. O Axum aplica os mesmos cortes de leitura do Express:
+// `workflowRuns` em 20 e `recentRoundtables` em 6.
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -50,7 +43,6 @@ use axum::{Json, Router};
 use calmon_contracts::{DetailCodeError, OfficeStateResponse, WorkflowsResponse};
 use calmon_storage::{BrainRepository, WorkflowError, WorkflowsRepository};
 use serde_json::Value;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
@@ -62,33 +54,30 @@ use crate::control_plane::artifact_engine::{
 use crate::control_plane::domains::text::{is_js_whitespace, slice_utf16};
 use crate::error::ApiError;
 use crate::state::AppState;
-
-/// `serverState.savedWorkflows` serializado pelo proxy.
+// `serverState.savedWorkflows` serializado pelo proxy.
 const WORKFLOWS_HEADER: &str = "x-calmon-workflows";
-/// `serverState.workflowRuns` serializado pelo proxy (o Axum corta em 20).
+// `serverState.workflowRuns` serializado pelo proxy (o Axum corta em 20).
 const WORKFLOW_RUNS_HEADER: &str = "x-calmon-workflow-runs";
-/// `Array.from(serverState.officeAgentStatuses.values())` serializado pelo proxy.
+// `Array.from(serverState.officeAgentStatuses.values())` serializado pelo proxy.
 const OFFICE_STATUSES_HEADER: &str = "x-calmon-office-statuses";
-/// `serverState.activeRoundtable` (`RoundtableSession | null`) serializado pelo proxy.
+// `serverState.activeRoundtable` (`RoundtableSession | null`) serializado pelo proxy.
 const ACTIVE_ROUNDTABLE_HEADER: &str = "x-calmon-active-roundtable";
-/// `serverState.recentRoundtables` serializado pelo proxy (o Axum corta em 6).
+// `serverState.recentRoundtables` serializado pelo proxy (o Axum corta em 6).
 const RECENT_ROUNDTABLES_HEADER: &str = "x-calmon-recent-roundtables";
-
-/// Mesmo teto das listas de skills/media (abaixo do limite de header HTTP).
+// Mesmo teto das listas de skills/media (abaixo do limite de header HTTP).
 pub const MAX_WORKFLOWS_HEADER_BYTES: usize = 12_288;
-/// Execuções carregam passos com texto; mesmo teto da lista de fluxos.
+// Execuções carregam passos com texto; mesmo teto da lista de fluxos.
 pub const MAX_WORKFLOW_RUNS_HEADER_BYTES: usize = 12_288;
-/// Status do escritório: um objeto pequeno por agente.
+// Status do escritório: um objeto pequeno por agente.
 pub const MAX_OFFICE_STATUSES_HEADER_BYTES: usize = 8_192;
-/// Uma sessão de mesa redonda pode ser grande, mas ainda cabe no teto.
+// Uma sessão de mesa redonda pode ser grande, mas ainda cabe no teto.
 pub const MAX_ACTIVE_ROUNDTABLE_HEADER_BYTES: usize = 8_192;
-/// Até 6 sessões recentes (o Axum corta depois de validar).
+// Até 6 sessões recentes (o Axum corta depois de validar).
 pub const MAX_RECENT_ROUNDTABLES_HEADER_BYTES: usize = 12_288;
-
-/// Cópia fiel de `workflowTemplates` (server/routes/workflowsRouter.ts:32-78).
+// Cópia fiel de `workflowTemplates` (server/routes/workflowsRouter.ts:32-78).
 ///
-/// A constante é privada no Express; o contrato do domínio compara esta lista
-/// com a do Node byte a byte. Ordem de campos igual à do objeto original.
+// A constante é privada no Express; o contrato do domínio compara esta lista
+// com a do Node byte a byte. Ordem de campos igual à do objeto original.
 pub const WORKFLOW_TEMPLATES_JSON: &str = r#"[
   {"id":"tpl-morning-briefing","name":"Resumo Matinal do Dia","category":"Dia a Dia","description":"Todo dia às 07h30 reúne prioridades, compromissos, lembretes e um resumo rápido para começar o dia.","schedule_cron":"30 7 * * 1-5","schedule_label":"Seg-Sex às 07:30","prompt_seed":"Todo dia útil às 7h30 quero um resumo matinal com minhas prioridades, tarefas do dia e lembretes salvo no cérebro"},
   {"id":"tpl-kira-audit","name":"Verificador de Links & Golpes","category":"Segurança","description":"Kira inspeciona links, boletos e PDFs recentes em busca de golpes, phishing e vazamento de dados pessoais.","schedule_cron":"0 18 * * 5","schedule_label":"Toda sexta às 18:00","prompt_seed":"Toda sexta às 18h a Kira verifica links suspeitos, golpes e PDFs recentes e registra o relatório de proteção no cérebro"},
@@ -96,13 +85,11 @@ pub const WORKFLOW_TEMPLATES_JSON: &str = r#"[
   {"id":"tpl-daily-english","name":"Monitor de Estudos & Inglês","category":"Estudos","description":"Clara prepara revisões curtas, 5 expressões práticas de inglês e acompanha sua evolução diária.","schedule_cron":"0 8 * * *","schedule_label":"Diariamente às 08:00","prompt_seed":"Todo dia às 8h quero que a Clara prepare um bloco de estudos com 5 expressões práticas de inglês e revisão rápida salvo no cérebro"},
   {"id":"tpl-research-pptx","name":"Pesquisa Web + Slides PowerPoint","category":"Produtividade","description":"Atlas pesquisa tendências atualizadas e Dante gera uma apresentação executiva .pptx pronta.","schedule_cron":"0 9 * * 1","schedule_label":"Toda segunda às 09:00","prompt_seed":"Toda segunda às 9h chama o Atlas para pesquisar tendências de IA e o Dante para montar slides PowerPoint"}
 ]"#;
-
 pub fn router(state: AppState) -> Router<AppState> {
     // As 4 escritas de CRUD só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `workflows`). Flag desligada = fronteira
     // da Fase 4 (404/405 no Axum, Express atende).
     let writes_enabled = state.workflows_writer.is_some();
-
     let mut workflows_route = get(list_workflows);
     if writes_enabled {
         workflows_route = workflows_route.post(create_workflow);
@@ -126,28 +113,24 @@ pub fn router(state: AppState) -> Router<AppState> {
                 put(update_workflow).delete(delete_workflow),
             );
     }
-
     // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha.
     let session_routes = session_routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(session_routes)
 }
-
 fn workflow_templates() -> Vec<Value> {
     serde_json::from_str(WORKFLOW_TEMPLATES_JSON)
         .expect("WORKFLOW_TEMPLATES_JSON é uma constante JSON válida")
 }
-
-/// Espelha `GET /workflows`: fluxos e as execuções mais recentes do Node +
-/// templates estáticos.
+// Espelha `GET /workflows`: fluxos e as execuções mais recentes do Node +
+// templates estáticos.
 ///
-/// `?limit=` reproduz `Number(req.query.limit)` com o clamp do Node
-/// (`Math.min(60, Math.max(1, Math.floor(requested)))`, default 20 quando não
-/// é finito). Param ausente vira `NaN` (default), `?limit=` vazio vira `0`
-/// (clamp em 1) e chaves repetidas viram `a,b` como o `String(array)`.
+// `?limit=` reproduz `Number(req.query.limit)` com o clamp do Node
+// (`Math.min(60, Math.max(1, Math.floor(requested)))`, default 20 quando não
+// é finito). Param ausente vira `NaN` (default), `?limit=` vazio vira `0`
+// (clamp em 1) e chaves repetidas viram `a,b` como o `String(array)`.
 async fn list_workflows(
     headers: HeaderMap,
     RawQuery(query): RawQuery,
@@ -164,7 +147,6 @@ async fn list_workflows(
         MAX_WORKFLOW_RUNS_HEADER_BYTES,
         "invalid_workflow_runs_header",
     )?;
-
     let pairs = crate::routes::chat::parse_query(query);
     let has_limit = pairs.iter().any(|(name, _)| name == "limit");
     let requested = if has_limit {
@@ -177,7 +159,6 @@ async fn list_workflows(
     } else {
         20
     };
-
     Ok(Json(WorkflowsResponse {
         workflows: parse_array(workflows_raw, WORKFLOWS_HEADER, "invalid_workflows_header")?,
         runs: parse_array(
@@ -191,8 +172,7 @@ async fn list_workflows(
         templates: workflow_templates(),
     }))
 }
-
-/// Espelha `GET /office/state`: status por agente, mesa ativa e as 6 recentes.
+// Espelha `GET /office/state`: status por agente, mesa ativa e as 6 recentes.
 async fn office_state(headers: HeaderMap) -> Result<Json<OfficeStateResponse>, ApiError> {
     let statuses_raw = state_header(
         &headers,
@@ -212,7 +192,6 @@ async fn office_state(headers: HeaderMap) -> Result<Json<OfficeStateResponse>, A
         MAX_RECENT_ROUNDTABLES_HEADER_BYTES,
         "invalid_recent_roundtables_header",
     )?;
-
     let active: Value = serde_json::from_str(active_raw).map_err(|_| {
         ApiError::bad_request(
             "invalid_active_roundtable_header",
@@ -225,7 +204,6 @@ async fn office_state(headers: HeaderMap) -> Result<Json<OfficeStateResponse>, A
             format!("Header {ACTIVE_ROUNDTABLE_HEADER} deve ser um objeto JSON ou null."),
         ));
     }
-
     Ok(Json(OfficeStateResponse {
         statuses: parse_array(
             statuses_raw,
@@ -243,7 +221,6 @@ async fn office_state(headers: HeaderMap) -> Result<Json<OfficeStateResponse>, A
         .collect(),
     }))
 }
-
 fn parse_array(
     raw: &str,
     header_name: &str,
@@ -263,9 +240,8 @@ fn parse_array(
         )),
     }
 }
-
-/// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade e não
-/// há fallback local no Axum); não ASCII ou acima do teto → 400.
+// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade e não
+// há fallback local no Axum); não ASCII ou acima do teto → 400.
 fn state_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
@@ -288,11 +264,9 @@ fn state_header<'a>(
     }
     Ok(raw)
 }
-
 // ------------------------------------------------------------- escrita (F)
-
-/// Erro das rotas de escrita: o Express responde 400/404 como `{detail, code}`
-/// (o wrapper da API acrescenta o code) e o lease/SQLite no envelope padrão.
+// Erro das rotas de escrita: o Express responde 400/404 como `{detail, code}`
+// (o wrapper da API acrescenta o code) e o lease/SQLite no envelope padrão.
 #[derive(Debug)]
 pub(crate) enum WorkflowRouteError {
     Api(ApiError),
@@ -302,13 +276,11 @@ pub(crate) enum WorkflowRouteError {
         code: &'static str,
     },
 }
-
 impl From<ApiError> for WorkflowRouteError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl From<WorkflowError> for WorkflowRouteError {
     fn from(value: WorkflowError) -> Self {
         match value {
@@ -329,7 +301,6 @@ impl From<WorkflowError> for WorkflowRouteError {
         }
     }
 }
-
 impl IntoResponse for WorkflowRouteError {
     fn into_response(self) -> Response {
         match self {
@@ -349,16 +320,14 @@ impl IntoResponse for WorkflowRouteError {
         }
     }
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// Executa uma operação de escrita do repositório de workflows sob lease.
+// Executa uma operação de escrita do repositório de workflows sob lease.
 ///
-/// `spawn_blocking`: o repositório é `rusqlite` síncrono e a espera pelo lease
-/// não pode bloquear uma worker thread do runtime. `now` é lido dentro do
-/// lease (mesma conexão gravável) e repassado à operação.
+// `spawn_blocking`: o repositório é `rusqlite` síncrono e a espera pelo lease
+// não pode bloquear uma worker thread do runtime. `now` é lido dentro do
+// lease (mesma conexão gravável) e repassado à operação.
 async fn run_workflow_write<T, F>(state: &AppState, op: F) -> Result<T, WorkflowRouteError>
 where
     T: Send + 'static,
@@ -379,19 +348,17 @@ where
     })
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}")))?;
-
     match outcome {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => Err(error.into()),
         Err(error) => Err(error.into_api_error(domain).into()),
     }
 }
-
-/// Espelha `syncScheduledJob`/`removeScheduledJobs` do `workflowsRouter.ts`:
-/// cria/atualiza a rotina em `scheduled_jobs` (target_type `workflow`) quando o
-/// fluxo está agendado e remove quando desligado ou excluído. Usa o lease
-/// `brain` (dono da tabela `scheduled_jobs`); sem ele, ignora silenciosamente
-/// como o `try/catch` do Node.
+// Espelha `syncScheduledJob`/`removeScheduledJobs` do `workflowsRouter.ts`:
+// cria/atualiza a rotina em `scheduled_jobs` (target_type `workflow`) quando o
+// fluxo está agendado e remove quando desligado ou excluído. Usa o lease
+// `brain` (dono da tabela `scheduled_jobs`); sem ele, ignora silenciosamente
+// como o `try/catch` do Node.
 async fn sync_workflow_scheduled_job(
     state: &AppState,
     owner: &str,
@@ -424,7 +391,6 @@ async fn sync_workflow_scheduled_job(
                     calmon_storage::js_truthy(item.get("schedule_enabled").unwrap_or(&Value::Null))
                 })
                 .unwrap_or(false);
-
             if !schedule_enabled {
                 if let Some(job) = existing {
                     let id = job.get("id").and_then(Value::as_str).unwrap_or("");
@@ -435,7 +401,6 @@ async fn sync_workflow_scheduled_job(
                 }
                 return Ok(());
             }
-
             let title = workflow
                 .as_ref()
                 .and_then(|item| item.get("title"))
@@ -477,8 +442,7 @@ async fn sync_workflow_scheduled_job(
     })
     .await;
 }
-
-/// `POST /workflows` sob lease (201).
+// `POST /workflows` sob lease (201).
 async fn create_workflow(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -497,8 +461,7 @@ async fn create_workflow(
     sync_workflow_scheduled_job(&state, &session.username, &workflow_id, Some(&created)).await;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
-/// `POST /workflows/generate` sob lease (parser determinístico, 201).
+// `POST /workflows/generate` sob lease (parser determinístico, 201).
 async fn generate_workflow(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -517,8 +480,7 @@ async fn generate_workflow(
     sync_workflow_scheduled_job(&state, &session.username, &workflow_id, Some(&created)).await;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
-/// `PUT /workflows/:id` sob lease (200/400/404).
+// `PUT /workflows/:id` sob lease (200/400/404).
 async fn update_workflow(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -538,8 +500,7 @@ async fn update_workflow(
     sync_workflow_scheduled_job(&state, &session.username, &workflow_id, Some(&updated)).await;
     Ok(Json(updated))
 }
-
-/// `DELETE /workflows/:id` sob lease (sempre 200, como o Express).
+// `DELETE /workflows/:id` sob lease (sempre 200, como o Express).
 async fn delete_workflow(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -553,8 +514,7 @@ async fn delete_workflow(
     sync_workflow_scheduled_job(&state, &session.username, &id, None).await;
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
-
-/// Executa uma escrita arbitrária de snapshots sob o lease `workflows`.
+// Executa uma escrita arbitrária de snapshots sob o lease `workflows`.
 async fn run_namespace_write<T, F>(state: &AppState, op: F) -> Result<T, WorkflowRouteError>
 where
     T: Send + 'static,
@@ -571,19 +531,17 @@ where
         .map_err(|err| ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}")))?
         .map_err(|err| WorkflowRouteError::from(err.into_api_error(domain)))
 }
-
-/// Sufixo hexadecimal aleatório (`crypto.randomBytes(n).toString('hex')`).
+// Sufixo hexadecimal aleatório (`crypto.randomBytes(n).toString('hex')`).
 fn hex_suffix(bytes: usize) -> String {
     let mut buffer = vec![0_u8; bytes];
     let _ = getrandom::getrandom(&mut buffer);
     buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
-/// Erro do núcleo de execução de um fluxo salvo ([`execute_saved_workflow`]).
+// Erro do núcleo de execução de um fluxo salvo ([`execute_saved_workflow`]).
 ///
-/// O handler HTTP traduz `NotFound` no mesmo 404 `{detail, code}` do Express;
-/// o executor do Agendador (`brain.rs`) registra a falha no run sem derrubar o
-/// tick.
+// O handler HTTP traduz `NotFound` no mesmo 404 `{detail, code}` do Express;
+// o executor do Agendador (`brain.rs`) registra a falha no run sem derrubar o
+// tick.
 #[derive(Debug)]
 pub(crate) enum WorkflowRunError {
     /// Fluxo inexistente no snapshot `saved_workflows`.
@@ -591,7 +549,6 @@ pub(crate) enum WorkflowRunError {
     /// Falha de storage/escrita no formato das rotas de workflows.
     Route(WorkflowRouteError),
 }
-
 impl WorkflowRunError {
     /// Mensagem do erro para o executor do Agendador (`err?.message` do Node).
     pub(crate) fn message(&self) -> String {
@@ -601,7 +558,6 @@ impl WorkflowRunError {
             Self::Route(WorkflowRouteError::Detail { detail, .. }) => detail.clone(),
         }
     }
-
     /// Tradução para a resposta HTTP da rota `POST /workflows/:id/run`.
     fn into_route_error(self) -> WorkflowRouteError {
         match self {
@@ -614,11 +570,10 @@ impl WorkflowRunError {
         }
     }
 }
-
-/// `POST /workflows/:id/run`: executa os nós do fluxo e persiste o run.
+// `POST /workflows/:id/run`: executa os nós do fluxo e persiste o run.
 ///
-/// Mesmo núcleo do Agendador ([`execute_saved_workflow`]); os eventos WS de
-/// progresso continuam no Express nesta fase.
+// Mesmo núcleo do Agendador ([`execute_saved_workflow`]); os eventos WS de
+// progresso continuam no Express nesta fase.
 async fn run_workflow(
     State(state): State<AppState>,
     axum::extract::Extension(session): axum::extract::Extension<crate::auth::SessionUser>,
@@ -634,18 +589,17 @@ async fn run_workflow(
         .map(Json)
         .map_err(WorkflowRunError::into_route_error)
 }
-
-/// Núcleo compartilhado de execução de um fluxo salvo.
+// Núcleo compartilhado de execução de um fluxo salvo.
 ///
-/// Executa os nós do fluxo e persiste o run no snapshot: os nós `trigger`
-/// validam o gatilho, os `agent` chamam o runtime OpenAI-compatible (com
-/// fallback textual quando o provedor falha, como o Node) e os demais gravam
-/// uma memória no Segundo Cérebro. `saved_workflows` (datas/status),
-/// `workflow_runs` e `brain_memories` são gravados sob o lease `workflows`.
+// Executa os nós do fluxo e persiste o run no snapshot: os nós `trigger`
+// validam o gatilho, os `agent` chamam o runtime OpenAI-compatible (com
+// fallback textual quando o provedor falha, como o Node) e os demais gravam
+// uma memória no Segundo Cérebro. `saved_workflows` (datas/status),
+// `workflow_runs` e `brain_memories` são gravados sob o lease `workflows`.
 ///
-/// Usado pelo handler HTTP e pelo executor do Agendador (`brain.rs`, rotina
-/// `target_type: "workflow"`); `owner`/`owner_name` identificam quem disparou
-/// a execução.
+// Usado pelo handler HTTP e pelo executor do Agendador (`brain.rs`, rotina
+// `target_type: "workflow"`); `owner`/`owner_name` identificam quem disparou
+// a execução.
 pub(crate) async fn execute_saved_workflow(
     state: &AppState,
     owner: &str,
@@ -661,7 +615,6 @@ pub(crate) async fn execute_saved_workflow(
                 "Storage SQLite não configurado para workflows.",
             )))
         })?;
-
     let load_path = path.clone();
     let lookup_id = workflow_id.to_owned();
     let workflow = tokio::task::spawn_blocking(move || {
@@ -687,7 +640,6 @@ pub(crate) async fn execute_saved_workflow(
     let Some(workflow) = workflow else {
         return Err(WorkflowRunError::NotFound);
     };
-
     let catalog_path = path.clone();
     let catalog = tokio::task::spawn_blocking(move || {
         crate::routes::chat::load_turn_snapshots(&catalog_path, None)
@@ -703,7 +655,6 @@ pub(crate) async fn execute_saved_workflow(
             "Falha ao ler o catálogo de agentes: {err}"
         ))))
     })?;
-
     let title = workflow
         .get("title")
         .and_then(Value::as_str)
@@ -738,11 +689,9 @@ pub(crate) async fn execute_saved_workflow(
     let mut step_results: Vec<Value> = Vec::new();
     let mut memories: Vec<Value> = Vec::new();
     let mut stopped_at: Option<String> = None;
-
     // `activeWorkflowRuns.set(workflow.id, runState)` do Node; o guard remove
     // a entrada no Drop (o `finally` do runner).
     let run_guard = state.workflow_runs.begin(workflow_id);
-
     for node in &nodes {
         if run_guard.is_cancelled() {
             break;
@@ -942,7 +891,6 @@ pub(crate) async fn execute_saved_workflow(
     let cancelled = run_guard.is_cancelled();
     // O `finally` do Node apaga a entrada antes de montar o run record.
     drop(run_guard);
-
     let finished_at = state.gateway.clock().now_iso();
     let status = if cancelled { "error" } else { "success" };
     let summary = if cancelled {
@@ -975,7 +923,6 @@ pub(crate) async fn execute_saved_workflow(
         "finished_at": &finished_at,
     });
     let response_record = run_record.clone();
-
     // A gravação do run (snapshot do fluxo + execuções + espelho + memórias)
     // vive no repositório para o contrato SQLite exercitar o mesmo código.
     let write_id = workflow_id.to_owned();
@@ -984,14 +931,12 @@ pub(crate) async fn execute_saved_workflow(
     })
     .await
     .map_err(WorkflowRunError::Route)?;
-
     Ok(response_record)
 }
-
-/// `POST /workflows/:id/cancel`: marca a execução ativa do fluxo no processo.
+// `POST /workflows/:id/cancel`: marca a execução ativa do fluxo no processo.
 ///
-/// Sempre 200 com `{cancelled, detail}`, como o Node; o run checa a marca
-/// entre um nó e outro e encerra com status `error`.
+// Sempre 200 com `{cancelled, detail}`, como o Node; o run checa a marca
+// entre um nó e outro e encerra com status `error`.
 async fn cancel_workflow(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
     let cancelled = state.workflow_runs.request_cancel(&id);
     Json(serde_json::json!({
@@ -1003,11 +948,10 @@ async fn cancel_workflow(State(state): State<AppState>, Path(id): Path<String>) 
         },
     }))
 }
-
-/// Payload de `workflow_run_progress`.
+// Payload de `workflow_run_progress`.
 ///
-/// `node_id` só entra quando o nó tem id: o `JSON.stringify` do Node omite
-/// `undefined`.
+// `node_id` só entra quando o nó tem id: o `JSON.stringify` do Node omite
+// `undefined`.
 fn progress_payload(workflow_id: &str, node_id: Option<&Value>, status: &str) -> Value {
     let mut map = serde_json::Map::new();
     map.insert(
@@ -1020,8 +964,7 @@ fn progress_payload(workflow_id: &str, node_id: Option<&Value>, status: &str) ->
     map.insert("status".to_owned(), Value::String(status.to_owned()));
     Value::Object(map)
 }
-
-/// `evaluateWorkflowCondition` (workflowRunner.ts:97-115).
+// `evaluateWorkflowCondition` (workflowRunner.ts:97-115).
 fn evaluate_workflow_condition(subject: &str, operator: &str, expected: &str) -> bool {
     let subject_trimmed = subject.trim_matches(is_js_whitespace);
     let expected_trimmed = expected.trim_matches(is_js_whitespace);
@@ -1032,18 +975,15 @@ fn evaluate_workflow_condition(subject: &str, operator: &str, expected: &str) ->
         _ => subject.contains(expected),
     }
 }
-
 // ------------------------------------------------------- Mesa Redonda (office)
-
-/// Erro da Mesa Redonda: o Express responde `{detail}` (400/502) e o wrapper
-/// da API (`server.ts`) acrescenta o `code` de fallback (`api_error` /
-/// `internal_error`), sem o campo `error`.
+// Erro da Mesa Redonda: o Express responde `{detail}` (400/502) e o wrapper
+// da API (`server.ts`) acrescenta o `code` de fallback (`api_error` /
+// `internal_error`), sem o campo `error`.
 struct RoundtableError {
     status: StatusCode,
     detail: String,
     code: &'static str,
 }
-
 impl RoundtableError {
     fn bad_request(detail: impl Into<String>) -> Self {
         Self {
@@ -1052,7 +992,6 @@ impl RoundtableError {
             code: "api_error",
         }
     }
-
     fn bad_gateway(detail: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_GATEWAY,
@@ -1061,7 +1000,6 @@ impl RoundtableError {
         }
     }
 }
-
 impl From<ApiError> for RoundtableError {
     fn from(value: ApiError) -> Self {
         Self {
@@ -1071,7 +1009,6 @@ impl From<ApiError> for RoundtableError {
         }
     }
 }
-
 impl IntoResponse for RoundtableError {
     fn into_response(self) -> Response {
         (
@@ -1081,20 +1018,18 @@ impl IntoResponse for RoundtableError {
             .into_response()
     }
 }
-
-/// `String(req.body?.topic || '')` do Node: falsy vira vazio, o resto passa
-/// pelo `String(value)`.
+// `String(req.body?.topic || '')` do Node: falsy vira vazio, o resto passa
+// pelo `String(value)`.
 fn js_string_or_empty(value: Option<&Value>) -> String {
     match value {
         Some(value) if calmon_storage::js_truthy(value) => calmon_storage::js_string(value),
         _ => String::new(),
     }
 }
-
-/// Catálogo de agentes (`agents_list`) para resolver os participantes.
+// Catálogo de agentes (`agents_list`) para resolver os participantes.
 ///
-/// Sem SQLite devolve um catálogo vazio: a Mesa cai nos 3 especialistas
-/// embutidos, como o `serverState.agentsList` vazio do Express.
+// Sem SQLite devolve um catálogo vazio: a Mesa cai nos 3 especialistas
+// embutidos, como o `serverState.agentsList` vazio do Express.
 async fn load_agent_catalog(
     state: &AppState,
 ) -> Result<crate::routes::chat::TurnSnapshots, ApiError> {
@@ -1110,11 +1045,10 @@ async fn load_agent_catalog(
         .map_err(|err| ApiError::internal(format!("Tarefa de snapshots falhou: {err}")))?
         .map_err(|err| ApiError::internal(format!("Falha ao ler o catálogo de agentes: {err}")))
 }
-
-/// Participantes da Mesa Redonda a partir do catálogo.
+// Participantes da Mesa Redonda a partir do catálogo.
 ///
-/// Mesmo pipeline do Node: resolve os papéis pedidos no `agents_list`,
-/// descarta os ausentes, corta em 6 e cai nos 3 embutidos quando nada resolve.
+// Mesmo pipeline do Node: resolve os papéis pedidos no `agents_list`,
+// descarta os ausentes, corta em 6 e cai nos 3 embutidos quando nada resolve.
 fn roundtable_participants(
     catalog: &[crate::control_plane::turn_context::TurnAgent],
     requested_roles: &[String],
@@ -1144,8 +1078,7 @@ fn roundtable_participants(
     }
     participants
 }
-
-/// Os 3 especialistas embutidos do Express quando o catálogo não resolve nada.
+// Os 3 especialistas embutidos do Express quando o catálogo não resolve nada.
 fn default_roundtable_participants() -> Vec<RoundtableParticipant> {
     [
         (
@@ -1182,12 +1115,11 @@ fn default_roundtable_participants() -> Vec<RoundtableParticipant> {
     )
     .collect()
 }
-
-/// Emite um evento WS pelo destino do processo: hub nativo do Axum
-/// (`CALMON_RUST_WS=1`) ou ponte Axum → Express.
+// Emite um evento WS pelo destino do processo: hub nativo do Axum
+// (`CALMON_RUST_WS=1`) ou ponte Axum → Express.
 ///
-/// Best-effort e sequencial: um evento perdido não falha a rota (o
-/// `broadcastRealtimeEvent` do Node também não falha) e a ordem é preservada.
+// Best-effort e sequencial: um evento perdido não falha a rota (o
+// `broadcastRealtimeEvent` do Node também não falha) e a ordem é preservada.
 async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
     let _ = state
         .emit_realtime(crate::event_bridge::RealtimeEvent::broadcast(
@@ -1195,21 +1127,20 @@ async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
         ))
         .await;
 }
-
-/// `POST /office/roundtable`: delibera, persiste o veredito e emite os
-/// eventos WS do Express.
+// `POST /office/roundtable`: delibera, persiste o veredito e emite os
+// eventos WS do Express.
 ///
-/// # Diferenças declaradas
+// # Diferenças declaradas
 ///
-/// - `officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` vivem na
-///   memória do Express: o Axum emite os mesmos eventos pela ponte, mas não
-///   mantém esse estado.
-/// - O perfil do usuário (`assistantName`) não é lido: vale `assistant_name`
-///   do corpo ou `Calmon IA`.
-/// - Sem runtime OpenAI-compatible não há cliente Gemini embutido como no
-///   Node: a rota responde 502 com a mensagem do `catch`.
-/// - O veredito é gravado sob o lease `workflows`; sem o escritor a rota
-///   responde 502 com o detalhe da falha (o Node grava direto em memória).
+// - `officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` vivem na
+//   memória do Express: o Axum emite os mesmos eventos pela ponte, mas não
+//   mantém esse estado.
+// - O perfil do usuário (`assistantName`) não é lido: vale `assistant_name`
+//   do corpo ou `Calmon IA`.
+// - Sem runtime OpenAI-compatible não há cliente Gemini embutido como no
+//   Node: a rota responde 502 com a mensagem do `catch`.
+// - O veredito é gravado sob o lease `workflows`; sem o escritor a rota
+//   responde 502 com o detalhe da falha (o Node grava direto em memória).
 async fn office_roundtable(
     State(state): State<AppState>,
     Extension(user): Extension<SessionUser>,
@@ -1224,13 +1155,11 @@ async fn office_roundtable(
             "Informe um tema para a Mesa Redonda.",
         ));
     }
-
     let assistant_name = body
         .get("assistant_name")
         .filter(|value| calmon_storage::js_truthy(value))
         .map(calmon_storage::js_string)
         .unwrap_or_else(|| "Calmon IA".to_owned());
-
     let requested_roles: Vec<String> = match body.get("participant_roles") {
         Some(Value::Array(items)) if !items.is_empty() => {
             items.iter().map(calmon_storage::js_string).collect()
@@ -1240,17 +1169,14 @@ async fn office_roundtable(
             .map(|role| (*role).to_owned())
             .collect(),
     };
-
     let catalog = load_agent_catalog(&state).await?;
     let participants = roundtable_participants(&catalog.agents, &requested_roles);
-
     // Sem runtime não há como deliberar; o Node teria o Gemini ou o conselho
     // híbrido local. O 502 é o caminho do `catch` quando não há provedor.
     let runtime = state
         .assistant_loop
         .clone()
         .ok_or_else(|| RoundtableError::bad_gateway("Falha ao conduzir Mesa Redonda."))?;
-
     // Eventos de entrada, na mesma ordem do Node (o estado fica no Express).
     for participant in &participants {
         emit_realtime(
@@ -1273,7 +1199,6 @@ async fn office_roundtable(
         serde_json::json!({ "topic": &topic, "participants": &participants }),
     )
     .await;
-
     let session = run_roundtable_deliberation(
         &runtime.client,
         &runtime.model,
@@ -1288,7 +1213,6 @@ async fn office_roundtable(
             error
         })
     })?;
-
     for turn in &session.turns {
         if let Ok(value) = serde_json::to_value(turn) {
             emit_realtime(&state, "roundtable_turn", value).await;
@@ -1310,7 +1234,6 @@ async fn office_roundtable(
     if let Ok(value) = serde_json::to_value(&session) {
         emit_realtime(&state, "roundtable_verdict", value).await;
     }
-
     // Veredito no Segundo Cérebro: mesmo `verdictMem` do Express.
     let now = state.gateway.clock().now_iso();
     let owner_name = if user.display_name.is_empty() {
@@ -1365,7 +1288,6 @@ async fn office_roundtable(
         "created_at": &now,
         "updated_at": &now,
     });
-
     let memory_for_write = memory.clone();
     run_namespace_write(&state, move |db_path| {
         let agents = calmon_storage::AgentsRepository::writable(db_path)?;
@@ -1388,28 +1310,23 @@ async fn office_roundtable(
         };
         RoundtableError::bad_gateway(detail)
     })?;
-
     emit_realtime(
         &state,
         "brain_memory_updated",
         serde_json::json!({ "action": "created", "memory": &memory }),
     )
     .await;
-
     Ok(Json(session))
 }
-
 // ------------------------------------------------- Fábrica de artefatos
-
-/// Erro da fábrica de artefatos: o Express responde `{detail}` (400/502) e o
-/// wrapper da API acrescenta `code` (`api_error` / `internal_error`), sem
-/// `error`.
+// Erro da fábrica de artefatos: o Express responde `{detail}` (400/502) e o
+// wrapper da API acrescenta `code` (`api_error` / `internal_error`), sem
+// `error`.
 struct ArtifactError {
     status: StatusCode,
     detail: String,
     code: &'static str,
 }
-
 impl ArtifactError {
     fn bad_request(detail: impl Into<String>) -> Self {
         Self {
@@ -1418,7 +1335,6 @@ impl ArtifactError {
             code: "api_error",
         }
     }
-
     fn bad_gateway(detail: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_GATEWAY,
@@ -1427,7 +1343,6 @@ impl ArtifactError {
         }
     }
 }
-
 impl IntoResponse for ArtifactError {
     fn into_response(self) -> Response {
         (
@@ -1437,23 +1352,21 @@ impl IntoResponse for ArtifactError {
             .into_response()
     }
 }
-
-/// `POST /artifacts/generate`: fábrica de artefatos reais (PPTX, PDF, PNG).
+// `POST /artifacts/generate`: fábrica de artefatos reais (PPTX, PDF, PNG).
 ///
-/// # Diferenças declaradas
+// # Diferenças declaradas
 ///
-/// - O perfil do usuário (`profile.assistantName`) não é lido: vale
-///   `assistant_name` do corpo ou `Calmon IA` (mesma diferença da Mesa).
-/// - Sem runtime OpenAI-compatible não há cliente Gemini embutido como no
-///   Node: a rota responde 502 com a mensagem do `catch`.
-/// - O motor devolve o payload estruturado; a materialização binária
-///   (PPTX/PDF/PNG) permanece no grupo de binários do ADR-017.
+// - O perfil do usuário (`profile.assistantName`) não é lido: vale
+//   `assistant_name` do corpo ou `Calmon IA` (mesma diferença da Mesa).
+// - Sem runtime OpenAI-compatible não há cliente Gemini embutido como no
+//   Node: a rota responde 502 com a mensagem do `catch`.
+// - O motor devolve o payload estruturado; a materialização binária
+//   (PPTX/PDF/PNG) permanece no grupo de binários do ADR-017.
 async fn generate_artifact(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
 ) -> Result<Json<StructuredArtifactPayload>, ArtifactError> {
     let body = body_value(body);
-
     // `String(req.body?.kind || 'pptx').toLowerCase()`: o default só vale para
     // valores falsy e o formato aceito é exatamente o rótulo minúsculo (o Node
     // não faz trim do kind).
@@ -1473,7 +1386,6 @@ async fn generate_artifact(
             ))
         }
     };
-
     // `String(req.body?.topic || '').trim()`
     let topic = js_string_or_empty(body.get("topic"))
         .trim_matches(is_js_whitespace)
@@ -1483,7 +1395,6 @@ async fn generate_artifact(
             "Informe o tema do artefato a ser gerado.",
         ));
     }
-
     // `String(req.body?.assistant_name || profile?.assistantName || 'Calmon IA')`
     let assistant_name = body
         .get("assistant_name")
@@ -1495,19 +1406,16 @@ async fn generate_artifact(
         .get("context")
         .and_then(Value::as_str)
         .map(str::to_owned);
-
     let runtime = state
         .assistant_loop
         .clone()
         .ok_or_else(|| ArtifactError::bad_gateway("Falha ao gerar artefato."))?;
-
     let mut input = StructuredArtifactInput::new(kind, topic)
         .assistant_name(assistant_name)
         .now_ms(state.gateway.clock().now_ms());
     if let Some(context) = context {
         input = input.context(context);
     }
-
     generate_structured_artifact(&runtime.client, &runtime.model, input)
         .await
         .map(Json)
@@ -1519,7 +1427,6 @@ async fn generate_artifact(
             })
         })
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::{Body, Bytes};
@@ -1532,27 +1439,23 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use tokio::net::TcpListener;
     use tower::ServiceExt;
-
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use crate::control_plane::turn_context::TurnAgent;
     use crate::control_plane::workflow_runs::ActiveWorkflowRuns;
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
     const WORKFLOWS_RAW: &str =
         r#"[{"id":"wf_b","title":"Fluxo B"},{"id":"wf_a","title":"Fluxo A"}]"#;
     const STATUSES_RAW: &str =
         r#"[{"agent_role":"software_architect","agent_name":"Atlas","mood":"debating"}]"#;
     const ACTIVE_RAW: &str = r#"{"id":"rt_abc","topic":"Arquitetura","turns":[],"verdict":"Cache local.","action_items":["Medir p95"]}"#;
-
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
         body: String,
         json: serde_json::Value,
     }
-
     async fn request(
         state: AppState,
         method: Method,
@@ -1561,7 +1464,6 @@ mod tests {
     ) -> Response {
         send(state, method, uri, headers, None).await
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -1596,11 +1498,9 @@ mod tests {
             json,
         }
     }
-
     async fn get(uri: &str, headers: &[(&str, &str)]) -> Response {
         request(AppState::new("4.2.1"), Method::GET, uri, headers).await
     }
-
     /// Estado com sessão válida. O `Fixture` precisa sobreviver ao teste para
     /// manter o banco temporário em disco.
     async fn authenticated_app() -> (AppState, Fixture) {
@@ -1608,21 +1508,18 @@ mod tests {
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
     }
-
     fn runs_json(count: usize) -> String {
         let runs: Vec<String> = (0..count)
             .map(|index| format!(r#"{{"id":"run_{index}","status":"success"}}"#))
             .collect();
         format!("[{}]", runs.join(","))
     }
-
     fn recent_json(count: usize) -> String {
         let sessions: Vec<String> = (0..count)
             .map(|index| format!(r#"{{"id":"rt_{index}","topic":"Tema {index}"}}"#))
             .collect();
         format!("[{}]", sessions.join(","))
     }
-
     #[tokio::test]
     async fn workflows_sem_sessao_responde_401_mesmo_com_headers_de_estado() {
         let response = get(
@@ -1633,13 +1530,11 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
         // Mesma forma do requireAuth do Express: {detail, code}, sem `error`.
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn office_state_sem_sessao_responde_401() {
         let response = get(
@@ -1651,11 +1546,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn workflows_com_sessao_valida_devolve_envelope_byte_a_byte() {
         let (state, _fixture) = authenticated_app().await;
@@ -1671,7 +1564,6 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         let expected_runs = runs_json(20);
@@ -1689,7 +1581,6 @@ mod tests {
         assert_eq!(response.json["templates"][0]["id"], "tpl-morning-briefing");
         assert_eq!(response.json["templates"][4]["id"], "tpl-research-pptx");
     }
-
     #[tokio::test]
     async fn workflows_aplicam_o_limit_da_query_como_o_express() {
         let (state, _fixture) = authenticated_app().await;
@@ -1722,7 +1613,6 @@ mod tests {
                 ],
             )
             .await;
-
             assert_eq!(response.status, StatusCode::OK, "{uri}");
             assert_eq!(
                 response.json["runs"].as_array().unwrap().len(),
@@ -1731,13 +1621,11 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn cancelamento_marca_a_execucao_ativa_e_responde_200() {
         let (state, _fixture) = authenticated_app().await;
         let guard = state.workflow_runs.begin("wf_ativo");
         let auth = [("x-calmon-session", SESSION)];
-
         let active = send(
             state.clone(),
             Method::POST,
@@ -1756,7 +1644,6 @@ mod tests {
         );
         assert!(guard.is_cancelled());
         drop(guard);
-
         let idle = send(
             state,
             Method::POST,
@@ -1774,7 +1661,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn templates_mantem_os_campos_e_a_ordem_do_express() {
         let first = &super::workflow_templates()[0];
@@ -1783,7 +1669,6 @@ mod tests {
             r#"{"id":"tpl-morning-briefing","name":"Resumo Matinal do Dia","category":"Dia a Dia","description":"Todo dia às 07h30 reúne prioridades, compromissos, lembretes e um resumo rápido para começar o dia.","schedule_cron":"30 7 * * 1-5","schedule_label":"Seg-Sex às 07:30","prompt_seed":"Todo dia útil às 7h30 quero um resumo matinal com minhas prioridades, tarefas do dia e lembretes salvo no cérebro"}"#
         );
     }
-
     #[tokio::test]
     async fn office_state_corta_recent_roundtables_em_6_byte_a_byte() {
         let (state, _fixture) = authenticated_app().await;
@@ -1799,7 +1684,6 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         assert_eq!(
@@ -1810,7 +1694,6 @@ mod tests {
             )
         );
     }
-
     #[tokio::test]
     async fn office_state_sem_mesa_ativa_devolve_null() {
         let (state, _fixture) = authenticated_app().await;
@@ -1826,14 +1709,12 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(
             response.body,
             r#"{"statuses":[],"active_roundtable":null,"recent_roundtables":[]}"#
         );
     }
-
     #[tokio::test]
     async fn workflows_sem_header_de_estado_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -1844,7 +1725,6 @@ mod tests {
             &[("x-calmon-session", SESSION), ("X-Calmon-Workflows", "[]")],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
         assert!(response.json["detail"]
@@ -1852,7 +1732,6 @@ mod tests {
             .unwrap()
             .contains("x-calmon-workflow-runs"));
     }
-
     #[tokio::test]
     async fn office_state_sem_header_de_mesa_ativa_responde_503() {
         let (state, _fixture) = authenticated_app().await;
@@ -1867,11 +1746,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn workflows_com_header_json_invalido_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -1887,13 +1764,11 @@ mod tests {
                 ],
             )
             .await;
-
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{raw}");
             assert_eq!(response.json["code"], "invalid_workflows_header", "{raw}");
             assert_eq!(response.json["detail"], response.json["error"], "{raw}");
         }
     }
-
     #[tokio::test]
     async fn workflows_com_header_acima_do_teto_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -1912,11 +1787,9 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_workflow_runs_header");
     }
-
     #[tokio::test]
     async fn office_state_com_mesa_ativa_invalida_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -1933,7 +1806,6 @@ mod tests {
                 ],
             )
             .await;
-
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{raw}");
             assert_eq!(
                 response.json["code"], "invalid_active_roundtable_header",
@@ -1941,7 +1813,6 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn workflows_com_cookie_de_sessao_nao_exige_csrf_em_get() {
         let (state, _fixture) = authenticated_app().await;
@@ -1956,10 +1827,8 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::OK);
     }
-
     #[tokio::test]
     async fn workflows_com_troca_de_senha_pendente_responde_403() {
         let (state, _fixture) = authenticated_app().await;
@@ -1974,12 +1843,10 @@ mod tests {
             ],
         )
         .await;
-
         assert_eq!(response.status, StatusCode::FORBIDDEN);
         assert_eq!(response.json["code"], "password_change_required");
         assert_eq!(response.json["must_change_password"], true);
     }
-
     /// Sem a flag de escrita, as 5 rotas restantes continuam no Express e o
     /// Axum não pode expô-las (a Mesa Redonda e a fábrica de artefatos já
     /// migraram). `POST /workflows` responde 405 porque o caminho
@@ -2010,7 +1877,6 @@ mod tests {
                 StatusCode::NOT_FOUND,
             ),
         ];
-
         for (method, uri, expected) in deferred {
             let response = request(
                 state.clone(),
@@ -2029,9 +1895,7 @@ mod tests {
             }
         }
     }
-
     // ------------------------------------------------------------ escrita (F)
-
     /// Banco com auth + tabelas do domínio workflows (opcionalmente com o
     /// catálogo de agentes semeado em `agents_list`).
     async fn workflow_app_with(agents: Option<serde_json::Value>) -> (AppState, Fixture) {
@@ -2080,11 +1944,9 @@ mod tests {
             fixture,
         )
     }
-
     async fn workflow_app() -> (AppState, Fixture) {
         workflow_app_with(None).await
     }
-
     /// Escritor de workflows apontando para o banco do fixture, com diretório
     /// de lease próprio (mantido vivo pelo `TempDir` devolvido).
     fn workflows_writer(
@@ -2103,14 +1965,12 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     #[tokio::test]
     async fn execucao_de_fluxo_persiste_run_e_memoria() {
         let (state, fixture) = workflow_app().await;
         let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
         let state = state.with_workflows_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -2127,7 +1987,6 @@ mod tests {
         .await;
         assert_eq!(created.status, StatusCode::CREATED);
         let id = created.json["id"].as_str().unwrap().to_owned();
-
         let run = send(
             state.clone(),
             Method::POST,
@@ -2155,7 +2014,6 @@ mod tests {
             .unwrap()
             .contains("Segundo Cérebro"));
         assert!(run.json["summary"].as_str().unwrap().contains("3/3 etapas"));
-
         let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
         let saved = repo.load_workflows().unwrap();
         assert_eq!(saved[0]["last_run_status"], "success");
@@ -2168,7 +2026,6 @@ mod tests {
         assert_eq!(brain.len(), 1);
         assert_eq!(brain[0]["agent_name"], "Flow Architect");
         assert_eq!(brain[0]["owner_user_id"], "ana");
-
         let missing = send(
             state,
             Method::POST,
@@ -2183,13 +2040,11 @@ mod tests {
             "Fluxo não encontrado para execução."
         );
     }
-
     #[tokio::test]
     async fn cancelamento_entre_nos_encerra_o_run_como_erro() {
         let (state, fixture) = workflow_app_with(Some(seeded_agents())).await;
         let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
         let state = state.with_workflows_writer(writer);
-
         let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
         let now = repo.now_iso().unwrap();
         repo.create_workflow(
@@ -2206,7 +2061,6 @@ mod tests {
         )
         .unwrap();
         drop(repo);
-
         // O provedor falso pede o cancelamento ao receber a inferência do nó
         // `agent`: o run termina o passo em andamento e para no próximo nó.
         let (base_url, server, _captured) = spawn_fake_with_cancel(
@@ -2216,12 +2070,10 @@ mod tests {
         )
         .await;
         let state = state.with_assistant_loop(roundtable_runtime(base_url));
-
         let run = super::execute_saved_workflow(&state, "ana", "Ana", "wf_cancel")
             .await
             .expect("run");
         server.abort();
-
         assert_eq!(run["status"], "error");
         // trigger + agent; o nó de memória não roda.
         assert_eq!(run["steps"].as_array().unwrap().len(), 2);
@@ -2229,7 +2081,6 @@ mod tests {
             run["summary"],
             "Fluxo \"Fluxo Cancelável\" cancelado após 2/3 etapas."
         );
-
         let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
         assert_eq!(
             repo.load_workflows().unwrap()[0]["last_run_status"],
@@ -2239,13 +2090,11 @@ mod tests {
         // A execução saiu do registro ao terminar.
         assert!(!state.workflow_runs.is_running("wf_cancel"));
     }
-
     #[tokio::test]
     async fn condicao_interrompe_o_fluxo_quando_nao_atendida() {
         let (state, fixture) = workflow_app().await;
         let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
         let state = state.with_workflows_writer(writer);
-
         let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
         let now = repo.now_iso().unwrap();
         for (id, value) in [("wf_cond_ok", "manual"), ("wf_cond_fail", "inexistente")] {
@@ -2264,7 +2113,6 @@ mod tests {
             .unwrap();
         }
         drop(repo);
-
         // O gatilho manual produz "...painel Flow Architect.", que contém "manual".
         let ok = super::execute_saved_workflow(&state, "ana", "Ana", "wf_cond_ok")
             .await
@@ -2275,7 +2123,6 @@ mod tests {
             ok["steps"][1]["output"],
             "Condição atendida (contains \"manual\")."
         );
-
         let failed = super::execute_saved_workflow(&state, "ana", "Ana", "wf_cond_fail")
             .await
             .expect("run fail");
@@ -2290,13 +2137,11 @@ mod tests {
             "Fluxo \"Fluxo wf_cond_fail\" interrompido pela condição em \"Checagem\" (2/3 etapas)."
         );
     }
-
     #[tokio::test]
     async fn execute_saved_workflow_direto_persiste_e_sinaliza_fluxo_inexistente() {
         let (state, fixture) = workflow_app().await;
         let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
         let state = state.with_workflows_writer(writer);
-
         let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
         let now = repo.now_iso().unwrap();
         repo.create_workflow(
@@ -2312,7 +2157,6 @@ mod tests {
         )
         .unwrap();
         drop(repo);
-
         match super::execute_saved_workflow(&state, "ana", "Ana", "wf_direto").await {
             Ok(run) => {
                 assert_eq!(run["status"], "success");
@@ -2326,7 +2170,6 @@ mod tests {
             }
             Err(_) => panic!("execução direta deveria concluir"),
         }
-
         let repo = calmon_storage::WorkflowsRepository::read_only(fixture.db.path()).unwrap();
         assert_eq!(
             repo.load_workflows().unwrap()[0]["last_run_status"],
@@ -2341,20 +2184,17 @@ mod tests {
         assert_eq!(brain.len(), 1);
         assert_eq!(brain[0]["owner_user_id"], "ana");
         assert_eq!(brain[0]["owner_name"], "Ana");
-
         assert!(matches!(
             super::execute_saved_workflow(&state, "ana", "Ana", "wf_inexistente").await,
             Err(super::WorkflowRunError::NotFound)
         ));
     }
-
     #[tokio::test]
     async fn escritas_de_workflows_sob_lease_quando_o_escritor_existe() {
         let (state, fixture) = workflow_app().await;
         let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
         let state = state.with_workflows_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -2370,14 +2210,12 @@ mod tests {
         assert_eq!(created.json["schedule_enabled"], true);
         let id = created.json["id"].as_str().unwrap().to_owned();
         assert!(id.starts_with("wf_"));
-
         {
             let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
             let saved = repo.load_workflows().unwrap();
             assert_eq!(saved[0]["id"], id.as_str());
             assert_eq!(saved[0]["nodes"], serde_json::json!([{"id": "n1"}]));
         }
-
         let updated = send(
             state.clone(),
             Method::PUT,
@@ -2389,7 +2227,6 @@ mod tests {
         assert_eq!(updated.status, StatusCode::OK);
         assert_eq!(updated.json["title"], "Renomeado");
         assert_eq!(updated.json["description"], "nova");
-
         let generated = send(
             state.clone(),
             Method::POST,
@@ -2401,7 +2238,6 @@ mod tests {
         assert_eq!(generated.status, StatusCode::CREATED);
         assert_eq!(generated.json["schedule_cron"], "0 8 * * *");
         assert_eq!(generated.json["schedule_enabled"], true);
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -2416,7 +2252,6 @@ mod tests {
             invalid.json["detail"],
             "Expressão Cron inválida. Use 5 campos (ex.: 0 8 * * *)."
         );
-
         let missing = send(
             state.clone(),
             Method::PUT,
@@ -2428,7 +2263,6 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["code"], "not_found");
         assert_eq!(missing.json["detail"], "Fluxo não encontrado.");
-
         let deleted = send(
             state,
             Method::DELETE,
@@ -2446,7 +2280,6 @@ mod tests {
             .iter()
             .any(|workflow| workflow["id"] == id.as_str()));
     }
-
     #[tokio::test]
     async fn escrita_de_workflow_sem_sessao_responde_401() {
         let (state, fixture) = workflow_app().await;
@@ -2463,7 +2296,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(response.json["code"], "unauthorized");
     }
-
     #[tokio::test]
     async fn escrita_de_workflow_com_lease_ocupado_responde_503_writer_busy() {
         let (state, fixture) = workflow_app().await;
@@ -2480,7 +2312,6 @@ mod tests {
             std::time::Duration::from_millis(100),
         ));
         let state = state.with_workflows_writer(writer);
-
         let response = send(
             state,
             Method::POST,
@@ -2493,9 +2324,7 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ------------------------------------------ Mesa Redonda (office)
-
     #[derive(Clone)]
     struct FakeProvider {
         scripts: Arc<Mutex<VecDeque<String>>>,
@@ -2504,7 +2333,6 @@ mod tests {
         /// (mesma marcação de `POST /workflows/:id/cancel`) antes de responder.
         cancel: Option<(Arc<ActiveWorkflowRuns>, String)>,
     }
-
     async fn provider_handler(
         AxumState(fake): AxumState<FakeProvider>,
         body: Bytes,
@@ -2530,7 +2358,6 @@ mod tests {
             .body(Body::from(script))
             .unwrap_or_default()
     }
-
     async fn spawn_fake(
         scripts: Vec<String>,
     ) -> (
@@ -2540,7 +2367,6 @@ mod tests {
     ) {
         spawn_fake_inner(scripts, None).await
     }
-
     /// Provedor falso que cancela o run ao receber o pedido de inferência.
     async fn spawn_fake_with_cancel(
         scripts: Vec<String>,
@@ -2553,7 +2379,6 @@ mod tests {
     ) {
         spawn_fake_inner(scripts, Some((registry, workflow_id.to_owned()))).await
     }
-
     async fn spawn_fake_inner(
         scripts: Vec<String>,
         cancel: Option<(Arc<ActiveWorkflowRuns>, String)>,
@@ -2578,14 +2403,12 @@ mod tests {
         });
         (format!("http://{address}/v1"), task, captured)
     }
-
     fn sse(payload: serde_json::Value) -> String {
         format!(
             "data: {}\n\n",
             serde_json::to_string(&payload).unwrap_or_default()
         )
     }
-
     fn text_round(text: &str) -> String {
         // Dois deltas: o texto é acumulado entre os eventos do stream.
         let mid = text
@@ -2602,7 +2425,6 @@ mod tests {
         ]
         .concat()
     }
-
     /// Dois agentes no catálogo (`agents_list`) com o formato real do Node.
     fn seeded_agents() -> serde_json::Value {
         let mut atlas = TurnAgent::master_default("2026-01-01T00:00:00.000Z");
@@ -2619,7 +2441,6 @@ mod tests {
         kira.mission = "Auditoria de segurança".to_owned();
         serde_json::json!([atlas, kira])
     }
-
     fn roundtable_runtime(base_url: String) -> Arc<AssistantRuntime> {
         let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
             .build()
@@ -2630,13 +2451,11 @@ mod tests {
             max_steps: 1,
         })
     }
-
     #[tokio::test]
     async fn mesa_redonda_delibera_persiste_veredito_e_responde_sessao() {
         let (state, fixture) = workflow_app_with(Some(seeded_agents())).await;
         let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
         let state = state.with_workflows_writer(writer);
-
         let model_json = serde_json::json!({
             "turns": [
                 { "agent_role": "software_architect", "stance": "Arquitetura primeiro", "key_point": "ponto A", "recommendation": "reco A" },
@@ -2648,7 +2467,6 @@ mod tests {
         .to_string();
         let (base_url, server, captured) = spawn_fake(vec![text_round(&model_json)]).await;
         let state = state.with_assistant_loop(roundtable_runtime(base_url));
-
         let response = send(
             state,
             Method::POST,
@@ -2660,7 +2478,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["verdict"], "Veredito consolidado.");
         assert_eq!(response.json["status"], "completed");
@@ -2678,7 +2495,6 @@ mod tests {
             response.json["action_items"],
             serde_json::json!(["Passo 1", "Passo 2", "Passo 3"])
         );
-
         // O prompt levou o roster do catálogo semeado.
         let requests = captured.lock().expect("captura").clone();
         let sent = requests.first().expect("pedido ao provedor");
@@ -2691,7 +2507,6 @@ mod tests {
             prompt.contains("Atlas (Arquiteto de Software, role=software_architect, depto=dev)")
         );
         assert!(prompt.contains("Kira (Segurança & SOC, role=sentinel_security, depto=security)"));
-
         // Veredito no Segundo Cérebro, no mesmo formato do `verdictMem`.
         let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
         let brain: Vec<serde_json::Value> = repo
@@ -2727,12 +2542,10 @@ mod tests {
             .unwrap()
             .contains("Próximos passos:\n- Passo 1\n- Passo 2\n- Passo 3"));
     }
-
     #[tokio::test]
     async fn mesa_redonda_sem_tema_responde_400_e_sem_runtime_502() {
         let (state, _fixture) = authenticated_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let empty = send(
             state.clone(),
             Method::POST,
@@ -2746,7 +2559,6 @@ mod tests {
         // O wrapper do Express (`server.ts`) acrescenta o code de fallback.
         assert_eq!(empty.json["code"], "api_error");
         assert!(empty.json.get("error").is_none());
-
         let without_runtime = send(
             state,
             Method::POST,
@@ -2763,7 +2575,6 @@ mod tests {
         assert_eq!(without_runtime.json["code"], "internal_error");
         assert!(without_runtime.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn mesa_redonda_cai_no_conselho_hibrido_quando_o_modelo_falha() {
         let (state, fixture) = workflow_app_with(None).await;
@@ -2771,7 +2582,6 @@ mod tests {
         let state = state.with_workflows_writer(writer);
         let (base_url, server, _captured) = spawn_fake(vec![text_round("sem json")]).await;
         let state = state.with_assistant_loop(roundtable_runtime(base_url));
-
         let response = send(
             state,
             Method::POST,
@@ -2781,7 +2591,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["model_used"], "conselho-hibrido");
         // Sem catálogo, os 3 embutidos participam.
@@ -2797,9 +2606,7 @@ mod tests {
             "Segurança & privacidade primeiro"
         );
     }
-
     // ------------------------------------------------ Fábrica de artefatos
-
     #[tokio::test]
     async fn artefato_com_kind_invalido_responde_400_sem_envelope() {
         let (state, _fixture) = authenticated_app().await;
@@ -2811,7 +2618,6 @@ mod tests {
             Some(r#"{"kind":"docx","topic":"Tema"}"#),
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         // O Express responde `{detail}` e o wrapper acrescenta o code.
@@ -2823,7 +2629,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn artefato_sem_tema_responde_400() {
         let (state, _fixture) = authenticated_app().await;
@@ -2836,7 +2641,6 @@ mod tests {
                 Some(body),
             )
             .await;
-
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(
                 response.json,
@@ -2848,7 +2652,6 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn artefato_sem_runtime_responde_502() {
         let (state, _fixture) = authenticated_app().await;
@@ -2860,7 +2663,6 @@ mod tests {
             Some(r#"{"kind":"png","topic":"Pôster"}"#),
         )
         .await;
-
         assert_eq!(response.status, StatusCode::BAD_GATEWAY);
         assert_eq!(
             response.json,
@@ -2870,7 +2672,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn artefato_gera_payload_estruturado_com_o_modelo() {
         let (state, _fixture) = authenticated_app().await;
@@ -2885,7 +2686,6 @@ mod tests {
         .to_string();
         let (base_url, server, captured) = spawn_fake(vec![text_round(&model_json)]).await;
         let state = state.with_assistant_loop(roundtable_runtime(base_url));
-
         let response = send(
             state,
             Method::POST,
@@ -2898,7 +2698,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
         assert_eq!(response.json["kind"], "pptx");
@@ -2916,7 +2715,6 @@ mod tests {
         // O payload do pptx não carrega seções nem SVG.
         assert!(response.json.get("sections").is_none());
         assert!(response.json.get("svg_markup").is_none());
-
         // O provedor recebeu o prompt do pptx com tema, contexto e modo JSON.
         let requests = captured.lock().expect("captura").clone();
         let sent = requests.first().expect("pedido ao provedor");

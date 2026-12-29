@@ -1,46 +1,37 @@
-//! Domínio `packs` (server/routes/packsRouter.ts) — Lote H da Fase 4.
-//!
-//! ## Enumeração das 10 rotas
-//!
-//! | # | Rota | Auth | Estado / banco | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /packs` | `requireAuth` | lê `installed_packs`/`custom_packs` + payload | **migrada** (sem semeadura/hidratação) |
-//! | 2 | `GET /packs/updates` | `requireAuth` | idem + `packageVersionEngine` | adiada (version engine) |
-//! | 3 | `GET /packs/registry` | `requireAuth` | idem + fetch externo do registry + cache | adiada (rede externa) |
-//! | 4 | `POST /packs/:packId/install` | `requireAuth` | grava `installed_packs` + provisiona + persiste snapshots | **migrada sob flag** (núcleo SQLite; provisionamento adiado) |
-//! | 5 | `DELETE /packs/:packId` | `requireAuth` | grava `installed_packs` + filtra agentes + provisiona | **migrada sob flag** (idem) |
-//! | 6 | `POST /admin/packs/updates/apply` | `requireAuth` + papel | `packageVersionEngine` + provisiona + persiste | adiada (version engine + provisionamento) |
-//! | 7 | `GET /admin/packs` | `requireAuth` + papel | lê `custom_packs` + catálogo estático | **migrada** |
-//! | 8 | `POST /admin/packs` | `requireAuth` + papel | grava `custom_packs` + `installed_packs` (semeadura) + auditoria | **migrada sob flag** |
-//! | 9 | `PUT /admin/packs/:packId` | `requireAuth` + papel | idem 8 | **migrada sob flag** |
-//! | 10 | `DELETE /admin/packs/:packId` | `requireAuth` + papel | apaga `custom_packs` + `installed_packs` + filtra `agents_list` + auditoria | **migrada sob flag** |
-//!
-//! ## Fronteira declarada
-//!
-//! As rotas 2, 3 e 6 continuam adiadas: `buildVersionReportForUser` depende de
-//! `packageVersionEngine.ts` (sem porta Rust) e do provisionamento; o registry
-//! faz fetch HTTP externo (o `calmon-api` não depende de cliente HTTP de
-//! saída) e grava `pack_registry_cache`.
-//!
-//! As rotas 1, 4 e 5 reproduzem o corpo JSON do payload, mas NÃO executam
-//! `hydrateInstalledPackResourcesForUser`, que PROVISIONA agentes, skills e
-//! trilhas em `serverState` e no SQLite (inclusive arquivos do workspace dos
-//! agentes) a partir de `MODULE_PACK_CATALOG` + `packageVersionEngine`: isso é
-//! estado insubstituível do Node. Em particular, `POST /packs/:packId/install`
-//! devolve `provisioned_agents: []` e não reescreve `agents_list`/
-//! `skills_list`; a próxima leitura `GET /packs` no Express reexecuta a
-//! hidratação idempotente. `GET /packs` é leitura pura: não executa a
-//! semeadura de `listInstalledPacks` (devolve a mesma visão da semeadura, sem
-//! persistir).
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `packs`: lease → epoch → conexão
-//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
-//! rotas de escrita não existem aqui e o Express atende como hoje.
-
+// Domínio `packs` (server/routes/packsRouter.ts) — Lote H da Fase 4.
+// ## Enumeração das 10 rotas
+// | # | Rota | Auth | Estado / banco | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /packs` | `requireAuth` | lê `installed_packs`/`custom_packs` + payload | **migrada** (sem semeadura/hidratação) |
+// | 2 | `GET /packs/updates` | `requireAuth` | idem + `packageVersionEngine` | adiada (version engine) |
+// | 3 | `GET /packs/registry` | `requireAuth` | idem + fetch externo do registry + cache | adiada (rede externa) |
+// | 4 | `POST /packs/:packId/install` | `requireAuth` | grava `installed_packs` + provisiona + persiste snapshots | **migrada sob flag** (núcleo SQLite; provisionamento adiado) |
+// | 5 | `DELETE /packs/:packId` | `requireAuth` | grava `installed_packs` + filtra agentes + provisiona | **migrada sob flag** (idem) |
+// | 6 | `POST /admin/packs/updates/apply` | `requireAuth` + papel | `packageVersionEngine` + provisiona + persiste | adiada (version engine + provisionamento) |
+// | 7 | `GET /admin/packs` | `requireAuth` + papel | lê `custom_packs` + catálogo estático | **migrada** |
+// | 8 | `POST /admin/packs` | `requireAuth` + papel | grava `custom_packs` + `installed_packs` (semeadura) + auditoria | **migrada sob flag** |
+// | 9 | `PUT /admin/packs/:packId` | `requireAuth` + papel | idem 8 | **migrada sob flag** |
+// | 10 | `DELETE /admin/packs/:packId` | `requireAuth` + papel | apaga `custom_packs` + `installed_packs` + filtra `agents_list` + auditoria | **migrada sob flag** |
+// ## Fronteira declarada
+// As rotas 2, 3 e 6 continuam adiadas: `buildVersionReportForUser` depende de
+// `packageVersionEngine.ts` (sem porta Rust) e do provisionamento; o registry
+// faz fetch HTTP externo (o `calmon-api` não depende de cliente HTTP de
+// saída) e grava `pack_registry_cache`.
+// As rotas 1, 4 e 5 reproduzem o corpo JSON do payload, mas NÃO executam
+// `hydrateInstalledPackResourcesForUser`, que PROVISIONA agentes, skills e
+// trilhas em `serverState` e no SQLite (inclusive arquivos do workspace dos
+// agentes) a partir de `MODULE_PACK_CATALOG` + `packageVersionEngine`: isso é
+// estado insubstituível do Node. Em particular, `POST /packs/:packId/install`
+// devolve `provisioned_agents: []` e não reescreve `agents_list`/
+// `skills_list`; a próxima leitura `GET /packs` no Express reexecuta a
+// hidratação idempotente. `GET /packs` é leitura pura: não executa a
+// semeadura de `listInstalledPacks` (devolve a mesma visão da semeadura, sem
+// persistir).
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `packs`: lease → epoch → conexão
+// gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
+// rotas de escrita não existem aqui e o Express atende como hoje.
 use std::collections::HashMap;
-
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
@@ -55,18 +46,15 @@ use calmon_storage::{
     PackError, PacksRepository, StorageError,
 };
 use serde_json::{Map, Value};
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
-
 pub fn router(state: AppState) -> Router<AppState> {
     // As rotas de escrita só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `packs`).
     let writes_enabled = state.packs_writer.is_some();
-
     // Rotas de pacotes do usuário: o Express só aplica `requireAuth`.
     let mut pack_routes = Router::new().route("/api/v1/packs", get(list_packs));
     if writes_enabled {
@@ -83,7 +71,6 @@ pub fn router(state: AppState) -> Router<AppState> {
             state.clone(),
             require_session,
         ));
-
     // Estúdio de Pacotes: `requireAuth` + `requirePackStudioRole`.
     let mut studio_routes = Router::new().route("/api/v1/admin/packs", get(list_admin_packs));
     if writes_enabled {
@@ -99,12 +86,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(pack_routes).merge(studio_routes)
 }
-
-/// `requirePackStudioRole`: admin ou developer; 403 `{detail, code}` sem
-/// `error`, como o wrapper da API do Express.
+// `requirePackStudioRole`: admin ou developer; 403 `{detail, code}` sem
+// `error`, como o wrapper da API do Express.
 async fn require_pack_studio_role(request: Request, next: Next) -> Response {
     let Some(session) = request.extensions().get::<SessionUser>().cloned() else {
         return ApiError::unauthorized("Sessão não autenticada. Faça login para continuar.")
@@ -124,9 +109,8 @@ async fn require_pack_studio_role(request: Request, next: Next) -> Response {
     }
     next.run(request).await
 }
-
-/// Erro local: os 400/404/409 de handler saem `{detail, code}` (o wrapper do
-/// Express acrescenta o code); [`ApiError`] fica para 401/403/503/500.
+// Erro local: os 400/404/409 de handler saem `{detail, code}` (o wrapper do
+// Express acrescenta o code); [`ApiError`] fica para 401/403/503/500.
 enum PacksError {
     Api(ApiError),
     Detail {
@@ -135,7 +119,6 @@ enum PacksError {
         code: &'static str,
     },
 }
-
 impl PacksError {
     fn api_error(status: StatusCode, detail: impl Into<String>) -> Self {
         Self::Detail {
@@ -149,13 +132,11 @@ impl PacksError {
         }
     }
 }
-
 impl From<ApiError> for PacksError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl From<PackError> for PacksError {
     fn from(value: PackError) -> Self {
         match value {
@@ -166,7 +147,6 @@ impl From<PackError> for PacksError {
         }
     }
 }
-
 impl IntoResponse for PacksError {
     fn into_response(self) -> Response {
         match self {
@@ -186,7 +166,6 @@ impl IntoResponse for PacksError {
         }
     }
 }
-
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, PacksError> {
     state
         .storage
@@ -196,17 +175,14 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, PacksError> {
             ApiError::service_unavailable("Storage SQLite não configurado para packs.").into()
         })
 }
-
 fn storage_error(err: StorageError) -> PacksError {
     tracing::warn!(error = %err, "falha ao consultar packs no SQLite");
     ApiError::internal("Falha ao consultar os dados dos pacotes.").into()
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn string_or(value: Option<&Value>, fallback: &str) -> String {
     use calmon_storage::js_truthy;
     match value {
@@ -214,8 +190,7 @@ fn string_or(value: Option<&Value>, fallback: &str) -> String {
         _ => fallback.to_owned(),
     }
 }
-
-/// 7. `GET /admin/packs`: catálogo de pacotes personalizados + ids oficiais.
+// 7. `GET /admin/packs`: catálogo de pacotes personalizados + ids oficiais.
 async fn list_admin_packs(State(state): State<AppState>) -> Result<Json<Value>, PacksError> {
     let path = storage_path(&state)?;
     let custom_packs = tokio::task::spawn_blocking(move || {
@@ -224,7 +199,6 @@ async fn list_admin_packs(State(state): State<AppState>) -> Result<Json<Value>, 
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de packs falhou: {err}")))?
     .map_err(storage_error)?;
-
     let mut out = Map::new();
     out.insert("custom_packs".to_owned(), Value::Array(custom_packs));
     out.insert(
@@ -233,9 +207,8 @@ async fn list_admin_packs(State(state): State<AppState>) -> Result<Json<Value>, 
     );
     Ok(Json(Value::Object(out)))
 }
-
-/// Executa uma operação de escrita sob lease (`spawn_blocking`: rusqlite é
-/// síncrono e a espera pelo lease não pode bloquear o runtime).
+// Executa uma operação de escrita sob lease (`spawn_blocking`: rusqlite é
+// síncrono e a espera pelo lease não pode bloquear o runtime).
 async fn run_packs_write<T, F>(state: &AppState, op: F) -> Result<T, PacksError>
 where
     T: Send + 'static,
@@ -257,7 +230,6 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de packs falhou: {err}")))?
     .map_err(|err| PacksError::Api(err.into_api_error(domain)))
 }
-
 fn merge_payload(target: &mut Map<String, Value>, payload: Value) {
     if let Value::Object(payload) = payload {
         for (key, value) in payload {
@@ -265,8 +237,7 @@ fn merge_payload(target: &mut Map<String, Value>, payload: Value) {
         }
     }
 }
-
-/// 8. `POST /admin/packs` (201).
+// 8. `POST /admin/packs` (201).
 async fn create_admin_pack(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -286,7 +257,6 @@ async fn create_admin_pack(
         &session.username,
         &generated_pack_id(crate::auth::now_ms() as u128),
     )?;
-
     let owner = session.username;
     let to_save = normalized.clone();
     let payload = run_packs_write(&state, move |repo| {
@@ -295,14 +265,12 @@ async fn create_admin_pack(
         build_packs_response_payload(repo, &owner, &now)
     })
     .await?;
-
     let mut out = Map::new();
     out.insert("pack".to_owned(), normalized);
     merge_payload(&mut out, payload);
     Ok((StatusCode::CREATED, Json(Value::Object(out))))
 }
-
-/// 9. `PUT /admin/packs/:packId` (200).
+// 9. `PUT /admin/packs/:packId` (200).
 async fn update_admin_pack(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -329,7 +297,6 @@ async fn update_admin_pack(
         &session.username,
         &generated_pack_id(crate::auth::now_ms() as u128),
     )?;
-
     let owner = session.username;
     let to_save = normalized.clone();
     let payload = run_packs_write(&state, move |repo| {
@@ -338,14 +305,12 @@ async fn update_admin_pack(
         build_packs_response_payload(repo, &owner, &now)
     })
     .await?;
-
     let mut out = Map::new();
     out.insert("pack".to_owned(), normalized);
     merge_payload(&mut out, payload);
     Ok(Json(Value::Object(out)))
 }
-
-/// 10. `DELETE /admin/packs/:packId` (200/404).
+// 10. `DELETE /admin/packs/:packId` (200/404).
 async fn delete_admin_pack(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -374,7 +339,6 @@ async fn delete_admin_pack(
         build_packs_response_payload(repo, &owner, &now).map(Some)
     })
     .await?;
-
     let Some(payload) = payload else {
         return Err(PacksError::api_error(
             StatusCode::NOT_FOUND,
@@ -386,10 +350,8 @@ async fn delete_admin_pack(
     merge_payload(&mut out, payload);
     Ok(Json(Value::Object(out)))
 }
-
 // ------------------------------------------------- pacotes do usuário
-
-/// `INSERT … ON CONFLICT` de `installPackRecord` (`packsRepo.ts`).
+// `INSERT … ON CONFLICT` de `installPackRecord` (`packsRepo.ts`).
 const INSTALL_PACK_SQL: &str = "INSERT INTO installed_packs \
      (owner_user_id, pack_id, version, is_installed, installed_at, updated_at) \
      VALUES (?1, ?2, ?3, 1, ?4, ?4) \
@@ -398,22 +360,18 @@ const INSTALL_PACK_SQL: &str = "INSERT INTO installed_packs \
        is_installed = 1, \
        installed_at = excluded.installed_at, \
        updated_at = excluded.updated_at";
-
-/// Contagem usada por `uninstallPackRecord` para decidir UPDATE × INSERT.
+// Contagem usada por `uninstallPackRecord` para decidir UPDATE × INSERT.
 const COUNT_INSTALLED_SQL: &str = "SELECT COUNT(*) FROM installed_packs \
      WHERE owner_user_id = ?1 AND pack_id = ?2";
-
 const MARK_UNINSTALLED_SQL: &str = "UPDATE installed_packs \
      SET is_installed = 0, updated_at = ?1 \
      WHERE owner_user_id = ?2 AND pack_id = ?3";
-
 const INSERT_UNINSTALLED_SQL: &str = "INSERT INTO installed_packs \
      (owner_user_id, pack_id, version, is_installed, installed_at, updated_at) \
      VALUES (?1, ?2, '1.0.0', 0, ?3, ?3)";
-
-/// `listInstalledPacks` SEM a semeadura de `ensureDefaultPacksSeeded`: o Axum
-/// não escreve em leitura. Dono ainda sem linhas recebe a MESMA visão que a
-/// semeadura criaria (defaults do catálogo), sem persistir nada.
+// `listInstalledPacks` SEM a semeadura de `ensureDefaultPacksSeeded`: o Axum
+// não escreve em leitura. Dono ainda sem linhas recebe a MESMA visão que a
+// semeadura criaria (defaults do catálogo), sem persistir nada.
 fn installed_packs_view(
     repo: &PacksRepository,
     owner: &str,
@@ -456,10 +414,9 @@ fn installed_packs_view(
     }
     Ok(out)
 }
-
-/// `buildPacksResponsePayload` (parte pura) com [`installed_packs_view`] no
-/// lugar de `listInstalledPacks`: mesma forma de
-/// [`build_packs_response_payload`], sem semeadura nem hidratação.
+// `buildPacksResponsePayload` (parte pura) com [`installed_packs_view`] no
+// lugar de `listInstalledPacks`: mesma forma de
+// [`build_packs_response_payload`], sem semeadura nem hidratação.
 fn packs_payload_without_seeding(
     repo: &PacksRepository,
     owner: &str,
@@ -479,7 +436,6 @@ fn packs_payload_without_seeding(
         .iter()
         .filter_map(|record| record["pack_id"].as_str().map(str::to_owned))
         .collect();
-
     let packs = merge_catalog_with_custom_packs(&custom_packs)
         .into_iter()
         .map(|pack| {
@@ -504,7 +460,6 @@ fn packs_payload_without_seeding(
             Value::Object(map)
         })
         .collect::<Vec<_>>();
-
     let mut payload = Map::new();
     payload.insert("packs".to_owned(), Value::Array(packs));
     payload.insert(
@@ -530,8 +485,7 @@ fn packs_payload_without_seeding(
     );
     Ok(Value::Object(payload))
 }
-
-/// `BEGIN IMMEDIATE` … `COMMIT`, com `ROLLBACK` quando a operação falha.
+// `BEGIN IMMEDIATE` … `COMMIT`, com `ROLLBACK` quando a operação falha.
 fn in_immediate_tx<T>(
     repo: &PacksRepository,
     op: impl FnOnce() -> Result<T, StorageError>,
@@ -548,8 +502,7 @@ fn in_immediate_tx<T>(
         }
     }
 }
-
-/// 1. `GET /packs` (200): catálogo mesclado com os instalados do dono.
+// 1. `GET /packs` (200): catálogo mesclado com os instalados do dono.
 async fn list_packs(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -566,14 +519,13 @@ async fn list_packs(
     .map_err(storage_error)?;
     Ok(Json(payload))
 }
-
-/// 4. `POST /packs/:packId/install` (200/404).
+// 4. `POST /packs/:packId/install` (200/404).
 ///
-/// Migra o núcleo persistível (`installed_packs` + auditoria). O
-/// provisionamento de agentes/skills/trilhas e a persistência de
-/// `agents_list`/`skills_list` do Express ficam de fora (estado do Node):
-/// `provisioned_agents` sai vazio e a próxima leitura `GET /packs` no Express
-/// reidrata.
+// Migra o núcleo persistível (`installed_packs` + auditoria). O
+// provisionamento de agentes/skills/trilhas e a persistência de
+// `agents_list`/`skills_list` do Express ficam de fora (estado do Node):
+// `provisioned_agents` sai vazio e a próxima leitura `GET /packs` no Express
+// reidrata.
 async fn install_pack(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -607,7 +559,6 @@ async fn install_pack(
         Ok(Some((id, payload)))
     })
     .await?;
-
     let Some((id, payload)) = outcome else {
         return Err(PacksError::api_error(
             StatusCode::NOT_FOUND,
@@ -623,12 +574,11 @@ async fn install_pack(
     merge_payload(&mut out, payload);
     Ok(Json(Value::Object(out)))
 }
-
-/// 5. `DELETE /packs/:packId` (200/404).
+// 5. `DELETE /packs/:packId` (200/404).
 ///
-/// Desmarca o pacote em `installed_packs` (ou grava `is_installed = 0`),
-/// registra auditoria e filtra o snapshot `agents_list` como o Express. O
-/// provisionamento incidental da hidratação não é executado.
+// Desmarca o pacote em `installed_packs` (ou grava `is_installed = 0`),
+// registra auditoria e filtra o snapshot `agents_list` como o Express. O
+// provisionamento incidental da hidratação não é executado.
 async fn uninstall_pack(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -686,7 +636,6 @@ async fn uninstall_pack(
         Ok(Some((id, payload)))
     })
     .await?;
-
     let Some((id, payload)) = outcome else {
         return Err(PacksError::api_error(
             StatusCode::NOT_FOUND,
@@ -699,7 +648,6 @@ async fn uninstall_pack(
     merge_payload(&mut out, payload);
     Ok(Json(Value::Object(out)))
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -707,12 +655,9 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE installed_packs (
             owner_user_id TEXT NOT NULL,
@@ -750,12 +695,10 @@ mod tests {
             updated_at TEXT NOT NULL
         )",
     ];
-
     struct Response {
         status: StatusCode,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -781,7 +724,6 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, json }
     }
-
     async fn packs_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
@@ -796,7 +738,6 @@ mod tests {
             fixture,
         )
     }
-
     fn packs_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -813,7 +754,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     #[tokio::test]
     async fn leitura_sem_sessao_responde_401() {
         let (state, _fixture) = packs_app().await;
@@ -822,7 +762,6 @@ mod tests {
         assert_eq!(response.json["code"], "unauthorized");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn leitura_exige_papel_do_estudio() {
         let (state, _fixture) = packs_app().await;
@@ -843,7 +782,6 @@ mod tests {
             })
         );
     }
-
     #[tokio::test]
     async fn leitura_devolve_customizados_e_ids_oficiais() {
         let (state, fixture) = packs_app().await;
@@ -858,7 +796,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(saved["id"], "pacote_leitura");
-
         let response = send(
             state,
             Method::GET,
@@ -874,7 +811,6 @@ mod tests {
             .unwrap()
             .contains(&json!("engineering_architecture")));
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = packs_app().await;
@@ -900,14 +836,12 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{method}");
         }
     }
-
     #[tokio::test]
     async fn crud_admin_sob_lease_quando_o_escritor_existe() {
         let (state, fixture) = packs_app().await;
         let (writer, _lease_dir) = packs_writer(fixture.db.path(), 500);
         let state = state.with_packs_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -921,7 +855,6 @@ mod tests {
         assert_eq!(created.json["pack"]["tabs"], json!(["coding"]));
         assert!(created.json["packs"].as_array().unwrap().len() > 5);
         assert_eq!(created.json["summary"]["installedCount"], 1);
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -931,7 +864,6 @@ mod tests {
         )
         .await;
         assert_eq!(listed.json["custom_packs"].as_array().unwrap().len(), 1);
-
         let updated = send(
             state.clone(),
             Method::PUT,
@@ -943,7 +875,6 @@ mod tests {
         assert_eq!(updated.status, StatusCode::OK);
         assert_eq!(updated.json["pack"]["name"], "Pacote Editado");
         assert_eq!(updated.json["pack"]["tabs"], json!(["skills"]));
-
         // Snapshot de agentes com um agente do pacote e um agente mestre.
         let repo = calmon_storage::PacksRepository::writable(fixture.db.path()).unwrap();
         repo.save_agents_list(
@@ -955,7 +886,6 @@ mod tests {
             "2026-01-01T00:00:00.000Z",
         )
         .unwrap();
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -975,7 +905,6 @@ mod tests {
             .filter_map(|agent| agent["role"].as_str())
             .collect();
         assert_eq!(roles, vec!["calmon_master", "outro"]);
-
         let missing = send(
             state.clone(),
             Method::DELETE,
@@ -992,14 +921,12 @@ mod tests {
         assert_eq!(missing.json["code"], "not_found");
         assert!(missing.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn validacoes_409_e_400_espelham_o_express() {
         let (state, fixture) = packs_app().await;
         let (writer, _lease_dir) = packs_writer(fixture.db.path(), 500);
         let state = state.with_packs_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let official = send(
             state.clone(),
             Method::POST,
@@ -1010,7 +937,6 @@ mod tests {
         .await;
         assert_eq!(official.status, StatusCode::CONFLICT);
         assert_eq!(official.json["code"], "api_error");
-
         let protected = send(
             state.clone(),
             Method::PUT,
@@ -1024,7 +950,6 @@ mod tests {
             protected.json["detail"],
             "Pacotes oficiais são protegidos. Crie um pacote personalizado com outro identificador."
         );
-
         let invalid = send(
             state,
             Method::POST,
@@ -1040,7 +965,6 @@ mod tests {
         );
         assert_eq!(invalid.json["code"], "api_error");
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = packs_app().await;
@@ -1067,9 +991,7 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ------------------------------------------------ pacotes do usuário
-
     #[tokio::test]
     async fn rotas_de_pacotes_sem_sessao_responde_401() {
         let (state, fixture) = packs_app().await;
@@ -1089,7 +1011,6 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn leitura_de_packs_devolve_catalogo_e_defaults_sem_semear() {
         let (state, fixture) = packs_app().await;
@@ -1115,7 +1036,6 @@ mod tests {
             .unwrap();
         assert_eq!(default_pack["installed"], json!(true));
         assert!(default_pack["installed_at"].is_string());
-
         // A leitura NÃO persiste a semeadura (`ensureDefaultPacksSeeded`).
         let repo = calmon_storage::PacksRepository::writable(fixture.db.path()).unwrap();
         let total: i64 = repo
@@ -1124,7 +1044,6 @@ mod tests {
             .unwrap();
         assert_eq!(total, 0);
     }
-
     #[tokio::test]
     async fn leitura_de_packs_nao_exige_papel_do_estudio() {
         let (state, _fixture) = packs_app().await;
@@ -1138,7 +1057,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::OK);
     }
-
     #[tokio::test]
     async fn leitura_de_packs_reflete_instalados_do_dono() {
         let (state, fixture) = packs_app().await;
@@ -1153,7 +1071,6 @@ mod tests {
             )
             .unwrap();
         drop(repo);
-
         let response = send(
             state,
             Method::GET,
@@ -1177,7 +1094,6 @@ mod tests {
         assert_eq!(pack["installed_version"], "1.2.0");
         assert_eq!(pack["installed"], json!(true));
     }
-
     #[tokio::test]
     async fn leitura_de_packs_sem_storage_responde_503() {
         let state = AppState::new("4.3.0");
@@ -1191,7 +1107,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     }
-
     #[tokio::test]
     async fn leitura_de_packs_com_linha_desinstalada_nao_semeia_defaults() {
         let (state, fixture) = packs_app().await;
@@ -1206,7 +1121,6 @@ mod tests {
             )
             .unwrap();
         drop(repo);
-
         let response = send(
             state,
             Method::GET,
@@ -1220,7 +1134,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["installed_pack_ids"], json!([]));
     }
-
     #[tokio::test]
     async fn instalacao_de_pacote_desconhecido_responde_404() {
         let (state, fixture) = packs_app().await;
@@ -1242,7 +1155,6 @@ mod tests {
         assert_eq!(response.json["code"], "not_found");
         assert!(response.json.get("error").is_none());
     }
-
     #[tokio::test]
     async fn instalacao_de_pacote_sob_lease_persiste_e_devolve_payload() {
         let (state, fixture) = packs_app().await;
@@ -1267,7 +1179,6 @@ mod tests {
             .contains(&json!("engineering_architecture")));
         // Default semeado + o pacote instalado.
         assert_eq!(response.json["summary"]["installedCount"], 2);
-
         let repo = calmon_storage::PacksRepository::writable(fixture.db.path()).unwrap();
         let (version, is_installed): (String, i64) = repo
             .connection()
@@ -1294,7 +1205,6 @@ mod tests {
         // Sem provisionamento, o snapshot de agentes não é criado.
         assert!(repo.load_agents_list().unwrap().is_none());
     }
-
     #[tokio::test]
     async fn instalacao_de_pacote_customizado_usa_o_catalogo_do_banco() {
         let (state, fixture) = packs_app().await;
@@ -1307,7 +1217,6 @@ mod tests {
         )
         .unwrap();
         drop(repo);
-
         let (writer, _lease_dir) = packs_writer(fixture.db.path(), 500);
         let state = state.with_packs_writer(writer);
         let response = send(
@@ -1325,7 +1234,6 @@ mod tests {
             .unwrap()
             .contains(&json!("pacote_custom")));
     }
-
     #[tokio::test]
     async fn desinstalacao_de_pacote_desconhecido_responde_404() {
         let (state, fixture) = packs_app().await;
@@ -1345,7 +1253,6 @@ mod tests {
             "Pacote modular não encontrado no catálogo."
         );
     }
-
     #[tokio::test]
     async fn desinstalacao_sob_lease_desmarca_e_filtra_agentes() {
         let (state, fixture) = packs_app().await;
@@ -1369,7 +1276,6 @@ mod tests {
         )
         .unwrap();
         drop(repo);
-
         let (writer, _lease_dir) = packs_writer(fixture.db.path(), 500);
         let state = state.with_packs_writer(writer);
         let response = send(
@@ -1384,7 +1290,6 @@ mod tests {
         assert_eq!(response.json["pack_id"], "engineering_architecture");
         assert_eq!(response.json["installed"], json!(false));
         assert_eq!(response.json["installed_pack_ids"], json!([]));
-
         let repo = calmon_storage::PacksRepository::writable(fixture.db.path()).unwrap();
         let is_installed: i64 = repo
             .connection()
@@ -1416,7 +1321,6 @@ mod tests {
             .unwrap();
         assert_eq!(audits, 1);
     }
-
     #[tokio::test]
     async fn desinstalacao_sem_registro_grava_linha_desmarcada() {
         let (state, fixture) = packs_app().await;
@@ -1436,7 +1340,6 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("creative_productivity")));
-
         let repo = calmon_storage::PacksRepository::writable(fixture.db.path()).unwrap();
         let is_installed: i64 = repo
             .connection()
@@ -1449,7 +1352,6 @@ mod tests {
             .unwrap();
         assert_eq!(is_installed, 0);
     }
-
     #[tokio::test]
     async fn escritas_de_pacotes_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = packs_app().await;
@@ -1473,7 +1375,6 @@ mod tests {
         .await;
         assert_eq!(uninstall.status, StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn escritas_de_pacotes_recusam_lease_ocupado() {
         let (state, fixture) = packs_app().await;

@@ -1,81 +1,71 @@
-//! Domínio `control-plane` (server/control-plane/controlPlaneRouter.ts) — Lote V.
-//!
-//! ## Enumeração das 41 rotas (todas com `requireAuth`)
-//!
-//! | # | Rota | Estado / motor | Situação |
-//! |---|---|---|---|
-//! | 1 | `GET /control-plane/health` | `killSwitchActive` + contagens estáticas | **migrada** |
-//! | 2 | `GET /control-plane/capabilities` | manifesto estático (filtros) | **migrada** |
-//! | 3 | `GET /control-plane/commands` | registro estático | **migrada** |
-//! | 4 | `GET /control-plane/commands/help` | registro estático | **migrada** |
-//! | 5 | `POST /control-plane/commands/resolve` | motor `matchCommands` | **migrada** |
-//! | 6 | `POST /control-plane/commands/execute` | executor de capabilities + aprovações | **migrada** |
-//! | 7 | `POST /control-plane/invoke` | executor de capabilities | **migrada** (gateway Rust) |
-//! | 8 | `GET /control-plane/undo` | ledger do gateway | **migrada** (gateway Rust) |
-//! | 9 | `POST /control-plane/undo/latest` | executa undo + auditoria | **migrada** (gateway Rust) |
-//! | 10 | `POST /control-plane/undo/:id` | executa undo | **migrada** (gateway Rust) |
-//! | 11 | `GET /control-plane/approvals` | aprovações do gateway | **migrada** (gateway Rust) |
-//! | 12 | `POST /control-plane/approvals/:id/decide` | aprova e executa | **migrada** (gateway Rust, admin) |
-//! | 13 | `POST /control-plane/live/session` | abre/retoma sessão | **migrada** (gateway Rust) |
-//! | 14 | `GET /control-plane/live/sessions` | sessões do usuário | **migrada** (gateway Rust) |
-//! | 15 | `GET /control-plane/live/session/:id` | sessão | **migrada** (gateway Rust) |
-//! | 16 | `DELETE /control-plane/live/session/:id` | fecha sessão | **migrada** (gateway Rust) |
-//! | 17 | `POST /control-plane/live/session/:id/interrupt` | barge-in | **migrada** (gateway Rust) |
-//! | 18 | `POST /control-plane/live/session/:id/mute` | muta | **migrada** (gateway Rust) |
-//! | 19 | `POST /control-plane/live/session/:id/mode` | troca modo | **migrada** (gateway Rust) |
-//! | 20 | `POST /control-plane/context/snapshot` | grava snapshot em memória | **migrada** (gateway Rust) |
-//! | 21 | `GET /control-plane/context` | snapshot em memória por usuário | **migrada** (gateway Rust) |
-//! | 22 | `POST /control-plane/context/redact` | `redactPii` puro | **migrada** |
-//! | 23 | `GET /control-plane/proactivity` | preferências (semeia) + decisão | **migrada** (gateway Rust) |
-//! | 24 | `POST /control-plane/proactivity/suggest` | muta preferências | **migrada** (gateway Rust) |
-//! | 25 | `POST /control-plane/proactivity/snooze` | muta preferências | **migrada** (gateway Rust) |
-//! | 26 | `POST /control-plane/proactivity/configure` | muta preferências | **migrada** (gateway Rust) |
-//! | 27 | `GET /control-plane/proactivity/queue` | fila + preview | **migrada** (gateway Rust) |
-//! | 28 | `POST /control-plane/proactivity/queue` | muta fila | **migrada** (gateway Rust) |
-//! | 29 | `POST /control-plane/proactivity/tick` | executa tick | **migrada** (gateway Rust) |
-//! | 30 | `GET /control-plane/memory/summaries` | resumos do gateway | **migrada** (gateway Rust) |
-//! | 31 | `GET /control-plane/memory/summaries/:sessionId` | resumos do gateway | **migrada** (gateway Rust) |
-//! | 32 | `POST /control-plane/memory/summarize` | resume + grava | **migrada** (gateway Rust) |
-//! | 33 | `GET /control-plane/metrics/summary` | métricas do gateway | **migrada** (gateway Rust) |
-//! | 34 | `GET /control-plane/metrics/trace` | métricas do gateway | **migrada** (gateway Rust) |
-//! | 35 | `GET /control-plane/metrics/loops` | métricas + relógio | **migrada** (gateway Rust) |
-//! | 36 | `GET /control-plane/metrics/export` | SQLite + buffer em memória | adiada (dois donos do dado) |
-//! | 37 | `GET /control-plane/metrics/cost` | telemetria + config híbrida | adiada (estado do Node) |
-//! | 38 | `GET /control-plane/autonomy` | overrides + recomendações | **migrada** (gateway Rust) |
-//! | 39 | `POST /control-plane/autonomy` | muta overrides | **migrada** (gateway Rust) |
-//! | 40 | `GET /control-plane/mcp` | estático | **migrada** |
-//! | 41 | `POST /control-plane/mcp` | JSON-RPC sobre o gateway | **migrada** (gateway Rust) |
-//!
-//! ## Escritas
-//!
-//! Todas as 41 rotas do domínio estão no roteador Axum. O estado que o Express
-//! guardava em memória (aprovações, ledger de undo, auditoria, métricas, live,
-//! proatividade, contexto e memória de sessão) vive no `ToolGateway` e nos
-//! domínios de `control_plane/domains`, sem variável estática. As execuções
-//! passam pelo pipeline schema → política → aprovação → execução → undo →
-//! auditoria → métrica. A persistência em SQLite (aprovações, auditoria,
-//! resumos e métricas) fica para a ligação sob lease no runtime.
-//!
-//! ## Estado do Node via headers internos
-//!
-//! Apenas `X-Calmon-Kill-Switch` (`0|1`) continua aceito, pela rota de health,
-//! enquanto os dois backends coexistem. Os headers de ledger de undo e de
-//! aprovações foram removidos: essas rotas leem o estado do gateway Rust.
-//!
-//! ## Normalizações declaradas
-//!
-//! - `?limit` do undo é decimal; strings não decimais (ex.: `0x10`) caem em 20 no
-//!   Axum, enquanto `Number()` do JS aceita hex (documentado, não exercitado).
-//! - Query repetida (`?tag=a&tag=b`): o Express vê array e ignora o filtro; o
-//!   Axum responde 400 por chave duplicada (não exercitado).
-//! - `namespaces` é ordenado como o `.sort()` do JS (UTF-16); a ordem do Rust é
-//!   por code point, idêntica para os namespaces ASCII atuais.
-//! - O corpo inválido do `POST /context/redact` reproduz as mensagens do zod v4;
-//!   JSON malformado é normalizado (Express `invalid_json` × rejeição do Axum).
-
+// Domínio `control-plane` (server/control-plane/controlPlaneRouter.ts) — Lote V.
+// ## Enumeração das 41 rotas (todas com `requireAuth`)
+// | # | Rota | Estado / motor | Situação |
+// |---|---|---|---|
+// | 1 | `GET /control-plane/health` | `killSwitchActive` + contagens estáticas | **migrada** |
+// | 2 | `GET /control-plane/capabilities` | manifesto estático (filtros) | **migrada** |
+// | 3 | `GET /control-plane/commands` | registro estático | **migrada** |
+// | 4 | `GET /control-plane/commands/help` | registro estático | **migrada** |
+// | 5 | `POST /control-plane/commands/resolve` | motor `matchCommands` | **migrada** |
+// | 6 | `POST /control-plane/commands/execute` | executor de capabilities + aprovações | **migrada** |
+// | 7 | `POST /control-plane/invoke` | executor de capabilities | **migrada** (gateway Rust) |
+// | 8 | `GET /control-plane/undo` | ledger do gateway | **migrada** (gateway Rust) |
+// | 9 | `POST /control-plane/undo/latest` | executa undo + auditoria | **migrada** (gateway Rust) |
+// | 10 | `POST /control-plane/undo/:id` | executa undo | **migrada** (gateway Rust) |
+// | 11 | `GET /control-plane/approvals` | aprovações do gateway | **migrada** (gateway Rust) |
+// | 12 | `POST /control-plane/approvals/:id/decide` | aprova e executa | **migrada** (gateway Rust, admin) |
+// | 13 | `POST /control-plane/live/session` | abre/retoma sessão | **migrada** (gateway Rust) |
+// | 14 | `GET /control-plane/live/sessions` | sessões do usuário | **migrada** (gateway Rust) |
+// | 15 | `GET /control-plane/live/session/:id` | sessão | **migrada** (gateway Rust) |
+// | 16 | `DELETE /control-plane/live/session/:id` | fecha sessão | **migrada** (gateway Rust) |
+// | 17 | `POST /control-plane/live/session/:id/interrupt` | barge-in | **migrada** (gateway Rust) |
+// | 18 | `POST /control-plane/live/session/:id/mute` | muta | **migrada** (gateway Rust) |
+// | 19 | `POST /control-plane/live/session/:id/mode` | troca modo | **migrada** (gateway Rust) |
+// | 20 | `POST /control-plane/context/snapshot` | grava snapshot em memória | **migrada** (gateway Rust) |
+// | 21 | `GET /control-plane/context` | snapshot em memória por usuário | **migrada** (gateway Rust) |
+// | 22 | `POST /control-plane/context/redact` | `redactPii` puro | **migrada** |
+// | 23 | `GET /control-plane/proactivity` | preferências (semeia) + decisão | **migrada** (gateway Rust) |
+// | 24 | `POST /control-plane/proactivity/suggest` | muta preferências | **migrada** (gateway Rust) |
+// | 25 | `POST /control-plane/proactivity/snooze` | muta preferências | **migrada** (gateway Rust) |
+// | 26 | `POST /control-plane/proactivity/configure` | muta preferências | **migrada** (gateway Rust) |
+// | 27 | `GET /control-plane/proactivity/queue` | fila + preview | **migrada** (gateway Rust) |
+// | 28 | `POST /control-plane/proactivity/queue` | muta fila | **migrada** (gateway Rust) |
+// | 29 | `POST /control-plane/proactivity/tick` | executa tick | **migrada** (gateway Rust) |
+// | 30 | `GET /control-plane/memory/summaries` | resumos do gateway | **migrada** (gateway Rust) |
+// | 31 | `GET /control-plane/memory/summaries/:sessionId` | resumos do gateway | **migrada** (gateway Rust) |
+// | 32 | `POST /control-plane/memory/summarize` | resume + grava | **migrada** (gateway Rust) |
+// | 33 | `GET /control-plane/metrics/summary` | métricas do gateway | **migrada** (gateway Rust) |
+// | 34 | `GET /control-plane/metrics/trace` | métricas do gateway | **migrada** (gateway Rust) |
+// | 35 | `GET /control-plane/metrics/loops` | métricas + relógio | **migrada** (gateway Rust) |
+// | 36 | `GET /control-plane/metrics/export` | SQLite + buffer em memória | adiada (dois donos do dado) |
+// | 37 | `GET /control-plane/metrics/cost` | telemetria + config híbrida | adiada (estado do Node) |
+// | 38 | `GET /control-plane/autonomy` | overrides + recomendações | **migrada** (gateway Rust) |
+// | 39 | `POST /control-plane/autonomy` | muta overrides | **migrada** (gateway Rust) |
+// | 40 | `GET /control-plane/mcp` | estático | **migrada** |
+// | 41 | `POST /control-plane/mcp` | JSON-RPC sobre o gateway | **migrada** (gateway Rust) |
+// ## Escritas
+// Todas as 41 rotas do domínio estão no roteador Axum. O estado que o Express
+// guardava em memória (aprovações, ledger de undo, auditoria, métricas, live,
+// proatividade, contexto e memória de sessão) vive no `ToolGateway` e nos
+// domínios de `control_plane/domains`, sem variável estática. As execuções
+// passam pelo pipeline schema → política → aprovação → execução → undo →
+// auditoria → métrica. A persistência em SQLite (aprovações, auditoria,
+// resumos e métricas) fica para a ligação sob lease no runtime.
+// ## Estado do Node via headers internos
+// Apenas `X-Calmon-Kill-Switch` (`0|1`) continua aceito, pela rota de health,
+// enquanto os dois backends coexistem. Os headers de ledger de undo e de
+// aprovações foram removidos: essas rotas leem o estado do gateway Rust.
+// ## Normalizações declaradas
+// - `?limit` do undo é decimal; strings não decimais (ex.: `0x10`) caem em 20 no
+//   Axum, enquanto `Number()` do JS aceita hex (documentado, não exercitado).
+// - Query repetida (`?tag=a&tag=b`): o Express vê array e ignora o filtro; o
+//   Axum responde 400 por chave duplicada (não exercitado).
+// - `namespaces` é ordenado como o `.sort()` do JS (UTF-16); a ordem do Rust é
+//   por code point, idêntica para os namespaces ASCII atuais.
+// - O corpo inválido do `POST /context/redact` reproduz as mensagens do zod v4;
+//   JSON malformado é normalizado (Express `invalid_json` × rejeição do Axum).
 use std::convert::Infallible;
 use std::sync::OnceLock;
-
 use axum::extract::{Extension, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -85,9 +75,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-
 use calmon_storage::js_truthy;
-
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_role, require_session, Role,
     SessionUser,
@@ -116,26 +104,21 @@ use crate::error::ApiError;
 use crate::state::AppState;
 use calmon_services::provider::{ChatMessage, ImageAttachment};
 use tokio::sync::mpsc;
-
-/// `serverState.killSwitchActive` (`1`/`0`). Ausente = false, como no `system`.
+// `serverState.killSwitchActive` (`1`/`0`). Ausente = false, como no `system`.
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
-
 const MANIFEST_JSON: &str = include_str!("control_plane_manifest.json");
-
 #[derive(Debug, Deserialize)]
 struct Manifest {
     capabilities: Vec<Value>,
     commands: Vec<Value>,
     command_groups: Vec<Value>,
 }
-
 fn manifest() -> &'static Manifest {
     static MANIFEST: OnceLock<Manifest> = OnceLock::new();
     MANIFEST.get_or_init(|| {
         serde_json::from_str(MANIFEST_JSON).expect("manifesto estático do control-plane inválido")
     })
 }
-
 pub fn router(state: AppState) -> Router<AppState> {
     // Rotas do executor real (fatia 3f do ADR-017): falam com o ToolGateway.
     // A decisão de aprovação é ato administrativo (`requireRole('admin')`).
@@ -147,7 +130,6 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/control-plane/approvals/{id}/decide",
             post(decide_approval).route_layer(middleware::from_fn(require_admin_role)),
         );
-
     let session_routes = Router::new()
         .merge(executor_routes)
         .route("/api/v1/control-plane/health", get(health))
@@ -244,7 +226,6 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .route("/api/v1/control-plane/context/redact", post(redact))
         .route("/api/v1/control-plane/mcp", get(mcp).post(mcp_post));
-
     // Rota transitória do loop do assistente: existe só com o runtime
     // configurado (flag `CALMON_RUST_ASSISTANT_LOOP` ou injeção de teste).
     let session_routes = if state.assistant_loop.is_some() {
@@ -255,23 +236,19 @@ pub fn router(state: AppState) -> Router<AppState> {
     } else {
         session_routes
     };
-
     let session_routes = session_routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(session_routes)
 }
-
-/// `requireRole('admin')` do Express para a decisão de aprovação.
+// `requireRole('admin')` do Express para a decisão de aprovação.
 async fn require_admin_role(request: Request, next: Next) -> Response {
     match require_role(&[Role::Admin], request, next).await {
         Ok(response) => response,
         Err(error) => error.into_response(),
     }
 }
-
 fn kill_switch(headers: &HeaderMap) -> Result<bool, ApiError> {
     match headers.get(KILL_SWITCH_HEADER) {
         None => Ok(false),
@@ -285,8 +262,7 @@ fn kill_switch(headers: &HeaderMap) -> Result<bool, ApiError> {
         },
     }
 }
-
-/// `GET /control-plane/health`.
+// `GET /control-plane/health`.
 async fn health(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({
         "ok": true,
@@ -295,15 +271,13 @@ async fn health(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
         "kill_switch_active": kill_switch(&headers)?,
     })))
 }
-
 #[derive(Debug, Deserialize)]
 struct CapabilitiesQuery {
     namespace: Option<String>,
     risk: Option<String>,
     tag: Option<String>,
 }
-
-/// `GET /control-plane/capabilities?namespace=&risk=&tag=`.
+// `GET /control-plane/capabilities?namespace=&risk=&tag=`.
 async fn capabilities(Query(query): Query<CapabilitiesQuery>) -> Json<Value> {
     let capabilities: Vec<Value> = manifest()
         .capabilities
@@ -328,7 +302,6 @@ async fn capabilities(Query(query): Query<CapabilitiesQuery>) -> Json<Value> {
         "capabilities": capabilities,
     }))
 }
-
 fn matches_capability(capability: &Value, query: &CapabilitiesQuery) -> bool {
     if let Some(namespace) = &query.namespace {
         let by_namespace = capability["namespace"].as_str() == Some(namespace.as_str());
@@ -359,34 +332,29 @@ fn matches_capability(capability: &Value, query: &CapabilitiesQuery) -> bool {
     }
     true
 }
-
-/// `GET /control-plane/commands`.
+// `GET /control-plane/commands`.
 async fn commands() -> Json<Value> {
     Json(json!({
         "total": manifest().commands.len(),
         "commands": manifest().commands.clone(),
     }))
 }
-
-/// `GET /control-plane/commands/help`.
+// `GET /control-plane/commands/help`.
 async fn commands_help() -> Json<Value> {
     Json(json!({ "groups": manifest().command_groups.clone() }))
 }
-
-/// Corpo validado de `POST /control-plane/commands/resolve`.
+// Corpo validado de `POST /control-plane/commands/resolve`.
 struct ResolveBody {
     text: String,
 }
-
-/// Corpo validado de `POST /control-plane/commands/execute`.
+// Corpo validado de `POST /control-plane/commands/execute`.
 struct ExecuteBody {
     text: String,
     session_id: Option<String>,
     source: Option<ToolSource>,
     approval_id: Option<String>,
 }
-
-/// `POST /control-plane/commands/resolve`: casa a fala com a tabela de comandos.
+// `POST /control-plane/commands/resolve`: casa a fala com a tabela de comandos.
 async fn commands_resolve(Json(body): Json<Value>) -> Response {
     let parsed = match validate_resolve_body(&body) {
         Ok(parsed) => parsed,
@@ -415,12 +383,11 @@ async fn commands_resolve(Json(body): Json<Value>) -> Response {
     );
     Json(Value::Object(response)).into_response()
 }
-
-/// `POST /control-plane/commands/execute`: casa e executa pelo gateway.
+// `POST /control-plane/commands/execute`: casa e executa pelo gateway.
 ///
-/// Mesmas saídas do Express: 404 `command_not_found`, `disambiguation`,
-/// `handled_locally` (comando sem capacidade) ou `{status, commandId,
-/// confidence, result}` com o `ToolResult` do gateway.
+// Mesmas saídas do Express: 404 `command_not_found`, `disambiguation`,
+// `handled_locally` (comando sem capacidade) ou `{status, commandId,
+// confidence, result}` com o `ToolResult` do gateway.
 async fn commands_execute(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -438,7 +405,6 @@ async fn commands_execute(
         )
             .into_response();
     };
-
     if first.needs_disambiguation {
         let mut response = Map::new();
         response.insert("status".to_owned(), json!("disambiguation"));
@@ -458,7 +424,6 @@ async fn commands_execute(
         }
         return Json(Value::Object(response)).into_response();
     }
-
     if first.command.capability_id.is_empty() {
         return Json(json!({
             "status": "handled_locally",
@@ -468,7 +433,6 @@ async fn commands_execute(
         }))
         .into_response();
     }
-
     // Refs "latest" sem estado externo neste processo: viram string vazia,
     // como o Node faz quando a lista correspondente está vazia.
     let args = resolve_latest_refs(&first.args, &LatestRefs::default());
@@ -496,8 +460,7 @@ async fn commands_execute(
     }))
     .into_response()
 }
-
-/// Validação do `ResolveCommandSchema` (zod v4, `.strict()`).
+// Validação do `ResolveCommandSchema` (zod v4, `.strict()`).
 fn validate_resolve_body(body: &Value) -> Result<ResolveBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -513,8 +476,7 @@ fn validate_resolve_body(body: &Value) -> Result<ResolveBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Validação do `ExecuteCommandSchema` (zod v4, `.strict()`).
+// Validação do `ExecuteCommandSchema` (zod v4, `.strict()`).
 fn validate_execute_body(body: &Value) -> Result<ExecuteBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -523,7 +485,6 @@ fn validate_execute_body(body: &Value) -> Result<ExecuteBody, Value> {
     let text = required_command_text(object, &mut fields);
     let session_id = optional_string_field(object, "session_id", 120, &mut fields);
     let approval_id = optional_string_field(object, "approval_id", 120, &mut fields);
-
     const SOURCES: [&str; 7] = ["voice", "chat", "ui", "agent", "api", "workflow", "system"];
     let source = match object.get("source") {
         None => None,
@@ -543,7 +504,6 @@ fn validate_execute_body(body: &Value) -> Result<ExecuteBody, Value> {
             matched
         }
     };
-
     reject_extra_keys(
         object,
         &["text", "session_id", "source", "approval_id"],
@@ -560,8 +520,7 @@ fn validate_execute_body(body: &Value) -> Result<ExecuteBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Campo `text: z.string().trim().min(1).max(4_000)`.
+// Campo `text: z.string().trim().min(1).max(4_000)`.
 fn required_command_text(
     object: &Map<String, Value>,
     fields: &mut Vec<(&'static str, String)>,
@@ -605,16 +564,14 @@ fn required_command_text(
         }
     }
 }
-
-/// JSON da desambiguação (`disambiguation` do `CommandMatch`).
+// JSON da desambiguação (`disambiguation` do `CommandMatch`).
 fn disambiguation_to_json(disambiguation: &Disambiguation) -> Value {
     json!({
         "questionPt": disambiguation.question_pt,
         "options": disambiguation.options,
     })
 }
-
-/// `GET /control-plane/mcp` (manifesto estático).
+// `GET /control-plane/mcp` (manifesto estático).
 async fn mcp() -> Json<Value> {
     Json(json!({
         "protocolVersion": "2025-06-18",
@@ -623,8 +580,7 @@ async fn mcp() -> Json<Value> {
         "endpoint": "/control-plane/mcp",
     }))
 }
-
-/// `POST /control-plane/mcp`: JSON-RPC 2.0 sobre o gateway.
+// `POST /control-plane/mcp`: JSON-RPC 2.0 sobre o gateway.
 async fn mcp_post(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -639,13 +595,11 @@ async fn mcp_post(
     );
     Json(crate::control_plane::mcp::handle_mcp_request(&body, &ctx, &state.gateway).await)
 }
-
 #[derive(Debug, Deserialize)]
 struct UndoQuery {
     limit: Option<String>,
 }
-
-/// `GET /control-plane/undo?limit=`: ledger do gateway, mais novo primeiro.
+// `GET /control-plane/undo?limit=`: ledger do gateway, mais novo primeiro.
 async fn undo(State(state): State<AppState>, Query(query): Query<UndoQuery>) -> Json<Value> {
     let take = slice_end(
         js_limit(query.limit.as_deref()),
@@ -653,8 +607,7 @@ async fn undo(State(state): State<AppState>, Query(query): Query<UndoQuery>) -> 
     );
     Json(json!({ "entries": state.gateway.list_undo(take).await }))
 }
-
-/// `Number(raw) || 20` do Express.
+// `Number(raw) || 20` do Express.
 fn js_limit(raw: Option<&str>) -> f64 {
     let value = raw
         .map(|text| text.trim().parse::<f64>().unwrap_or(f64::NAN))
@@ -665,8 +618,7 @@ fn js_limit(raw: Option<&str>) -> f64 {
         value
     }
 }
-
-/// `array.slice(0, Math.max(0, limit))` (ToIntegerOrInfinity trunca para zero).
+// `array.slice(0, Math.max(0, limit))` (ToIntegerOrInfinity trunca para zero).
 fn slice_end(limit: f64, len: usize) -> usize {
     let limit = limit.max(0.0);
     if limit == f64::INFINITY {
@@ -679,13 +631,11 @@ fn slice_end(limit: f64, len: usize) -> usize {
         truncated as usize
     }
 }
-
 #[derive(Debug, Deserialize)]
 struct ApprovalsQuery {
     status: Option<String>,
 }
-
-/// `GET /control-plane/approvals?status=pending|all|<status>`.
+// `GET /control-plane/approvals?status=pending|all|<status>`.
 async fn approvals(
     State(state): State<AppState>,
     Query(query): Query<ApprovalsQuery>,
@@ -699,32 +649,27 @@ async fn approvals(
         .collect();
     Json(json!({ "approvals": filtered }))
 }
-
 // ------------------------------------------------- estado dos domínios
-
-/// Trava um mutex tolerando envenenamento (sem `unwrap`).
+// Trava um mutex tolerando envenenamento (sem `unwrap`).
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
-
-/// `GET /control-plane/context`: descreve o último recorte do usuário.
+// `GET /control-plane/context`: descreve o último recorte do usuário.
 async fn context_describe(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
 ) -> Json<Value> {
     Json(state.domains.context.describe(&session.username, None))
 }
-
-/// Corpo validado de `POST /control-plane/context/snapshot`.
+// Corpo validado de `POST /control-plane/context/snapshot`.
 struct ContextSnapshotBody {
     app: Option<String>,
     window_title: Option<String>,
     text: Option<String>,
 }
-
-/// `POST /control-plane/context/snapshot`: registra um recorte redigido.
+// `POST /control-plane/context/snapshot`: registra um recorte redigido.
 async fn context_snapshot(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -748,8 +693,7 @@ async fn context_snapshot(
     );
     Json(json!({ "snapshot": snapshot })).into_response()
 }
-
-/// Validação do `ContextSnapshotSchema` (zod v4, `.strict()`).
+// Validação do `ContextSnapshotSchema` (zod v4, `.strict()`).
 fn validate_context_snapshot_body(body: &Value) -> Result<ContextSnapshotBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -769,13 +713,11 @@ fn validate_context_snapshot_body(body: &Value) -> Result<ContextSnapshotBody, V
         Err(validation_payload(fields))
     }
 }
-
 #[derive(Debug, Deserialize)]
 struct LimitQuery {
     limit: Option<String>,
 }
-
-/// `GET /control-plane/memory/summaries?limit=`.
+// `GET /control-plane/memory/summaries?limit=`.
 async fn memory_summaries(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -785,8 +727,7 @@ async fn memory_summaries(
     let summaries = lock(&state.domains.memory).list_summaries(&session.username, limit);
     Json(json!({ "summaries": summaries }))
 }
-
-/// `GET /control-plane/memory/summaries/:sessionId`.
+// `GET /control-plane/memory/summaries/:sessionId`.
 async fn memory_summary(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -804,11 +745,10 @@ async fn memory_summary(
             .into_response(),
     }
 }
-
-/// `POST /control-plane/memory/summarize`: resume turnos e guarda o resumo.
+// `POST /control-plane/memory/summarize`: resume turnos e guarda o resumo.
 ///
-/// Contrato do Express (sem schema zod): `session_id` obrigatório (400
-/// `session_id_required`), `turns` opcionais, `min_turns` e `force` opcionais.
+// Contrato do Express (sem schema zod): `session_id` obrigatório (400
+// `session_id_required`), `turns` opcionais, `min_turns` e `force` opcionais.
 async fn memory_summarize(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -870,8 +810,7 @@ async fn memory_summarize(
     );
     Json(json!({ "summary": summary })).into_response()
 }
-
-/// `String(value || '')` do JavaScript.
+// `String(value || '')` do JavaScript.
 fn js_or_empty(value: &Value) -> String {
     match value {
         Value::Null => String::new(),
@@ -884,8 +823,7 @@ fn js_or_empty(value: &Value) -> String {
         Value::Object(_) => "[object Object]".to_owned(),
     }
 }
-
-/// `Number(value)` do JavaScript (NaN quando não é numérico).
+// `Number(value)` do JavaScript (NaN quando não é numérico).
 fn js_number_value(value: &Value) -> f64 {
     match value {
         Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
@@ -901,8 +839,7 @@ fn js_number_value(value: &Value) -> f64 {
         _ => f64::NAN,
     }
 }
-
-/// `GET /control-plane/autonomy`: overrides e recomendações.
+// `GET /control-plane/autonomy`: overrides e recomendações.
 async fn autonomy_list(State(state): State<AppState>) -> Json<Value> {
     let metrics = state.gateway.metrics();
     let overrides = state.gateway.autonomy_overrides();
@@ -919,14 +856,12 @@ async fn autonomy_list(State(state): State<AppState>) -> Json<Value> {
         crate::control_plane::observability::recommend_autonomy(&metrics, &overrides, 20, 0.02);
     Json(json!({ "overrides": overrides_json, "recommendations": recommendations }))
 }
-
-/// Corpo validado de `POST /control-plane/autonomy`.
+// Corpo validado de `POST /control-plane/autonomy`.
 struct AutonomyBody {
     capability_id: String,
     override_level: AutonomyLevel,
 }
-
-/// `POST /control-plane/autonomy`: define o override de uma capacidade.
+// `POST /control-plane/autonomy`: define o override de uma capacidade.
 async fn autonomy_set(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let parsed = match validate_autonomy_body(&body) {
         Ok(parsed) => parsed,
@@ -953,8 +888,7 @@ async fn autonomy_set(State(state): State<AppState>, Json(body): Json<Value>) ->
     }))
     .into_response()
 }
-
-/// Validação do `AutonomySchema` (zod v4, `.strict()`).
+// Validação do `AutonomySchema` (zod v4, `.strict()`).
 fn validate_autonomy_body(body: &Value) -> Result<AutonomyBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -1018,14 +952,12 @@ fn validate_autonomy_body(body: &Value) -> Result<AutonomyBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
 #[derive(Debug, Deserialize)]
 struct MetricsQuery {
     capability_id: Option<String>,
     session_id: Option<String>,
 }
-
-/// `GET /control-plane/metrics/summary`.
+// `GET /control-plane/metrics/summary`.
 async fn metrics_summary(
     State(state): State<AppState>,
     Query(query): Query<MetricsQuery>,
@@ -1038,15 +970,13 @@ async fn metrics_summary(
         None,
     ))
 }
-
 #[derive(Debug, Deserialize)]
 struct TraceQuery {
     capability_id: Option<String>,
     session_id: Option<String>,
     limit: Option<String>,
 }
-
-/// `GET /control-plane/metrics/trace`.
+// `GET /control-plane/metrics/trace`.
 async fn metrics_trace(
     State(state): State<AppState>,
     Query(query): Query<TraceQuery>,
@@ -1064,8 +994,7 @@ async fn metrics_trace(
         ),
     }))
 }
-
-/// `GET /control-plane/metrics/loops`.
+// `GET /control-plane/metrics/loops`.
 async fn metrics_loops(State(state): State<AppState>) -> Json<Value> {
     let now_ms = state.gateway.clock().now_ms();
     Json(json!({
@@ -1077,20 +1006,18 @@ async fn metrics_loops(State(state): State<AppState>) -> Json<Value> {
         ),
     }))
 }
-
 #[derive(Debug, Deserialize)]
 struct ExportQuery {
     limit: Option<String>,
     capability_id: Option<String>,
     session_id: Option<String>,
 }
-
-/// `GET /control-plane/metrics/export`.
+// `GET /control-plane/metrics/export`.
 ///
-/// Sem a persistência de métricas no SQLite (metricsStore ainda não portado),
-/// cai no buffer em memória como o Node: `persistenceEnabled` falso,
-/// `totalPersisted` 0 e o slice cru do buffer (o fallback do Node NÃO aplica os
-/// filtros de capacidade/sessão).
+// Sem a persistência de métricas no SQLite (metricsStore ainda não portado),
+// cai no buffer em memória como o Node: `persistenceEnabled` falso,
+// `totalPersisted` 0 e o slice cru do buffer (o fallback do Node NÃO aplica os
+// filtros de capacidade/sessão).
 async fn metrics_export(
     State(state): State<AppState>,
     Query(query): Query<ExportQuery>,
@@ -1122,12 +1049,11 @@ async fn metrics_export(
         "metrics": metrics,
     }))
 }
-
-/// `GET /control-plane/metrics/cost`.
+// `GET /control-plane/metrics/cost`.
 ///
-/// A telemetria de tokens/custo vive no `serverState` do Node e ainda não foi
-/// migrada; sem registros (e sem orçamento configurado) o resumo é o mesmo que
-/// `readCostSummary` devolve com telemetria vazia: tudo zero.
+// A telemetria de tokens/custo vive no `serverState` do Node e ainda não foi
+// migrada; sem registros (e sem orçamento configurado) o resumo é o mesmo que
+// `readCostSummary` devolve com telemetria vazia: tudo zero.
 async fn metrics_cost() -> Json<Value> {
     Json(json!({
         "estimatedUsd": 0,
@@ -1138,17 +1064,14 @@ async fn metrics_cost() -> Json<Value> {
         "remainingUsd": 0,
     }))
 }
-
 // ---------------------------------------------------------------- live
-
-/// Corpo validado do `LiveOpenSchema` (zod v4, `.strict()`).
+// Corpo validado do `LiveOpenSchema` (zod v4, `.strict()`).
 struct LiveOpenBody {
     mode: Option<LiveMode>,
     transport: Option<LiveTransport>,
     resume_session_id: Option<String>,
 }
-
-/// `POST /control-plane/live/session`: abre (ou retoma) a sessão de voz.
+// `POST /control-plane/live/session`: abre (ou retoma) a sessão de voz.
 async fn live_open(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1172,11 +1095,10 @@ async fn live_open(
     );
     Json(serde_json::to_value(opened).unwrap_or(Value::Null)).into_response()
 }
-
-/// `GET /control-plane/live/sessions`: sessões do usuário autenticado.
+// `GET /control-plane/live/sessions`: sessões do usuário autenticado.
 ///
-/// Sessões sem atividade há mais de [`idle_ttl_ms`] são encerradas antes da
-/// listagem (aba fechada/crash sem `live.stop`).
+// Sessões sem atividade há mais de [`idle_ttl_ms`] são encerradas antes da
+// listagem (aba fechada/crash sem `live.stop`).
 async fn live_sessions(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1188,8 +1110,7 @@ async fn live_sessions(
         "sessions": live.list(Some(&session.username)),
     }))
 }
-
-/// `GET /control-plane/live/session/:id`.
+// `GET /control-plane/live/session/:id`.
 async fn live_session(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     match lock(&state.domains.live).get(&id) {
         Some(session) => Json(json!({ "session": session })).into_response(),
@@ -1200,14 +1121,12 @@ async fn live_session(State(state): State<AppState>, Path(id): Path<String>) -> 
             .into_response(),
     }
 }
-
-/// `DELETE /control-plane/live/session/:id`.
+// `DELETE /control-plane/live/session/:id`.
 async fn live_close(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
     let now = state.gateway.clock().now_iso();
     Json(json!({ "session": lock(&state.domains.live).close(&id, &now) }))
 }
-
-/// `POST /control-plane/live/session/:id/interrupt` (barge-in).
+// `POST /control-plane/live/session/:id/interrupt` (barge-in).
 async fn live_interrupt(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
     let now = state.gateway.clock().now_iso();
     Json(json!({
@@ -1215,8 +1134,7 @@ async fn live_interrupt(State(state): State<AppState>, Path(id): Path<String>) -
         "budget_ms": 150,
     }))
 }
-
-/// `POST /control-plane/live/session/:id/mute`.
+// `POST /control-plane/live/session/:id/mute`.
 async fn live_mute(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1230,8 +1148,7 @@ async fn live_mute(
     Json(json!({ "session": lock(&state.domains.live).set_muted(&id, muted, &now) }))
         .into_response()
 }
-
-/// `POST /control-plane/live/session/:id/mode`.
+// `POST /control-plane/live/session/:id/mode`.
 async fn live_mode(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1244,8 +1161,7 @@ async fn live_mode(
     let now = state.gateway.clock().now_iso();
     Json(json!({ "session": lock(&state.domains.live).set_mode(&id, mode, &now) })).into_response()
 }
-
-/// Validação do `LiveOpenSchema`.
+// Validação do `LiveOpenSchema`.
 fn validate_live_open_body(body: &Value) -> Result<LiveOpenBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -1276,8 +1192,7 @@ fn validate_live_open_body(body: &Value) -> Result<LiveOpenBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Validação do `LiveMuteSchema` (`{ muted: boolean }`).
+// Validação do `LiveMuteSchema` (`{ muted: boolean }`).
 fn validate_live_mute_body(body: &Value) -> Result<bool, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -1310,8 +1225,7 @@ fn validate_live_mute_body(body: &Value) -> Result<bool, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Validação do `LiveModeSchema` (`{ mode: 'live'|'discreet'|'focus' }`).
+// Validação do `LiveModeSchema` (`{ mode: 'live'|'discreet'|'focus' }`).
 fn validate_live_mode_body(body: &Value) -> Result<LiveMode, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -1330,8 +1244,7 @@ fn validate_live_mode_body(body: &Value) -> Result<LiveMode, Value> {
         )])),
     }
 }
-
-/// Campo opcional de enum: devolve a string quando válida.
+// Campo opcional de enum: devolve a string quando válida.
 fn optional_enum_field(
     object: &Map<String, Value>,
     name: &'static str,
@@ -1352,24 +1265,20 @@ fn optional_enum_field(
         }
     }
 }
-
 // ---------------------------------------------------------- proatividade
-
-/// Corpo validado do `ProactivitySuggestSchema`.
+// Corpo validado do `ProactivitySuggestSchema`.
 struct SuggestBody {
     title: String,
     body: Option<String>,
 }
-
-/// `GET /control-plane/proactivity`.
+// `GET /control-plane/proactivity`.
 async fn proactivity_status(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
 ) -> Json<Value> {
     Json(lock(&state.domains.proactivity).status(&session.username, state.gateway.clock()))
 }
-
-/// `POST /control-plane/proactivity/suggest`.
+// `POST /control-plane/proactivity/suggest`.
 async fn proactivity_suggest(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1388,8 +1297,7 @@ async fn proactivity_suggest(
     );
     Json(serde_json::to_value(decision).unwrap_or(Value::Null)).into_response()
 }
-
-/// `POST /control-plane/proactivity/snooze`.
+// `POST /control-plane/proactivity/snooze`.
 async fn proactivity_snooze(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1419,8 +1327,7 @@ async fn proactivity_snooze(
     );
     Json(result).into_response()
 }
-
-/// `POST /control-plane/proactivity/configure`.
+// `POST /control-plane/proactivity/configure`.
 async fn proactivity_configure(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1480,8 +1387,7 @@ async fn proactivity_configure(
     let updated = lock(&state.domains.proactivity).configure(&session.username, patch);
     Json(serde_json::to_value(updated).unwrap_or(Value::Null)).into_response()
 }
-
-/// `GET /control-plane/proactivity/queue`.
+// `GET /control-plane/proactivity/queue`.
 async fn proactivity_queue(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1492,8 +1398,7 @@ async fn proactivity_queue(
         "preview": proactivity.preview(&session.username, state.gateway.clock()),
     }))
 }
-
-/// `POST /control-plane/proactivity/queue`.
+// `POST /control-plane/proactivity/queue`.
 async fn proactivity_queue_add(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1531,8 +1436,7 @@ async fn proactivity_queue_add(
     );
     (StatusCode::CREATED, Json(json!({ "candidate": candidate }))).into_response()
 }
-
-/// `POST /control-plane/proactivity/tick`.
+// `POST /control-plane/proactivity/tick`.
 async fn proactivity_tick(State(state): State<AppState>, Json(body): Json<Value>) -> Json<Value> {
     let automatic = body.get("automatic") != Some(&Value::Bool(false));
     let approvals = state.gateway.approvals();
@@ -1556,8 +1460,7 @@ async fn proactivity_tick(State(state): State<AppState>, Json(body): Json<Value>
     );
     Json(serde_json::to_value(result).unwrap_or(Value::Null))
 }
-
-/// Validação do `ProactivitySuggestSchema` (zod v4, `.strict()`).
+// Validação do `ProactivitySuggestSchema` (zod v4, `.strict()`).
 fn validate_suggest_body(body: &Value) -> Result<SuggestBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
@@ -1611,8 +1514,7 @@ fn validate_suggest_body(body: &Value) -> Result<SuggestBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Campo `z.number().int().min(..).max(..)` obrigatório.
+// Campo `z.number().int().min(..).max(..)` obrigatório.
 fn required_int_field(
     object: &Map<String, Value>,
     name: &'static str,
@@ -1631,8 +1533,7 @@ fn required_int_field(
         Some(value) => int_value(value, name, min, max, fields),
     }
 }
-
-/// Campo `z.number().int().min(..).max(..).optional()`.
+// Campo `z.number().int().min(..).max(..).optional()`.
 fn optional_int_field(
     object: &Map<String, Value>,
     name: &'static str,
@@ -1644,8 +1545,7 @@ fn optional_int_field(
         .get(name)
         .and_then(|value| int_value(value, name, min, max, fields))
 }
-
-/// Checagens de um número inteiro dentro dos limites do zod.
+// Checagens de um número inteiro dentro dos limites do zod.
 fn int_value(
     value: &Value,
     name: &'static str,
@@ -1681,13 +1581,11 @@ fn int_value(
     }
     Some(number as i64)
 }
-
 // ---------------------------------------------------------------- executor
-
-/// Monta o `ToolContext` do turno como `buildToolContext` do Express.
+// Monta o `ToolContext` do turno como `buildToolContext` do Express.
 ///
-/// `userId`/`actor` são o username da sessão (`getOwnerUserId`), papel e
-/// autonomia vêm do papel autenticado e os escopos do `normalizeScopes`.
+// `userId`/`actor` são o username da sessão (`getOwnerUserId`), papel e
+// autonomia vêm do papel autenticado e os escopos do `normalizeScopes`.
 pub(crate) fn tool_context(
     gateway: &ToolGateway,
     session: &SessionUser,
@@ -1720,8 +1618,7 @@ pub(crate) fn tool_context(
         approval_id,
     }
 }
-
-/// Corpo validado de `POST /control-plane/invoke`.
+// Corpo validado de `POST /control-plane/invoke`.
 struct InvokeBody {
     capability_id: String,
     input: Option<Value>,
@@ -1729,11 +1626,10 @@ struct InvokeBody {
     source: Option<ToolSource>,
     approval_id: Option<String>,
 }
-
-/// `POST /control-plane/invoke`: executa pelo gateway e devolve `ToolResult`.
+// `POST /control-plane/invoke`: executa pelo gateway e devolve `ToolResult`.
 ///
-/// Mesmos códigos do Express: 200 `executed`, 202 `pending_approval`, 400 nos
-/// demais status (negado/desconhecida/entrada inválida).
+// Mesmos códigos do Express: 200 `executed`, 202 `pending_approval`, 400 nos
+// demais status (negado/desconhecida/entrada inválida).
 async fn invoke(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1770,15 +1666,13 @@ async fn invoke(
     )
         .into_response()
 }
-
-/// Corpo validado de `POST /control-plane/approvals/:id/decide`.
+// Corpo validado de `POST /control-plane/approvals/:id/decide`.
 struct DecisionBody {
     action: DecisionAction,
     reason: Option<String>,
 }
-
-/// `POST /control-plane/approvals/:id/decide` (admin): decide e, no `approve`,
-/// reexecuta com o contexto original do solicitante.
+// `POST /control-plane/approvals/:id/decide` (admin): decide e, no `approve`,
+// reexecuta com o contexto original do solicitante.
 async fn decide_approval(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1811,8 +1705,7 @@ async fn decide_approval(
     )
         .into_response()
 }
-
-/// `POST /control-plane/undo/latest`: desfaz a última escrita reversível.
+// `POST /control-plane/undo/latest`: desfaz a última escrita reversível.
 async fn undo_latest(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1829,8 +1722,7 @@ async fn undo_latest(
     )
         .into_response()
 }
-
-/// `POST /control-plane/undo/:id`: desfaz uma entrada específica.
+// `POST /control-plane/undo/:id`: desfaz uma entrada específica.
 async fn undo_by_id(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let outcome = state.gateway.perform_undo(&id).await;
     let status = if outcome.ok {
@@ -1844,23 +1736,21 @@ async fn undo_by_id(State(state): State<AppState>, Path(id): Path<String>) -> Re
     )
         .into_response()
 }
-
-/// Corpo validado de `POST /control-plane/assistant/stream`.
+// Corpo validado de `POST /control-plane/assistant/stream`.
 struct AssistantBody {
     prompt: String,
     history: Option<Value>,
     session_id: Option<String>,
     attachments: Option<Value>,
 }
-
-/// `POST /control-plane/assistant/stream` (transitória, sob flag): roda um
-/// turno do assistente pelo loop de ferramentas e transmite os eventos em SSE.
+// `POST /control-plane/assistant/stream` (transitória, sob flag): roda um
+// turno do assistente pelo loop de ferramentas e transmite os eventos em SSE.
 ///
-/// O contrato do evento é [`AssistantEvent`] (`type` + campos): `tool_start`,
-/// `tool_output`, `approval_required`, `token`, `done` e `error`. Como o
-/// `run_tool_loop` devolve o texto ao final, o token sai em bloco único; os
-/// eventos de ferramenta/aprovação são ao vivo. A rota só existe com o runtime
-/// configurado e o provedor é OpenAI-compatible.
+// O contrato do evento é [`AssistantEvent`] (`type` + campos): `tool_start`,
+// `tool_output`, `approval_required`, `token`, `done` e `error`. Como o
+// `run_tool_loop` devolve o texto ao final, o token sai em bloco único; os
+// eventos de ferramenta/aprovação são ao vivo. A rota só existe com o runtime
+// configurado e o provedor é OpenAI-compatible.
 async fn assistant_stream(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -1879,7 +1769,6 @@ async fn assistant_stream(
             return (StatusCode::UNPROCESSABLE_ENTITY, Json(payload)).into_response();
         }
     };
-
     // Anexos como no caminho OpenAI-compatible do Node
     // (`providerEngine.ts:1358-1363,1514-1527`): texto entra no prompt como
     // `[Anexo: nome]\nconteúdo`, PDF só deixa a nota e imagens viram partes
@@ -1925,7 +1814,6 @@ async fn assistant_stream(
         })
         .collect();
     let prompt_with_attachments = format!("{}{}{}", parsed.prompt, text_attachments_note, pdf_note);
-
     // Rate limit/cota do chat antes de abrir o stream (60/min + cota diária).
     let mut activity = lock(&state.chat_activity);
     let gate = check_chat_rate_and_quota(
@@ -1944,7 +1832,6 @@ async fn assistant_stream(
             .unwrap_or(Value::Null);
         return (status, Json(body)).into_response();
     }
-
     // Contexto do turno: agente (catálogo vazio → Maestro embutido), orçamento
     // de prompt, histórico compactado e modelo resolvido, como o Node.
     let history_messages = parsed
@@ -1990,10 +1877,8 @@ async fn assistant_stream(
     let memory_summary = lock(&state.domains.memory)
         .get_summary(&session.username, &session_key)
         .map(|summary| summary.summary.clone());
-
     let gateway = state.gateway.clone();
     let ctx = tool_context(gateway.as_ref(), &session, None, parsed.session_id, None);
-
     let (sender, receiver) = mpsc::unbounded_channel::<AssistantEvent>();
     let client = runtime.client.clone();
     let max_steps = runtime.max_steps;
@@ -2022,7 +1907,6 @@ async fn assistant_stream(
         )
         .await;
     });
-
     let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|event| {
             let data =
@@ -2032,14 +1916,12 @@ async fn assistant_stream(
     });
     Sse::new(stream).into_response()
 }
-
-/// Validação do corpo transitório do assistente (`prompt` obrigatório).
+// Validação do corpo transitório do assistente (`prompt` obrigatório).
 fn validate_assistant_body(body: &Value) -> Result<AssistantBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
     };
     let mut fields: Vec<(&'static str, String)> = Vec::new();
-
     let prompt = match object.get("prompt") {
         None => {
             fields.push((
@@ -2078,7 +1960,6 @@ fn validate_assistant_body(body: &Value) -> Result<AssistantBody, Value> {
             None
         }
     };
-
     let history = object.get("history").cloned();
     let session_id = optional_string_field(object, "session_id", 120, &mut fields);
     let attachments = object.get("attachments").cloned();
@@ -2087,7 +1968,6 @@ fn validate_assistant_body(body: &Value) -> Result<AssistantBody, Value> {
         &["prompt", "history", "session_id", "attachments"],
         &mut fields,
     );
-
     if fields.is_empty() {
         Ok(AssistantBody {
             prompt: prompt.unwrap_or_default(),
@@ -2099,14 +1979,12 @@ fn validate_assistant_body(body: &Value) -> Result<AssistantBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Validação do `InvokeSchema` (zod v4, `.strict()`), com as mensagens do zod.
+// Validação do `InvokeSchema` (zod v4, `.strict()`), com as mensagens do zod.
 fn validate_invoke_body(body: &Value) -> Result<InvokeBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
     };
     let mut fields: Vec<(&'static str, String)> = Vec::new();
-
     let capability_id = match object.get("capability_id") {
         None => {
             fields.push((
@@ -2145,11 +2023,9 @@ fn validate_invoke_body(body: &Value) -> Result<InvokeBody, Value> {
             None
         }
     };
-
     let input = object.get("input").cloned();
     let session_id = optional_string_field(object, "session_id", 120, &mut fields);
     let approval_id = optional_string_field(object, "approval_id", 120, &mut fields);
-
     const SOURCES: [&str; 7] = ["voice", "chat", "ui", "agent", "api", "workflow", "system"];
     let source = match object.get("source") {
         None => None,
@@ -2169,7 +2045,6 @@ fn validate_invoke_body(body: &Value) -> Result<InvokeBody, Value> {
             matched
         }
     };
-
     reject_extra_keys(
         object,
         &[
@@ -2181,7 +2056,6 @@ fn validate_invoke_body(body: &Value) -> Result<InvokeBody, Value> {
         ],
         &mut fields,
     );
-
     if fields.is_empty() {
         Ok(InvokeBody {
             capability_id: capability_id.unwrap_or_default(),
@@ -2194,14 +2068,12 @@ fn validate_invoke_body(body: &Value) -> Result<InvokeBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Validação do `ApprovalDecisionSchema` (zod v4, `.strict()`).
+// Validação do `ApprovalDecisionSchema` (zod v4, `.strict()`).
 fn validate_decision_body(body: &Value) -> Result<DecisionBody, Value> {
     let Some(object) = body.as_object() else {
         return Err(root_object_error(body));
     };
     let mut fields: Vec<(&'static str, String)> = Vec::new();
-
     let action = match object.get("action") {
         Some(Value::String(text)) if text == "approve" => Some(DecisionAction::Approve),
         Some(Value::String(text)) if text == "reject" => Some(DecisionAction::Reject),
@@ -2215,7 +2087,6 @@ fn validate_decision_body(body: &Value) -> Result<DecisionBody, Value> {
     };
     let reason = optional_string_field(object, "reason", 500, &mut fields);
     reject_extra_keys(object, &["action", "reason"], &mut fields);
-
     if fields.is_empty() {
         Ok(DecisionBody {
             action: action.unwrap_or(DecisionAction::Approve),
@@ -2225,10 +2096,9 @@ fn validate_decision_body(body: &Value) -> Result<DecisionBody, Value> {
         Err(validation_payload(fields))
     }
 }
-
-/// Campo opcional `z.string().max(max).optional()`.
+// Campo opcional `z.string().max(max).optional()`.
 ///
-/// `null` NÃO é ausência: o zod só aceita `undefined` para `.optional()`.
+// `null` NÃO é ausência: o zod só aceita `undefined` para `.optional()`.
 fn optional_string_field(
     object: &Map<String, Value>,
     name: &'static str,
@@ -2261,8 +2131,7 @@ fn optional_string_field(
         }
     }
 }
-
-/// `z.enum` do `source` → [`ToolSource`].
+// `z.enum` do `source` → [`ToolSource`].
 fn tool_source(value: &str) -> Option<ToolSource> {
     match value {
         "voice" => Some(ToolSource::Voice),
@@ -2275,8 +2144,7 @@ fn tool_source(value: &str) -> Option<ToolSource> {
         _ => None,
     }
 }
-
-/// Erro de raiz do `z.object`: o valor não é objeto.
+// Erro de raiz do `z.object`: o valor não é objeto.
 fn root_object_error(body: &Value) -> Value {
     validation_payload(vec![(
         "_root",
@@ -2286,8 +2154,7 @@ fn root_object_error(body: &Value) -> Value {
         ),
     )])
 }
-
-/// Chaves não reconhecidas do `.strict()`, na ordem do objeto.
+// Chaves não reconhecidas do `.strict()`, na ordem do objeto.
 fn reject_extra_keys(
     object: &Map<String, Value>,
     allowed: &[&str],
@@ -2312,8 +2179,7 @@ fn reject_extra_keys(
     };
     fields.push(("_root", message));
 }
-
-/// `POST /control-plane/context/redact` (`ContextRedactSchema` do Express).
+// `POST /control-plane/context/redact` (`ContextRedactSchema` do Express).
 async fn redact(Json(body): Json<Value>) -> Response {
     match validate_redact_body(&body) {
         Ok(text) => {
@@ -2323,9 +2189,8 @@ async fn redact(Json(body): Json<Value>) -> Response {
         Err(payload) => (StatusCode::UNPROCESSABLE_ENTITY, Json(payload)).into_response(),
     }
 }
-
-/// Validação do zod v4 (`{text: string().min(1).max(60_000)}` + `.strict()`),
-/// com as mesmas mensagens e o mesmo envelope de `parseBody`.
+// Validação do zod v4 (`{text: string().min(1).max(60_000)}` + `.strict()`),
+// com as mesmas mensagens e o mesmo envelope de `parseBody`.
 fn validate_redact_body(body: &Value) -> Result<String, Value> {
     let Some(object) = body.as_object() else {
         return Err(validation_payload(vec![(
@@ -2336,7 +2201,6 @@ fn validate_redact_body(body: &Value) -> Result<String, Value> {
             ),
         )]));
     };
-
     let mut fields: Vec<(&'static str, String)> = Vec::new();
     let text = match object.get("text") {
         None => {
@@ -2376,7 +2240,6 @@ fn validate_redact_body(body: &Value) -> Result<String, Value> {
             None
         }
     };
-
     let extras: Vec<&String> = object.keys().filter(|key| key.as_str() != "text").collect();
     if !extras.is_empty() {
         let quoted = extras
@@ -2391,14 +2254,12 @@ fn validate_redact_body(body: &Value) -> Result<String, Value> {
         };
         fields.push(("_root", message));
     }
-
     if fields.is_empty() {
         Ok(text.unwrap_or_default())
     } else {
         Err(validation_payload(fields))
     }
 }
-
 fn validation_payload(fields: Vec<(&str, String)>) -> Value {
     let mut map = Map::new();
     for (key, message) in fields {
@@ -2406,7 +2267,6 @@ fn validation_payload(fields: Vec<(&str, String)>) -> Value {
     }
     json!({ "error": { "code": "validation_error", "fields": map } })
 }
-
 fn json_type_name(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
@@ -2417,10 +2277,9 @@ fn json_type_name(value: &Value) -> &'static str {
         Value::Object(_) => "object",
     }
 }
-
-/// Regras do `PII_RULES` do `contextService.ts`, na mesma ordem. `(?-u)`
-/// mantém `\b`, `\d`, `\s` e as classes com a semântica ASCII do JS (o
-/// `\s` do JS ainda aceita espaços Unicode; diferença documentada).
+// Regras do `PII_RULES` do `contextService.ts`, na mesma ordem. `(?-u)`
+// mantém `\b`, `\d`, `\s` e as classes com a semântica ASCII do JS (o
+// `\s` do JS ainda aceita espaços Unicode; diferença documentada).
 const PII_RULES: &[(&str, &str)] = &[
     ("cpf", r"(?-u)\b[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}\b"),
     (
@@ -2438,7 +2297,6 @@ const PII_RULES: &[(&str, &str)] = &[
         r"(?-u)\b(?:sk|pk|ghp|gho|xox[baprs])[-_][A-Za-z0-9_-]{16,}\b",
     ),
 ];
-
 fn redact_pii(text: &str) -> (String, Vec<&'static str>) {
     let mut output = text.to_owned();
     let mut found = Vec::new();
@@ -2452,29 +2310,24 @@ fn redact_pii(text: &str) -> (String, Vec<&'static str>) {
     }
     (output, found)
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use crate::{build_app, state::AppState};
     use calmon_services::provider::OpenAiClient;
     use std::sync::Arc;
-
     const SESSION: &str = "sess-ana";
-
     struct Response {
         status: StatusCode,
         json: serde_json::Value,
         raw: String,
         content_type: String,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -2512,7 +2365,6 @@ mod tests {
             content_type,
         }
     }
-
     async fn app() -> (AppState, Fixture) {
         let fixture = FixtureBuilder::new().await.finish().await;
         (
@@ -2520,11 +2372,9 @@ mod tests {
             fixture,
         )
     }
-
     fn auth_headers() -> Vec<(&'static str, &'static str)> {
         vec![("x-calmon-session", SESSION)]
     }
-
     #[tokio::test]
     async fn todas_as_migradas_sem_sessao_respondem_401_no_envelope() {
         let (state, _fixture) = app().await;
@@ -2548,12 +2398,10 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{uri}");
         }
     }
-
     #[tokio::test]
     async fn health_reflete_o_kill_switch_do_header() {
         let (state, _fixture) = app().await;
         let mut headers = auth_headers();
-
         let response = send(
             state.clone(),
             Method::GET,
@@ -2565,7 +2413,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["ok"], true);
         assert_eq!(response.json["kill_switch_active"], false);
-
         headers.push(("x-calmon-kill-switch", "1"));
         let response = send(
             state.clone(),
@@ -2576,7 +2423,6 @@ mod tests {
         )
         .await;
         assert_eq!(response.json["kill_switch_active"], true);
-
         let response = send(
             state,
             Method::GET,
@@ -2588,7 +2434,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
         assert_eq!(response.json["code"], "invalid_kill_switch_header");
     }
-
     #[tokio::test]
     async fn health_usa_as_contagens_do_manifesto() {
         let (state, _fixture) = app().await;
@@ -2604,14 +2449,12 @@ mod tests {
         assert_eq!(response.json["capabilities"], manifest.capabilities.len());
         assert_eq!(response.json["commands"], manifest.commands.len());
     }
-
     #[tokio::test]
     async fn capabilities_filtra_por_namespace_risk_e_tag() {
         let (state, _fixture) = app().await;
         let first = super::manifest().capabilities[0].clone();
         let namespace = first["namespace"].as_str().unwrap();
         let risk = first["risk"].as_str().unwrap();
-
         let response = send(
             state.clone(),
             Method::GET,
@@ -2633,7 +2476,6 @@ mod tests {
         let namespaces = response.json["namespaces"].as_array().unwrap();
         assert!(namespaces.iter().any(|value| value == namespace));
     }
-
     #[tokio::test]
     async fn capabilities_por_prefixo_de_id_e_tag() {
         let (state, _fixture) = app().await;
@@ -2660,7 +2502,6 @@ mod tests {
             .count();
         assert_eq!(response.json["total"], expected);
     }
-
     #[tokio::test]
     async fn commands_e_help_espelham_o_manifesto() {
         let (state, _fixture) = app().await;
@@ -2674,7 +2515,6 @@ mod tests {
         .await;
         assert_eq!(commands.status, StatusCode::OK);
         assert_eq!(commands.json["total"], super::manifest().commands.len());
-
         let help = send(
             state,
             Method::GET,
@@ -2689,7 +2529,6 @@ mod tests {
             super::manifest().command_groups.len()
         );
     }
-
     #[tokio::test]
     async fn mcp_get_e_estatico() {
         let (state, _fixture) = app().await;
@@ -2706,7 +2545,6 @@ mod tests {
         assert_eq!(response.json["endpoint"], "/control-plane/mcp");
         assert_eq!(response.json["tools"], super::manifest().capabilities.len());
     }
-
     #[tokio::test]
     async fn undo_respeita_limit_como_o_slice_do_js() {
         let (state, _fixture) = app().await;
@@ -2759,7 +2597,6 @@ mod tests {
             "Fechar Chat e Conversas"
         );
     }
-
     #[tokio::test]
     async fn approvals_filtra_por_status() {
         let (state, _fixture) = app().await;
@@ -2781,7 +2618,6 @@ mod tests {
                     .to_owned(),
             );
         }
-
         let pending = send(
             state.clone(),
             Method::GET,
@@ -2791,7 +2627,6 @@ mod tests {
         )
         .await;
         assert_eq!(pending.json["approvals"].as_array().unwrap().len(), 2);
-
         let all = send(
             state.clone(),
             Method::GET,
@@ -2801,7 +2636,6 @@ mod tests {
         )
         .await;
         assert_eq!(all.json["approvals"].as_array().unwrap().len(), 2);
-
         let executed = send(
             state.clone(),
             Method::GET,
@@ -2811,7 +2645,6 @@ mod tests {
         )
         .await;
         assert!(executed.json["approvals"].as_array().unwrap().is_empty());
-
         let decided = send(
             state.clone(),
             Method::POST,
@@ -2821,7 +2654,6 @@ mod tests {
         )
         .await;
         assert_eq!(decided.status, StatusCode::OK);
-
         let rejected = send(
             state,
             Method::GET,
@@ -2834,7 +2666,6 @@ mod tests {
         assert_eq!(rejected.len(), 1);
         assert_eq!(rejected[0]["id"], ids[0]);
     }
-
     #[tokio::test]
     async fn redact_espelha_as_regras_de_pii() {
         let (state, _fixture) = app().await;
@@ -2856,7 +2687,6 @@ mod tests {
             serde_json::json!(["cpf", "email", "api_key"])
         );
     }
-
     #[tokio::test]
     async fn redact_invalido_422_com_o_envelope_do_parse_body() {
         let (state, _fixture) = app().await;
@@ -2874,7 +2704,6 @@ mod tests {
             missing.json["error"]["fields"]["text"],
             "Invalid input: expected string, received undefined"
         );
-
         let extra = send(
             state,
             Method::POST,
@@ -2889,7 +2718,6 @@ mod tests {
             "Unrecognized key: \"extra\""
         );
     }
-
     #[tokio::test]
     async fn redact_cookie_sem_csrf_403_e_troca_de_senha_403() {
         let (state, _fixture) = app().await;
@@ -2904,7 +2732,6 @@ mod tests {
         assert_eq!(csrf.status, StatusCode::FORBIDDEN);
         assert_eq!(csrf.json["code"], "forbidden");
         assert!(csrf.json.get("error").is_none());
-
         let password = send(
             state,
             Method::POST,
@@ -2916,7 +2743,6 @@ mod tests {
         assert_eq!(password.status, StatusCode::FORBIDDEN);
         assert_eq!(password.json["code"], "password_change_required");
     }
-
     #[tokio::test]
     async fn redact_cookie_com_double_submit_passa() {
         let (state, _fixture) = app().await;
@@ -2934,7 +2760,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["text"], "sem pii");
     }
-
     #[tokio::test]
     async fn invoke_executa_pelo_gateway() {
         let (state, _fixture) = app().await;
@@ -2958,7 +2783,6 @@ mod tests {
             .as_str()
             .is_some_and(|id| id.starts_with("req_")));
     }
-
     #[tokio::test]
     async fn invoke_entrada_invalida_422_com_mensagens_do_zod() {
         let (state, _fixture) = app().await;
@@ -2976,7 +2800,6 @@ mod tests {
             small.json["error"]["fields"]["capability_id"],
             "Too small: expected string to have >=1 characters"
         );
-
         let missing = send(
             state.clone(),
             Method::POST,
@@ -2993,7 +2816,6 @@ mod tests {
             missing.json["error"]["fields"]["_root"],
             "Unrecognized key: \"x\""
         );
-
         let source = send(
             state.clone(),
             Method::POST,
@@ -3006,7 +2828,6 @@ mod tests {
             source.json["error"]["fields"]["source"],
             "Invalid option: expected one of \"voice\"|\"chat\"|\"ui\"|\"agent\"|\"api\"|\"workflow\"|\"system\""
         );
-
         let root = send(
             state,
             Method::POST,
@@ -3020,7 +2841,6 @@ mod tests {
             "Invalid input: expected object, received array"
         );
     }
-
     #[tokio::test]
     async fn invoke_capacidade_desconhecida_400() {
         let (state, _fixture) = app().await;
@@ -3039,7 +2859,6 @@ mod tests {
             "Capacidade desconhecida: nao.existe"
         );
     }
-
     #[tokio::test]
     async fn invoke_destrutiva_202_e_decide_admin_executa() {
         let (state, _fixture) = app().await;
@@ -3057,7 +2876,6 @@ mod tests {
             .as_str()
             .expect("id da aprovação")
             .to_owned();
-
         // Autoaprovação não autoriza: pendente continua pendente.
         let self_approved = send(
             state.clone(),
@@ -3074,7 +2892,6 @@ mod tests {
             self_approved.json["code"],
             "approval_pending_human_decision"
         );
-
         let decide_uri = format!("/api/v1/control-plane/approvals/{approval_id}/decide");
         let forbidden = send(
             state.clone(),
@@ -3085,7 +2902,6 @@ mod tests {
         )
         .await;
         assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
-
         let decided = send(
             state.clone(),
             Method::POST,
@@ -3102,7 +2918,6 @@ mod tests {
             false
         );
         assert!(decided.json["approval"]["execution"]["undoId"].is_string());
-
         let again = send(
             state,
             Method::POST,
@@ -3112,7 +2927,6 @@ mod tests {
         )
         .await;
         assert_eq!(again.status, StatusCode::CONFLICT);
-
         let unknown = send(
             app().await.0,
             Method::POST,
@@ -3124,7 +2938,6 @@ mod tests {
         assert_eq!(unknown.status, StatusCode::NOT_FOUND);
         assert_eq!(unknown.json["error"], "approval_not_found");
     }
-
     #[tokio::test]
     async fn decide_corpo_invalido_422() {
         let (state, _fixture) = app().await;
@@ -3146,7 +2959,6 @@ mod tests {
             "Unrecognized key: \"extra\""
         );
     }
-
     #[tokio::test]
     async fn undo_latest_e_por_id_executam_o_ledger_do_gateway() {
         let (state, _fixture) = app().await;
@@ -3160,7 +2972,6 @@ mod tests {
         .await;
         assert_eq!(empty.status, StatusCode::CONFLICT);
         assert_eq!(empty.json["error"], "undo_empty");
-
         let opened = send(
             state.clone(),
             Method::POST,
@@ -3174,7 +2985,6 @@ mod tests {
             .as_str()
             .expect("undo registrado")
             .to_owned();
-
         let latest = send(
             state.clone(),
             Method::POST,
@@ -3186,7 +2996,6 @@ mod tests {
         assert_eq!(latest.status, StatusCode::OK);
         assert_eq!(latest.json["ok"], true);
         assert_eq!(latest.json["entry"]["label"], "Fechar Design Studio");
-
         let again = send(
             state.clone(),
             Method::POST,
@@ -3197,7 +3006,6 @@ mod tests {
         .await;
         assert_eq!(again.status, StatusCode::CONFLICT);
         assert_eq!(again.json["error"], "already_undone");
-
         let unknown = send(
             state,
             Method::POST,
@@ -3209,7 +3017,6 @@ mod tests {
         assert_eq!(unknown.status, StatusCode::CONFLICT);
         assert_eq!(unknown.json["error"], "undo_not_found");
     }
-
     #[tokio::test]
     async fn assistant_stream_so_existe_com_runtime() {
         let (state, _fixture) = app().await;
@@ -3223,13 +3030,11 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn assistant_stream_valida_corpo_e_transmite_sse() {
         let (state, _fixture) = app().await;
         let state = state.with_assistant_loop(assistant_runtime());
         let uri = "/api/v1/control-plane/assistant/stream";
-
         let unauthorized = send(
             state.clone(),
             Method::POST,
@@ -3239,7 +3044,6 @@ mod tests {
         )
         .await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3253,7 +3057,6 @@ mod tests {
             invalid.json["error"]["fields"]["prompt"],
             "Invalid input: expected string, received undefined"
         );
-
         // Provedor inalcançável: o loop publica o erro no SSE e encerra.
         let sse = send(
             state,
@@ -3267,7 +3070,6 @@ mod tests {
         assert!(sse.content_type.starts_with("text/event-stream"));
         assert!(sse.raw.contains("\"type\":\"error\""), "{}", sse.raw);
     }
-
     fn assistant_runtime() -> Arc<AssistantRuntime> {
         Arc::new(AssistantRuntime {
             client: OpenAiClient::builder("http://127.0.0.1:1/v1", "test")
@@ -3277,13 +3079,11 @@ mod tests {
             max_steps: 2,
         })
     }
-
     #[tokio::test]
     async fn assistant_stream_valida_anexos_e_aceita_imagem() {
         let (state, _fixture) = app().await;
         let state = state.with_assistant_loop(assistant_runtime());
         let uri = "/api/v1/control-plane/assistant/stream";
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3298,7 +3098,6 @@ mod tests {
         assert!(invalid.json["detail"]
             .as_str()
             .is_some_and(|detail| !detail.is_empty()));
-
         // Anexo válido não é mais recusado: segue ao loop e o provedor
         // inalcançável do fixture vira evento SSE de erro.
         let valid = send(
@@ -3314,11 +3113,9 @@ mod tests {
         assert_eq!(valid.status, StatusCode::OK);
         assert!(valid.raw.contains("\"type\":\"error\""), "{}", valid.raw);
     }
-
     #[tokio::test]
     async fn assistant_stream_bloqueia_por_rate_limit() {
         use crate::control_plane::chat_guard::RateLimitBucket;
-
         let (state, _fixture) = app().await;
         let state = state.with_assistant_loop(assistant_runtime());
         {
@@ -3346,7 +3143,6 @@ mod tests {
             "Limite de requisições atingido. Aguarde alguns segundos."
         );
     }
-
     #[tokio::test]
     async fn commands_resolve_e_execute_pelo_motor_real() {
         let (state, _fixture) = app().await;
@@ -3363,7 +3159,6 @@ mod tests {
         assert_eq!(resolve.json["match"]["command"]["id"], "nav.open");
         assert_eq!(resolve.json["match"]["args"]["module_id"], "design");
         assert_eq!(resolve.json["alternatives"], serde_json::json!([]));
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3381,7 +3176,6 @@ mod tests {
             invalid.json["error"]["fields"]["_root"],
             "Unrecognized key: \"extra\""
         );
-
         let unknown = send(
             state.clone(),
             Method::POST,
@@ -3392,7 +3186,6 @@ mod tests {
         .await;
         assert_eq!(unknown.status, StatusCode::NOT_FOUND);
         assert_eq!(unknown.json["error"], "command_not_found");
-
         let disambiguation = send(
             state.clone(),
             Method::POST,
@@ -3408,7 +3201,6 @@ mod tests {
             disambiguation.json["disambiguation"]["questionPt"],
             "Qual módulo você quer abrir?"
         );
-
         let local = send(
             state.clone(),
             Method::POST,
@@ -3419,7 +3211,6 @@ mod tests {
         .await;
         assert_eq!(local.json["status"], "handled_locally");
         assert_eq!(local.json["commandId"], "universal.cancel");
-
         let executed = send(
             state,
             Method::POST,
@@ -3438,11 +3229,9 @@ mod tests {
             Some(32)
         );
     }
-
     #[tokio::test]
     async fn contexto_memoria_autonomia_e_metricas_pelo_gateway() {
         let (state, _fixture) = app().await;
-
         let snapshot = send(
             state.clone(),
             Method::POST,
@@ -3457,7 +3246,6 @@ mod tests {
             serde_json::json!(["email"])
         );
         assert_eq!(snapshot.json["snapshot"]["text"], "email [EMAIL_REDACTED]");
-
         let described = send(
             state.clone(),
             Method::GET,
@@ -3471,7 +3259,6 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .starts_with("App: Editor | Janela: nota.txt."));
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3485,7 +3272,6 @@ mod tests {
             invalid.json["error"]["fields"]["app"],
             "Invalid input: expected string, received number"
         );
-
         let summarized = send(
             state.clone(),
             Method::POST,
@@ -3499,7 +3285,6 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .starts_with("Sessão com 1 turno(s)."));
-
         let list = send(
             state.clone(),
             Method::GET,
@@ -3509,7 +3294,6 @@ mod tests {
         )
         .await;
         assert_eq!(list.json["summaries"].as_array().unwrap().len(), 1);
-
         let item = send(
             state.clone(),
             Method::GET,
@@ -3519,7 +3303,6 @@ mod tests {
         )
         .await;
         assert_eq!(item.json["summary"]["turnCount"], 1);
-
         let missing = send(
             state.clone(),
             Method::GET,
@@ -3530,7 +3313,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["error"], "summary_not_found");
-
         let set = send(
             state.clone(),
             Method::POST,
@@ -3541,7 +3323,6 @@ mod tests {
         .await;
         assert_eq!(set.status, StatusCode::OK);
         assert_eq!(set.json["override"], "ask_approval");
-
         let unknown = send(
             state.clone(),
             Method::POST,
@@ -3551,7 +3332,6 @@ mod tests {
         )
         .await;
         assert_eq!(unknown.status, StatusCode::NOT_FOUND);
-
         let autonomy = send(
             state.clone(),
             Method::GET,
@@ -3565,7 +3345,6 @@ mod tests {
             "studio.navigation.open"
         );
         assert!(autonomy.json["recommendations"].is_array());
-
         // Uma execução pelo gateway alimenta as métricas.
         let invoked = send(
             state.clone(),
@@ -3576,7 +3355,6 @@ mod tests {
         )
         .await;
         assert_eq!(invoked.status, StatusCode::OK);
-
         let metrics = send(
             state.clone(),
             Method::GET,
@@ -3586,7 +3364,6 @@ mod tests {
         )
         .await;
         assert!(metrics.json["total"].as_u64().unwrap_or(0) >= 1);
-
         let trace = send(
             state.clone(),
             Method::GET,
@@ -3596,7 +3373,6 @@ mod tests {
         )
         .await;
         assert_eq!(trace.json["trace"].as_array().unwrap().len(), 1);
-
         let loops = send(
             state,
             Method::GET,
@@ -3607,7 +3383,6 @@ mod tests {
         .await;
         assert!(loops.json["loops"].as_array().unwrap().is_empty());
     }
-
     #[tokio::test]
     async fn live_abre_lista_muta_interrompe_e_fecha() {
         let (state, _fixture) = app().await;
@@ -3630,7 +3405,6 @@ mod tests {
             .as_str()
             .expect("id")
             .to_owned();
-
         let sessions = send(
             state.clone(),
             Method::GET,
@@ -3640,7 +3414,6 @@ mod tests {
         )
         .await;
         assert_eq!(sessions.json["sessions"].as_array().unwrap().len(), 1);
-
         let muted = send(
             state.clone(),
             Method::POST,
@@ -3650,7 +3423,6 @@ mod tests {
         )
         .await;
         assert_eq!(muted.json["session"]["status"], "muted");
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -3660,7 +3432,6 @@ mod tests {
         )
         .await;
         assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
-
         let interrupted = send(
             state.clone(),
             Method::POST,
@@ -3670,7 +3441,6 @@ mod tests {
         )
         .await;
         assert_eq!(interrupted.json["budget_ms"], 150);
-
         let mode = send(
             state.clone(),
             Method::POST,
@@ -3680,7 +3450,6 @@ mod tests {
         )
         .await;
         assert_eq!(mode.json["session"]["mode"], "discreet");
-
         let item = send(
             state.clone(),
             Method::GET,
@@ -3690,7 +3459,6 @@ mod tests {
         )
         .await;
         assert_eq!(item.json["session"]["id"], id);
-
         let closed = send(
             state.clone(),
             Method::DELETE,
@@ -3700,7 +3468,6 @@ mod tests {
         )
         .await;
         assert_eq!(closed.json["session"]["status"], "closed");
-
         let missing = send(
             state,
             Method::GET,
@@ -3712,7 +3479,6 @@ mod tests {
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert_eq!(missing.json["error"], "session_not_found");
     }
-
     #[tokio::test]
     async fn mcp_post_fala_json_rpc_pelo_gateway() {
         let (state, _fixture) = app().await;
@@ -3726,7 +3492,6 @@ mod tests {
         .await;
         assert_eq!(ping.status, StatusCode::OK);
         assert_eq!(ping.json["result"], serde_json::json!({}));
-
         let call = send(
             state,
             Method::POST,
@@ -3738,7 +3503,6 @@ mod tests {
         assert_eq!(call.json["result"]["_meta"]["status"], "executed");
         assert_eq!(call.json["result"]["isError"], false);
     }
-
     #[tokio::test]
     async fn proatividade_status_fila_tick_e_snooze() {
         let (state, _fixture) = app().await;
@@ -3753,7 +3517,6 @@ mod tests {
         assert_eq!(status.status, StatusCode::OK);
         assert_eq!(status.json["preferences"]["enabled"], true);
         assert_eq!(status.json["preferences"]["min_interval_minutes"], 30);
-
         let configure = send(
             state.clone(),
             Method::POST,
@@ -3764,7 +3527,6 @@ mod tests {
         .await;
         assert_eq!(configure.status, StatusCode::OK);
         assert_eq!(configure.json["min_interval_minutes"], 5);
-
         let suggest = send(
             state.clone(),
             Method::POST,
@@ -3779,7 +3541,6 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .starts_with("sug_"));
-
         let missing_title = send(
             state.clone(),
             Method::POST,
@@ -3790,7 +3551,6 @@ mod tests {
         .await;
         assert_eq!(missing_title.status, StatusCode::BAD_REQUEST);
         assert_eq!(missing_title.json["error"], "title_required");
-
         let queued = send(
             state.clone(),
             Method::POST,
@@ -3801,7 +3561,6 @@ mod tests {
         .await;
         assert_eq!(queued.status, StatusCode::CREATED);
         assert_eq!(queued.json["candidate"]["id"], "m1");
-
         let queue = send(
             state.clone(),
             Method::GET,
@@ -3812,7 +3571,6 @@ mod tests {
         .await;
         assert_eq!(queue.json["candidates"].as_array().unwrap().len(), 1);
         assert_eq!(queue.json["preview"]["pending"], 1);
-
         let tick = send(
             state.clone(),
             Method::POST,
@@ -3823,7 +3581,6 @@ mod tests {
         .await;
         assert_eq!(tick.status, StatusCode::OK);
         assert_eq!(tick.json["scanned"], 1);
-
         let snooze = send(
             state.clone(),
             Method::POST,
@@ -3836,7 +3593,6 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .ends_with('Z'));
-
         let invalid = send(
             state,
             Method::POST,

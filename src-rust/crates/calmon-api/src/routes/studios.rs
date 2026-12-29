@@ -1,82 +1,69 @@
-//! Domínio `studios` (server/routes/studiosRouter.ts) — Lote L da Fase 4.
-//!
-//! ## Enumeração das 26 rotas registradas no router (o briefing fala em 25;
-//! ## a contagem inclui `router.all(/^\/mock(\/.*)?$/)` como uma rota)
-//!
-//! | # | Rota | Auth | Estado Node / SQLite / disco | Corpo/resposta | WS | Situação |
-//! |---|---|---|---|---|---|---|
-//! | 1 | `GET /coding/tools` | sessão | lê `mcp_servers` | `{modes,tools,provider,mcp_servers}` | — | **migrada** |
-//! | 2 | `POST /mcp/reload` | sessão | lê `mcp_servers` | `{servers,tools,errors,registered,status}` | — | **migrada** |
-//! | 3 | `GET /coding/sessions/:id/messages` | sessão | lê `coding_session_messages` | `{messages}` | — | **migrada** |
-//! | 4 | `POST /coding/sessions/:id/messages` | sessão | grava `coding_session_messages` | `{status,message}`; 201/400 | — | **migrada sob flag** |
-//! | 5 | `DELETE /coding/sessions/:id/messages` | sessão | apaga `coding_session_messages` | `{deleted}` | — | **migrada sob flag** |
-//! | 6 | `POST /coding/approvals/:id/decide` | sessão | muta `approvals` + persiste | `{status,id}` | — | **migrada sob flag** |
-//! | 7 | `POST /coding/run/stream` | sessão | IA + SSE + grava mensagens | stream `data:` | — | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
-//! | 8 | `GET /mock-server/endpoints` | sessão | lê `serverState.mockEndpoints` | array | — | **migrada** |
-//! | 9 | `POST /mock-server/endpoints` | sessão | muta lista + persiste | registro; 201 | — | **migrada sob flag** |
-//! | 10 | `DELETE /mock-server/endpoints/:id` | sessão | muta lista + persiste | `{deleted:true}` | — | **migrada sob flag** |
-//! | 11 | `ALL /mock(/*)?` | sessao | le mock endpoints; latencia ate 2 s | status/corpo arbitrarios | - | **migrada** (timeout de 2 s do proxy de leitura)
-//! | 12 | `GET /backend-studio/databases/:projectId` | sessão | dataDir (`.db/.sqlite/.sqlite3`) | array | — | **migrada** |
-//! | 13 | `POST /backend-studio/sql/inspect` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
-//! | 14 | `POST /backend-studio/sql/query` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
-//! | 15 | `POST /backend-studio/sql/audit` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
-//! | 27 | `POST /backend-studio/sql/apply-draft` | sessão | cópia `draft_*` no dataDir sob lease | `{draft}`; 400/404/503 | — | **nova (Rust)** |
-//! | 16 | `GET /quality-studio/tests/:projectId` | sessão | nenhum | JSON estático | — | **migrada** |
-//! | 17 | `POST /quality-studio/run` | sessão | nenhum | JSON estático | — | **migrada** |
-//! | 18 | `POST /quality-studio/generate-playwright` | sessão | nenhum | JSON | — | **migrada** |
-//! | 19 | `GET /quality-studio/chaos-edge-cases` | sessão | nenhum | array estático | — | **migrada** |
-//! | 20 | `POST /design-studio/palette` | sessão | nenhum (função pura) | JSON | — | **migrada** |
-//! | 21 | `POST /design-studio/audit-wcag` | sessão | nenhum (função pura) | JSON | — | **migrada** |
-//! | 22 | `GET /design-studio/components/:type` | sessão | nenhum | JSON estático | — | **migrada** |
-//! | 23 | `GET /apps` | sessão | snapshot `app_projects_rust` | `{presets,items}` | — | **migrada** |
-//! | 24 | `POST /apps/scaffold` | sessão | IA opcional + `ZipWriter` + grava o snapshot sob lease | JSON; 400/503 | — | **migrada sob flag** (503 sem escritor) |
-//! | 25 | `GET /apps/:id/download` | sessão | snapshot (`zip_base64`) | `application/zip`; 404 | — | **migrada** |
-//! | 26 | `DELETE /apps/:id` | sessão | grava o snapshot sob lease | `{deleted,id}`; 503 | — | **migrada sob flag** (503 sem escritor) |
-//!
-//! ## Fronteira
-//!
-//! `ALL /mock` responde com a latência simulada do endpoint (até 2 s) e um
-//! status/corpo arbitrários; o proxy de leitura tem timeout de 2 s, então
-//! proxiá-lo tornaria o contrato não determinístico (e o caminho é curinga de
-//! método). `POST /coding/run/stream` é SSE alimentado por inferência de IA e
-//! grava mensagens no meio do stream.
-//!
-//! ## Apps (construtor)
-//!
-//! O `appProjectStore` do Node é memória do processo (metadados no snapshot
-//! `app_projects` + ZIP em `dataDir/apps/<id>.zip`, restaurado na subida). No
-//! Axum os projetos vivem no snapshot `app_projects_rust` de
-//! `app_state_snapshots`, sob o lease de `studios`, com o ZIP embutido em
-//! base64:
-//!
-//! ```text
-//! [{ "blueprint": {...}, "files": [...], "zip_base64": "...", "zip_size_bytes": N }]
-//! ```
-//!
-//! Diferenças declaradas:
-//! - durante a convivência o Node não vê os projetos criados aqui e vice-versa
-//!   (namespaces distintos; nada é gravado em `dataDir/apps`);
-//! - o ZIP usa o [`ZipWriter`] portado (método *stored*): mesmos nomes de
-//!   entrada e conteúdos do jszip, sem a compressão DEFLATE;
-//! - `useAi` usa o runtime OpenAI-compatible injetado (`AppState.assistant_loop`)
-//!   no lugar do Gemini; sem runtime a rota responde 400, como o Node sem
-//!   chave.
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `studios`: lease → epoch → conexão
-//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera.
-//!
-//! `POST /backend-studio/sql/apply-draft`, `POST /apps/scaffold` e `DELETE
-//! /apps/:id` são exceções de registro: existem sempre (com sessão) para
-//! responder 503 sem o escritor. A do rascunho só cria a cópia
-//! `draft_<slug>-<hex>.db` e aplica DDL nela DENTRO do lease de `studios`. A
-//! origem é aberta somente leitura (backup do SQLite) e nunca recebe DDL.
-
+// Domínio `studios` (server/routes/studiosRouter.ts) — Lote L da Fase 4.
+// ## Enumeração das 26 rotas registradas no router (o briefing fala em 25;
+// ## a contagem inclui `router.all(/^\/mock(\/.*)?$/)` como uma rota)
+// | # | Rota | Auth | Estado Node / SQLite / disco | Corpo/resposta | WS | Situação |
+// |---|---|---|---|---|---|---|
+// | 1 | `GET /coding/tools` | sessão | lê `mcp_servers` | `{modes,tools,provider,mcp_servers}` | — | **migrada** |
+// | 2 | `POST /mcp/reload` | sessão | lê `mcp_servers` | `{servers,tools,errors,registered,status}` | — | **migrada** |
+// | 3 | `GET /coding/sessions/:id/messages` | sessão | lê `coding_session_messages` | `{messages}` | — | **migrada** |
+// | 4 | `POST /coding/sessions/:id/messages` | sessão | grava `coding_session_messages` | `{status,message}`; 201/400 | — | **migrada sob flag** |
+// | 5 | `DELETE /coding/sessions/:id/messages` | sessão | apaga `coding_session_messages` | `{deleted}` | — | **migrada sob flag** |
+// | 6 | `POST /coding/approvals/:id/decide` | sessão | muta `approvals` + persiste | `{status,id}` | — | **migrada sob flag** |
+// | 7 | `POST /coding/run/stream` | sessão | IA + SSE + grava mensagens | stream `data:` | — | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
+// | 8 | `GET /mock-server/endpoints` | sessão | lê `serverState.mockEndpoints` | array | — | **migrada** |
+// | 9 | `POST /mock-server/endpoints` | sessão | muta lista + persiste | registro; 201 | — | **migrada sob flag** |
+// | 10 | `DELETE /mock-server/endpoints/:id` | sessão | muta lista + persiste | `{deleted:true}` | — | **migrada sob flag** |
+// | 11 | `ALL /mock(/*)?` | sessao | le mock endpoints; latencia ate 2 s | status/corpo arbitrarios | - | **migrada** (timeout de 2 s do proxy de leitura)
+// | 12 | `GET /backend-studio/databases/:projectId` | sessão | dataDir (`.db/.sqlite/.sqlite3`) | array | — | **migrada** |
+// | 13 | `POST /backend-studio/sql/inspect` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
+// | 14 | `POST /backend-studio/sql/query` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
+// | 15 | `POST /backend-studio/sql/audit` | sessão | banco escolhido (read-only) | JSON | — | **migrada** |
+// | 27 | `POST /backend-studio/sql/apply-draft` | sessão | cópia `draft_*` no dataDir sob lease | `{draft}`; 400/404/503 | — | **nova (Rust)** |
+// | 16 | `GET /quality-studio/tests/:projectId` | sessão | nenhum | JSON estático | — | **migrada** |
+// | 17 | `POST /quality-studio/run` | sessão | nenhum | JSON estático | — | **migrada** |
+// | 18 | `POST /quality-studio/generate-playwright` | sessão | nenhum | JSON | — | **migrada** |
+// | 19 | `GET /quality-studio/chaos-edge-cases` | sessão | nenhum | array estático | — | **migrada** |
+// | 20 | `POST /design-studio/palette` | sessão | nenhum (função pura) | JSON | — | **migrada** |
+// | 21 | `POST /design-studio/audit-wcag` | sessão | nenhum (função pura) | JSON | — | **migrada** |
+// | 22 | `GET /design-studio/components/:type` | sessão | nenhum | JSON estático | — | **migrada** |
+// | 23 | `GET /apps` | sessão | snapshot `app_projects_rust` | `{presets,items}` | — | **migrada** |
+// | 24 | `POST /apps/scaffold` | sessão | IA opcional + `ZipWriter` + grava o snapshot sob lease | JSON; 400/503 | — | **migrada sob flag** (503 sem escritor) |
+// | 25 | `GET /apps/:id/download` | sessão | snapshot (`zip_base64`) | `application/zip`; 404 | — | **migrada** |
+// | 26 | `DELETE /apps/:id` | sessão | grava o snapshot sob lease | `{deleted,id}`; 503 | — | **migrada sob flag** (503 sem escritor) |
+// ## Fronteira
+// `ALL /mock` responde com a latência simulada do endpoint (até 2 s) e um
+// status/corpo arbitrários; o proxy de leitura tem timeout de 2 s, então
+// proxiá-lo tornaria o contrato não determinístico (e o caminho é curinga de
+// método). `POST /coding/run/stream` é SSE alimentado por inferência de IA e
+// grava mensagens no meio do stream.
+// ## Apps (construtor)
+// O `appProjectStore` do Node é memória do processo (metadados no snapshot
+// `app_projects` + ZIP em `dataDir/apps/<id>.zip`, restaurado na subida). No
+// Axum os projetos vivem no snapshot `app_projects_rust` de
+// `app_state_snapshots`, sob o lease de `studios`, com o ZIP embutido em
+// base64:
+// ```text
+// [{ "blueprint": {...}, "files": [...], "zip_base64": "...", "zip_size_bytes": N }]
+// ```
+// Diferenças declaradas:
+// - durante a convivência o Node não vê os projetos criados aqui e vice-versa
+//   (namespaces distintos; nada é gravado em `dataDir/apps`);
+// - o ZIP usa o [`ZipWriter`] portado (método *stored*): mesmos nomes de
+//   entrada e conteúdos do jszip, sem a compressão DEFLATE;
+// - `useAi` usa o runtime OpenAI-compatible injetado (`AppState.assistant_loop`)
+//   no lugar do Gemini; sem runtime a rota responde 400, como o Node sem
+//   chave.
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `studios`: lease → epoch → conexão
+// gravável → `BEGIN IMMEDIATE` → operação → fecha → libera.
+// `POST /backend-studio/sql/apply-draft`, `POST /apps/scaffold` e `DELETE
+// /apps/:id` são exceções de registro: existem sempre (com sessão) para
+// responder 503 sem o escritor. A do rascunho só cria a cópia
+// `draft_<slug>-<hex>.db` e aplica DDL nela DENTRO do lease de `studios`. A
+// origem é aberta somente leitura (backup do SQLite) e nunca recebe DDL.
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
-
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{header, header::HeaderName, HeaderMap, HeaderValue, StatusCode};
@@ -89,17 +76,14 @@ use calmon_storage::{
     StudiosRepository,
 };
 use serde_json::{json, Map, Value};
-
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
 use crate::control_plane::zip::{ZipError, ZipWriter};
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::writer::DomainWriteError;
-
-/// Teto do estado `mockEndpoints` em header (o Axum valida o mesmo limite).
+// Teto do estado `mockEndpoints` em header (o Axum valida o mesmo limite).
 const MAX_MOCK_ENDPOINTS_HEADER_BYTES: usize = 12_288;
 const MOCK_ENDPOINTS_HEADER: HeaderName = HeaderName::from_static("x-calmon-mock-endpoints");
-
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.studios_writer.is_some();
     let mut session_routes = Router::new()
@@ -172,13 +156,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(session_routes)
 }
-
-/// Erros do domínio: `Api` cobre 401/403/503/500 no envelope
-/// `{detail,error,code}`; `Detail` reproduz o `{detail, code}` do wrapper do
-/// Express quando o handler responde só `{detail}`.
+// Erros do domínio: `Api` cobre 401/403/503/500 no envelope
+// `{detail,error,code}`; `Detail` reproduz o `{detail, code}` do wrapper do
+// Express quando o handler responde só `{detail}`.
 enum StudiosError {
     Api(ApiError),
     Detail {
@@ -192,13 +174,11 @@ enum StudiosError {
         body: Value,
     },
 }
-
 impl From<ApiError> for StudiosError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for StudiosError {
     fn into_response(self) -> Response {
         match self {
@@ -212,7 +192,6 @@ impl IntoResponse for StudiosError {
         }
     }
 }
-
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, StudiosError> {
     state
         .storage
@@ -222,25 +201,21 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, StudiosError> {
             ApiError::service_unavailable("Storage SQLite não configurado para studios.").into()
         })
 }
-
 fn storage_error(err: StorageError) -> StudiosError {
     tracing::warn!(error = %err, "falha ao consultar studios no SQLite");
     ApiError::internal("Falha ao consultar os dados de studios.").into()
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
-
-/// `String(value || fallback)`.
+// `String(value || fallback)`.
 fn string_or(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
+// Lê o banco read-only numa tarefa bloqueante (`rusqlite` é síncrono).
 async fn run_read<T, F>(state: &AppState, op: F) -> Result<T, StudiosError>
 where
     T: Send + 'static,
@@ -255,8 +230,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de studios falhou: {err}")))?
     .map_err(storage_error)
 }
-
-/// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
+// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<T, StudiosError>
 where
     T: Send + 'static,
@@ -278,8 +252,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de studios falhou: {err}")))?
     .map_err(|err| StudiosError::Api(err.into_api_error(domain)))
 }
-
-/// Header de estado interno: ausente → `None`; não-ASCII/acima do teto → 400.
+// Header de estado interno: ausente → `None`; não-ASCII/acima do teto → 400.
 fn state_header(
     headers: &HeaderMap,
     name: HeaderName,
@@ -302,10 +275,8 @@ fn state_header(
     }
     Ok(Some(text.to_owned()))
 }
-
 // ------------------------------------------------------------------ leituras
-
-/// 1. `GET /coding/tools`.
+// 1. `GET /coding/tools`.
 async fn coding_tools(State(state): State<AppState>) -> Result<Json<Value>, StudiosError> {
     let servers = run_read(&state, |repo| repo.list_mcp_servers()).await?;
     Ok(Json(json!({
@@ -325,8 +296,7 @@ async fn coding_tools(State(state): State<AppState>) -> Result<Json<Value>, Stud
         "mcp_servers": servers
     })))
 }
-
-/// 2. `POST /mcp/reload` (sem efeito persistente; só lê e re-serializa).
+// 2. `POST /mcp/reload` (sem efeito persistente; só lê e re-serializa).
 async fn mcp_reload(State(state): State<AppState>) -> Result<Json<Value>, StudiosError> {
     let (servers, reloaded_at) = run_read(&state, |repo| {
         Ok((repo.list_mcp_servers()?, repo.now_iso()?))
@@ -354,8 +324,7 @@ async fn mcp_reload(State(state): State<AppState>) -> Result<Json<Value>, Studio
         "status": { "reloaded_at": reloaded_at }
     })))
 }
-
-/// 3. `GET /coding/sessions/:id/messages`.
+// 3. `GET /coding/sessions/:id/messages`.
 async fn list_coding_messages(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -363,8 +332,7 @@ async fn list_coding_messages(
     let messages = run_read(&state, move |repo| repo.list_coding_messages(&id)).await?;
     Ok(Json(json!({ "messages": messages })))
 }
-
-/// 8. `GET /mock-server/endpoints` (estado do Node via header interno).
+// 8. `GET /mock-server/endpoints` (estado do Node via header interno).
 async fn list_mock_endpoints(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -414,10 +382,9 @@ async fn list_mock_endpoints(
         .map_err(|err| ApiError::internal(format!("Falha ao ler mock_endpoints: {err}")))?;
     Ok(Json(endpoints))
 }
-
-/// 12. `GET /backend-studio/databases/:projectId`: arquivos
-///     `.db/.sqlite/.sqlite3` do diretório de dados do cérebro (o `projectId` não
-///     participa da listagem, como no Node). Sem storage, lista vazia.
+// 12. `GET /backend-studio/databases/:projectId`: arquivos
+//     `.db/.sqlite/.sqlite3` do diretório de dados do cérebro (o `projectId` não
+//     participa da listagem, como no Node). Sem storage, lista vazia.
 async fn backend_databases(
     State(state): State<AppState>,
     Path(_project_id): Path<String>,
@@ -430,8 +397,7 @@ async fn backend_databases(
         .unwrap_or_default();
     Json(Value::Array(files))
 }
-
-/// Diretório de dados do cérebro (pai do `brain.db`), quando o storage existe.
+// Diretório de dados do cérebro (pai do `brain.db`), quando o storage existe.
 fn optional_data_dir(state: &AppState) -> Option<PathBuf> {
     state.storage.as_deref().map(|storage| {
         storage
@@ -442,8 +408,7 @@ fn optional_data_dir(state: &AppState) -> Option<PathBuf> {
             .unwrap_or_else(|| PathBuf::from("."))
     })
 }
-
-/// Nome do banco do cérebro (default do `db_path` vazio, como no Node).
+// Nome do banco do cérebro (default do `db_path` vazio, como no Node).
 fn default_db_name(state: &AppState) -> String {
     state
         .storage
@@ -452,8 +417,7 @@ fn default_db_name(state: &AppState) -> String {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "brain.db".to_owned())
 }
-
-/// `path.resolve` lexical do Node: absoluto e sem `.`/`..`, sem tocar o disco.
+// `path.resolve` lexical do Node: absoluto e sem `.`/`..`, sem tocar o disco.
 fn absolute_lexical(path: &FsPath) -> PathBuf {
     let joined = if path.is_absolute() {
         path.to_path_buf()
@@ -474,10 +438,9 @@ fn absolute_lexical(path: &FsPath) -> PathBuf {
     }
     normalized
 }
-
-/// Porte de `resolveReadonlyDbPath`: confina o caminho ao diretório de dados e
-/// exige um arquivo existente. Além da checagem lexical do Node, canonicaliza o
-/// arquivo para impedir que um symlink aponte para fora do dataDir.
+// Porte de `resolveReadonlyDbPath`: confina o caminho ao diretório de dados e
+// exige um arquivo existente. Além da checagem lexical do Node, canonicaliza o
+// arquivo para impedir que um symlink aponte para fora do dataDir.
 fn resolve_readonly_db_path(
     data_dir: &FsPath,
     requested: &str,
@@ -506,14 +469,12 @@ fn resolve_readonly_db_path(
     }
     Some(candidate)
 }
-
-/// Resolve o `db_path` do corpo contra o dataDir do processo.
+// Resolve o `db_path` do corpo contra o dataDir do processo.
 fn resolve_requested_db(state: &AppState, requested: &str) -> Option<PathBuf> {
     optional_data_dir(state).and_then(|data_dir| {
         resolve_readonly_db_path(&data_dir, requested, &default_db_name(state))
     })
 }
-
 fn list_database_files(data_dir: &FsPath) -> Vec<Value> {
     let Ok(entries) = std::fs::read_dir(data_dir) else {
         return Vec::new();
@@ -552,15 +513,13 @@ fn list_database_files(data_dir: &FsPath) -> Vec<Value> {
     files.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     files.into_iter().map(|(_, value)| value).collect()
 }
-
-/// `Math.max(1, Math.round(bytes / 1024))`.
+// `Math.max(1, Math.round(bytes / 1024))`.
 fn js_size_kb(bytes: u64) -> i64 {
     let rounded = (bytes as f64 / 1024.0 + 0.5).floor() as i64;
     rounded.max(1)
 }
-
-/// 13. `POST /backend-studio/sql/inspect`: schema real do banco escolhido, numa
-///     conexão somente leitura.
+// 13. `POST /backend-studio/sql/inspect`: schema real do banco escolhido, numa
+//     conexão somente leitura.
 async fn sql_inspect(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -589,26 +548,23 @@ async fn sql_inspect(
     })?;
     Ok(Json(payload))
 }
-
-/// 404 literal do Backend Studio (`{error}`), sem caminhos.
+// 404 literal do Backend Studio (`{error}`), sem caminhos.
 fn db_not_found() -> StudiosError {
     StudiosError::Body {
         status: StatusCode::NOT_FOUND,
         body: json!({ "error": "Arquivo de banco não encontrado no diretório de dados." }),
     }
 }
-
-/// Mensagem pública de erro do SQLite: a do driver não carrega caminho; as
-/// demais variantes (I/O, banco ausente) caem no texto genérico.
+// Mensagem pública de erro do SQLite: a do driver não carrega caminho; as
+// demais variantes (I/O, banco ausente) caem no texto genérico.
 fn public_storage_message(err: &StorageError, fallback: &str) -> String {
     match err {
         StorageError::Rusqlite(inner) => inner.to_string(),
         _ => fallback.to_owned(),
     }
 }
-
-/// 14. `POST /backend-studio/sql/query`: uma instrução SELECT/WITH/EXPLAIN na
-///     conexão SOMENTE leitura do banco escolhido (nunca no banco real para escrita).
+// 14. `POST /backend-studio/sql/query`: uma instrução SELECT/WITH/EXPLAIN na
+//     conexão SOMENTE leitura do banco escolhido (nunca no banco real para escrita).
 async fn sql_query(State(state): State<AppState>, body: Option<Json<Value>>) -> Json<Value> {
     let body = body_value(body);
     let requested = string_or(body.get("db_path"), "");
@@ -663,8 +619,7 @@ async fn sql_query(State(state): State<AppState>, body: Option<Json<Value>>) -> 
         })),
     }
 }
-
-/// `assertReadonlySql`: uma instrução SELECT/WITH/EXPLAIN, sem `;` interno.
+// `assertReadonlySql`: uma instrução SELECT/WITH/EXPLAIN, sem `;` interno.
 fn validate_studio_read_sql(query: &str) -> Result<String, String> {
     let sql = query
         .trim()
@@ -694,27 +649,22 @@ fn validate_studio_read_sql(query: &str) -> Result<String, String> {
     }
     Ok(sql)
 }
-
 fn scan_regex() -> &'static regex::Regex {
     static REGEX: OnceLock<regex::Regex> = OnceLock::new();
     REGEX.get_or_init(|| regex::Regex::new(r"(?i)\bSCAN\b").expect("regex de SCAN"))
 }
-
 fn using_index_regex() -> &'static regex::Regex {
     static REGEX: OnceLock<regex::Regex> = OnceLock::new();
     REGEX.get_or_init(|| regex::Regex::new(r"(?i)USING (COVERING )?INDEX").expect("regex de INDEX"))
 }
-
 fn select_star_regex() -> &'static regex::Regex {
     static REGEX: OnceLock<regex::Regex> = OnceLock::new();
     REGEX.get_or_init(|| regex::Regex::new(r"(?i)SELECT\s+\*").expect("regex de SELECT *"))
 }
-
-/// `\bSCAN\b` sem `USING [COVERING ]INDEX` (mesma regra do Node).
+// `\bSCAN\b` sem `USING [COVERING ]INDEX` (mesma regra do Node).
 fn is_table_scan_detail(detail: &str) -> bool {
     scan_regex().is_match(detail) && !using_index_regex().is_match(detail)
 }
-
 fn starts_with_explain(sql: &str) -> bool {
     let upper = sql.trim_start().to_ascii_uppercase();
     upper.starts_with("EXPLAIN")
@@ -724,9 +674,8 @@ fn starts_with_explain(sql: &str) -> bool {
             .map(|character| !(character.is_ascii_alphanumeric() || character == '_'))
             .unwrap_or(true)
 }
-
-/// 15. `POST /backend-studio/sql/audit`: plano real (`EXPLAIN QUERY PLAN`) do
-///     banco escolhido, na mesma conexão somente leitura da consulta.
+// 15. `POST /backend-studio/sql/audit`: plano real (`EXPLAIN QUERY PLAN`) do
+//     banco escolhido, na mesma conexão somente leitura da consulta.
 async fn sql_audit(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -756,7 +705,6 @@ async fn sql_audit(
             "error": public_storage_message(&err, "Falha ao analisar o plano da consulta.")
         }),
     })?;
-
     let is_table_scan = plan.iter().any(|detail| is_table_scan_detail(detail));
     let selects_star = select_star_regex().is_match(&sql);
     let mut suggestions: Vec<Value> = Vec::new();
@@ -785,12 +733,10 @@ async fn sql_audit(
         "suggestions": suggestions
     })))
 }
-
 // ------------------------------------------------------ apply-draft (DDL)
-
-/// `POST /backend-studio/sql/apply-draft`: valida o DDL, copia o banco de
-/// origem para um arquivo NOVO (`draft_*`) no dataDir sob o lease do domínio
-/// `studios` e aplica o DDL só na cópia. A origem nunca é aberta para escrita.
+// `POST /backend-studio/sql/apply-draft`: valida o DDL, copia o banco de
+// origem para um arquivo NOVO (`draft_*`) no dataDir sob o lease do domínio
+// `studios` e aplica o DDL só na cópia. A origem nunca é aberta para escrita.
 async fn apply_sql_draft(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -807,25 +753,21 @@ async fn apply_sql_draft(
             Some(trimmed)
         }
     };
-
     // 1. A origem precisa existir DENTRO do diretório de dados.
     let data_dir = optional_data_dir(&state).ok_or_else(db_not_found)?;
     let source = resolve_readonly_db_path(&data_dir, &requested, &default_db_name(&state))
         .ok_or_else(db_not_found)?;
-
     // 2. DDL: uma única instrução aditiva permitida.
     let sql = validate_studio_ddl(&ddl).map_err(|err| StudiosError::Body {
         status: StatusCode::BAD_REQUEST,
         body: json!({ "error": err.to_string() }),
     })?;
-
     // 3. Sem o escritor do domínio não há lease para criar a cópia.
     let writer = state.studios_writer.clone().ok_or_else(|| {
         ApiError::service_unavailable(
             "Escritor Rust de studios não configurado (CALMON_RUST_WRITES=studios).",
         )
     })?;
-
     let source_stem = source
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
@@ -834,7 +776,6 @@ async fn apply_sql_draft(
         .clone()
         .unwrap_or_else(|| source_stem.clone());
     let slug = draft_slug(requested_name.as_deref().unwrap_or(&source_stem));
-
     // 4/5. Copiar e aplicar dentro do lease; a conexão gravável é de vida curta.
     let outcome = tokio::task::spawn_blocking(move || {
         writer.with_lease_domain(|_brain_db| {
@@ -843,15 +784,13 @@ async fn apply_sql_draft(
     })
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa do rascunho falhou: {err}")))?;
-
     match outcome {
         Ok(draft) => Ok(Json(json!({ "draft": draft }))),
         Err(DomainWriteError::Write(err)) => Err(err.into_api_error("studios").into()),
         Err(DomainWriteError::Domain(err)) => Err(err.into()),
     }
 }
-
-/// Cria o arquivo do rascunho, copia a origem (read-only) e aplica o DDL.
+// Cria o arquivo do rascunho, copia a origem (read-only) e aplica o DDL.
 fn create_draft_database(
     data_dir: &FsPath,
     source: &FsPath,
@@ -863,7 +802,6 @@ fn create_draft_database(
         tracing::warn!(error = %err, "falha ao criar o arquivo de rascunho do Backend Studio");
         ApiError::internal("Falha ao criar o arquivo de rascunho.")
     })?;
-
     let applied = (|| -> Result<Vec<String>, ApiError> {
         calmon_storage::copy_database_readonly(source, &draft_path).map_err(|err| {
             tracing::warn!(error = %err, "falha ao copiar o banco de origem para o rascunho");
@@ -871,7 +809,6 @@ fn create_draft_database(
         })?;
         calmon_storage::apply_ddl_and_list_tables(&draft_path, sql).map_err(draft_ddl_error)
     })();
-
     match applied {
         Ok(tables) => {
             let id = FsPath::new(&file_name)
@@ -893,9 +830,8 @@ fn create_draft_database(
         }
     }
 }
-
-/// DDL com forma válida mas recusado pelo SQLite (sintaxe, objeto existente):
-/// é erro do usuário (400), com a mensagem do driver (sem caminhos).
+// DDL com forma válida mas recusado pelo SQLite (sintaxe, objeto existente):
+// é erro do usuário (400), com a mensagem do driver (sem caminhos).
 fn draft_ddl_error(err: StorageError) -> ApiError {
     match &err {
         StorageError::Rusqlite(inner) => {
@@ -907,8 +843,7 @@ fn draft_ddl_error(err: StorageError) -> ApiError {
         }
     }
 }
-
-/// Cria um arquivo NOVO (nunca reaproveita existente) `draft_<slug>-<hex>.db`.
+// Cria um arquivo NOVO (nunca reaproveita existente) `draft_<slug>-<hex>.db`.
 fn create_unique_draft_file(data_dir: &FsPath, slug: &str) -> std::io::Result<(String, PathBuf)> {
     for _ in 0..8 {
         let mut bytes = [0_u8; 8];
@@ -931,8 +866,7 @@ fn create_unique_draft_file(data_dir: &FsPath, slug: &str) -> std::io::Result<(S
         "colisão de nome do rascunho",
     ))
 }
-
-/// Slug ASCII do nome exibido (ou do arquivo de origem) para o nome do rascunho.
+// Slug ASCII do nome exibido (ou do arquivo de origem) para o nome do rascunho.
 fn draft_slug(raw: &str) -> String {
     let mut slug = String::new();
     let mut last_dash = false;
@@ -955,8 +889,7 @@ fn draft_slug(raw: &str) -> String {
         slug
     }
 }
-
-/// Remove a cópia descartável (e os arquivos WAL/SHM) quando algo falha.
+// Remove a cópia descartável (e os arquivos WAL/SHM) quando algo falha.
 fn remove_draft_files(path: &FsPath) {
     let _ = std::fs::remove_file(path);
     for suffix in ["-wal", "-shm"] {
@@ -965,8 +898,7 @@ fn remove_draft_files(path: &FsPath) {
         let _ = std::fs::remove_file(PathBuf::from(name));
     }
 }
-
-/// 16. `GET /quality-studio/tests/:projectId`.
+// 16. `GET /quality-studio/tests/:projectId`.
 async fn quality_tests(Path(project_id): Path<String>) -> Json<Value> {
     Json(json!({
         "project_id": project_id,
@@ -979,8 +911,7 @@ async fn quality_tests(Path(project_id): Path<String>) -> Json<Value> {
         ]
     }))
 }
-
-/// 17. `POST /quality-studio/run`.
+// 17. `POST /quality-studio/run`.
 async fn quality_run(body: Option<Json<Value>>) -> Json<Value> {
     let body = body_value(body);
     let project_id = string_or(body.get("project_id"), "workspace");
@@ -1003,8 +934,7 @@ async fn quality_run(body: Option<Json<Value>>) -> Json<Value> {
         "raw_output": raw_output
     }))
 }
-
-/// 18. `POST /quality-studio/generate-playwright`.
+// 18. `POST /quality-studio/generate-playwright`.
 async fn quality_generate_playwright(body: Option<Json<Value>>) -> Json<Value> {
     let body = body_value(body);
     let target_url = string_or(body.get("target_url"), "http://127.0.0.1:8000")
@@ -1027,8 +957,7 @@ async fn quality_generate_playwright(body: Option<Json<Value>>) -> Json<Value> {
     .join("\n");
     Json(json!({ "code": code, "filename": format!("test_{scenario_name}_e2e.py") }))
 }
-
-/// `.trim().replace(/[^a-zA-Z0-9_-]/g, '_')`.
+// `.trim().replace(/[^a-zA-Z0-9_-]/g, '_')`.
 fn sanitize_scenario_name(raw: &str) -> String {
     let trimmed = raw.trim();
     trimmed
@@ -1042,8 +971,7 @@ fn sanitize_scenario_name(raw: &str) -> String {
         })
         .collect()
 }
-
-/// 19. `GET /quality-studio/chaos-edge-cases`.
+// 19. `GET /quality-studio/chaos-edge-cases`.
 async fn quality_chaos_edge_cases() -> Json<Value> {
     Json(json!([
         {
@@ -1072,8 +1000,7 @@ async fn quality_chaos_edge_cases() -> Json<Value> {
         }
     ]))
 }
-
-/// `mixHexColor` de `studiosRouter.ts:58-75` (aritmética f64 do JS).
+// `mixHexColor` de `studiosRouter.ts:58-75` (aritmética f64 do JS).
 fn mix_hex_color(hex_a: &str, hex_b: &str, weight: f64) -> String {
     fn parse(hex: &str) -> [f64; 3] {
         let clean: String = hex.replace('#', "");
@@ -1100,8 +1027,7 @@ fn mix_hex_color(hex_a: &str, hex_b: &str, weight: f64) -> String {
     let b = b1 * (1.0 - weight) + b2 * weight;
     format!("#{}{}{}", to_hex(r), to_hex(g), to_hex(b))
 }
-
-/// 20. `POST /design-studio/palette`.
+// 20. `POST /design-studio/palette`.
 async fn design_palette(body: Option<Json<Value>>) -> Json<Value> {
     let body = body_value(body);
     let raw_hex = string_or(body.get("hex_primary"), "#3b82f6")
@@ -1140,7 +1066,6 @@ async fn design_palette(body: Option<Json<Value>>) -> Json<Value> {
             filtered
         }
     };
-
     let shades: Vec<(&str, String)> = vec![
         ("50", mix_hex_color(&base_hex, "#ffffff", 0.9)),
         ("100", mix_hex_color(&base_hex, "#ffffff", 0.78)),
@@ -1168,9 +1093,8 @@ async fn design_palette(body: Option<Json<Value>>) -> Json<Value> {
         "css_variables": format!(":root {{\n{}\n}}", css_lines.join("\n"))
     }))
 }
-
-/// Acha `<tag` (case-insensitive) com `\b` depois do nome; devolve o índice
-/// logo após o nome.
+// Acha `<tag` (case-insensitive) com `\b` depois do nome; devolve o índice
+// logo após o nome.
 fn find_tag(haystack_lower: &str, tag: &str) -> Vec<usize> {
     let mut out = Vec::new();
     let mut search = 0;
@@ -1188,16 +1112,14 @@ fn find_tag(haystack_lower: &str, tag: &str) -> Vec<usize> {
     }
     out
 }
-
-/// Trecho do atributo até o primeiro `>` (exclusivo), como `[^>]*`.
+// Trecho do atributo até o primeiro `>` (exclusivo), como `[^>]*`.
 fn until_tag_end(text: &str, start: usize) -> (&str, Option<usize>) {
     match text[start..].find('>') {
         Some(offset) => (&text[start..start + offset], Some(start + offset)),
         None => (&text[start..], None),
     }
 }
-
-/// `\balt=` dentro do trecho.
+// `\balt=` dentro do trecho.
 fn has_word_attr(segment: &str, attr: &str) -> bool {
     let mut search = 0;
     while let Some(position) = segment[search..].find(attr) {
@@ -1214,7 +1136,6 @@ fn has_word_attr(segment: &str, attr: &str) -> bool {
     }
     false
 }
-
 fn wcag_img_without_alt(line: &str) -> bool {
     let lower = line.to_lowercase();
     for start in find_tag(&lower, "<img") {
@@ -1225,7 +1146,6 @@ fn wcag_img_without_alt(line: &str) -> bool {
     }
     false
 }
-
 fn wcag_empty_button(line: &str) -> bool {
     let lower = line.to_lowercase();
     for start in find_tag(&lower, "<button") {
@@ -1241,7 +1161,6 @@ fn wcag_empty_button(line: &str) -> bool {
     }
     false
 }
-
 fn wcag_input_without_label(line: &str) -> bool {
     let lower = line.to_lowercase();
     for start in find_tag(&lower, "<input") {
@@ -1253,7 +1172,6 @@ fn wcag_input_without_label(line: &str) -> bool {
     }
     false
 }
-
 fn wcag_generic_link(line: &str) -> bool {
     let lower = line.to_lowercase();
     for start in find_tag(&lower, "<a") {
@@ -1271,8 +1189,7 @@ fn wcag_generic_link(line: &str) -> bool {
     }
     false
 }
-
-/// 21. `POST /design-studio/audit-wcag`.
+// 21. `POST /design-studio/audit-wcag`.
 async fn design_audit_wcag(body: Option<Json<Value>>) -> Json<Value> {
     let body = body_value(body);
     let markup = string_or(body.get("markup"), "");
@@ -1350,7 +1267,6 @@ async fn design_audit_wcag(body: Option<Json<Value>>) -> Json<Value> {
         "findings": findings
     }))
 }
-
 const COMPONENT_NAVBAR: &str = r#"export function TopNavbar() {
   return (
     <header className="calmon-settings-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1365,7 +1281,6 @@ const COMPONENT_NAVBAR: &str = r#"export function TopNavbar() {
     </header>
   );
 }"#;
-
 const COMPONENT_FEATURE_CARD: &str = r#"export function FeatureCard({ title, description }: { title: string; description: string }) {
   return (
     <article className="calmon-settings-card" style={{ gap: '10px' }}>
@@ -1378,7 +1293,6 @@ const COMPONENT_FEATURE_CARD: &str = r#"export function FeatureCard({ title, des
     </article>
   );
 }"#;
-
 const COMPONENT_STATS_GRID: &str = r#"export function StatsGrid({ items }: { items: Array<{ label: string; value: string }> }) {
   return (
     <section
@@ -1396,8 +1310,7 @@ const COMPONENT_STATS_GRID: &str = r#"export function StatsGrid({ items }: { ite
     </section>
   );
 }"#;
-
-/// 22. `GET /design-studio/components/:type`.
+// 22. `GET /design-studio/components/:type`.
 async fn design_components(Path(component_type): Path<String>) -> Json<Value> {
     let code = match component_type.as_str() {
         "navbar" => COMPONENT_NAVBAR,
@@ -1407,10 +1320,8 @@ async fn design_components(Path(component_type): Path<String>) -> Json<Value> {
     };
     Json(json!({ "type": component_type, "code": code }))
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// 4. `POST /coding/sessions/:id/messages` sob lease (201/400).
+// 4. `POST /coding/sessions/:id/messages` sob lease (201/400).
 async fn append_coding_message(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1461,8 +1372,7 @@ async fn append_coding_message(
         Json(json!({ "status": "saved", "message": message })),
     ))
 }
-
-/// 5. `DELETE /coding/sessions/:id/messages` sob lease.
+// 5. `DELETE /coding/sessions/:id/messages` sob lease.
 async fn clear_coding_messages(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1470,8 +1380,7 @@ async fn clear_coding_messages(
     let deleted = run_write(&state, move |repo| repo.clear_coding_messages(&id)).await?;
     Ok(Json(json!({ "deleted": deleted })))
 }
-
-/// 6. `POST /coding/approvals/:id/decide` sob lease.
+// 6. `POST /coding/approvals/:id/decide` sob lease.
 async fn decide_approval(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1493,8 +1402,7 @@ async fn decide_approval(
     .await?;
     Ok(Json(json!({ "status": action, "id": id })))
 }
-
-/// 9. `POST /mock-server/endpoints` sob lease (201).
+// 9. `POST /mock-server/endpoints` sob lease (201).
 async fn create_mock_endpoint(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -1507,8 +1415,7 @@ async fn create_mock_endpoint(
     .await?;
     Ok((StatusCode::CREATED, Json(record)))
 }
-
-/// 10. `DELETE /mock-server/endpoints/:id` sob lease.
+// 10. `DELETE /mock-server/endpoints/:id` sob lease.
 async fn delete_mock_endpoint(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1520,12 +1427,11 @@ async fn delete_mock_endpoint(
     .await?;
     Ok(Json(json!({ "deleted": true })))
 }
-
-/// 7. `POST /coding/run/stream` (SSE do Coding Agent).
+// 7. `POST /coding/run/stream` (SSE do Coding Agent).
 ///
-/// Grava as mensagens do usuário/assistente em `coding_session_messages`
-/// (best effort, como o `store?.` do Node), emite `start`, `thinking`,
-/// `assistant`, `final` e `error`, e usa o runtime OpenAI-compatible.
+// Grava as mensagens do usuário/assistente em `coding_session_messages`
+// (best effort, como o `store?.` do Node), emite `start`, `thinking`,
+// `assistant`, `final` e `error`, e usa o runtime OpenAI-compatible.
 async fn coding_run_stream(
     State(state): State<AppState>,
     axum::extract::Extension(_session): axum::extract::Extension<crate::auth::SessionUser>,
@@ -1534,7 +1440,6 @@ async fn coding_run_stream(
     use axum::response::sse::{Event, Sse};
     use std::convert::Infallible;
     use tokio::sync::mpsc;
-
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let field = |key: &str| -> Option<String> {
         match body.get(key) {
@@ -1558,7 +1463,6 @@ async fn coding_run_stream(
         )
             .into_response();
     }
-
     let (sender, receiver) = mpsc::unbounded_channel::<Value>();
     let task_state = state.clone();
     tokio::spawn(async move {
@@ -1586,7 +1490,6 @@ async fn coding_run_stream(
             }
         })
         .await;
-
         send(serde_json::json!({
             "type": "start",
             "session_id": &session_id,
@@ -1597,7 +1500,6 @@ async fn coding_run_stream(
             "type": "thinking",
             "content": format!("Analisando projeto \"{project_id}\" em modo {mode}..."),
         }));
-
         let runtime = task_state.assistant_loop.clone();
         let path = task_state
             .storage
@@ -1685,7 +1587,6 @@ async fn coding_run_stream(
             }
         }
     });
-
     let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|event| {
             let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_owned());
@@ -1704,12 +1605,11 @@ async fn coding_run_stream(
     );
     response
 }
-
-/// `ALL /mock(/*)?`: responde o endpoint simulado configurado.
+// `ALL /mock(/*)?`: responde o endpoint simulado configurado.
 ///
-/// Lê `mock_endpoints` do snapshot, casa método + caminho, aplica a latência
-/// (máx. 2 s) e devolve o status/corpo gravados; sem correspondência, 404 com o
-/// mesmo JSON do Node.
+// Lê `mock_endpoints` do snapshot, casa método + caminho, aplica a latência
+// (máx. 2 s) e devolve o status/corpo gravados; sem correspondência, 404 com o
+// mesmo JSON do Node.
 async fn mock_endpoint(
     State(state): State<AppState>,
     method: axum::http::Method,
@@ -1791,21 +1691,18 @@ async fn mock_endpoint(
     let body = matched.get("response_body").cloned().unwrap_or(Value::Null);
     (status, Json(body)).into_response()
 }
-
 // ------------------------------------------------------------ apps (construtor)
-
-/// Namespace do snapshot dos projetos de apps criados pelo Axum. O Node usa
-/// `app_projects` (metadados) + ZIPs em `dataDir/apps`: os dois lados não se
-/// veem durante a convivência.
+// Namespace do snapshot dos projetos de apps criados pelo Axum. O Node usa
+// `app_projects` (metadados) + ZIPs em `dataDir/apps`: os dois lados não se
+// veem durante a convivência.
 pub(crate) const APP_PROJECTS_NAMESPACE: &str = "app_projects_rust";
-/// Teto de projetos mantidos: acima disso o mais antigo sai (igual ao Node).
+// Teto de projetos mantidos: acima disso o mais antigo sai (igual ao Node).
 const APP_PROJECTS_LIMIT: usize = 15;
-/// Alfabeto base64 padrão (RFC 4648) do `zip_base64` persistido.
+// Alfabeto base64 padrão (RFC 4648) do `zip_base64` persistido.
 const BASE64_ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE36_DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-
-/// Presets estáticos do construtor (`APP_BUILDER_PRESETS`).
+// Presets estáticos do construtor (`APP_BUILDER_PRESETS`).
 fn app_presets() -> Value {
     json!([
         {
@@ -1842,8 +1739,7 @@ fn app_presets() -> Value {
         }
     ])
 }
-
-/// Campo de formulário do app (`AppFieldSpec`).
+// Campo de formulário do app (`AppFieldSpec`).
 #[derive(Debug, Clone)]
 struct AppFieldSpec {
     key: String,
@@ -1853,7 +1749,6 @@ struct AppFieldSpec {
     options: Option<Vec<String>>,
     required: Option<bool>,
 }
-
 impl AppFieldSpec {
     /// Objeto na ordem do Node: key, label, type, placeholder?, options?,
     /// required? (o `required` só aparece quando o Node o define).
@@ -1877,8 +1772,7 @@ impl AppFieldSpec {
         Value::Object(map)
     }
 }
-
-/// Blueprint do app (`AppBlueprintSpec`).
+// Blueprint do app (`AppBlueprintSpec`).
 #[derive(Debug, Clone)]
 pub(crate) struct AppBlueprintSpec {
     pub(crate) id: String,
@@ -1901,7 +1795,6 @@ pub(crate) struct AppBlueprintSpec {
     model_used: String,
     created_at: String,
 }
-
 impl AppBlueprintSpec {
     /// Objeto na ordem da interface do Node; `valueFieldKey` só quando existe.
     pub(crate) fn to_json(&self) -> Value {
@@ -1966,15 +1859,13 @@ impl AppBlueprintSpec {
         Value::Object(map)
     }
 }
-
-/// Arquivo gerado do projeto (`GeneratedProjectFile`).
+// Arquivo gerado do projeto (`GeneratedProjectFile`).
 #[derive(Debug, Clone)]
 pub(crate) struct GeneratedProjectFile {
     pub(crate) path: String,
     pub(crate) language: &'static str,
     pub(crate) content: String,
 }
-
 impl GeneratedProjectFile {
     pub(crate) fn to_json(&self) -> Value {
         json!({
@@ -1984,13 +1875,11 @@ impl GeneratedProjectFile {
         })
     }
 }
-
-/// `new Date().toISOString()` do processo (UTC com milissegundos).
+// `new Date().toISOString()` do processo (UTC com milissegundos).
 fn app_now_iso() -> String {
     crate::routes::auth::now_iso()
 }
-
-/// Id do Node (`app_<base36(ms)>_<4 chars base36>`), com entropia local.
+// Id do Node (`app_<base36(ms)>_<4 chars base36>`), com entropia local.
 fn app_id() -> String {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2004,8 +1893,7 @@ fn app_id() -> String {
         .collect();
     format!("app_{}_{}", base36(millis), suffix)
 }
-
-/// Número natural em base 36 minúscula (`Number#toString(36)`).
+// Número natural em base 36 minúscula (`Number#toString(36)`).
 fn base36(mut value: u64) -> String {
     if value == 0 {
         return "0".to_owned();
@@ -2018,9 +1906,8 @@ fn base36(mut value: u64) -> String {
     digits.reverse();
     String::from_utf8(digits).unwrap_or_else(|_| "0".to_owned())
 }
-
-/// Remove os diacríticos latinos que o `normalize('NFD')` do Node separaria
-/// (subconjunto suficiente para nomes em português: á-ü, ñ, ç).
+// Remove os diacríticos latinos que o `normalize('NFD')` do Node separaria
+// (subconjunto suficiente para nomes em português: á-ü, ñ, ç).
 fn strip_latin_diacritics(text: &str) -> String {
     text.chars()
         .map(|character| match character {
@@ -2042,9 +1929,8 @@ fn strip_latin_diacritics(text: &str) -> String {
         })
         .collect()
 }
-
-/// `slugifyAppName`: minúsculas, sem acento, não-alfanumérico vira `-`,
-/// pontas aparadas e corte de 42 unidades UTF-16; vazio → `meu-app-calmon`.
+// `slugifyAppName`: minúsculas, sem acento, não-alfanumérico vira `-`,
+// pontas aparadas e corte de 42 unidades UTF-16; vazio → `meu-app-calmon`.
 fn slugify_app_name(name: &str) -> String {
     let lowered = strip_latin_diacritics(&name.to_lowercase());
     let mut slug = String::new();
@@ -2067,8 +1953,7 @@ fn slugify_app_name(name: &str) -> String {
         sliced
     }
 }
-
-/// `buildPackageId`: `br.calmon.<slug sem hífens, máx. 28>`.
+// `buildPackageId`: `br.calmon.<slug sem hífens, máx. 28>`.
 fn build_package_id(name: &str) -> String {
     let clean: String = slugify_app_name(name)
         .chars()
@@ -2083,8 +1968,7 @@ fn build_package_id(name: &str) -> String {
     };
     format!("br.calmon.{}", js_slice(&safe_suffix, 28))
 }
-
-/// `android | windows | both`; qualquer outro valor vira `both`.
+// `android | windows | both`; qualquer outro valor vira `both`.
 pub(crate) fn normalize_app_platform(raw: &str) -> &'static str {
     match raw {
         "android" => "android",
@@ -2092,7 +1976,6 @@ pub(crate) fn normalize_app_platform(raw: &str) -> &'static str {
         _ => "both",
     }
 }
-
 fn habit_preset_regex() -> &'static regex::Regex {
     static REGEX: OnceLock<regex::Regex> = OnceLock::new();
     REGEX.get_or_init(|| {
@@ -2100,7 +1983,6 @@ fn habit_preset_regex() -> &'static regex::Regex {
             .expect("regex de hábitos")
     })
 }
-
 fn agenda_preset_regex() -> &'static regex::Regex {
     static REGEX: OnceLock<regex::Regex> = OnceLock::new();
     REGEX.get_or_init(|| {
@@ -2110,7 +1992,6 @@ fn agenda_preset_regex() -> &'static regex::Regex {
         .expect("regex de agenda")
     })
 }
-
 fn shopping_preset_regex() -> &'static regex::Regex {
     static REGEX: OnceLock<regex::Regex> = OnceLock::new();
     REGEX.get_or_init(|| {
@@ -2118,9 +1999,8 @@ fn shopping_preset_regex() -> &'static regex::Regex {
             .expect("regex de compras")
     })
 }
-
-/// `detectAppPresetFromPrompt`: heurística por palavra-chave no texto em
-/// minúsculas (default `vendas_loja`).
+// `detectAppPresetFromPrompt`: heurística por palavra-chave no texto em
+// minúsculas (default `vendas_loja`).
 pub(crate) fn detect_app_preset_from_prompt(prompt: &str) -> String {
     let query = prompt.to_lowercase();
     if habit_preset_regex().is_match(&query) {
@@ -2134,8 +2014,7 @@ pub(crate) fn detect_app_preset_from_prompt(prompt: &str) -> String {
     }
     "vendas_loja".to_owned()
 }
-
-/// Campo com `required` explícito (AI path) ou ausente (presets).
+// Campo com `required` explícito (AI path) ou ausente (presets).
 fn app_field(
     key: &str,
     label: &str,
@@ -2152,14 +2031,12 @@ fn app_field(
         required: None,
     }
 }
-
-/// Marca o campo como obrigatório (o Node só faz isso no primeiro campo).
+// Marca o campo como obrigatório (o Node só faz isso no primeiro campo).
 fn required_field(mut field: AppFieldSpec) -> AppFieldSpec {
     field.required = Some(true);
     field
 }
-
-/// Monta o blueprint com os campos derivados do nome.
+// Monta o blueprint com os campos derivados do nome.
 #[allow(clippy::too_many_arguments)]
 fn make_blueprint(
     name: &str,
@@ -2206,9 +2083,8 @@ fn make_blueprint(
         created_at: app_now_iso(),
     }
 }
-
-/// `buildPresetAppBlueprint`: os quatro modelos prontos, campo a campo como no
-/// `appBuilderEngine.ts` (preset desconhecido → `vendas_loja`).
+// `buildPresetAppBlueprint`: os quatro modelos prontos, campo a campo como no
+// `appBuilderEngine.ts` (preset desconhecido → `vendas_loja`).
 pub(crate) fn build_preset_app_blueprint(
     preset_id: &str,
     platform: &str,
@@ -2390,17 +2266,15 @@ pub(crate) fn build_preset_app_blueprint(
         "rafael-template-builder",
     )
 }
-
-/// `escapeHtml`: &, <, > e aspas, nesta ordem.
+// `escapeHtml`: &, <, > e aspas, nesta ordem.
 fn escape_html(raw: &str) -> String {
     raw.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
-
-/// `text.replace(/<\/script/gi, '<\\/script')`: fecha a tag sem encerrar o
-/// `<script>` que embute o CONFIG.
+// `text.replace(/<\/script/gi, '<\\/script')`: fecha a tag sem encerrar o
+// `<script>` que embute o CONFIG.
 fn escape_script_close(text: &str) -> String {
     let needle = "</script";
     let lower = text.to_ascii_lowercase();
@@ -2415,8 +2289,7 @@ fn escape_script_close(text: &str) -> String {
     out.push_str(&text[cursor..]);
     out
 }
-
-/// `JSON.stringify(CONFIG)` do app interativo (ordem das chaves do Node).
+// `JSON.stringify(CONFIG)` do app interativo (ordem das chaves do Node).
 fn serialize_app_config(spec: &AppBlueprintSpec) -> String {
     let mut config = Map::new();
     config.insert(
@@ -2468,9 +2341,8 @@ fn serialize_app_config(spec: &AppBlueprintSpec) -> String {
     let raw = serde_json::to_string(&Value::Object(config)).unwrap_or_else(|_| "{}".to_owned());
     escape_script_close(&raw)
 }
-
-/// `buildInteractiveAppHtml`: template exato do app web gerado (o mesmo CSS/JS
-/// do `appBuilderEngine.ts`, com nome, tagline, accent e CONFIG interpolados).
+// `buildInteractiveAppHtml`: template exato do app web gerado (o mesmo CSS/JS
+// do `appBuilderEngine.ts`, com nome, tagline, accent e CONFIG interpolados).
 fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
     let safe_name = escape_html(&spec.name);
     let safe_tagline = escape_html(&spec.tagline);
@@ -2488,7 +2360,6 @@ fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
         }
     };
     let serialized_config = serialize_app_config(spec);
-
     let mut html = String::new();
     html.push_str(
         r##"<!DOCTYPE html>
@@ -2631,9 +2502,7 @@ fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
       </div>
       <button type="button" class="btn btn-ghost" id="btn-csv">Exportar CSV</button>
     </header>
-
     <section class="metrics" id="metrics"></section>
-
     <form class="card" id="entry-form">
       <strong style="font-size: 0.88rem;">Novo registro</strong>
       <div class="form-grid" id="form-fields"></div>
@@ -2641,7 +2510,6 @@ fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
         <button type="submit" class="btn btn-primary" id="btn-add">Adicionar</button>
       </div>
     </form>
-
     <section class="card">
       <div class="toolbar">
         <input type="search" id="search" placeholder="Buscar registros..." aria-label="Buscar registros" />
@@ -2649,7 +2517,6 @@ fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
       <div class="list" id="list"></div>
     </section>
   </div>
-
   <script>
     const CONFIG = "##,
     );
@@ -2737,7 +2604,6 @@ fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
         meta.textContent = metaParts.join(' · ');
         info.appendChild(title);
         info.appendChild(meta);
-
         const actions = document.createElement('div');
         actions.className = 'item-actions';
         if (it[CONFIG.valueFieldKey] !== undefined && it[CONFIG.valueFieldKey] !== '') {
@@ -2809,21 +2675,17 @@ fn build_interactive_app_html(spec: &AppBlueprintSpec) -> String {
     );
     html
 }
-
-/// `JSON.stringify(value, null, 2)`.
+// `JSON.stringify(value, null, 2)`.
 fn json_pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".to_owned())
 }
-
-/// `JSON.stringify(value)`.
+// `JSON.stringify(value)`.
 fn json_compact(value: &Value) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
 }
-
-/// Template do `electron/main.cjs` (`__APP_TITLE__` recebe o literal JS do nome).
+// Template do `electron/main.cjs` (`__APP_TITLE__` recebe o literal JS do nome).
 const ELECTRON_MAIN_TEMPLATE: &str = r#"const path = require('node:path');
 const { app, BrowserWindow } = require('electron');
-
 function createMainWindow() {
   const win = new BrowserWindow({
     width: 1080,
@@ -2839,41 +2701,33 @@ function createMainWindow() {
       nodeIntegration: false,
     },
   });
-
   win.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
 }
-
 app.whenReady().then(() => {
   createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
 });
-
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 "#;
-
-/// Template do `electron/preload.cjs`.
+// Template do `electron/preload.cjs`.
 const ELECTRON_PRELOAD_TEMPLATE: &str = r#"const { contextBridge } = require('electron');
-
 contextBridge.exposeInMainWorld('calmonDesktopApp', {
   appName: __APP_NAME__,
   platform: process.platform,
 });
 "#;
-
-/// `buildAppProjectFiles`: arquivos do projeto gerado, na mesma ordem do Node.
+// `buildAppProjectFiles`: arquivos do projeto gerado, na mesma ordem do Node.
 pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedProjectFile> {
     let include_android = matches!(spec.platform.as_str(), "android" | "both");
     let include_windows = matches!(spec.platform.as_str(), "windows" | "both");
-
     let mut scripts = Map::new();
     scripts.insert("preview".to_owned(), Value::from("npx serve www"));
     let mut dependencies = Map::new();
     let mut dev_dependencies = Map::new();
-
     if include_android {
         dependencies.insert("@capacitor/core".to_owned(), Value::from("^6.1.2"));
         dependencies.insert("@capacitor/android".to_owned(), Value::from("^6.1.2"));
@@ -2891,7 +2745,6 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
             Value::from("npx cap open android"),
         );
     }
-
     if include_windows {
         dev_dependencies.insert("electron".to_owned(), Value::from("^33.2.0"));
         dev_dependencies.insert("electron-builder".to_owned(), Value::from("^25.1.8"));
@@ -2901,7 +2754,6 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
             Value::from("electron-builder --win nsis"),
         );
     }
-
     let mut pkg = Map::new();
     pkg.insert("name".to_owned(), Value::from(spec.slug.clone()));
     pkg.insert("version".to_owned(), Value::from("1.0.0"));
@@ -2931,7 +2783,6 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
             }),
         );
     }
-
     let manifest = json!({
         "name": spec.name,
         "short_name": js_slice(&spec.name, 14),
@@ -2941,7 +2792,6 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
         "background_color": "#0b0d12",
         "theme_color": spec.accent_color,
     });
-
     let mut files = vec![
         GeneratedProjectFile {
             path: "www/index.html".to_owned(),
@@ -2959,7 +2809,6 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
             content: json_pretty(&Value::Object(pkg)),
         },
     ];
-
     if include_android {
         files.push(GeneratedProjectFile {
             path: "capacitor.config.json".to_owned(),
@@ -2976,7 +2825,6 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
             })),
         });
     }
-
     if include_windows {
         let app_title = json_compact(&Value::from(spec.name.clone()));
         files.push(GeneratedProjectFile {
@@ -2990,7 +2838,6 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
             content: ELECTRON_PRELOAD_TEMPLATE.replace("__APP_NAME__", &app_title),
         });
     }
-
     let platform_text = match spec.platform.as_str() {
         "both" => "Android (.apk / .aab) + Windows (.exe)",
         "android" => "Android (.apk / .aab)",
@@ -3057,15 +2904,13 @@ pub(crate) fn build_app_project_files(spec: &AppBlueprintSpec) -> Vec<GeneratedP
         language: "markdown",
         content: guide.join("\n"),
     });
-
     files
 }
-
-/// Empacota os arquivos no ZIP `slug/<path>` com o [`ZipWriter`] portado.
+// Empacota os arquivos no ZIP `slug/<path>` com o [`ZipWriter`] portado.
 ///
-/// O jszip do Node inclui entradas de diretório para cada pasta criada (na
-/// ordem em que aparecem); aqui a mesma sequência é reproduzida. Diferença
-/// declarada: entradas armazenadas (método 0) em vez de DEFLATE.
+// O jszip do Node inclui entradas de diretório para cada pasta criada (na
+// ordem em que aparecem); aqui a mesma sequência é reproduzida. Diferença
+// declarada: entradas armazenadas (método 0) em vez de DEFLATE.
 pub(crate) fn package_app_zip(
     slug: &str,
     files: &[GeneratedProjectFile],
@@ -3101,14 +2946,11 @@ pub(crate) fn package_app_zip(
     }
     writer.finish()
 }
-
 // ------------------------------------------------------ apps: geração e estado
-
-/// Instrução de sistema do runtime injetado quando o construtor usa IA.
+// Instrução de sistema do runtime injetado quando o construtor usa IA.
 const APP_AI_SYSTEM: &str =
     "Você é o Rafael, arquiteto de aplicativos Android & Windows em português do Brasil.";
-
-/// Prompt do construtor com IA (mesmo texto do Node; o JSON é pedido no corpo).
+// Prompt do construtor com IA (mesmo texto do Node; o JSON é pedido no corpo).
 fn app_ai_prompt(prompt: &str, name: Option<&str>) -> String {
     let subject = if !prompt.is_empty() {
         prompt.to_owned()
@@ -3133,9 +2975,8 @@ Retorne um JSON estruturado com:
 - sampleValues: 3 valores numéricos correspondentes (ou 0 se não for monetário)"#
     )
 }
-
-/// `JSON.parse` da resposta da IA; vazio vira `{}` como no Node. Cerca markdown
-/// é tolerada (o Node usa `responseMimeType: application/json` e não precisa).
+// `JSON.parse` da resposta da IA; vazio vira `{}` como no Node. Cerca markdown
+// é tolerada (o Node usa `responseMimeType: application/json` e não precisa).
 fn parse_app_ai_json(text: &str) -> Result<Value, String> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -3161,16 +3002,14 @@ fn parse_app_ai_json(text: &str) -> Result<Value, String> {
     }
     Err(first_error.to_string())
 }
-
-/// `String(value || fallback)` sobre um campo do JSON.
+// `String(value || fallback)` sobre um campo do JSON.
 fn js_field_string(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(value) if js_truthy(value) => js_string(value),
         _ => fallback.to_owned(),
     }
 }
-
-/// `Number(value)` do JS (subset: null/bool/número/string).
+// `Number(value)` do JS (subset: null/bool/número/string).
 fn js_number_value(value: &Value) -> f64 {
     match value {
         Value::Null => 0.0,
@@ -3193,8 +3032,7 @@ fn js_number_value(value: &Value) -> f64 {
         _ => f64::NAN,
     }
 }
-
-/// Número JSON como o JS: inteiro quando integral (NaN vira null).
+// Número JSON como o JS: inteiro quando integral (NaN vira null).
 fn number_to_json(number: f64) -> Value {
     if number.is_finite() && number.fract() == 0.0 && number.abs() < 9.007_199_254_740_992e15 {
         Value::from(number as i64)
@@ -3202,8 +3040,7 @@ fn number_to_json(number: f64) -> Value {
         Value::from(number)
     }
 }
-
-/// Campo vindo da IA (`rawFields.map` do `appBuilderServer.ts`).
+// Campo vindo da IA (`rawFields.map` do `appBuilderServer.ts`).
 fn ai_field(index: usize, field: &Value) -> AppFieldSpec {
     let key = if index == 0 {
         "titulo".to_owned()
@@ -3262,8 +3099,7 @@ fn ai_field(index: usize, field: &Value) -> AppFieldSpec {
         required: Some(index == 0),
     }
 }
-
-/// `generateAppBlueprint` no ramo `useAi`: o JSON do modelo vira o blueprint.
+// `generateAppBlueprint` no ramo `useAi`: o JSON do modelo vira o blueprint.
 fn blueprint_from_ai(
     parsed: &Value,
     prompt: &str,
@@ -3405,9 +3241,8 @@ fn blueprint_from_ai(
         model_used,
     )
 }
-
-/// `useAi` com o runtime OpenAI-compatible injetado. Sem runtime → 400 com a
-/// mensagem no envelope `{error}` do Node.
+// `useAi` com o runtime OpenAI-compatible injetado. Sem runtime → 400 com a
+// mensagem no envelope `{error}` do Node.
 async fn generate_app_blueprint_with_ai(
     state: &AppState,
     prompt: &str,
@@ -3446,16 +3281,14 @@ async fn generate_app_blueprint_with_ai(
         &runtime.model,
     ))
 }
-
-/// Projetos gravados no namespace `app_projects_rust` (vazio quando ausente).
+// Projetos gravados no namespace `app_projects_rust` (vazio quando ausente).
 pub(crate) fn load_app_projects(repo: &StudiosRepository) -> Result<Vec<Value>, StorageError> {
     match repo.load_snapshot(APP_PROJECTS_NAMESPACE)? {
         Some(Value::Array(items)) => Ok(items),
         _ => Ok(Vec::new()),
     }
 }
-
-/// Item de `GET /apps`/resposta do scaffold a partir do registro persistido.
+// Item de `GET /apps`/resposta do scaffold a partir do registro persistido.
 fn app_project_view(item: &Value) -> Value {
     let blueprint = item.get("blueprint").cloned().unwrap_or(Value::Null);
     let files = item
@@ -3492,9 +3325,8 @@ fn app_project_view(item: &Value) -> Value {
         "zip_size_bytes": zip_size_bytes,
     })
 }
-
-/// 23. `GET /apps`: presets estáticos + projetos persistidos, ordenados por
-///     `createdAt` decrescente com o comparador do Node.
+// 23. `GET /apps`: presets estáticos + projetos persistidos, ordenados por
+//     `createdAt` decrescente com o comparador do Node.
 async fn list_apps(State(state): State<AppState>) -> Result<Json<Value>, StudiosError> {
     let mut items = run_read(&state, |repo| {
         let stored = load_app_projects(repo)?;
@@ -3519,9 +3351,8 @@ async fn list_apps(State(state): State<AppState>) -> Result<Json<Value>, Studios
     });
     Ok(Json(json!({ "presets": app_presets(), "items": items })))
 }
-
-/// 24. `POST /apps/scaffold`: gera blueprint + arquivos (IA opcional), empacota
-///     o ZIP e persiste o projeto sob o lease, com o teto de 15.
+// 24. `POST /apps/scaffold`: gera blueprint + arquivos (IA opcional), empacota
+//     o ZIP e persiste o projeto sob o lease, com o teto de 15.
 async fn scaffold_app(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -3549,7 +3380,6 @@ async fn scaffold_app(
         _ => None,
     };
     let use_ai = body.get("useAi").map(js_truthy).unwrap_or(false);
-
     let blueprint = if use_ai {
         generate_app_blueprint_with_ai(
             &state,
@@ -3575,7 +3405,6 @@ async fn scaffold_app(
             accent_color.as_deref(),
         )
     };
-
     let files = build_app_project_files(&blueprint);
     let zip = package_app_zip(&blueprint.slug, &files).map_err(|error| StudiosError::Body {
         status: StatusCode::BAD_REQUEST,
@@ -3617,7 +3446,6 @@ async fn scaffold_app(
         repo.save_snapshot(APP_PROJECTS_NAMESPACE, &Value::Array(items), &now)
     })
     .await?;
-
     Ok(Json(json!({
         "blueprint": stored["blueprint"].clone(),
         "files": stored["files"].clone(),
@@ -3626,9 +3454,8 @@ async fn scaffold_app(
         "zip_size_bytes": zip_size_bytes,
     })))
 }
-
-/// 25. `GET /apps/:id/download`: ZIP binário do projeto com os cabeçalhos do
-///     Node; projeto ausente → 404 `{error}`.
+// 25. `GET /apps/:id/download`: ZIP binário do projeto com os cabeçalhos do
+//     Node; projeto ausente → 404 `{error}`.
 async fn download_app(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -3668,7 +3495,6 @@ async fn download_app(
         ApiError::internal(format!("Tarefa de leitura de apps falhou: {error}"))
     })?
     .map_err(storage_error)?;
-
     let Some((bytes, filename)) = found else {
         return Err(StudiosError::Body {
             status: StatusCode::NOT_FOUND,
@@ -3687,9 +3513,8 @@ async fn download_app(
         .insert(header::CONTENT_DISPOSITION, disposition);
     Ok(response)
 }
-
-/// 26. `DELETE /apps/:id`: remove do snapshot (persiste sempre, como o Node) e
-///     devolve `{deleted, id}`.
+// 26. `DELETE /apps/:id`: remove do snapshot (persiste sempre, como o Node) e
+//     devolve `{deleted, id}`.
 async fn delete_app(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -3709,10 +3534,8 @@ async fn delete_app(
     .await?;
     Ok(Json(json!({ "deleted": deleted, "id": id })))
 }
-
 // --------------------------------------------------------------- base64
-
-/// Codifica em base64 padrão com padding (`Buffer#toString('base64')`).
+// Codifica em base64 padrão com padding (`Buffer#toString('base64')`).
 pub(crate) fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
@@ -3738,8 +3561,7 @@ pub(crate) fn base64_encode(data: &[u8]) -> String {
     }
     out
 }
-
-/// Decodifica base64 padrão (tolera brancos e `base64url`); `None` no inválido.
+// Decodifica base64 padrão (tolera brancos e `base64url`); `None` no inválido.
 fn base64_decode(text: &str) -> Option<Vec<u8>> {
     fn sextet(byte: u8) -> Option<u8> {
         match byte {
@@ -3776,7 +3598,6 @@ fn base64_decode(text: &str) -> Option<Vec<u8>> {
     }
     Some(out)
 }
-
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -3784,12 +3605,9 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
-
     const SESSION: &str = "sess-ana";
-
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE coding_session_messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3822,13 +3640,11 @@ mod tests {
             updated_at TEXT NOT NULL
         )",
     ];
-
     struct Response {
         status: StatusCode,
         body: String,
         json: Value,
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -3854,14 +3670,11 @@ mod tests {
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
         Response { status, body, json }
     }
-
     // ---- provedor SSE falso para a rota de coding ----
-
     #[derive(Clone)]
     struct FakeProvider {
         scripts: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
     }
-
     async fn provider_handler(
         axum::extract::State(fake): axum::extract::State<FakeProvider>,
         _body: axum::body::Bytes,
@@ -3878,7 +3691,6 @@ mod tests {
             .body(Body::from(script))
             .unwrap_or_default()
     }
-
     async fn spawn_fake(scripts: Vec<String>) -> (String, tokio::task::JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -3898,14 +3710,12 @@ mod tests {
         });
         (format!("http://{address}/v1"), task)
     }
-
     fn sse(payload: Value) -> String {
         format!(
             "data: {}\n\n",
             serde_json::to_string(&payload).unwrap_or_default()
         )
     }
-
     fn text_round(text: &str) -> String {
         [
             sse(serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
@@ -3914,7 +3724,6 @@ mod tests {
         ]
         .concat()
     }
-
     #[tokio::test]
     async fn coding_run_stream_emite_eventos_e_grava_mensagens() {
         let (state, fixture) = studios_app().await;
@@ -3967,7 +3776,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK);
         let events: Vec<Value> = response
             .body
@@ -3983,14 +3791,12 @@ mod tests {
         assert!(kinds.contains(&"assistant"));
         assert_eq!(kinds.last(), Some(&"final"));
         assert_eq!(events.last().unwrap()["content"], "Plano de implementação.");
-
         let repo = calmon_storage::StudiosRepository::writable(fixture.db.path()).unwrap();
         let messages = repo.list_coding_messages("coding_p1").unwrap();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["role"], "user");
         assert_eq!(messages[1]["content"], "Plano de implementação.");
     }
-
     #[tokio::test]
     async fn mock_responde_endpoint_configurado() {
         let (state, fixture) = studios_app().await;
@@ -4014,7 +3820,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::CREATED);
         assert_eq!(response.json["ok"], true);
-
         let missing = send(
             state,
             Method::POST,
@@ -4029,7 +3834,6 @@ mod tests {
         // O wrapper do /api do Express acrescenta o code do status.
         assert_eq!(missing.json["code"], "not_found");
     }
-
     async fn studios_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
@@ -4044,7 +3848,6 @@ mod tests {
             fixture,
         )
     }
-
     fn studios_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -4061,7 +3864,6 @@ mod tests {
         );
         (std::sync::Arc::new(writer), lease_dir)
     }
-
     fn draft_files(data_dir: &std::path::Path) -> usize {
         std::fs::read_dir(data_dir)
             .map(|entries| {
@@ -4072,7 +3874,6 @@ mod tests {
             })
             .unwrap_or(0)
     }
-
     #[tokio::test]
     async fn rotas_sem_sessao_respondem_401() {
         let (state, _fixture) = studios_app().await;
@@ -4094,12 +3895,10 @@ mod tests {
             assert!(response.json.get("error").is_none());
         }
     }
-
     #[tokio::test]
     async fn rotas_puras_espelham_o_express() {
         let (state, _fixture) = studios_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let palette = send(
             state.clone(),
             Method::POST,
@@ -4112,7 +3911,6 @@ mod tests {
         assert_eq!(palette.json["name"], "marcaazul");
         assert_eq!(palette.json["shades"]["500"], "#3b82f6");
         assert_eq!(palette.json["shades"]["50"], "#ebf3fe");
-
         let wcag = send(
             state.clone(),
             Method::POST,
@@ -4125,7 +3923,6 @@ mod tests {
         assert_eq!(wcag.json["score"], 52);
         assert_eq!(wcag.json["findings"][0]["line"], 1);
         assert_eq!(wcag.json["findings"][1]["severity"], "critical");
-
         let components = send(
             state.clone(),
             Method::GET,
@@ -4140,7 +3937,6 @@ mod tests {
             .unwrap()
             .starts_with("export function TopNavbar"));
     }
-
     #[tokio::test]
     async fn backend_studio_lista_bancos_reais_do_diretorio_de_dados() {
         let (state, fixture) = studios_app().await;
@@ -4148,7 +3944,6 @@ mod tests {
         std::fs::write(data_dir.join("telemetria.sqlite"), vec![0_u8; 2048]).unwrap();
         std::fs::write(data_dir.join("notas.txt"), b"x").unwrap();
         std::fs::create_dir(data_dir.join("subdir")).unwrap();
-
         let response = send(
             state,
             Method::GET,
@@ -4183,12 +3978,10 @@ mod tests {
             .collect();
         assert!(sizes.windows(2).all(|pair| pair[0] >= pair[1]), "{sizes:?}");
     }
-
     #[tokio::test]
     async fn backend_studio_inspeciona_consulta_e_audita_o_banco_real() {
         let (state, _fixture) = studios_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let inspect = send(
             state.clone(),
             Method::POST,
@@ -4219,7 +4012,6 @@ mod tests {
             .unwrap()
             .iter()
             .any(|column| column == "username"));
-
         let query = send(
             state.clone(),
             Method::POST,
@@ -4235,7 +4027,6 @@ mod tests {
         assert_eq!(query.json["row_count"], 4);
         assert_eq!(query.json["columns"], json!(["username"]));
         assert_eq!(query.json["rows"][0], json!({ "username": "ana" }));
-
         let audit = send(
             state,
             Method::POST,
@@ -4262,12 +4053,10 @@ mod tests {
             .any(|text| text.contains("varredura completa")));
         assert!(recommendations.iter().any(|text| text.contains("SELECT *")));
     }
-
     #[tokio::test]
     async fn backend_studio_recusa_sql_de_escrita_e_multiplas_instrucoes() {
         let (state, _fixture) = studios_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         for body in [
             r#"{"db_path":"brain.db","query":"DELETE FROM auth_users"}"#,
             r#"{"db_path":"brain.db","query":"UPDATE auth_users SET username = 'x'"}"#,
@@ -4289,7 +4078,6 @@ mod tests {
                 "{body}"
             );
         }
-
         let audit = send(
             state,
             Method::POST,
@@ -4304,7 +4092,6 @@ mod tests {
             .unwrap()
             .contains("somente leitura"));
     }
-
     #[tokio::test]
     async fn backend_studio_recusa_caminho_fora_do_data_dir() {
         let (state, _fixture) = studios_app().await;
@@ -4313,7 +4100,6 @@ mod tests {
         let outside = outside_dir.path().join("fora.db");
         std::fs::write(&outside, []).unwrap();
         let outside_text = outside.to_string_lossy().into_owned();
-
         for db_path in ["nao-existe.db", "../qualquer.db", outside_text.as_str()] {
             let body = json!({ "db_path": db_path, "query": "SELECT 1" }).to_string();
             let response = send(
@@ -4329,7 +4115,6 @@ mod tests {
                 response.json["error"], "Arquivo de banco não encontrado no diretório de dados.",
                 "{db_path}"
             );
-
             let inspect_body = json!({ "db_path": db_path }).to_string();
             let inspect = send(
                 state.clone(),
@@ -4342,7 +4127,6 @@ mod tests {
             assert_eq!(inspect.status, StatusCode::NOT_FOUND, "{db_path}");
         }
     }
-
     #[tokio::test]
     async fn apply_draft_cria_copia_e_a_tabela_fica_consultavel() {
         let (state, fixture) = studios_app().await;
@@ -4350,7 +4134,6 @@ mod tests {
         let state = state.with_studios_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
         let data_dir = fixture.db.path().parent().unwrap().to_path_buf();
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -4387,14 +4170,12 @@ mod tests {
             .unwrap()
             .ends_with(&relative));
         assert!(data_dir.join(&relative).is_file());
-
         // A origem permanece intacta.
         let source = calmon_storage::StudiosRepository::read_only(fixture.db.path()).unwrap();
         assert!(!source
             .list_tables()
             .unwrap()
             .contains(&"notas_draft".to_owned()));
-
         // A listagem existente mostra o rascunho.
         let listing = send(
             state.clone(),
@@ -4410,7 +4191,6 @@ mod tests {
             .unwrap()
             .iter()
             .any(|entry| entry["relative_path"] == relative));
-
         // E as rotas de SQL consultam a cópia.
         let body = json!({ "db_path": relative, "query": "SELECT id, texto FROM notas_draft" })
             .to_string();
@@ -4426,14 +4206,12 @@ mod tests {
         assert_eq!(query.json["columns"], json!(["id", "texto"]));
         assert_eq!(query.json["row_count"], 0);
     }
-
     #[tokio::test]
     async fn apply_draft_aceita_alter_table_add_column() {
         let (state, fixture) = studios_app().await;
         let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
         let state = state.with_studios_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let response = send(
             state.clone(),
             Method::POST,
@@ -4449,7 +4227,6 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-
         let body =
             json!({ "db_path": relative, "query": "SELECT apelido FROM auth_users" }).to_string();
         let query = send(
@@ -4463,7 +4240,6 @@ mod tests {
         assert_eq!(query.json["success"], true, "{}", query.body);
         assert_eq!(query.json["columns"], json!(["apelido"]));
     }
-
     #[tokio::test]
     async fn apply_draft_recusa_ddl_negado_sem_criar_arquivo() {
         let (state, fixture) = studios_app().await;
@@ -4472,7 +4248,6 @@ mod tests {
         let auth = [("x-calmon-session", SESSION)];
         let data_dir = fixture.db.path().parent().unwrap().to_path_buf();
         let before = draft_files(&data_dir);
-
         for ddl in [
             "ATTACH DATABASE 'x.db' AS x",
             "DETACH DATABASE x",
@@ -4520,7 +4295,6 @@ mod tests {
             "nenhum rascunho deve sobrar"
         );
     }
-
     #[tokio::test]
     async fn apply_draft_responde_404_para_banco_inexistente_ou_fora_do_data_dir() {
         let (state, _fixture) = studios_app().await;
@@ -4543,12 +4317,10 @@ mod tests {
             );
         }
     }
-
     #[tokio::test]
     async fn apply_draft_exige_sessao_e_senha_inicial_trocada() {
         let (state, _fixture) = studios_app().await;
         let body = r#"{"db_path":"brain.db","ddl":"CREATE TABLE x (id INTEGER)"}"#;
-
         let no_session = send(
             state.clone(),
             Method::POST,
@@ -4558,7 +4330,6 @@ mod tests {
         )
         .await;
         assert_eq!(no_session.status, StatusCode::UNAUTHORIZED);
-
         let pending = send(
             state,
             Method::POST,
@@ -4570,7 +4341,6 @@ mod tests {
         assert_eq!(pending.status, StatusCode::FORBIDDEN);
         assert_eq!(pending.json["code"], "password_change_required");
     }
-
     #[tokio::test]
     async fn apply_draft_responde_503_sem_escritor() {
         let (state, _fixture) = studios_app().await;
@@ -4585,7 +4355,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
     }
-
     #[tokio::test]
     async fn apply_draft_responde_503_com_lease_ocupado() {
         let (state, fixture) = studios_app().await;
@@ -4594,7 +4363,6 @@ mod tests {
         let held = calmon_storage::WriterCoordinator::new(lease_dir.path())
             .acquire(calmon_storage::WriterMode::Rust)
             .unwrap();
-
         let response = send(
             state,
             Method::POST,
@@ -4607,7 +4375,6 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     #[tokio::test]
     async fn coding_tools_e_reload_lem_os_mcp_servers() {
         let builder = FixtureBuilder::new().await;
@@ -4627,7 +4394,6 @@ mod tests {
         let fixture = builder.finish().await;
         let state = AppState::new("4.3.0").with_storage(fixture.db.clone());
         let auth = [("x-calmon-session", SESSION)];
-
         let tools = send(
             state.clone(),
             Method::GET,
@@ -4640,7 +4406,6 @@ mod tests {
         assert_eq!(tools.json["mcp_servers"][0]["id"], "m1");
         assert_eq!(tools.json["mcp_servers"][0]["tools"][0]["name"], "eco");
         assert_eq!(tools.json["modes"][0]["id"], "plan");
-
         let reload = send(
             state.clone(),
             Method::POST,
@@ -4657,7 +4422,6 @@ mod tests {
             .unwrap()
             .ends_with('Z'));
     }
-
     #[tokio::test]
     async fn mock_endpoints_sem_header_leem_do_sqlite_e_invalido_400() {
         let (state, _fixture) = studios_app().await;
@@ -4673,7 +4437,6 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::OK);
         assert_eq!(missing.json, serde_json::json!([]));
-
         let invalid = send(
             state.clone(),
             Method::GET,
@@ -4686,7 +4449,6 @@ mod tests {
         )
         .await;
         assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
-
         let ok = send(
             state,
             Method::GET,
@@ -4701,7 +4463,6 @@ mod tests {
         assert_eq!(ok.status, StatusCode::OK);
         assert_eq!(ok.json, json!([{ "id": "m1" }]));
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = studios_app().await;
@@ -4747,14 +4508,12 @@ mod tests {
         assert_eq!(read.status, StatusCode::OK);
         assert_eq!(read.json, json!({ "messages": [] }));
     }
-
     #[tokio::test]
     async fn escritas_sob_lease_gravam_e_liberam() {
         let (state, fixture) = studios_app().await;
         let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
         let state = state.with_studios_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -4771,7 +4530,6 @@ mod tests {
             created.json["message"]["tool_calls"],
             json!([{ "id": "t1" }])
         );
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -4781,7 +4539,6 @@ mod tests {
         )
         .await;
         assert_eq!(listed.json["messages"].as_array().unwrap().len(), 1);
-
         let empty = send(
             state.clone(),
             Method::POST,
@@ -4792,7 +4549,6 @@ mod tests {
         .await;
         assert_eq!(empty.status, StatusCode::BAD_REQUEST);
         assert_eq!(empty.json["code"], "api_error");
-
         let cleared = send(
             state.clone(),
             Method::DELETE,
@@ -4802,7 +4558,6 @@ mod tests {
         )
         .await;
         assert_eq!(cleared.json, json!({ "deleted": 1 }));
-
         let mock = send(
             state.clone(),
             Method::POST,
@@ -4815,7 +4570,6 @@ mod tests {
         assert_eq!(mock.json["path"], "/api/eco");
         assert_eq!(mock.json["method"], "POST");
         let mock_id = mock.json["id"].as_str().unwrap().to_owned();
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -4825,7 +4579,6 @@ mod tests {
         )
         .await;
         assert_eq!(deleted.json, json!({ "deleted": true }));
-
         let approvals = send(
             state.clone(),
             Method::POST,
@@ -4836,7 +4589,6 @@ mod tests {
         .await;
         assert_eq!(approvals.json, json!({ "status": "approved", "id": "a1" }));
     }
-
     #[tokio::test]
     async fn segundo_escritor_e_recusado_pelo_lease() {
         let (state, fixture) = studios_app().await;
@@ -4863,9 +4615,7 @@ mod tests {
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
     }
-
     // ---------------------------------------------------------------- apps
-
     /// Requisição sem conversão de corpo (respostas binárias como o ZIP).
     async fn send_raw(
         state: AppState,
@@ -4886,7 +4636,6 @@ mod tests {
         let body = response.into_body().collect().await.unwrap().to_bytes();
         (status, headers, body.to_vec())
     }
-
     /// Semeia projetos no snapshot `app_projects_rust` pela conexão gravável.
     fn seed_app_projects(db: &std::path::Path, items: Value) {
         let repo = calmon_storage::StudiosRepository::writable(db).unwrap();
@@ -4897,12 +4646,10 @@ mod tests {
         )
         .unwrap();
     }
-
     #[tokio::test]
     async fn apps_lista_vazia_e_com_projeto_semeado() {
         let (state, fixture) = studios_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let empty = send(state.clone(), Method::GET, "/api/v1/apps", &auth, None).await;
         assert_eq!(empty.status, StatusCode::OK);
         assert_eq!(empty.json["items"], json!([]));
@@ -4910,7 +4657,6 @@ mod tests {
         assert_eq!(presets.len(), 4);
         assert_eq!(presets[0]["id"], "vendas_loja");
         assert_eq!(presets[3]["id"], "lista_compras");
-
         seed_app_projects(
             fixture.db.path(),
             json!([
@@ -4931,7 +4677,6 @@ mod tests {
                 }
             ]),
         );
-
         let listing = send(state, Method::GET, "/api/v1/apps", &auth, None).await;
         assert_eq!(listing.status, StatusCode::OK);
         let items = listing.json["items"].as_array().unwrap();
@@ -4947,14 +4692,12 @@ mod tests {
         assert_eq!(items[0]["zip_size_bytes"], 4);
         assert_eq!(items[1]["preview_html"], "");
     }
-
     #[tokio::test]
     async fn apps_scaffold_com_modelo_pronto_persiste_e_baixa_zip() {
         let (state, fixture) = studios_app().await;
         let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
         let state = state.with_studios_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -4986,7 +4729,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("<title>Meu Check</title>"));
-
         let listing = send(state.clone(), Method::GET, "/api/v1/apps", &auth, None).await;
         let items = listing.json["items"].as_array().unwrap();
         assert_eq!(items.len(), 1);
@@ -4995,7 +4737,6 @@ mod tests {
             items[0]["files"].as_array().unwrap().len(),
             created.json["files"].as_array().unwrap().len()
         );
-
         let (status, headers, bytes) = send_raw(
             state.clone(),
             Method::GET,
@@ -5039,13 +4780,11 @@ mod tests {
             created.json["preview_html"].as_str().unwrap().as_bytes()
         );
     }
-
     #[tokio::test]
     async fn apps_scaffold_com_ia_usa_o_runtime_injetado() {
         let (state, fixture) = studios_app().await;
         let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
         let state = state.with_studios_writer(writer);
-
         let generated = json!({
             "name": "Despesas",
             "tagline": "Controle gastos",
@@ -5075,7 +4814,6 @@ mod tests {
                 max_steps: 2,
             },
         ));
-
         let response = send(
             state,
             Method::POST,
@@ -5106,7 +4844,6 @@ mod tests {
         assert_eq!(blueprint["sampleItems"][1]["valor_pago"], 250);
         assert_eq!(blueprint["sampleItems"][0]["status"], "Concluído");
     }
-
     #[tokio::test]
     async fn apps_scaffold_sem_runtime_ia_responde_400() {
         let (state, fixture) = studios_app().await;
@@ -5126,14 +4863,12 @@ mod tests {
             .unwrap()
             .contains("Runtime de IA"));
     }
-
     #[tokio::test]
     async fn apps_delete_remove_e_download_depois_404() {
         let (state, fixture) = studios_app().await;
         let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
         let state = state.with_studios_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -5144,7 +4879,6 @@ mod tests {
         .await;
         assert_eq!(created.status, StatusCode::OK, "{}", created.body);
         let id = created.json["blueprint"]["id"].as_str().unwrap().to_owned();
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -5155,7 +4889,6 @@ mod tests {
         .await;
         assert_eq!(deleted.status, StatusCode::OK);
         assert_eq!(deleted.json, json!({ "deleted": true, "id": id }));
-
         let download = send(
             state.clone(),
             Method::GET,
@@ -5169,7 +4902,6 @@ mod tests {
             download.json["error"],
             "Projeto de aplicativo não encontrado."
         );
-
         // Como o Node: apagar de novo não é 404, só `deleted: false`.
         let again = send(
             state,
@@ -5181,7 +4913,6 @@ mod tests {
         .await;
         assert_eq!(again.json, json!({ "deleted": false, "id": id }));
     }
-
     #[tokio::test]
     async fn apps_rotas_exigem_sessao() {
         let (state, _fixture) = studios_app().await;
@@ -5196,12 +4927,10 @@ mod tests {
             assert_eq!(response.json["code"], "unauthorized");
         }
     }
-
     #[tokio::test]
     async fn apps_scaffold_e_delete_respondem_503_sem_escritor() {
         let (state, _fixture) = studios_app().await;
         let auth = [("x-calmon-session", SESSION)];
-
         let scaffold = send(
             state.clone(),
             Method::POST,
@@ -5212,7 +4941,6 @@ mod tests {
         .await;
         assert_eq!(scaffold.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(scaffold.json["code"], "service_unavailable");
-
         let deleted = send(state, Method::DELETE, "/api/v1/apps/app_x", &auth, None).await;
         assert_eq!(deleted.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(deleted.json["code"], "service_unavailable");

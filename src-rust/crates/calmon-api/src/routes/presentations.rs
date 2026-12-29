@@ -1,51 +1,41 @@
-//! Domínio `presentations` (server/routes/presentationsRouter.ts).
-//!
-//! ## Enumeração das 10 rotas (todas com `requireAuth`)
-//!
-//! | # | Rota | Estado Node / SQLite | Corpo/resposta | Situação |
-//! |---|---|---|---|---|
-//! | 1 | `GET /presentations` | lê o namespace `presentation_decks` | `{decks}` | **migrada** |
-//! | 2 | `GET /presentations/:id` | lê o namespace | `{deck}`; 404 | **migrada** |
-//! | 3 | `POST /presentations` | grava o namespace | `{deck}`; 201 | **migrada sob flag** |
-//! | 4 | `PUT /presentations/:id` | grava o namespace | `{deck}`; 200/404 | **migrada sob flag** |
-//! | 5 | `DELETE /presentations/:id` | grava o namespace | `{deleted,id}`; 200/404 | **migrada sob flag** |
-//! | 6 | `POST /presentations/:id/slides` | grava o namespace | `{slide,deck}`; 201/400/404 | **migrada sob flag** |
-//! | 7 | `PATCH /presentations/:id/slides/:slideId` | grava o namespace | `{slide,deck}`; 200/404 | **migrada sob flag** |
-//! | 8 | `DELETE /presentations/:id/slides/:slideId` | grava o namespace | `{deleted,deck}`; 200/404 | **migrada sob flag** |
-//! | 9 | `POST /presentations/:id/ai-edit` | grava o namespace | `{deck,updated,model_used}`; 200/400/404/502 | **migrada sob flag** |
-//! | 10 | `POST /presentations/:id/export` | lê o namespace | `{artifact}`; 200/400/404/502 | **migrada** |
-//!
-//! Além dessas, o backend Rust expõe uma rota própria, sem contraparte no
-//! Node: `POST /presentations/:id/export/file` materializa o ARQUIVO binário
-//! (PPTX/PDF) do deck persistido, sem IA. `kind:"png"` responde 501: o PNG
-//! continua saindo como artefato estruturado (SVG) do export acima.
-//!
-//! ## Contrato
-//!
-//! Os decks são globais (sem escopo por dono), como `decks` no Node,
-//! persistidos como JSON em `app_state_snapshots['presentation_decks']` pelo
-//! [`calmon_storage::PresentationsRepository`]. Os limites são os do router:
-//! 40 decks, 60 slides por deck, título de deck ≤ 120, de slide ≤ 140, 12
-//! bullets de 280, tema ≤ 80, notas ≤ 600 e layout restrito à lista fechada.
-//! Os erros de handler respondem `{detail, code}` como o Express: o handler
-//! devolve `{detail}` e o wrapper do `/api` acrescenta o `code` (404 →
-//! `not_found`, 5xx → `internal_error`, o restante → `api_error`).
-//!
-//! ## IA
-//!
-//! `ai-edit` usa o [`AssistantRuntime`] OpenAI-compatible injetado (mesmo
-//! prompt do Node). `export` reusa o motor de artefatos: com runtime, chama o
-//! modelo com os fallbacks determinísticos do próprio motor; sem runtime,
-//! responde o template local (200), como o Node faz sem IA disponível.
-//! Sem runtime o `ai-edit` responde 502 (não há JSON de slides no fallback
-//! local do Node).
-//!
-//! ## Escrita
-//!
-//! Só com `CALMON_RUST_WRITES` contendo `presentations`: lease → epoch →
-//! conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a
-//! flag as 8 rotas de escrita não existem aqui e o Express atende como hoje.
-
+// Domínio `presentations` (server/routes/presentationsRouter.ts).
+// ## Enumeração das 10 rotas (todas com `requireAuth`)
+// | # | Rota | Estado Node / SQLite | Corpo/resposta | Situação |
+// |---|---|---|---|---|
+// | 1 | `GET /presentations` | lê o namespace `presentation_decks` | `{decks}` | **migrada** |
+// | 2 | `GET /presentations/:id` | lê o namespace | `{deck}`; 404 | **migrada** |
+// | 3 | `POST /presentations` | grava o namespace | `{deck}`; 201 | **migrada sob flag** |
+// | 4 | `PUT /presentations/:id` | grava o namespace | `{deck}`; 200/404 | **migrada sob flag** |
+// | 5 | `DELETE /presentations/:id` | grava o namespace | `{deleted,id}`; 200/404 | **migrada sob flag** |
+// | 6 | `POST /presentations/:id/slides` | grava o namespace | `{slide,deck}`; 201/400/404 | **migrada sob flag** |
+// | 7 | `PATCH /presentations/:id/slides/:slideId` | grava o namespace | `{slide,deck}`; 200/404 | **migrada sob flag** |
+// | 8 | `DELETE /presentations/:id/slides/:slideId` | grava o namespace | `{deleted,deck}`; 200/404 | **migrada sob flag** |
+// | 9 | `POST /presentations/:id/ai-edit` | grava o namespace | `{deck,updated,model_used}`; 200/400/404/502 | **migrada sob flag** |
+// | 10 | `POST /presentations/:id/export` | lê o namespace | `{artifact}`; 200/400/404/502 | **migrada** |
+// Além dessas, o backend Rust expõe uma rota própria, sem contraparte no
+// Node: `POST /presentations/:id/export/file` materializa o ARQUIVO binário
+// (PPTX/PDF) do deck persistido, sem IA. `kind:"png"` responde 501: o PNG
+// continua saindo como artefato estruturado (SVG) do export acima.
+// ## Contrato
+// Os decks são globais (sem escopo por dono), como `decks` no Node,
+// persistidos como JSON em `app_state_snapshots['presentation_decks']` pelo
+// [`calmon_storage::PresentationsRepository`]. Os limites são os do router:
+// 40 decks, 60 slides por deck, título de deck ≤ 120, de slide ≤ 140, 12
+// bullets de 280, tema ≤ 80, notas ≤ 600 e layout restrito à lista fechada.
+// Os erros de handler respondem `{detail, code}` como o Express: o handler
+// devolve `{detail}` e o wrapper do `/api` acrescenta o `code` (404 →
+// `not_found`, 5xx → `internal_error`, o restante → `api_error`).
+// ## IA
+// `ai-edit` usa o [`AssistantRuntime`] OpenAI-compatible injetado (mesmo
+// prompt do Node). `export` reusa o motor de artefatos: com runtime, chama o
+// modelo com os fallbacks determinísticos do próprio motor; sem runtime,
+// responde o template local (200), como o Node faz sem IA disponível.
+// Sem runtime o `ai-edit` responde 502 (não há JSON de slides no fallback
+// local do Node).
+// ## Escrita
+// Só com `CALMON_RUST_WRITES` contendo `presentations`: lease → epoch →
+// conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a
+// flag as 8 rotas de escrita não existem aqui e o Express atende como hoje.
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware;
@@ -59,7 +49,6 @@ use calmon_storage::{
     MAX_AI_INSTRUCTION,
 };
 use serde_json::{json, Map, Value};
-
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
 use crate::control_plane::artifact_engine::{
     generate_structured_artifact, generate_structured_artifact_fallback, ArtifactKind,
@@ -71,7 +60,6 @@ use crate::control_plane::presentation_export::{
 };
 use crate::error::ApiError;
 use crate::state::AppState;
-
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.presentations_writer.is_some();
     let mut routes = Router::new()
@@ -103,17 +91,14 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
-
     Router::new().merge(routes)
 }
-
-/// Erro local: os 400/404/502 de handler do Express respondem só `{detail}`;
-/// [`ApiError`] cobre 401/403/503/500.
+// Erro local: os 400/404/502 de handler do Express respondem só `{detail}`;
+// [`ApiError`] cobre 401/403/503/500.
 enum PresentationsError {
     Api(ApiError),
     Detail { status: StatusCode, detail: String },
 }
-
 impl PresentationsError {
     fn detail(status: StatusCode, detail: impl Into<String>) -> Self {
         Self::Detail {
@@ -121,26 +106,21 @@ impl PresentationsError {
             detail: detail.into(),
         }
     }
-
     fn deck_not_found() -> Self {
         Self::detail(StatusCode::NOT_FOUND, "Apresentação não encontrada.")
     }
-
     fn slide_not_found() -> Self {
         Self::detail(StatusCode::NOT_FOUND, "Slide não encontrado.")
     }
-
     fn bad_gateway(detail: impl Into<String>) -> Self {
         Self::detail(StatusCode::BAD_GATEWAY, detail)
     }
 }
-
 impl From<ApiError> for PresentationsError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
     }
 }
-
 impl IntoResponse for PresentationsError {
     fn into_response(self) -> Response {
         match self {
@@ -161,7 +141,6 @@ impl IntoResponse for PresentationsError {
         }
     }
 }
-
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, PresentationsError> {
     state
         .storage
@@ -172,20 +151,17 @@ fn storage_path(state: &AppState) -> Result<std::path::PathBuf, PresentationsErr
                 .into()
         })
 }
-
 fn storage_error(err: StorageError) -> PresentationsError {
     tracing::warn!(error = %err, "falha ao consultar presentations no SQLite");
     ApiError::internal("Falha ao consultar as apresentações.").into()
 }
-
 fn body_value(body: Option<Json<Value>>) -> Value {
     match body {
         Some(Json(value)) => value,
         None => Value::Object(Map::new()),
     }
 }
-
-/// Lê o namespace numa conexão READ-ONLY (`rusqlite` é síncrono).
+// Lê o namespace numa conexão READ-ONLY (`rusqlite` é síncrono).
 async fn run_read<T, F>(state: &AppState, op: F) -> Result<T, PresentationsError>
 where
     T: Send + 'static,
@@ -200,8 +176,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de presentations falhou: {err}")))?
     .map_err(storage_error)
 }
-
-/// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
+// Executa uma escrita sob lease (`spawn_blocking`: rusqlite é síncrono).
 async fn run_write<T, F>(state: &AppState, op: F) -> Result<T, PresentationsError>
 where
     T: Send + 'static,
@@ -223,16 +198,13 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de presentations falhou: {err}")))?
     .map_err(|err| PresentationsError::Api(err.into_api_error(domain)))
 }
-
 // ------------------------------------------------------------------ leituras
-
-/// 1. `GET /presentations`.
+// 1. `GET /presentations`.
 async fn list_decks(State(state): State<AppState>) -> Result<Json<Value>, PresentationsError> {
     let decks = run_read(&state, |repo| repo.list_decks()).await?;
     Ok(Json(json!({ "decks": decks })))
 }
-
-/// 2. `GET /presentations/:id`.
+// 2. `GET /presentations/:id`.
 async fn get_deck(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -243,10 +215,8 @@ async fn get_deck(
         None => Err(PresentationsError::deck_not_found()),
     }
 }
-
 // ------------------------------------------------------------------ escritas
-
-/// 3. `POST /presentations`.
+// 3. `POST /presentations`.
 async fn create_deck(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
@@ -255,8 +225,7 @@ async fn create_deck(
     let deck = run_write(&state, move |repo| repo.create_deck(&body)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "deck": deck }))))
 }
-
-/// 4. `PUT /presentations/:id`.
+// 4. `PUT /presentations/:id`.
 async fn update_deck(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -269,8 +238,7 @@ async fn update_deck(
         None => Err(PresentationsError::deck_not_found()),
     }
 }
-
-/// 5. `DELETE /presentations/:id`.
+// 5. `DELETE /presentations/:id`.
 async fn delete_deck(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -282,8 +250,7 @@ async fn delete_deck(
     }
     Ok(Json(json!({ "deleted": true, "id": deleted_id })))
 }
-
-/// 6. `POST /presentations/:id/slides`.
+// 6. `POST /presentations/:id/slides`.
 async fn add_slide(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -303,8 +270,7 @@ async fn add_slide(
         )),
     }
 }
-
-/// 7. `PATCH /presentations/:id/slides/:slideId`.
+// 7. `PATCH /presentations/:id/slides/:slideId`.
 async fn update_slide(
     State(state): State<AppState>,
     Path((id, slide_id)): Path<(String, String)>,
@@ -319,8 +285,7 @@ async fn update_slide(
         }
     }
 }
-
-/// 8. `DELETE /presentations/:id/slides/:slideId`.
+// 8. `DELETE /presentations/:id/slides/:slideId`.
 async fn delete_slide(
     State(state): State<AppState>,
     Path((id, slide_id)): Path<(String, String)>,
@@ -332,13 +297,10 @@ async fn delete_slide(
         DeleteSlideOutcome::Deleted(deck) => Ok(Json(json!({ "deleted": true, "deck": deck }))),
     }
 }
-
 // ---------------------------------------------------------------- IA
-
-/// Instrução de sistema do ajuste por IA (mesma do Node).
+// Instrução de sistema do ajuste por IA (mesma do Node).
 const AI_EDIT_SYSTEM: &str = "Você é o editor de apresentações do Calmon Studio. Responda em português do Brasil, apenas com JSON válido.";
-
-/// Chamada única ao modelo injetado, acumulando os deltas de texto.
+// Chamada única ao modelo injetado, acumulando os deltas de texto.
 async fn run_presentation_model(
     runtime: &AssistantRuntime,
     prompt: &str,
@@ -366,9 +328,8 @@ async fn run_presentation_model(
     }
     Ok(text)
 }
-
-/// `String(text || '').replace(/^```.../, '').replace(/...$/, '').trim()` e
-/// extração do primeiro `{` ao último `}` (mesma mensagem de erro do Node).
+// `String(text || '').replace(/^```.../, '').replace(/...$/, '').trim()` e
+// extração do primeiro `{` ao último `}` (mesma mensagem de erro do Node).
 fn extract_json(text: &str) -> Result<Value, String> {
     let mut raw = text.to_owned();
     if let Some(rest) = raw.strip_prefix("```") {
@@ -393,9 +354,8 @@ fn extract_json(text: &str) -> Result<Value, String> {
     }
     serde_json::from_str(&raw[start..=end]).map_err(|_| "A IA não retornou JSON válido.".to_owned())
 }
-
-/// Itens de `parsed.slides` no formato do repositório (`item.id || ''`,
-/// `title`/`bullets` só quando a chave existe, como `!== undefined`).
+// Itens de `parsed.slides` no formato do repositório (`item.id || ''`,
+// `title`/`bullets` só quando a chave existe, como `!== undefined`).
 fn ai_slide_edits(parsed: &Value) -> Vec<AiSlideEdit> {
     let Some(slides) = parsed.get("slides").and_then(Value::as_array) else {
         return Vec::new();
@@ -412,8 +372,7 @@ fn ai_slide_edits(parsed: &Value) -> Vec<AiSlideEdit> {
         })
         .collect()
 }
-
-/// Prompt do ajuste por IA, idêntico ao do `presentationsRouter.ts`.
+// Prompt do ajuste por IA, idêntico ao do `presentationsRouter.ts`.
 fn build_ai_edit_prompt(deck: &Value, instruction: &str, target_slide_id: &str) -> String {
     let title = deck.get("title").map(js_string).unwrap_or_default();
     let subtitle_suffix = match deck.get("subtitle") {
@@ -464,8 +423,7 @@ fn build_ai_edit_prompt(deck: &Value, instruction: &str, target_slide_id: &str) 
     .collect::<Vec<_>>()
     .join("\n")
 }
-
-/// 9. `POST /presentations/:id/ai-edit`.
+// 9. `POST /presentations/:id/ai-edit`.
 async fn ai_edit(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -504,7 +462,6 @@ async fn ai_edit(
         })?;
     let parsed = extract_json(&text).map_err(PresentationsError::bad_gateway)?;
     let edits = ai_slide_edits(&parsed);
-
     let outcome = run_write(&state, move |repo| repo.apply_ai_edit(&id, &edits)).await?;
     let Some(outcome) = outcome else {
         return Err(PresentationsError::deck_not_found());
@@ -520,10 +477,8 @@ async fn ai_edit(
         "model_used": runtime.model,
     })))
 }
-
 // ---------------------------------------------------------------- exportação
-
-/// Contexto do export: `slides.map(s => `${s.title}: ${s.bullets.join('; ')}`).join('\n')`.
+// Contexto do export: `slides.map(s => `${s.title}: ${s.bullets.join('; ')}`).join('\n')`.
 fn deck_export_context(deck: &Value) -> String {
     let Some(slides) = deck.get("slides").and_then(Value::as_array) else {
         return String::new();
@@ -543,8 +498,7 @@ fn deck_export_context(deck: &Value) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
-/// 10. `POST /presentations/:id/export`.
+// 10. `POST /presentations/:id/export`.
 async fn export_deck(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -578,7 +532,6 @@ async fn export_deck(
     if !context.is_empty() {
         input = input.context(context);
     }
-
     let artifact = match state.assistant_loop.clone() {
         Some(runtime) => generate_structured_artifact(&runtime.client, &runtime.model, input)
             .await
@@ -595,13 +548,12 @@ async fn export_deck(
     };
     Ok(Json(json!({ "artifact": artifact })))
 }
-
-/// 11. `POST /presentations/:id/export/file` (rota nova, só no backend Rust).
+// 11. `POST /presentations/:id/export/file` (rota nova, só no backend Rust).
 ///
-/// Materializa o arquivo binário PPTX/PDF do deck persistido, sem IA e sem
-/// lease (só leitura). Body `{kind: "pptx" | "pdf"}`; sem body o default é
-/// `pptx`, como no export estruturado. `png` responde 501 (o PNG continua
-/// sendo o artefato SVG do export estruturado) e formato desconhecido 400.
+// Materializa o arquivo binário PPTX/PDF do deck persistido, sem IA e sem
+// lease (só leitura). Body `{kind: "pptx" | "pdf"}`; sem body o default é
+// `pptx`, como no export estruturado. `png` responde 501 (o PNG continua
+// sendo o artefato SVG do export estruturado) e formato desconhecido 400.
 async fn export_deck_file(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -631,7 +583,6 @@ async fn export_deck_file(
             "Formato inválido. Escolha pptx ou pdf.",
         )
     })?;
-
     let bytes = match file_kind {
         PresentationFileKind::Pptx => {
             build_presentation_pptx(&deck, state.gateway.clock().now_ms())
@@ -639,7 +590,6 @@ async fn export_deck_file(
         }
         PresentationFileKind::Pdf => build_presentation_pdf(&deck),
     };
-
     let title = deck.get("title").map(js_string).unwrap_or_default();
     let filename = format!(
         "{}-{}.{}",
@@ -658,14 +608,12 @@ async fn export_deck_file(
     headers.insert(header::CONTENT_DISPOSITION, disposition);
     Ok(response)
 }
-
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
     use std::path::Path;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
-
     use axum::body::{Body, Bytes};
     use axum::extract::State as AxumState;
     use axum::http::{header, Method, Request, StatusCode};
@@ -676,36 +624,30 @@ mod tests {
     use sqlx::Row;
     use tokio::net::TcpListener;
     use tower::ServiceExt;
-
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use crate::control_plane::zip::read_zip;
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
     use calmon_storage::WriterCoordinator;
-
     const SESSION: &str = "sess-ana";
     const PENDING_PASSWORD: &str = "sess-dora-troca";
-
     const BASE_DDL: &str = "CREATE TABLE app_state_snapshots (
             namespace TEXT PRIMARY KEY,
             payload_json TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )";
-
     struct Response {
         status: StatusCode,
         body: String,
         json: Value,
     }
-
     /// Resposta crua (headers + corpo binário), para os exports de arquivo.
     struct RawResponse {
         status: StatusCode,
         headers: axum::http::HeaderMap,
         body: Vec<u8>,
     }
-
     async fn send_raw(
         state: AppState,
         method: Method,
@@ -734,7 +676,6 @@ mod tests {
             body: body.to_vec(),
         }
     }
-
     async fn send(
         state: AppState,
         method: Method,
@@ -751,7 +692,6 @@ mod tests {
             json,
         }
     }
-
     /// Um deck semeado no namespace, no formato completo do contrato.
     fn seeded_decks() -> Value {
         json!([{
@@ -766,7 +706,6 @@ mod tests {
             "updatedAt": "2026-01-01T00:00:00.000Z"
         }])
     }
-
     /// Deck com 60 slides (limite do router) para o 400 de `POST slides`.
     fn full_deck() -> Value {
         let slides: Vec<Value> = (0..60)
@@ -789,7 +728,6 @@ mod tests {
             "updatedAt": "2026-01-01T00:00:00.000Z"
         }])
     }
-
     async fn presentations_app_with(seed: Option<Value>) -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         sqlx::query(BASE_DDL).execute(builder.pool()).await.unwrap();
@@ -809,7 +747,6 @@ mod tests {
             fixture,
         )
     }
-
     fn presentations_writer(db: &Path, timeout_ms: u64) -> (Arc<DomainWriter>, tempfile::TempDir) {
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = DomainWriter::new(
@@ -820,14 +757,12 @@ mod tests {
         );
         (Arc::new(writer), lease_dir)
     }
-
     /// Estado com escritor injetado (as rotas de escrita existem).
     async fn writable_app(seed: Option<Value>) -> (AppState, Fixture, tempfile::TempDir) {
         let (state, fixture) = presentations_app_with(seed).await;
         let (writer, lease_dir) = presentations_writer(fixture.db.path(), 500);
         (state.with_presentations_writer(writer), fixture, lease_dir)
     }
-
     /// Namespace `presentation_decks` gravado no SQLite.
     async fn stored_decks(fixture: &Fixture) -> Value {
         let rows = fixture
@@ -840,11 +775,9 @@ mod tests {
             .unwrap();
         serde_json::from_str(rows[0].get::<String, _>("payload_json").as_str()).unwrap()
     }
-
     fn auth() -> Vec<(&'static str, &'static str)> {
         vec![("x-calmon-session", SESSION)]
     }
-
     #[tokio::test]
     async fn rotas_sem_sessao_respondem_401() {
         let (state, _fixture, _lease) = writable_app(None).await;
@@ -870,7 +803,6 @@ mod tests {
             assert!(response.json.get("error").is_none(), "{method} {uri}");
         }
     }
-
     #[tokio::test]
     async fn troca_de_senha_pendente_responde_403() {
         let (state, _fixture) = presentations_app_with(None).await;
@@ -885,7 +817,6 @@ mod tests {
         assert_eq!(response.status, StatusCode::FORBIDDEN);
         assert_eq!(response.json["code"], "password_change_required");
         assert_eq!(response.json["must_change_password"], true);
-
         // A rota de arquivo passa pelo mesmo gate de senha.
         let file = send(
             state,
@@ -898,12 +829,10 @@ mod tests {
         assert_eq!(file.status, StatusCode::FORBIDDEN);
         assert_eq!(file.json["code"], "password_change_required");
     }
-
     #[tokio::test]
     async fn leituras_devolvem_o_namespace_e_404_do_deck_ausente() {
         let (state, _fixture) = presentations_app_with(Some(seeded_decks())).await;
         let headers = auth();
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -915,7 +844,6 @@ mod tests {
         assert_eq!(listed.status, StatusCode::OK);
         assert_eq!(listed.json["decks"][0]["id"], "deck_seed");
         assert_eq!(listed.json["decks"][0]["slides"][0]["id"], "slide_seed");
-
         let one = send(
             state.clone(),
             Method::GET,
@@ -926,7 +854,6 @@ mod tests {
         .await;
         assert_eq!(one.status, StatusCode::OK);
         assert_eq!(one.json["deck"]["title"], "Deck Semente");
-
         let missing = send(
             state,
             Method::GET,
@@ -943,12 +870,10 @@ mod tests {
             json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
     }
-
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
         let (state, _fixture) = presentations_app_with(Some(seeded_decks())).await;
         let headers = auth();
-
         // POST /presentations: o caminho existe (GET), o método não.
         let create = send(
             state.clone(),
@@ -999,18 +924,15 @@ mod tests {
         )
         .await;
         assert_eq!(export.status, StatusCode::OK);
-
         // Leituras continuam disponíveis.
         let listed = send(state, Method::GET, "/api/v1/presentations", &headers, None).await;
         assert_eq!(listed.status, StatusCode::OK);
         assert_eq!(listed.json["decks"].as_array().unwrap().len(), 1);
     }
-
     #[tokio::test]
     async fn crud_feliz_sob_lease() {
         let (state, fixture, _lease) = writable_app(None).await;
         let headers = auth();
-
         let created = send(
             state.clone(),
             Method::POST,
@@ -1027,7 +949,6 @@ mod tests {
         assert_eq!(deck["slides"][0]["layout"], "titulo");
         let id = deck["id"].as_str().unwrap().to_owned();
         let slide_id = deck["slides"][0]["id"].as_str().unwrap().to_owned();
-
         let listed = send(
             state.clone(),
             Method::GET,
@@ -1037,7 +958,6 @@ mod tests {
         )
         .await;
         assert_eq!(listed.json["decks"].as_array().unwrap().len(), 1);
-
         let updated = send(
             state.clone(),
             Method::PUT,
@@ -1050,7 +970,6 @@ mod tests {
         assert_eq!(updated.json["deck"]["title"], "Renomeado");
         assert_eq!(updated.json["deck"]["theme"], "Escuro");
         assert_eq!(updated.json["deck"]["subtitle"], "Sub");
-
         let added = send(
             state.clone(),
             Method::POST,
@@ -1064,7 +983,6 @@ mod tests {
         assert_eq!(added.json["slide"]["layout"], "metrica");
         assert_eq!(added.json["deck"]["slides"].as_array().unwrap().len(), 2);
         let second_slide = added.json["slide"]["id"].as_str().unwrap().to_owned();
-
         let patched = send(
             state.clone(),
             Method::PATCH,
@@ -1081,7 +999,6 @@ mod tests {
             patched.json["deck"]["slides"][1]["id"],
             second_slide.as_str()
         );
-
         let deleted_slide = send(
             state.clone(),
             Method::DELETE,
@@ -1099,7 +1016,6 @@ mod tests {
                 .len(),
             1
         );
-
         // O primeiro slide criado com o deck continua acessível por PATCH.
         let patched_first = send(
             state.clone(),
@@ -1112,7 +1028,6 @@ mod tests {
         assert_eq!(patched_first.status, StatusCode::OK);
         assert_eq!(patched_first.json["slide"]["id"], slide_id.as_str());
         assert_eq!(patched_first.json["slide"]["notes"], "observação");
-
         let deleted = send(
             state.clone(),
             Method::DELETE,
@@ -1123,7 +1038,6 @@ mod tests {
         .await;
         assert_eq!(deleted.status, StatusCode::OK);
         assert_eq!(deleted.json, json!({ "deleted": true, "id": id }));
-
         let gone = send(
             state,
             Method::GET,
@@ -1136,12 +1050,10 @@ mod tests {
         // Namespace persistido vazio (o delete gravou a lista sem o deck).
         assert_eq!(stored_decks(&fixture).await, json!([]));
     }
-
     #[tokio::test]
     async fn limites_400_e_404_das_mutacoes() {
         let (state, _fixture, _lease) = writable_app(Some(full_deck())).await;
         let headers = auth();
-
         let limited = send(
             state.clone(),
             Method::POST,
@@ -1155,7 +1067,6 @@ mod tests {
             limited.json,
             json!({"detail": "Limite de 60 slides por apresentação.", "code": "api_error"})
         );
-
         // ai-edit: deck 404 vem antes; instrução vazia é 400.
         let no_instruction = send(
             state.clone(),
@@ -1183,7 +1094,6 @@ mod tests {
             missing_deck.json,
             json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
-
         // PATCH de slide inexistente: 404 de slide (mesmo com deck ausente).
         let no_slide = send(
             state.clone(),
@@ -1211,7 +1121,6 @@ mod tests {
             no_deck_slide.json,
             json!({"detail": "Slide não encontrado.", "code": "not_found"})
         );
-
         // DELETE de slide: deck ausente → 404 de apresentação; slide ausente
         // → 404 de slide.
         let delete_deck_missing = send(
@@ -1238,7 +1147,6 @@ mod tests {
             delete_slide_missing.json,
             json!({"detail": "Slide não encontrado.", "code": "not_found"})
         );
-
         // PUT/DELETE de deck ausente.
         let update_missing = send(
             state.clone(),
@@ -1259,12 +1167,10 @@ mod tests {
         .await;
         assert_eq!(delete_missing.status, StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn export_usa_fallback_deterministico_sem_runtime() {
         let (state, _fixture) = presentations_app_with(Some(seeded_decks())).await;
         let headers = auth();
-
         for (kind, expected) in [("pptx", "pptx"), ("pdf", "pdf"), ("png", "png")] {
             let response = send(
                 state.clone(),
@@ -1298,7 +1204,6 @@ mod tests {
         )
         .await;
         assert_eq!(upper.json["artifact"]["kind"], "pdf");
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -1312,7 +1217,6 @@ mod tests {
             invalid.json,
             json!({"detail": "Formato inválido. Escolha pptx, pdf ou png.", "code": "api_error"})
         );
-
         let missing = send(
             state,
             Method::POST,
@@ -1327,15 +1231,12 @@ mod tests {
             json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
     }
-
     const PPTX_CONTENT_TYPE: &str =
         "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-
     #[tokio::test]
     async fn export_file_materializa_pptx_e_pdf_com_headers() {
         let (state, _fixture) = presentations_app_with(Some(seeded_decks())).await;
         let headers = auth();
-
         let pptx = send_raw(
             state.clone(),
             Method::POST,
@@ -1362,7 +1263,6 @@ mod tests {
         assert!(slide.contains("S1"), "{slide}");
         assert!(slide.contains(">a</a:t>"), "{slide}");
         assert!(slide.contains(">b</a:t>"), "{slide}");
-
         let pdf = send_raw(
             state.clone(),
             Method::POST,
@@ -1379,7 +1279,6 @@ mod tests {
         );
         assert!(pdf.body.starts_with(b"%PDF-1.4"));
         assert!(pdf.body.ends_with(b"%%EOF\n"));
-
         // Sem body o default é pptx, como no export estruturado.
         let defaulted = send_raw(
             state,
@@ -1392,12 +1291,10 @@ mod tests {
         assert_eq!(defaulted.status, StatusCode::OK);
         assert_eq!(defaulted.headers[header::CONTENT_TYPE], PPTX_CONTENT_TYPE);
     }
-
     #[tokio::test]
     async fn export_file_400_404_e_501_do_png() {
         let (state, _fixture) = presentations_app_with(Some(seeded_decks())).await;
         let headers = auth();
-
         let invalid = send(
             state.clone(),
             Method::POST,
@@ -1411,7 +1308,6 @@ mod tests {
             invalid.json,
             json!({"detail": "Formato inválido. Escolha pptx ou pdf.", "code": "api_error"})
         );
-
         // PNG não é rasterizado aqui: 501 com o caminho do artefato SVG.
         let png = send(
             state.clone(),
@@ -1425,7 +1321,6 @@ mod tests {
         let detail = png.json["detail"].as_str().expect("detail do 501");
         assert!(detail.contains("PNG"), "{detail}");
         assert!(detail.contains("/export"), "{detail}");
-
         // Deck ausente: 404 antes de qualquer validação de formato.
         let missing = send(
             state,
@@ -1441,15 +1336,12 @@ mod tests {
             json!({"detail": "Apresentação não encontrada.", "code": "not_found"})
         );
     }
-
     // ------------------------------------------------ provedor falso local
-
     #[derive(Clone)]
     struct FakeProvider {
         scripts: Arc<Mutex<VecDeque<String>>>,
         captured: Arc<Mutex<Vec<Value>>>,
     }
-
     async fn provider_handler(
         AxumState(fake): AxumState<FakeProvider>,
         body: Bytes,
@@ -1470,7 +1362,6 @@ mod tests {
             .body(Body::from(script))
             .unwrap_or_default()
     }
-
     async fn spawn_fake(
         scripts: Vec<String>,
     ) -> (String, tokio::task::JoinHandle<()>, Arc<Mutex<Vec<Value>>>) {
@@ -1489,14 +1380,12 @@ mod tests {
         });
         (format!("http://{address}/v1"), task, captured)
     }
-
     fn sse(payload: Value) -> String {
         format!(
             "data: {}\n\n",
             serde_json::to_string(&payload).unwrap_or_default()
         )
     }
-
     fn text_round(text: &str) -> String {
         let mid = text
             .char_indices()
@@ -1512,7 +1401,6 @@ mod tests {
         ]
         .concat()
     }
-
     fn runtime(base_url: String) -> Arc<AssistantRuntime> {
         let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
             .build()
@@ -1523,7 +1411,6 @@ mod tests {
             max_steps: 1,
         })
     }
-
     #[tokio::test]
     async fn ai_edit_com_provedor_falso_atualiza_preservando_ids() {
         let (state, fixture, _lease) = writable_app(Some(seeded_decks())).await;
@@ -1536,7 +1423,6 @@ mod tests {
         .to_string();
         let (base_url, server, captured) = spawn_fake(vec![text_round(&model_json)]).await;
         let state = state.with_assistant_loop(runtime(base_url));
-
         let response = send(
             state,
             Method::POST,
@@ -1546,7 +1432,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["updated"], 1);
         assert_eq!(response.json["model_used"], "test-model");
@@ -1559,7 +1444,6 @@ mod tests {
             stored_decks(&fixture).await[0]["slides"][0]["title"],
             "Título IA"
         );
-
         // O prompt levou a instrução e o slide alvo.
         let requests = captured.lock().expect("captura").clone();
         let sent = requests.first().expect("pedido ao provedor");
@@ -1568,11 +1452,9 @@ mod tests {
         assert!(prompt.contains("Foque especialmente no slide slide_seed."));
         assert!(prompt.contains("Slides atuais: [{\"id\":\"slide_seed\""));
     }
-
     #[tokio::test]
     async fn ai_edit_sem_runtime_ou_com_json_invalido_responde_502() {
         let (state, _fixture, _lease) = writable_app(Some(seeded_decks())).await;
-
         let no_runtime = send(
             state.clone(),
             Method::POST,
@@ -1586,7 +1468,6 @@ mod tests {
             no_runtime.json,
             json!({"detail": "Não foi possível ajustar a apresentação com IA.", "code": "internal_error"})
         );
-
         let (base_url, server, _captured) = spawn_fake(vec![text_round("sem json")]).await;
         let state = state.with_assistant_loop(runtime(base_url));
         let invalid = send(
@@ -1602,7 +1483,6 @@ mod tests {
             invalid.json,
             json!({"detail": "A IA não retornou JSON válido.", "code": "internal_error"})
         );
-
         // JSON válido sem ids reconhecíveis: 502 com a mensagem do Node.
         let unrecognized = json!({"slides":[{"id":"slide_nada","title":"x"}]}).to_string();
         let (base_url, server2, _captured) = spawn_fake(vec![text_round(&unrecognized)]).await;
@@ -1620,11 +1500,9 @@ mod tests {
             none.json,
             json!({"detail": "A IA não retornou slides reconhecíveis.", "code": "internal_error"})
         );
-
         server.abort();
         server2.abort();
     }
-
     #[tokio::test]
     async fn export_com_provedor_falso_usa_o_motor_de_artefatos() {
         let (state, _fixture) = presentations_app_with(Some(seeded_decks())).await;
@@ -1639,7 +1517,6 @@ mod tests {
         .to_string();
         let (base_url, server, _captured) = spawn_fake(vec![text_round(&model_json)]).await;
         let state = state.with_assistant_loop(runtime(base_url));
-
         let response = send(
             state,
             Method::POST,
@@ -1649,7 +1526,6 @@ mod tests {
         )
         .await;
         server.abort();
-
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["artifact"]["kind"], "pdf");
         assert_eq!(response.json["artifact"]["title"], "Relatório IA");
