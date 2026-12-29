@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ALL_INTENTS,
   INTENT_CATEGORIES,
-} from '../../src/services/assistant/intents/intentCatalog.ts';
-import { DETECTABLE_INTENT_NAMES } from '../../src/services/assistant/intents/intentDetector.ts';
+} from '../../frontend-antigo/services/assistant/intents/intentCatalog.ts';
+import { DETECTABLE_INTENT_NAMES } from '../../frontend-antigo/services/assistant/intents/intentDetector.ts';
 import { ASSISTANT_INTENT_HANDLERS } from './assistantIntents/index.ts';
 
 /**

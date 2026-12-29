@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 
 import { SQLITE_SCHEMA_DDL } from '../../server/brain/models.ts';
 import { createLocalSqliteBrainStore } from '../../server/brain/sqliteBrainStore.ts';
-import { maskSecret } from '../../src/services/store/integrationsCatalog.ts';
+import { maskSecret } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUST_ROOT = path.join(ROOT, 'src-rust');

@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const STYLES = path.join(root, 'src', 'styles');
+const STYLES = path.join(root, 'frontend-antigo', 'styles');
 const IGNORED_STYLE_FILES = new Set(['tokens.css', 'tailwind.css']);
 
 function walk(dir, accept, out = []) {
@@ -50,7 +50,7 @@ function classesOf(css) {
 }
 
 const corpusFiles = [
-  ...walk(path.join(root, 'src'), (file) => /\.(ts|tsx)$/.test(file)),
+  ...walk(path.join(root, 'frontend-antigo'), (file) => /\.(ts|tsx)$/.test(file)),
   ...walk(path.join(root, 'server'), (file) => /\.(ts|tsx)$/.test(file)),
   ...walk(path.join(root, 'scripts'), (file) => /\.(mjs|ts)$/.test(file)),
   ...walk(path.join(root, 'tests'), (file) => /\.(ts|tsx)$/.test(file)),

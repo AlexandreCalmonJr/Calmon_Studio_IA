@@ -23,7 +23,7 @@ import {
   sha256Hex,
 } from '../../agents/skillPackage.ts';
 import { resolveAgentPackageFilePaths } from '../agentWorkspacePaths.ts';
-import { deriveAgentWorkspaceSlug } from '../../../src/services/agents/agentCoreEngine.ts';
+import { deriveAgentWorkspaceSlug } from '../../../frontend-antigo/services/agents/agentCoreEngine.ts';
 
 export type AgentPackageErrorCode =
   | 'invalid_reference_path'

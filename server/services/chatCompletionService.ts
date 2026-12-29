@@ -12,8 +12,8 @@ import {
 import { isGeminiApiConfigured, runHybridInference } from '../providers/hybridAiEngine.ts';
 import { shouldFallbackFromImplicitGemini } from '../providers/modelRouting.ts';
 import { buildAgentRuntimeContext } from '../agents/agentRuntime.ts';
-import { searchBrainMemories } from '../../src/services/brain/secondBrain.ts';
-import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
+import { searchBrainMemories } from '../../frontend-antigo/services/brain/secondBrain.ts';
+import { canAgentAccessResource } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { redactSecrets } from '../security/redaction.ts';
 import { estimateInferenceTelemetry } from '../studios/chatStudioLogic.ts';

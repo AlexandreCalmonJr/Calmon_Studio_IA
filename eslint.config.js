@@ -6,7 +6,7 @@ export default [
     ignores: ['dist/**/*', 'dist-server/**/*', 'node_modules/**/*', 'server.ts'],
   },
   {
-    files: ['src/**/*.tsx'],
+    files: ['frontend-antigo/**/*.tsx'],
     ...jsxA11y.flatConfigs.recommended,
     linterOptions: {
       reportUnusedDisableDirectives: 'off',

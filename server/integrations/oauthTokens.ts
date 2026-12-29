@@ -12,7 +12,7 @@
  */
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { decryptProviderSecret, encryptProviderSecret } from '../providers/providerEngine.ts';
-import type { IntegrationProviderId } from '../../src/services/store/integrationsCatalog.ts';
+import type { IntegrationProviderId } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 
 export type StoreOAuthProvider = 'github' | 'google' | 'slack' | 'notion' | 'microsoft';
 

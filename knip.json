@@ -2,13 +2,13 @@
   "$schema": "./node_modules/knip/schema.json",
   "entry": [
     "server.ts",
-    "src/main.tsx",
-    "src/components/ui/index.ts",
-    "src/components/ui/ai/index.ts",
-    "src/components/ui/layout/index.ts",
-    "src/api.ts",
-    "src/services/api/index.ts",
-    "src/**/*.test.{ts,tsx}",
+    "frontend-antigo/main.tsx",
+    "frontend-antigo/components/ui/index.ts",
+    "frontend-antigo/components/ui/ai/index.ts",
+    "frontend-antigo/components/ui/layout/index.ts",
+    "frontend-antigo/api.ts",
+    "frontend-antigo/services/api/index.ts",
+    "frontend-antigo/**/*.test.{ts,tsx}",
     "server/**/*.test.ts",
     "tests/**/*.{test,spec}.ts",
     "scripts/**/*.{mjs,ts}",
@@ -16,7 +16,7 @@
     "config/*.ts"
   ],
   "project": [
-    "src/**/*.{ts,tsx,css}",
+    "frontend-antigo/**/*.{ts,tsx,css}",
     "server/**/*.ts",
     "scripts/**/*.{mjs,ts}",
     "electron/**/*.{mjs,cjs}"

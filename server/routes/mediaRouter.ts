@@ -14,7 +14,7 @@ import {
   SpreadsheetPresetInfo,
   SpreadsheetSpec,
   spreadsheetToCsv,
-} from '../../src/services/studios/spreadsheetEngine.ts';
+} from '../../frontend-antigo/services/studios/spreadsheetEngine.ts';
 import {
   generateSpreadsheetSpec,
   renderSpreadsheetToXlsxBuffer,

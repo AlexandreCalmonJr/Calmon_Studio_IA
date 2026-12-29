@@ -7,7 +7,7 @@ import {
   ProviderConnectivity,
   computeAgentRecommendations,
   normalizeOllamaProfileUrl,
-} from '../../src/services/providers/hardwareAdvisor.ts';
+} from '../../frontend-antigo/services/providers/hardwareAdvisor.ts';
 import {
   fetchOllamaLocalModels,
   isGeminiApiConfigured,
@@ -15,7 +15,7 @@ import {
 import {
   isValidAgentRoleSlug,
   normalizeAgentRoleSlug,
-} from '../../src/services/agents/agentCoreEngine.ts';
+} from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
 import { pickFallbackAgent, isMasterAgentRole } from '../agents/agentFallback.ts';
 import {
   agentMemoryKey,
@@ -24,7 +24,7 @@ import {
 } from '../agents/agentOwnerScope.ts';
 import {
   type ModulePackDefinition,
-} from '../../src/services/store/modulePackEngine.ts';
+} from '../../frontend-antigo/services/store/modulePackEngine.ts';
 import {
   EXTERNAL_PROVIDERS,
   EXTERNAL_PROVIDER_IDS,
@@ -50,16 +50,16 @@ import {
   BrainMemoryItem,
   SharedAssetTransfer,
   computeTextEmbedding,
-} from '../../src/services/brain/secondBrain.ts';
+} from '../../frontend-antigo/services/brain/secondBrain.ts';
 import {
   ContextSetRecord,
   IntegrationConnectorRecord,
   IntegrationProviderId,
   maskSecret,
-} from '../../src/services/store/integrationsCatalog.ts';
+} from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 import {
   parseWorkflowPromptToGraph,
-} from '../../src/services/agents/multiOrchestrator.ts';
+} from '../../frontend-antigo/services/agents/multiOrchestrator.ts';
 import {
   RoundtableSession,
 } from '../studios/artifactEngine.ts';
@@ -67,14 +67,14 @@ import {
   AgentPermissionRule,
   ThreatScanResult,
   ThreatSeverity,
-} from '../../src/services/security/sentinelSecurity.ts';
+} from '../../frontend-antigo/services/security/sentinelSecurity.ts';
 import {
   buildContextualGreeting,
-} from '../../src/services/voice/voiceCompanion.ts';
+} from '../../frontend-antigo/services/voice/voiceCompanion.ts';
 import {
   SpreadsheetPresetInfo,
   SpreadsheetSpec,
-} from '../../src/services/studios/spreadsheetEngine.ts';
+} from '../../frontend-antigo/services/studios/spreadsheetEngine.ts';
 import {
   GeneratedImageAsset,
   VideoJobStoreEntry,
@@ -82,16 +82,16 @@ import {
 import {
   AppBlueprintSpec,
   GeneratedProjectFile,
-} from '../../src/services/studios/appBuilderEngine.ts';
+} from '../../frontend-antigo/services/studios/appBuilderEngine.ts';
 import {
   GitHubRepoInspection,
-} from '../../src/services/studios/githubImporterEngine.ts';
+} from '../../frontend-antigo/services/studios/githubImporterEngine.ts';
 import {
   PairedDeviceRecord,
   PairingSessionInfo,
   buildPairingQrPayload,
   validateBrainServerUrl,
-} from '../../src/services/studios/androidAppEngine.ts';
+} from '../../frontend-antigo/services/studios/androidAppEngine.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 // Re-exporta tipos e módulos extraídos na Fase 3 (modularização)

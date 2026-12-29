@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'services', 'python-worker');
 const OPENAPI_PATH = path.join(WORKER_DIR, 'openapi.json');
-const TYPES_PATH = path.join(ROOT, 'src', 'shared', 'contracts', 'pythonWorker.ts');
+const TYPES_PATH = path.join(ROOT, 'frontend-antigo', 'shared', 'contracts', 'pythonWorker.ts');
 const IS_WINDOWS = process.platform === 'win32';
 const CHECK = process.argv.includes('--check');
 
@@ -225,7 +225,7 @@ function main() {
     }
 
     if (currentTypes === null) {
-      problems.push('src/shared/contracts/pythonWorker.ts ausente');
+      problems.push('frontend-antigo/shared/contracts/pythonWorker.ts ausente');
     } else if (normalizeEol(currentTypes).trim() !== normalizeEol(typesText).trim()) {
       problems.push('tipos TS desatualizados');
     }

@@ -55,7 +55,7 @@ import { createLocalSqliteBrainStore } from '../../server/brain/sqliteBrainStore
 import {
   parseWorkflowPromptToGraph,
   validateCronSchedule,
-} from '../../src/services/agents/multiOrchestrator.ts';
+} from '../../frontend-antigo/services/agents/multiOrchestrator.ts';
 
 // O runner importa o `serverState`, que gera e imprime um token de bootstrap
 // efêmero quando o ambiente não define um. Fixar o token mantém a saída do

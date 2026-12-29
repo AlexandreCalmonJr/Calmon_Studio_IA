@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { TAB_PATHS } from '../../src/router';
+import { TAB_PATHS } from '../../frontend-antigo/router';
 
 /**
  * Varredura profunda por página: além de abrir cada rota, clica em todas as

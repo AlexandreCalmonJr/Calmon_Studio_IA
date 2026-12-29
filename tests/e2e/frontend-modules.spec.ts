@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { TAB_PATHS } from '../../src/router';
+import { TAB_PATHS } from '../../frontend-antigo/router';
 
 /**
  * Passada módulo a módulo COM os pacotes modulares instalados.

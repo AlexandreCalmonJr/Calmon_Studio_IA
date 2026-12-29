@@ -13,7 +13,7 @@ import {
   validatecalmonBrainPack,
   type BrainConnectionProfile,
   type calmonBrainPack,
-} from '../../../src/services/brain/brainArchitectureEngine.ts';
+} from '../../../frontend-antigo/services/brain/brainArchitectureEngine.ts';
 import type { AuditLogModel, BrainBackupRecord, BrainIdentityModel } from '../models.ts';
 import { vacuumIntoAsync } from '../sqliteAsyncWorker.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';

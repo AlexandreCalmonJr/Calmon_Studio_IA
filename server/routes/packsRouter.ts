@@ -18,15 +18,15 @@ import {
   normalizePackSlug,
   summarizeInstalledPacks,
   type ModulePackDefinition,
-} from '../../src/services/store/modulePackEngine.ts';
+} from '../../frontend-antigo/services/store/modulePackEngine.ts';
 import {
   RECOMMENDED_AGENT_MODEL,
   TARGET_AGENT_RUNTIME_VERSION,
   buildVersionCheckReport,
   isLegacyAgentModel,
   resolvePackLatestRelease,
-} from '../../src/services/store/packageVersionEngine.ts';
-import { normalizeAgentRoleSlug } from '../../src/services/agents/agentCoreEngine.ts';
+} from '../../frontend-antigo/services/store/packageVersionEngine.ts';
+import { normalizeAgentRoleSlug } from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface PacksRouterDeps {

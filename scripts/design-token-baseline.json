@@ -6,467 +6,467 @@
     "inline": 2956
   },
   "files": {
-    "src/App.tsx": {
+    "frontend-antigo/App.tsx": {
       "color": 0,
       "inline": 11
     },
-    "src/components/ui/Drawer.tsx": {
+    "frontend-antigo/components/ui/Drawer.tsx": {
       "color": 0,
       "inline": 1
     },
-    "src/features/agents/AgentActionsModal.tsx": {
+    "frontend-antigo/features/agents/AgentActionsModal.tsx": {
       "color": 6,
       "inline": 29
     },
-    "src/features/agents/AgentCreatorModal.tsx": {
+    "frontend-antigo/features/agents/AgentCreatorModal.tsx": {
       "color": 6,
       "inline": 37
     },
-    "src/features/agents/AgentPackageEditorModal.tsx": {
+    "frontend-antigo/features/agents/AgentPackageEditorModal.tsx": {
       "color": 0,
       "inline": 10
     },
-    "src/features/agents/AgentPlayground.tsx": {
+    "frontend-antigo/features/agents/AgentPlayground.tsx": {
       "color": 29,
       "inline": 56
     },
-    "src/features/agents/AgentRouteModal.tsx": {
+    "frontend-antigo/features/agents/AgentRouteModal.tsx": {
       "color": 1,
       "inline": 10
     },
-    "src/features/agents/AgentSkillsModal.tsx": {
+    "frontend-antigo/features/agents/AgentSkillsModal.tsx": {
       "color": 1,
       "inline": 18
     },
-    "src/features/agents/AgentTemplatePreviewModal.tsx": {
+    "frontend-antigo/features/agents/AgentTemplatePreviewModal.tsx": {
       "color": 7,
       "inline": 40
     },
-    "src/features/agents/AgentTemplateStoreGrid.tsx": {
+    "frontend-antigo/features/agents/AgentTemplateStoreGrid.tsx": {
       "color": 0,
       "inline": 5
     },
-    "src/features/architecture/ArchitectureAgentView.tsx": {
+    "frontend-antigo/features/architecture/ArchitectureAgentView.tsx": {
       "color": 0,
       "inline": 1
     },
-    "src/features/assistant/cards/ExcelGenUiCard.tsx": {
+    "frontend-antigo/features/assistant/cards/ExcelGenUiCard.tsx": {
       "color": 4,
       "inline": 12
     },
-    "src/features/assistant/cards/ExcelGenUiChart.tsx": {
+    "frontend-antigo/features/assistant/cards/ExcelGenUiChart.tsx": {
       "color": 3,
       "inline": 0
     },
-    "src/features/assistant/cards/MusicPlayerCard.tsx": {
+    "frontend-antigo/features/assistant/cards/MusicPlayerCard.tsx": {
       "color": 0,
       "inline": 2
     },
-    "src/features/assistant/hud/AssistantHudView.tsx": {
+    "frontend-antigo/features/assistant/hud/AssistantHudView.tsx": {
       "color": 2,
       "inline": 3
     },
-    "src/features/assistant/mascot/CalmonSlimeSvg.tsx": {
+    "frontend-antigo/features/assistant/mascot/CalmonSlimeSvg.tsx": {
       "color": 33,
       "inline": 1
     },
-    "src/features/auth/AuthGate.tsx": {
+    "frontend-antigo/features/auth/AuthGate.tsx": {
       "color": 3,
       "inline": 19
     },
-    "src/features/auth/AuthLoginScreen.tsx": {
+    "frontend-antigo/features/auth/AuthLoginScreen.tsx": {
       "color": 2,
       "inline": 44
     },
-    "src/features/brain/BrainDualModePanel.tsx": {
+    "frontend-antigo/features/brain/BrainDualModePanel.tsx": {
       "color": 9,
       "inline": 42
     },
-    "src/features/brain/BrainFilesAndApiPanel.tsx": {
+    "frontend-antigo/features/brain/BrainFilesAndApiPanel.tsx": {
       "color": 3,
       "inline": 42
     },
-    "src/features/brain/BrainInfraRuntimePanel.tsx": {
+    "frontend-antigo/features/brain/BrainInfraRuntimePanel.tsx": {
       "color": 0,
       "inline": 91
     },
-    "src/features/brain/BrainMcpPanel.tsx": {
+    "frontend-antigo/features/brain/BrainMcpPanel.tsx": {
       "color": 0,
       "inline": 24
     },
-    "src/features/brain/BrainMemoryPanel.tsx": {
+    "frontend-antigo/features/brain/BrainMemoryPanel.tsx": {
       "color": 0,
       "inline": 19
     },
-    "src/features/brain/BrainPythonLanesPanel.tsx": {
+    "frontend-antigo/features/brain/BrainPythonLanesPanel.tsx": {
       "color": 0,
       "inline": 21
     },
-    "src/features/brain/BrainUpdatesPanel.tsx": {
+    "frontend-antigo/features/brain/BrainUpdatesPanel.tsx": {
       "color": 14,
       "inline": 46
     },
-    "src/features/chat/AgentRunWorkspacePanel.tsx": {
+    "frontend-antigo/features/chat/AgentRunWorkspacePanel.tsx": {
       "color": 0,
       "inline": 73
     },
-    "src/features/chat/ArtifactCanvas.tsx": {
+    "frontend-antigo/features/chat/ArtifactCanvas.tsx": {
       "color": 34,
       "inline": 76
     },
-    "src/features/chat/ChatHistoryDrawer.tsx": {
+    "frontend-antigo/features/chat/ChatHistoryDrawer.tsx": {
       "color": 3,
       "inline": 35
     },
-    "src/features/chat/ChatMaster.tsx": {
+    "frontend-antigo/features/chat/ChatMaster.tsx": {
       "color": 0,
       "inline": 1
     },
-    "src/features/chat/ChatProjectModal.tsx": {
+    "frontend-antigo/features/chat/ChatProjectModal.tsx": {
       "color": 11,
       "inline": 20
     },
-    "src/features/chat/ChatSessionSettingsDrawer.tsx": {
+    "frontend-antigo/features/chat/ChatSessionSettingsDrawer.tsx": {
       "color": 0,
       "inline": 16
     },
-    "src/features/chat/CitationInspectorDrawer.tsx": {
+    "frontend-antigo/features/chat/CitationInspectorDrawer.tsx": {
       "color": 1,
       "inline": 12
     },
-    "src/features/chat/CompareSplitView.tsx": {
+    "frontend-antigo/features/chat/CompareSplitView.tsx": {
       "color": 0,
       "inline": 22
     },
-    "src/features/chat/MarkdownMessage.tsx": {
+    "frontend-antigo/features/chat/MarkdownMessage.tsx": {
       "color": 1,
       "inline": 35
     },
-    "src/features/chat/OpenBotConversationRail.tsx": {
+    "frontend-antigo/features/chat/OpenBotConversationRail.tsx": {
       "color": 6,
       "inline": 58
     },
-    "src/features/chat/PromptLibraryModal.tsx": {
+    "frontend-antigo/features/chat/PromptLibraryModal.tsx": {
       "color": 1,
       "inline": 52
     },
-    "src/features/chat/StudioProjectModal.tsx": {
+    "frontend-antigo/features/chat/StudioProjectModal.tsx": {
       "color": 10,
       "inline": 40
     },
-    "src/features/companion/VoiceCalibrationModal.tsx": {
+    "frontend-antigo/features/companion/VoiceCalibrationModal.tsx": {
       "color": 40,
       "inline": 42
     },
-    "src/features/companion/VoiceLiveHudModal.tsx": {
+    "frontend-antigo/features/companion/VoiceLiveHudModal.tsx": {
       "color": 16,
       "inline": 17
     },
-    "src/features/hardware/HardwareSpecsCards.tsx": {
+    "frontend-antigo/features/hardware/HardwareSpecsCards.tsx": {
       "color": 3,
       "inline": 36
     },
-    "src/features/hardware/InstalledModelsEvaluation.tsx": {
+    "frontend-antigo/features/hardware/InstalledModelsEvaluation.tsx": {
       "color": 6,
       "inline": 26
     },
-    "src/features/hardware/OllamaPerformancePanel.tsx": {
+    "frontend-antigo/features/hardware/OllamaPerformancePanel.tsx": {
       "color": 2,
       "inline": 16
     },
-    "src/features/knowledge/AssistantFederationPanel.tsx": {
+    "frontend-antigo/features/knowledge/AssistantFederationPanel.tsx": {
       "color": 6,
       "inline": 59
     },
-    "src/features/knowledge/BrainMapPanel.tsx": {
+    "frontend-antigo/features/knowledge/BrainMapPanel.tsx": {
       "color": 2,
       "inline": 45
     },
-    "src/features/knowledge/DocumentListGrid.tsx": {
+    "frontend-antigo/features/knowledge/DocumentListGrid.tsx": {
       "color": 0,
       "inline": 19
     },
-    "src/features/knowledge/DocumentModals.tsx": {
+    "frontend-antigo/features/knowledge/DocumentModals.tsx": {
       "color": 0,
       "inline": 9
     },
-    "src/features/knowledge/KnowledgeSearchBar.tsx": {
+    "frontend-antigo/features/knowledge/KnowledgeSearchBar.tsx": {
       "color": 0,
       "inline": 13
     },
-    "src/features/knowledge/KnowledgeVaultView.tsx": {
+    "frontend-antigo/features/knowledge/KnowledgeVaultView.tsx": {
       "color": 0,
       "inline": 8
     },
-    "src/features/mobile/AndroidMobileHubView.tsx": {
+    "frontend-antigo/features/mobile/AndroidMobileHubView.tsx": {
       "color": 25,
       "inline": 94
     },
-    "src/features/mobile/MobileCompanionShell.tsx": {
+    "frontend-antigo/features/mobile/MobileCompanionShell.tsx": {
       "color": 15,
       "inline": 14
     },
-    "src/features/models/AgentRecommendationTable.tsx": {
+    "frontend-antigo/features/models/AgentRecommendationTable.tsx": {
       "color": 1,
       "inline": 10
     },
-    "src/features/models/HardwareAdvisorPanel.tsx": {
+    "frontend-antigo/features/models/HardwareAdvisorPanel.tsx": {
       "color": 6,
       "inline": 54
     },
-    "src/features/models/HuggingFaceHubSection.tsx": {
+    "frontend-antigo/features/models/HuggingFaceHubSection.tsx": {
       "color": 4,
       "inline": 21
     },
-    "src/features/models/HybridGatewayConfig.tsx": {
+    "frontend-antigo/features/models/HybridGatewayConfig.tsx": {
       "color": 0,
       "inline": 12
     },
-    "src/features/models/HybridGatewayPanel.tsx": {
+    "frontend-antigo/features/models/HybridGatewayPanel.tsx": {
       "color": 0,
       "inline": 3
     },
-    "src/features/models/LocalModelsGrid.tsx": {
+    "frontend-antigo/features/models/LocalModelsGrid.tsx": {
       "color": 1,
       "inline": 7
     },
-    "src/features/models/ModelArenaPanel.tsx": {
+    "frontend-antigo/features/models/ModelArenaPanel.tsx": {
       "color": 3,
       "inline": 22
     },
-    "src/features/models/ModelQualityPanel.tsx": {
+    "frontend-antigo/features/models/ModelQualityPanel.tsx": {
       "color": 1,
       "inline": 14
     },
-    "src/features/models/ProviderDiagnosticsPanel.tsx": {
+    "frontend-antigo/features/models/ProviderDiagnosticsPanel.tsx": {
       "color": 0,
       "inline": 25
     },
-    "src/features/notebooks/NotebookWorkspaceView.tsx": {
+    "frontend-antigo/features/notebooks/NotebookWorkspaceView.tsx": {
       "color": 6,
       "inline": 3
     },
-    "src/features/office/AgentOfficeCanvas.tsx": {
+    "frontend-antigo/features/office/AgentOfficeCanvas.tsx": {
       "color": 64,
       "inline": 17
     },
-    "src/features/office/AgentOfficeView.tsx": {
+    "frontend-antigo/features/office/AgentOfficeView.tsx": {
       "color": 17,
       "inline": 85
     },
-    "src/features/ops/OpsAutomationsPanel.tsx": {
+    "frontend-antigo/features/ops/OpsAutomationsPanel.tsx": {
       "color": 1,
       "inline": 37
     },
-    "src/features/ops/OpsCommandsPanel.tsx": {
+    "frontend-antigo/features/ops/OpsCommandsPanel.tsx": {
       "color": 0,
       "inline": 16
     },
-    "src/features/ops/OpsCommon.tsx": {
+    "frontend-antigo/features/ops/OpsCommon.tsx": {
       "color": 2,
       "inline": 11
     },
-    "src/features/ops/OpsConnectorsPanel.tsx": {
+    "frontend-antigo/features/ops/OpsConnectorsPanel.tsx": {
       "color": 0,
       "inline": 28
     },
-    "src/features/ops/OpsGovernancePanel.tsx": {
+    "frontend-antigo/features/ops/OpsGovernancePanel.tsx": {
       "color": 0,
       "inline": 23
     },
-    "src/features/ops/OpsLiveSessionsPanel.tsx": {
+    "frontend-antigo/features/ops/OpsLiveSessionsPanel.tsx": {
       "color": 0,
       "inline": 10
     },
-    "src/features/ops/OpsMemoryPanel.tsx": {
+    "frontend-antigo/features/ops/OpsMemoryPanel.tsx": {
       "color": 0,
       "inline": 10
     },
-    "src/features/ops/OpsOfflineDomainsPanel.tsx": {
+    "frontend-antigo/features/ops/OpsOfflineDomainsPanel.tsx": {
       "color": 0,
       "inline": 27
     },
-    "src/features/ops/OpsOverviewPanel.tsx": {
+    "frontend-antigo/features/ops/OpsOverviewPanel.tsx": {
       "color": 0,
       "inline": 12
     },
-    "src/features/ops/OpsPlaybooksPanel.tsx": {
+    "frontend-antigo/features/ops/OpsPlaybooksPanel.tsx": {
       "color": 1,
       "inline": 13
     },
-    "src/features/ops/OpsProactivityPanel.tsx": {
+    "frontend-antigo/features/ops/OpsProactivityPanel.tsx": {
       "color": 0,
       "inline": 20
     },
-    "src/features/ops/OpsSystemToolsPanel.tsx": {
+    "frontend-antigo/features/ops/OpsSystemToolsPanel.tsx": {
       "color": 0,
       "inline": 18
     },
-    "src/features/overview/ModelUsageCharts.tsx": {
+    "frontend-antigo/features/overview/ModelUsageCharts.tsx": {
       "color": 5,
       "inline": 0
     },
-    "src/features/security/ContainmentAuditSection.tsx": {
+    "frontend-antigo/features/security/ContainmentAuditSection.tsx": {
       "color": 4,
       "inline": 37
     },
-    "src/features/security/DevSecOpsSection.tsx": {
+    "frontend-antigo/features/security/DevSecOpsSection.tsx": {
       "color": 8,
       "inline": 52
     },
-    "src/features/security/PermissionsMatrixSection.tsx": {
+    "frontend-antigo/features/security/PermissionsMatrixSection.tsx": {
       "color": 7,
       "inline": 18
     },
-    "src/features/security/SentinelSocSection.tsx": {
+    "frontend-antigo/features/security/SentinelSocSection.tsx": {
       "color": 10,
       "inline": 44
     },
-    "src/features/settings/AgentModelRecommendationsPanel.tsx": {
+    "frontend-antigo/features/settings/AgentModelRecommendationsPanel.tsx": {
       "color": 5,
       "inline": 8
     },
-    "src/features/settings/ProviderConnectionHealthStrip.tsx": {
+    "frontend-antigo/features/settings/ProviderConnectionHealthStrip.tsx": {
       "color": 4,
       "inline": 27
     },
-    "src/features/settings/ProviderModelSelector.tsx": {
+    "frontend-antigo/features/settings/ProviderModelSelector.tsx": {
       "color": 10,
       "inline": 14
     },
-    "src/features/settings/sections/AppearanceSection.tsx": {
+    "frontend-antigo/features/settings/sections/AppearanceSection.tsx": {
       "color": 0,
       "inline": 1
     },
-    "src/features/skills/CreateSkillModal.tsx": {
+    "frontend-antigo/features/skills/CreateSkillModal.tsx": {
       "color": 0,
       "inline": 20
     },
-    "src/features/skills/IntegrationsHubPanel.tsx": {
+    "frontend-antigo/features/skills/IntegrationsHubPanel.tsx": {
       "color": 1,
       "inline": 77
     },
-    "src/features/skills/SkillAgentModal.tsx": {
+    "frontend-antigo/features/skills/SkillAgentModal.tsx": {
       "color": 3,
       "inline": 22
     },
-    "src/features/skills/SkillCard.tsx": {
+    "frontend-antigo/features/skills/SkillCard.tsx": {
       "color": 3,
       "inline": 6
     },
-    "src/features/skills/SkillDetailsModal.tsx": {
+    "frontend-antigo/features/skills/SkillDetailsModal.tsx": {
       "color": 1,
       "inline": 37
     },
-    "src/features/skills/SkillsCatalogPanel.tsx": {
+    "frontend-antigo/features/skills/SkillsCatalogPanel.tsx": {
       "color": 0,
       "inline": 7
     },
-    "src/features/store/PackRegistryPanel.tsx": {
+    "frontend-antigo/features/store/PackRegistryPanel.tsx": {
       "color": 0,
       "inline": 14
     },
-    "src/features/store/PackStudioUpdatesPanel.tsx": {
+    "frontend-antigo/features/store/PackStudioUpdatesPanel.tsx": {
       "color": 30,
       "inline": 58
     },
-    "src/features/store/StoreAppIcon.tsx": {
+    "frontend-antigo/features/store/StoreAppIcon.tsx": {
       "color": 40,
       "inline": 22
     },
-    "src/features/studio/AppBuilderView.tsx": {
+    "frontend-antigo/features/studio/AppBuilderView.tsx": {
       "color": 30,
       "inline": 94
     },
-    "src/features/studio/CreativeMediaStudioView.tsx": {
+    "frontend-antigo/features/studio/CreativeMediaStudioView.tsx": {
       "color": 21,
       "inline": 116
     },
-    "src/features/studios/backend/MockServerSection.tsx": {
+    "frontend-antigo/features/studios/backend/MockServerSection.tsx": {
       "color": 0,
       "inline": 40
     },
-    "src/features/studios/backend/SqlPlaygroundSection.tsx": {
+    "frontend-antigo/features/studios/backend/SqlPlaygroundSection.tsx": {
       "color": 0,
       "inline": 35
     },
-    "src/features/studios/DesignStudioView.tsx": {
+    "frontend-antigo/features/studios/DesignStudioView.tsx": {
       "color": 1,
       "inline": 40
     },
-    "src/features/studios/QualityStudioView.tsx": {
+    "frontend-antigo/features/studios/QualityStudioView.tsx": {
       "color": 0,
       "inline": 48
     },
-    "src/shared/common/ApprovalPromptHost.tsx": {
+    "frontend-antigo/shared/common/ApprovalPromptHost.tsx": {
       "color": 0,
       "inline": 5
     },
-    "src/shared/common/CodeViewer.tsx": {
+    "frontend-antigo/shared/common/CodeViewer.tsx": {
       "color": 3,
       "inline": 10
     },
-    "src/shared/common/CommandPalette.tsx": {
+    "frontend-antigo/shared/common/CommandPalette.tsx": {
       "color": 0,
       "inline": 1
     },
-    "src/shared/common/DiffViewer.tsx": {
+    "frontend-antigo/shared/common/DiffViewer.tsx": {
       "color": 23,
       "inline": 26
     },
-    "src/shared/common/GuidedTour.tsx": {
+    "frontend-antigo/shared/common/GuidedTour.tsx": {
       "color": 2,
       "inline": 9
     },
-    "src/shared/common/InitialPasswordChangeModal.tsx": {
+    "frontend-antigo/shared/common/InitialPasswordChangeModal.tsx": {
       "color": 1,
       "inline": 7
     },
-    "src/shared/common/MascotAvatar.tsx": {
+    "frontend-antigo/shared/common/MascotAvatar.tsx": {
       "color": 4,
       "inline": 5
     },
-    "src/shared/common/Toast.tsx": {
+    "frontend-antigo/shared/common/Toast.tsx": {
       "color": 7,
       "inline": 4
     },
-    "src/shared/common/UpdateBanner.tsx": {
+    "frontend-antigo/shared/common/UpdateBanner.tsx": {
       "color": 4,
       "inline": 3
     },
-    "src/shared/common/UserProfileModal.tsx": {
+    "frontend-antigo/shared/common/UserProfileModal.tsx": {
       "color": 3,
       "inline": 39
     },
-    "src/shared/layout/AppTopBar.tsx": {
+    "frontend-antigo/shared/layout/AppTopBar.tsx": {
       "color": 0,
       "inline": 7
     },
-    "src/shared/layout/StateFeedback.tsx": {
+    "frontend-antigo/shared/layout/StateFeedback.tsx": {
       "color": 1,
       "inline": 3
     },
-    "src/shared/navigation/AgentDock.tsx": {
+    "frontend-antigo/shared/navigation/AgentDock.tsx": {
       "color": 0,
       "inline": 20
     },
-    "src/shared/navigation/DynamicIsland.tsx": {
+    "frontend-antigo/shared/navigation/DynamicIsland.tsx": {
       "color": 0,
       "inline": 8
     },
-    "src/shared/navigation/LaunchpadOverlay.tsx": {
+    "frontend-antigo/shared/navigation/LaunchpadOverlay.tsx": {
       "color": 0,
       "inline": 15
     },
-    "src/shared/navigation/NavIcon.tsx": {
+    "frontend-antigo/shared/navigation/NavIcon.tsx": {
       "color": 9,
       "inline": 0
     },
-    "src/shared/navigation/PrimaryRail.tsx": {
+    "frontend-antigo/shared/navigation/PrimaryRail.tsx": {
       "color": 2,
       "inline": 35
     },
-    "src/shared/network/OfflineIndicator.tsx": {
+    "frontend-antigo/shared/network/OfflineIndicator.tsx": {
       "color": 6,
       "inline": 2
     }

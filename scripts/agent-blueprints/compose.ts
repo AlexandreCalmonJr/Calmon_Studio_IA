@@ -7,7 +7,7 @@
  * gerador sem ruído de diff.
  */
 
-import type { AgentTemplate, AgentTemplateSkill } from '../../src/services/agents/agentTemplates.ts';
+import type { AgentTemplate, AgentTemplateSkill } from '../../frontend-antigo/services/agents/agentTemplates.ts';
 import { FALLBACK_NOTES, ROLE_NOTES, type RoleNotes } from './content.ts';
 
 export interface ComposedReference {

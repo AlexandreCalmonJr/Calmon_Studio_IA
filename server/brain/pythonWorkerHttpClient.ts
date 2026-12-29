@@ -13,7 +13,7 @@ import type {
   PythonWorkerRequest,
   PythonWorkerResponse,
   PythonWorkerRoute,
-} from '../../src/shared/contracts/pythonWorker.ts';
+} from '../../frontend-antigo/shared/contracts/pythonWorker.ts';
 
 export interface PythonWorkerMetrics {
   calls: number;

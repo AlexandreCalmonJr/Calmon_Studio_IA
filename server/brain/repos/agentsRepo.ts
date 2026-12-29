@@ -12,7 +12,7 @@ import {
   type AgentCoreConfig,
   type AgentCorePatch,
   type AgentCoreSeedMeta,
-} from '../../../src/services/agents/agentCoreEngine.ts';
+} from '../../../frontend-antigo/services/agents/agentCoreEngine.ts';
 import { resolveAgentPackageFilePaths } from '../agentWorkspacePaths.ts';
 import { computeAgentPackageHash } from '../agentPackageHash.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';

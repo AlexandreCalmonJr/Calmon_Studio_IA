@@ -3,7 +3,7 @@ import {
   parseFigmaFileKey,
   parseGitHubSkillInput,
   parseSkillMarkdown,
-} from '../../src/services/store/integrationsCatalog';
+} from '../../frontend-antigo/services/store/integrationsCatalog';
 
 export interface GitHubSkillCandidate {
   name: string;

@@ -40,7 +40,7 @@ import {
   getUnlockedTabsForPacks,
   mergeCatalogWithCustomPacks,
   summarizeInstalledPacks,
-} from '../../src/services/store/modulePackEngine.ts';
+} from '../../frontend-antigo/services/store/modulePackEngine.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUST_ROOT = path.join(ROOT, 'src-rust');

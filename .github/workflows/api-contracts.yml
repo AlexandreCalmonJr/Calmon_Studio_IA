@@ -6,7 +6,7 @@ on:
     paths:
       - 'server.ts'
       - 'server/**'
-      - 'src/**'
+      - 'frontend-antigo/**'
       - 'src-rust/**'
       - 'scripts/contract/**'
       - 'package.json'

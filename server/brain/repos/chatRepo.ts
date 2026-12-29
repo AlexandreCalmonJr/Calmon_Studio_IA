@@ -4,7 +4,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import { redactSecrets } from '../../security/redaction.ts';
-import { normalizeAgentRoleSlug } from '../../../src/services/agents/agentCoreEngine.ts';
+import { normalizeAgentRoleSlug } from '../../../frontend-antigo/services/agents/agentCoreEngine.ts';
 import { LEGACY_OWNER_USER_ID, normalizeOwnerUserId } from '../../agents/agentOwnerScope.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 

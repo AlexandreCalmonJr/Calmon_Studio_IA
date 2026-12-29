@@ -23,7 +23,7 @@ import {
   type MemoryFilename,
   type MemoryScope,
 } from './models.ts';
-import type { calmonBrainPack } from '../../src/services/brain/brainArchitectureEngine.ts';
+import type { calmonBrainPack } from '../../frontend-antigo/services/brain/brainArchitectureEngine.ts';
 import { createHubRepositoryAdapter } from '../infra/databaseAdapter.ts';
 import { createArtifactStorageAdapter } from '../infra/storageAdapter.ts';
 import { createDurableQueueAdapter } from '../infra/queueAdapter.ts';

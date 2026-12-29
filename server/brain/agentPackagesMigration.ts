@@ -19,7 +19,7 @@ import {
   type AgentCoreConfig,
   type AgentCorePatch,
   type AgentCoreSeedMeta,
-} from '../../src/services/agents/agentCoreEngine.ts';
+} from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
 import { AGENT_BLUEPRINTS, type AgentBlueprint } from '../agents/agentBlueprints.generated.ts';
 
 export interface AgentPackageSeedReferenceInput {

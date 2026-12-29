@@ -1,4 +1,4 @@
-import { normalizeIntentText } from '../../../src/services/assistant/intents/intentDetector.ts';
+import { normalizeIntentText } from '../../../frontend-antigo/services/assistant/intents/intentDetector.ts';
 
 export { normalizeIntentText };
 

@@ -8,7 +8,7 @@ import {
 import {
   ASSISTANT_MAX_COMMAND_ROWS,
   ASSISTANT_PIN_LEGACY_MAX,
-} from '../../src/shared/assistant/limits.ts';
+} from '../../frontend-antigo/shared/assistant/limits.ts';
 
 function rowsOf(count: number): Array<Record<string, string | number>> {
   return Array.from({ length: count }, (_, i) => ({ label: `linha ${i}`, valor: i }));

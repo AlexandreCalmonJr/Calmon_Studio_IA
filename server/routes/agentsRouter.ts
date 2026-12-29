@@ -30,14 +30,14 @@ import {
   toNeutralToolDeclarations,
   type NeutralToolSpec,
 } from '../agents/nativeToolCalling.ts';
-import { searchBrainMemories } from '../../src/services/brain/secondBrain.ts';
-import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
+import { searchBrainMemories } from '../../frontend-antigo/services/brain/secondBrain.ts';
+import { canAgentAccessResource } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 import {
   evaluateAgentCoreReadiness,
   isValidAgentRoleSlug,
   normalizeAgentRoleSlug,
-} from '../../src/services/agents/agentCoreEngine.ts';
-import { getModulePackById } from '../../src/services/store/modulePackEngine.ts';
+} from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
+import { getModulePackById } from '../../frontend-antigo/services/store/modulePackEngine.ts';
 import { getAgentBlueprint } from '../agents/agentBlueprints.generated.ts';
 import {
   findAgentRouteForOwner,

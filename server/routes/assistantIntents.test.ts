@@ -8,8 +8,8 @@ import type { Request } from 'express';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { OfflineBrainEngine } from '../brain/offlineBrainEngine.ts';
-import { detectIntent } from '../../src/services/assistant/intents/intentDetector.ts';
-import { ALL_INTENTS } from '../../src/services/assistant/intents/intentCatalog.ts';
+import { detectIntent } from '../../frontend-antigo/services/assistant/intents/intentDetector.ts';
+import { ALL_INTENTS } from '../../frontend-antigo/services/assistant/intents/intentCatalog.ts';
 import {
   ASSISTANT_INTENT_HANDLERS,
   tryExecuteAssistantIntent,

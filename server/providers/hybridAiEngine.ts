@@ -4,7 +4,7 @@ import {
   NotebookHardwareProfile,
   estimateVramGbFromModelName,
   evaluateVramFit,
-} from '../../src/services/providers/hardwareAdvisor.ts';
+} from '../../frontend-antigo/services/providers/hardwareAdvisor.ts';
 import {
   EXTERNAL_PROVIDERS,
   inferExternalProviderFromModel,

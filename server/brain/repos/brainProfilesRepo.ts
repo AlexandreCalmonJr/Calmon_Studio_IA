@@ -11,8 +11,8 @@ import {
   validateBrainProfileUrl,
   type BrainConnectionProfile,
   type BrainMode,
-} from '../../../src/services/brain/brainArchitectureEngine.ts';
-import type { PairedDeviceRecord } from '../../../src/services/studios/androidAppEngine.ts';
+} from '../../../frontend-antigo/services/brain/brainArchitectureEngine.ts';
+import type { PairedDeviceRecord } from '../../../frontend-antigo/services/studios/androidAppEngine.ts';
 import type { BrainProfileModel } from '../models.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 import { createStatementCache, type CachedStatement } from './statementCache.ts';

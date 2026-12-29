@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SRC = path.resolve(process.cwd(), 'src');
+const SRC = path.resolve(process.cwd(), 'frontend-antigo');
 const BASELINE = path.resolve(process.cwd(), 'scripts/design-token-baseline.json');
 const ALLOW_MARK = 'ds-allow-literal';
 

@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 
 // Executado com `tsx` (npm run audit:assistant), que já resolve os imports .ts.
 const root = process.cwd();
-const intentDir = path.join(root, 'src/services/assistant/intents');
+const intentDir = path.join(root, 'frontend-antigo/services/assistant/intents');
 
 const catalogModule = await import(pathToFileURL(path.join(intentDir, 'intentCatalog.ts')).href);
 const detectorModule = await import(pathToFileURL(path.join(intentDir, 'intentDetector.ts')).href);

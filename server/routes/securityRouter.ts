@@ -38,7 +38,7 @@ import {
   inspectThreatArtifact,
   PermissionAction,
   PermissionMode,
-} from '../../src/services/security/sentinelSecurity.ts';
+} from '../../frontend-antigo/services/security/sentinelSecurity.ts';
 
 export interface SecurityRouterDeps {
   store?: LocalSqliteBrainStore;

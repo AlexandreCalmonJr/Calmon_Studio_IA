@@ -5,7 +5,7 @@ import {
   GitHubRepoInspection,
   buildStaticRepoInspection,
   parseGitHubRepoInput,
-} from '../../src/services/studios/githubImporterEngine';
+} from '../../frontend-antigo/services/studios/githubImporterEngine';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 const FETCH_TIMEOUT_MS = 10_000;

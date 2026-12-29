@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = path.resolve(process.cwd(), 'src');
+const ROOT = path.resolve(process.cwd(), 'frontend-antigo');
 
 function walkCss(dir, out = []) {
   if (!fs.existsSync(dir)) return out;

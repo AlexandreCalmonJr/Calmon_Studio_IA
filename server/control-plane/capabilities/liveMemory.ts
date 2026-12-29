@@ -13,7 +13,7 @@ import {
 import type { AgentServerRecord } from '../../state/types.ts';
 import { STUDIO_MODULES, VALID_STUDIO_MODULE_IDS } from '../studioModules.ts';
 import { generateAppBlueprint, packageProjectToZipBuffer } from '../../studios/appBuilderServer.ts';
-import { parseWorkflowPromptToGraph } from '../../../src/services/agents/multiOrchestrator.ts';
+import { parseWorkflowPromptToGraph } from '../../../frontend-antigo/services/agents/multiOrchestrator.ts';
 import {
   controlPlaneState,
   getSessionMemory,

@@ -34,7 +34,7 @@ import { resolveSafeProjectFilePath } from '../../server/security/serverHardenin
 import {
   isHardBlockedWorkspacePath,
   isProtectedSecretPath,
-} from '../../src/services/security/sentinelSecurity.ts';
+} from '../../frontend-antigo/services/security/sentinelSecurity.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUST_ROOT = path.join(ROOT, 'src-rust');

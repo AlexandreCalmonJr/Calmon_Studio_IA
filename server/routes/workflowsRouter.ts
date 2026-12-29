@@ -13,11 +13,11 @@ import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   BrainMemoryItem,
   computeTextEmbedding,
-} from '../../src/services/brain/secondBrain.ts';
+} from '../../frontend-antigo/services/brain/secondBrain.ts';
 import {
   parseWorkflowPromptToGraph,
   validateCronSchedule,
-} from '../../src/services/agents/multiOrchestrator.ts';
+} from '../../frontend-antigo/services/agents/multiOrchestrator.ts';
 import {
   runRoundtableDeliberation,
   generateStructuredArtifact,

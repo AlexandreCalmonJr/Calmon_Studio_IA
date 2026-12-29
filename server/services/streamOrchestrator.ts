@@ -24,14 +24,14 @@ import {
   planMultiAgentExecution,
   resolveSessionAgent,
   selectSecondaryAgents,
-} from '../../src/services/agents/multiOrchestrator.ts';
+} from '../../frontend-antigo/services/agents/multiOrchestrator.ts';
 import { isMaestroOwnedIntent } from '../routes/assistantIntents/maestroOwnedIntents.ts';
 import {
   searchBrainMemories,
   distillConversationToMemory,
   type BrainMemoryItem,
-} from '../../src/services/brain/secondBrain.ts';
-import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
+} from '../../frontend-antigo/services/brain/secondBrain.ts';
+import { canAgentAccessResource } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 import {
   generateStructuredArtifact,
   type StructuredArtifactPayload,

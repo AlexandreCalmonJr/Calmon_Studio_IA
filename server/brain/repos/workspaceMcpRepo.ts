@@ -8,7 +8,7 @@
  */
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { validateBrainProfileUrl } from '../../../src/services/brain/brainArchitectureEngine.ts';
+import { validateBrainProfileUrl } from '../../../frontend-antigo/services/brain/brainArchitectureEngine.ts';
 import type {
   AgentWorkspaceModel,
   BrainIdentityModel,

@@ -16,9 +16,9 @@ import {
   type BaseUserAccount,
 } from './serverHardening.ts';
 
-test('Acessibilidade & Contraste WCAG AAA em src/index.css', () => {
-  const cssPath = path.resolve(process.cwd(), 'src/index.css');
-  assert.ok(fs.existsSync(cssPath), 'src/index.css must exist');
+test('Acessibilidade & Contraste WCAG AAA em frontend-antigo/index.css', () => {
+  const cssPath = path.resolve(process.cwd(), 'frontend-antigo/index.css');
+  assert.ok(fs.existsSync(cssPath), 'frontend-antigo/index.css must exist');
   const rootCss = fs.readFileSync(cssPath, 'utf8');
   const cssDir = path.dirname(cssPath);
   // Resolve @import '../styles/*.css' para validar tokens e classes após modularização (Fase 5)
@@ -411,7 +411,7 @@ test('resolveSafeProjectFilePath bloqueia path traversal e acesso direto a .git'
   assert.throws(() => resolveSafeProjectFilePath(root, '.git/config'));
   assert.throws(() => resolveSafeProjectFilePath(root, 'sub/.git/HEAD'));
   assert.throws(() => resolveSafeProjectFilePath(root, '.git'));
-  const ok = resolveSafeProjectFilePath(root, 'src/App.tsx');
-  assert.ok(ok && ok.endsWith(path.join('src', 'App.tsx')));
+  const ok = resolveSafeProjectFilePath(root, 'frontend-antigo/App.tsx');
+  assert.ok(ok && ok.endsWith(path.join('frontend-antigo', 'App.tsx')));
 });
 

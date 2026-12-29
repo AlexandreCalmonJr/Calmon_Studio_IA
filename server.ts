@@ -110,8 +110,8 @@ import { listUndo } from './server/control-plane/undoLedger.ts';
 import { startProactivityScheduler } from './server/control-plane/proactivityScheduler.ts';
 import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
 import { startAssistantNotificationScheduler } from './server/routes/assistantIntents/notifier.ts';
-import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts';
-import { generateCompanionBridgeScript } from './src/services/voice/voiceCompanion.ts';
+import { SPREADSHEET_PRESETS } from './frontend-antigo/services/studios/spreadsheetEngine.ts';
+import { generateCompanionBridgeScript } from './frontend-antigo/services/voice/voiceCompanion.ts';
 import { ensureBlueprintAgents } from './server/agents/seedBlueprintAgents.ts';
 
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
@@ -4725,6 +4725,7 @@ export async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
+      root: path.resolve(process.cwd(), 'frontend-server'),
       server: {
         middlewareMode: true,
         hmr: false,

@@ -19,7 +19,7 @@ import {
   AppPresetId,
   AppTargetPlatform,
   GeneratedProjectFile,
-} from '../../src/services/studios/appBuilderEngine.ts';
+} from '../../frontend-antigo/services/studios/appBuilderEngine.ts';
 import {
   generateAppBlueprint,
   packageProjectToZipBuffer,
@@ -583,9 +583,9 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
       test_framework: 'node:test + vitest',
       total_files: 3,
       test_files: [
-        'src/router.test.ts',
-        'src/features/tasks/taskFiltering.test.ts',
-        'src/services/sessionTransport.test.ts',
+        'frontend-antigo/router.test.ts',
+        'frontend-antigo/features/tasks/taskFiltering.test.ts',
+        'frontend-antigo/services/sessionTransport.test.ts',
       ],
     });
   });

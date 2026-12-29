@@ -37,12 +37,12 @@ import {
   buildContextualGreeting,
   detectWakeWord,
   generateCompanionBridgeScript,
-} from '../../src/services/voice/voiceCompanion.ts';
+} from '../../frontend-antigo/services/voice/voiceCompanion.ts';
 import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
   buildAndroidMobilePreviewHtml,
   PairedDeviceRecord,
-} from '../../src/services/studios/androidAppEngine.ts';
+} from '../../frontend-antigo/services/studios/androidAppEngine.ts';
 import {
   packageAndroidProjectToZip,
   resolveAndroidMobileConfig,

@@ -6,7 +6,7 @@
  * (b) a taxa de amostragem para montar um WAV antes de transcrever e
  * (c) uma janela curta para transcrições parciais.
  */
-import { LIVE_PCM_SAMPLE_RATE, encodePcm16Wav } from '../../src/shared/media/pcm.ts';
+import { LIVE_PCM_SAMPLE_RATE, encodePcm16Wav } from '../../frontend-antigo/shared/media/pcm.ts';
 
 const PCM_MIME_TYPES = new Set(['audio/pcm', 'audio/l16', 'audio/x-pcm', 'audio/raw']);
 const MIN_SAMPLE_RATE = 8_000;

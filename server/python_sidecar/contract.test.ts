@@ -14,7 +14,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import openapi from '../../services/python-worker/openapi.json' with { type: 'json' };
-import { PYTHON_WORKER_CONTRACT_VERSION } from '../../src/shared/contracts/pythonWorker.ts';
+import { PYTHON_WORKER_CONTRACT_VERSION } from '../../frontend-antigo/shared/contracts/pythonWorker.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TYPES_FILE = path.join(ROOT, 'src', 'shared', 'contracts', 'pythonWorker.ts');

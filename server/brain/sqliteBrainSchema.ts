@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createDefaultBrainProfiles } from '../../src/services/brain/brainArchitectureEngine.ts';
+import { createDefaultBrainProfiles } from '../../frontend-antigo/services/brain/brainArchitectureEngine.ts';
 import { BRAIN_SCHEMA_VERSION, BRAIN_SQLITE_PRAGMAS } from './models.ts';
 import { runBrainMigrations } from './migrations/index.ts';
 import { nowIso } from './repos/repoUtils.ts';

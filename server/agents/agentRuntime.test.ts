@@ -19,7 +19,7 @@ import {
 import {
   parseMarkdownBlocks,
   splitCodeFenceSegments,
-} from '../../src/features/chat/markdownParser.ts';
+} from '../../frontend-antigo/features/chat/markdownParser.ts';
 import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   hydrateServerStateFromSqlite,

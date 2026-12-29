@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LocalSqliteBrainStore } from '../../brain/sqliteBrainStore.ts';
 import type { OfflineBrainEngine } from '../../brain/offlineBrainEngine.ts';
-import type { DetectedIntent } from '../../../src/services/assistant/intents/intentDetector.ts';
+import type { DetectedIntent } from '../../../frontend-antigo/services/assistant/intents/intentDetector.ts';
 
 export interface IntentCard {
   id: string;

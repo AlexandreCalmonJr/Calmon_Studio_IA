@@ -15,7 +15,7 @@ import {
   detectPresetFromPrompt,
   isFormulaCell,
   sanitizeSheetName,
-} from '../../src/services/studios/spreadsheetEngine.ts';
+} from '../../frontend-antigo/services/studios/spreadsheetEngine.ts';
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();

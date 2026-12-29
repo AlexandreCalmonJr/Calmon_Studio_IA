@@ -6,7 +6,7 @@ import {
   buildAndroidMobileProjectFiles,
   normalizeAndroidAppId,
   validateBrainServerUrl,
-} from '../../src/services/studios/androidAppEngine';
+} from '../../frontend-antigo/services/studios/androidAppEngine';
 
 export function resolveAndroidMobileConfig(raw: Partial<AndroidMobileConfig>): AndroidMobileConfig {
   const assistantName = String(raw.assistantName || 'Calmon IA').trim().slice(0, 32) || 'Calmon IA';

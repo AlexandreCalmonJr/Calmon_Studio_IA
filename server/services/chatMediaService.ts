@@ -8,7 +8,7 @@ import {
   generateSpreadsheetSpec,
   renderSpreadsheetToXlsxBuffer,
 } from '../studios/spreadsheetServer.ts';
-import { detectNaturalMediaIntent } from '../../src/services/agents/multiOrchestrator.ts';
+import { detectNaturalMediaIntent } from '../../frontend-antigo/services/agents/multiOrchestrator.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface ChatMediaAssetPayload {

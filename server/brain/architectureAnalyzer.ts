@@ -161,11 +161,11 @@ function walkWorkspace(rootDir: string): ScannedFile[] {
 
 function classifyLayer(relPath: string): string {
   if (/\.test\.[tj]sx?$/.test(relPath) || relPath.startsWith('tests/')) return 'tests';
-  if (relPath.startsWith('src/features/')) return 'frontend_features';
-  if (relPath.startsWith('src/shared/') || relPath.startsWith('src/context/') || relPath.startsWith('src/hooks/')) {
+  if (relPath.startsWith('frontend-antigo/features/')) return 'frontend_features';
+  if (relPath.startsWith('frontend-antigo/shared/') || relPath.startsWith('frontend-antigo/context/') || relPath.startsWith('frontend-antigo/hooks/')) {
     return 'frontend_shared';
   }
-  if (relPath.startsWith('src/services/')) return 'domain_services';
+  if (relPath.startsWith('frontend-antigo/services/')) return 'domain_services';
   if (relPath.startsWith('server/') || relPath === 'server.ts') return 'backend_brain';
   if (relPath.endsWith('.md') || relPath.endsWith('.json') || relPath.endsWith('.yml') || relPath.endsWith('.yaml')) {
     return 'docs_config';
@@ -185,7 +185,7 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
   const layerMeta: Record<string, { label: string; description: string }> = {
     frontend_features: {
       label: 'Features de Interface (SPA)',
-      description: 'Módulos funcionais por domínio em src/features/* (Loja, Agentes, Chat, Estúdios).',
+      description: 'Módulos funcionais por domínio em frontend-antigo/features/* (Loja, Agentes, Chat, Estúdios).',
     },
     frontend_shared: {
       label: 'Navegação & Componentes Compartilhados',
@@ -268,7 +268,7 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
 
   const featureDirs = new Set(
     scanned
-      .filter((f) => f.relPath.startsWith('src/features/'))
+      .filter((f) => f.relPath.startsWith('frontend-antigo/features/'))
       .map((f) => f.relPath.split('/')[2])
       .filter(Boolean)
   );
@@ -281,7 +281,7 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
       summary: `Interface particionada em ${featureDirs.size} domínios independentes carregados sob demanda (lazy routes).`,
       evidencePaths: Array.from(featureDirs)
         .slice(0, 5)
-        .map((d) => `src/features/${d}/`),
+        .map((d) => `frontend-antigo/features/${d}/`),
     });
   }
 
@@ -297,25 +297,25 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
     });
   }
 
-  if (relSet.has('src/services/store/modulePackEngine.ts')) {
+  if (relSet.has('frontend-antigo/services/store/modulePackEngine.ts')) {
     patterns.push({
       id: 'modular_pack_plugin',
       name: 'Modular Capability Pack System (Plugin-Like)',
       category: 'agents',
       confidence: 'alta',
       summary: 'Módulos da sidebar, agentes especialistas, skills e trilhas de estudo são empacotados e instalados sob demanda.',
-      evidencePaths: ['src/services/store/modulePackEngine.ts', 'src/features/store/PackStoreView.tsx'],
+      evidencePaths: ['frontend-antigo/services/store/modulePackEngine.ts', 'frontend-antigo/features/store/PackStoreView.tsx'],
     });
   }
 
-  if (relSet.has('src/services/agents/agentCoreEngine.ts')) {
+  if (relSet.has('frontend-antigo/services/agents/agentCoreEngine.ts')) {
     patterns.push({
       id: 'isolated_agent_core',
       name: 'Isolated Agent Core Schema (SOUL / MEMORY / MCP)',
       category: 'agents',
       confidence: 'alta',
       summary: 'Cada agente mantém núcleo próprio com loop de orquestração, provedor/fallback, orçamento diário e arquivos Markdown isolados.',
-      evidencePaths: ['src/services/agents/agentCoreEngine.ts', 'src/features/agents/AgentCoreInspectorModal.tsx'],
+      evidencePaths: ['frontend-antigo/services/agents/agentCoreEngine.ts', 'frontend-antigo/features/agents/AgentCoreInspectorModal.tsx'],
     });
   }
 
@@ -401,20 +401,20 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
     });
   }
 
-  const cssFile = codeFiles.find((f) => f.relPath === 'src/index.css');
+  const cssFile = codeFiles.find((f) => f.relPath === 'frontend-antigo/index.css');
   if (cssFile && cssFile.lines > 1500) {
     suggestions.push({
       id: 'split_css_layers',
-      title: `Particionar src/index.css (${cssFile.lines.toLocaleString('pt-BR')} linhas) em tokens, componentes e módulos`,
+      title: `Particionar frontend-antigo/index.css (${cssFile.lines.toLocaleString('pt-BR')} linhas) em tokens, componentes e módulos`,
       severity: 'media',
       layer: 'frontend',
       rationale:
         'Uma folha global única dificulta manutenção e aumenta risco de efeitos colaterais entre telas.',
       actionSteps: [
-        'Separar `:root` tokens em `src/styles/tokens.css` e primitivos (`.btn`, `.calmon-input`, modais) em `src/styles/primitives.css`.',
-        'Co-localizar folhas específicas de pacotes (ex.: Loja, Agente de Arquitetura) sob `src/styles/modules/`.',
+        'Separar `:root` tokens em `frontend-antigo/styles/tokens.css` e primitivos (`.btn`, `.calmon-input`, modais) em `frontend-antigo/styles/primitives.css`.',
+        'Co-localizar folhas específicas de pacotes (ex.: Loja, Agente de Arquitetura) sob `frontend-antigo/styles/modules/`.',
       ],
-      targetPaths: ['src/index.css'],
+      targetPaths: ['frontend-antigo/index.css'],
     });
   }
 
@@ -429,7 +429,7 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
       'Usar o Estúdio de Pacotes (Dev/Admin) para versionar pacotes customizados em `custom_packs` com exportação JSON.',
       'Permitir que o executor de chat leia diretamente `agent_cores` (`orchestration_mode`, `SOUL.md`, `daily_budget_usd`) a cada invocação.',
     ],
-    targetPaths: ['src/services/store/modulePackEngine.ts', 'src/services/agents/agentCoreEngine.ts'],
+    targetPaths: ['frontend-antigo/services/store/modulePackEngine.ts', 'frontend-antigo/services/agents/agentCoreEngine.ts'],
   });
 
   suggestions.push({

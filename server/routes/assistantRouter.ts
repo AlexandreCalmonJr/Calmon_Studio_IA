@@ -22,7 +22,7 @@ import {
 import {
   ASSISTANT_MAX_DASHBOARD_INPUT_ROWS,
   ASSISTANT_MAX_DASHBOARD_ROWS,
-} from '../../src/shared/assistant/limits.ts';
+} from '../../frontend-antigo/shared/assistant/limits.ts';
 import { listIntentNotifications, ackIntentNotification, ackAllIntentNotifications } from './assistantIntents/notifier.ts';
 import { ENRICHED_AGENT_PLAYBOOKS, buildExcelGenUiDashboard, shouldCronRuleFireNow } from '../maestro/maestroEngine.ts';
 import { OfflineBrainEngine, type AutonomyDialLevel, type PrivacyMode } from '../brain/offlineBrainEngine.ts';

@@ -17,7 +17,7 @@ import path from 'node:path';
 
 const write = process.argv.includes('--write');
 const roots = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
-const targets = roots.length ? roots : ['src'];
+const targets = roots.length ? roots : ['frontend-antigo'];
 
 const VARIANT = {
   'btn-primary': 'primary',
@@ -291,7 +291,7 @@ for (const root of targets) {
     }
 
     if (changed) {
-      const rel = path.relative(path.dirname(full), 'src/components/ui').split(path.sep).join('/');
+      const rel = path.relative(path.dirname(full), 'frontend-antigo/components/ui').split(path.sep).join('/');
       const spec = rel.startsWith('.') ? rel : `./${rel}`;
       if (!new RegExp(`import\\s+\\{[^}]*\\bButton\\b[^}]*\\}\\s+from\\s+'${spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`).test(src)) {
         const existing = src.match(/import\s+\{([^}]*)\}\s+from\s+'([^']*components\/ui)';/);

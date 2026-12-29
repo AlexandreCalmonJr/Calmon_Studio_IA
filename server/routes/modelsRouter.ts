@@ -65,7 +65,7 @@ import {
 import {
   NotebookHardwareProfile,
   normalizeOllamaProfileUrl,
-} from '../../src/services/providers/hardwareAdvisor.ts';
+} from '../../frontend-antigo/services/providers/hardwareAdvisor.ts';
 import { buildModelsInventoryPayload } from '../services/modelsInventoryService.ts';
 import { setKeyDailyTokenLimit } from '../state/tokenQuotaManager.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';

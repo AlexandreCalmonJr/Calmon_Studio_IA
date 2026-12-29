@@ -10,7 +10,7 @@ on:
     branches:
       - 'feat/**'
     paths:
-      - 'src/**'
+      - 'frontend-antigo/**'
       - 'tests/e2e/**'
       - 'config/playwright.config.ts'
       - '.depot/workflows/frontend-quality.yml'
@@ -18,7 +18,7 @@ on:
     branches:
       - main
     paths:
-      - 'src/**'
+      - 'frontend-antigo/**'
       - 'tests/e2e/**'
       - 'config/playwright.config.ts'
       - '.depot/workflows/frontend-quality.yml'

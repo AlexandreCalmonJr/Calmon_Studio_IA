@@ -14,7 +14,7 @@ import {
   serverState,
 } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { BrainMemoryItem, computeTextEmbedding } from '../../src/services/brain/secondBrain.ts';
+import { BrainMemoryItem, computeTextEmbedding } from '../../frontend-antigo/services/brain/secondBrain.ts';
 import { runHybridInference } from '../providers/hybridAiEngine.ts';
 
 export interface WorkflowNodeRecord {

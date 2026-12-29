@@ -22,7 +22,7 @@ import {
   computeTextEmbedding,
   distillConversationToMemory,
   searchBrainMemories,
-} from '../../src/services/brain/secondBrain.ts';
+} from '../../frontend-antigo/services/brain/secondBrain.ts';
 
 export interface KnowledgeRouterDeps {
   store?: LocalSqliteBrainStore;

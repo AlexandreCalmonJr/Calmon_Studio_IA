@@ -5,7 +5,7 @@ import type { OfflineBrainEngine } from '../../brain/offlineBrainEngine.ts';
 import {
   normalizeIntentText,
   type DetectedIntent,
-} from '../../../src/services/assistant/intents/intentDetector.ts';
+} from '../../../frontend-antigo/services/assistant/intents/intentDetector.ts';
 import { isLikelyQuestion } from './parsing.ts';
 import { resolveAssistantIntent } from './intentResolution.ts';
 import { generateAssistantReply } from '../../maestro/assistantLlm.ts';

@@ -6,7 +6,7 @@ import {
   ASSISTANT_PIN_MESSAGE,
   ASSISTANT_PIN_MIN,
   ASSISTANT_PIN_PATTERN,
-} from '../../src/shared/assistant/limits.ts';
+} from '../../frontend-antigo/shared/assistant/limits.ts';
 
 // --- Chat Router Schemas ---
 

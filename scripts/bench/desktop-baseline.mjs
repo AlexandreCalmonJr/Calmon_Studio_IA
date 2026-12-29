@@ -269,7 +269,7 @@ function newestMtimeMs(targets) {
 
 function checkBundleFreshness(repoRoot, bundlePath) {
   const bundleMtime = fs.statSync(bundlePath).mtimeMs;
-  const sourcesMtime = newestMtimeMs([path.join(repoRoot, 'server.ts'), path.join(repoRoot, 'server'), path.join(repoRoot, 'src')]);
+  const sourcesMtime = newestMtimeMs([path.join(repoRoot, 'server.ts'), path.join(repoRoot, 'server'), path.join(repoRoot, 'frontend-antigo')]);
   if (sourcesMtime > bundleMtime + 1000) {
     return `dist-server/server.mjs (${new Date(bundleMtime).toISOString()}) está mais antigo que as fontes (${new Date(sourcesMtime).toISOString()}); rode o build do servidor antes de medir.`;
   }
@@ -1261,20 +1261,20 @@ async function scenarioB(ctx) {
 
 function discoverModuleRoutes(repoRoot) {
   try {
-    const source = fs.readFileSync(path.join(repoRoot, 'src', 'router.ts'), 'utf8');
+    const source = fs.readFileSync(path.join(repoRoot, 'frontend-antigo', 'router.ts'), 'utf8');
     const block = source.match(/TAB_PATHS[^{]*\{([\s\S]*?)\};/)?.[1] || '';
     const map = {};
     for (const match of block.matchAll(/(\w+):\s*'([^']+)'/g)) map[match[1]] = match[2];
     const preferred = DEFAULT_MODULE_TABS.map((tab) => (map[tab] ? { tab, path: map[tab] } : null)).filter(Boolean);
-    if (preferred.length >= 10) return { routes: preferred.slice(0, 10), source: 'src/router.ts · TAB_PATHS' };
+    if (preferred.length >= 10) return { routes: preferred.slice(0, 10), source: 'frontend-antigo/router.ts · TAB_PATHS' };
     const all = Object.entries(map).slice(0, 10).map(([tab, routePath]) => ({ tab, path: routePath }));
-    if (all.length >= 10) return { routes: all, source: 'src/router.ts · TAB_PATHS (primeiros 10)' };
+    if (all.length >= 10) return { routes: all, source: 'frontend-antigo/router.ts · TAB_PATHS (primeiros 10)' };
   } catch {
     // fallback abaixo
   }
   return {
     routes: DEFAULT_MODULE_TABS.map((tab) => ({ tab, path: `/${tab === 'server_logs' ? 'logs' : tab.replace(/_/g, '-')}` })),
-    source: 'fallback embutido (src/router.ts indisponível)',
+    source: 'fallback embutido (frontend-antigo/router.ts indisponível)',
   };
 }
 

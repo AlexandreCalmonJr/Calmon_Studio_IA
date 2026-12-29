@@ -7,7 +7,7 @@
 import type { Request } from 'express';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { serverState } from '../state/serverState.ts';
-import { planMultiAgentExecution, type MultiAgentPlan } from '../../src/services/agents/multiOrchestrator.ts';
+import { planMultiAgentExecution, type MultiAgentPlan } from '../../frontend-antigo/services/agents/multiOrchestrator.ts';
 import { commandHelp, matchCommands } from './commandRegistry.ts';
 import { getCapability } from './capabilities.ts';
 import { VALID_STUDIO_MODULE_IDS } from './studioModules.ts';

@@ -4,9 +4,9 @@ import { AGENT_CONTEXT_LIMITS, compactHistory, fitSectionsToBudget, truncateSect
 import { isGeminiModelName } from '../providers/modelRouting.ts';
 import { extractSkillSections } from './skillPackage.ts';
 import type { AgentServerRecord } from '../state/serverState.ts';
-import type { AgentCoreConfig as AgentCoreRecord } from '../../src/services/agents/agentCoreEngine.ts';
-import type { BrainSearchHit as BrainMemorySearchHit } from '../../src/services/brain/secondBrain.ts';
-import type { ContextSetRecord } from '../../src/services/store/integrationsCatalog.ts';
+import type { AgentCoreConfig as AgentCoreRecord } from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
+import type { BrainSearchHit as BrainMemorySearchHit } from '../../frontend-antigo/services/brain/secondBrain.ts';
+import type { ContextSetRecord } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 
 export interface ChatHistoryTurn {
   role: 'user' | 'assistant';

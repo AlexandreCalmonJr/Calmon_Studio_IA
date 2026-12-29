@@ -10,7 +10,7 @@
  * usuário pede a mesma música.
  */
 
-import { buildYouTubeEmbedUrl } from '../../src/shared/media/youtubeEmbed.ts';
+import { buildYouTubeEmbedUrl } from '../../frontend-antigo/shared/media/youtubeEmbed.ts';
 
 export { buildYouTubeEmbedUrl };
 

@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENT_TEMPLATE_LIBRARY } from '../../src/services/agents/agentTemplates.ts';
+import { AGENT_TEMPLATE_LIBRARY } from '../../frontend-antigo/services/agents/agentTemplates.ts';
 import { composePackage } from './compose.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

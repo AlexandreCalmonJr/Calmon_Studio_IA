@@ -26,7 +26,7 @@ import {
   isProtectedSecretPath,
   isHardBlockedWorkspacePath,
   buildSimpleUnifiedDiff,
-} from '../../src/services/security/sentinelSecurity.ts';
+} from '../../frontend-antigo/services/security/sentinelSecurity.ts';
 
 const ALLOWED_IDE_EXTENSIONS = new Set([
   '.ts',

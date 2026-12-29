@@ -16,7 +16,7 @@ import {
   MODULE_PACK_CATALOG,
   MODULE_PACK_CATEGORY_LABELS,
   MODULAR_TAB_LABEL_MAP,
-} from '../../src/services/store/modulePackEngine.ts';
+} from '../../frontend-antigo/services/store/modulePackEngine.ts';
 import fs from 'node:fs';
 
 const payload = `${JSON.stringify(

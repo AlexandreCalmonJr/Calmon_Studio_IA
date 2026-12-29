@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { TAB_PATHS } from '../../src/router';
+import { TAB_PATHS } from '../../frontend-antigo/router';
 
 const OUT_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

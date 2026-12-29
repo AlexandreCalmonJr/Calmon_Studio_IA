@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createLocalSqliteBrainStore } from './sqliteBrainStore.ts';
-import { buildDefaultAgentCore, type AgentCoreConfig, type AgentCorePatch } from '../../src/services/agents/agentCoreEngine.ts';
+import { buildDefaultAgentCore, type AgentCoreConfig, type AgentCorePatch } from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
 import { seedAgentPackagesForOwner, type AgentPackageSeedReferenceInput } from './agentPackagesMigration.ts';
 import type { AgentBlueprint } from '../agents/agentBlueprints.generated.ts';
 

@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const frontendVite = path.join(root, 'frontend-server', 'node_modules', 'vite', 'bin', 'vite.js');
+const frontendRoot = path.join(root, 'frontend-server');
+const frontendVite = path.join(frontendRoot, 'node_modules', 'vite', 'bin', 'vite.js');
 
 if (!existsSync(frontendVite)) {
   console.error('Dependências do frontend ausentes. Rode: npm ci --prefix frontend-server');
@@ -30,8 +31,8 @@ function stop(code = 0) {
   timer.unref();
 }
 
-function launch(args, env = process.env) {
-  const child = spawn(process.execPath, args, { cwd: root, env, stdio: 'inherit' });
+function launch(args, env = process.env, cwd = root) {
+  const child = spawn(process.execPath, args, { cwd, env, stdio: 'inherit' });
   children.push(child);
   child.once('error', (error) => {
     console.error(error);
@@ -72,7 +73,7 @@ while (!stopping && Date.now() < deadline) {
 if (!stopping && backend.exitCode === null) {
   try {
     const response = await fetch('http://127.0.0.1:3000/api/v1/system/update-check');
-    if (response.ok) launch([frontendVite, '--host', '127.0.0.1', '--port', '5174']);
+    if (response.ok) launch([frontendVite, '--host', '127.0.0.1', '--port', '5174'], process.env, frontendRoot);
     else stop(1);
   } catch {
     stop(1);

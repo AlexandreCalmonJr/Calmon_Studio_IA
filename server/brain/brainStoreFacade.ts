@@ -5,8 +5,8 @@
  * (`repos/*.ts`), mantendo a API histórica do store sem repetir SQL. O store
  * concreto herda desta classe e injeta as instâncias dos repositórios.
  */
-import type { AgentCoreConfig, AgentCorePatch, AgentCoreSeedMeta } from '../../src/services/agents/agentCoreEngine.ts';
-import type { CustomPackDraftInput, ModulePackDefinition } from '../../src/services/store/modulePackEngine.ts';
+import type { AgentCoreConfig, AgentCorePatch, AgentCoreSeedMeta } from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
+import type { CustomPackDraftInput, ModulePackDefinition } from '../../frontend-antigo/services/store/modulePackEngine.ts';
 import type {
   AgentRunModel,
   AgentRunStepModel,

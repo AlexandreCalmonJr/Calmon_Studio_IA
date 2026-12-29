@@ -7,7 +7,7 @@ on:
       - main
       - 'feat/**'
     paths:
-      - 'src/**'
+      - 'frontend-antigo/**'
       - 'frontend-server/**'
       - 'scripts/dev-frontend-server.mjs'
       - 'server.ts'
@@ -18,7 +18,7 @@ on:
     branches:
       - main
     paths:
-      - 'src/**'
+      - 'frontend-antigo/**'
       - 'frontend-server/**'
       - 'scripts/dev-frontend-server.mjs'
       - 'server.ts'

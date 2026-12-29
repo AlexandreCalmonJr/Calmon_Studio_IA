@@ -99,7 +99,7 @@ function callSlice(text, index) {
   return text.slice(open, Math.min(text.length, open + 400));
 }
 
-for (const file of walk(path.join(ROOT, 'src'))) {
+for (const file of walk(path.join(ROOT, 'frontend-antigo'))) {
   const text = fs.readFileSync(file, 'utf8');
   const filePath = rel(file);
   if (filePath.includes('brainArchitectureEngine')) continue; // catálogo documental
@@ -181,11 +181,11 @@ const frontendOnly = frontend.filter((item) => {
 });
 
 // ---------- API exports sem consumidor ----------
-const srcFiles = walk(path.join(ROOT, 'src'));
+const srcFiles = walk(path.join(ROOT, 'frontend-antigo'));
 const apiExports = [];
 for (const file of srcFiles) {
   const filePath = rel(file);
-  if (!filePath.startsWith('src/services/api/')) continue;
+  if (!filePath.startsWith('frontend-antigo/services/api/')) continue;
   const text = fs.readFileSync(file, 'utf8');
   const re = /export\s+(?:async\s+)?function\s+([A-Za-z0-9_]+)/g;
   let m;
@@ -194,7 +194,7 @@ for (const file of srcFiles) {
 const used = new Set();
 for (const file of srcFiles) {
   const filePath = rel(file);
-  if (filePath.startsWith('src/services/api/')) continue;
+  if (filePath.startsWith('frontend-antigo/services/api/')) continue;
   const text = fs.readFileSync(file, 'utf8');
   for (const item of apiExports) {
     if (new RegExp(`\\b${item.name}\\b`).test(text)) used.add(item.name);

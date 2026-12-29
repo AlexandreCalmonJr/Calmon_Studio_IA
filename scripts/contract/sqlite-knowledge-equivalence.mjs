@@ -35,7 +35,7 @@ import {
   computeTextEmbedding,
   distillConversationToMemory,
   searchBrainMemories,
-} from '../../src/services/brain/secondBrain.ts';
+} from '../../frontend-antigo/services/brain/secondBrain.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUST_ROOT = path.join(ROOT, 'src-rust');

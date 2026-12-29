@@ -13,7 +13,7 @@ import {
 } from './dbHelpers.ts';
 import { normalizeIntentText } from './parsing.ts';
 import { listCommands } from '../../control-plane/commandRegistry.ts';
-import { ALL_INTENTS, INTENT_CATEGORIES } from '../../../src/services/assistant/intents/intentCatalog.ts';
+import { ALL_INTENTS, INTENT_CATEGORIES } from '../../../frontend-antigo/services/assistant/intents/intentCatalog.ts';
 
 const execAsync = promisify(exec);
 

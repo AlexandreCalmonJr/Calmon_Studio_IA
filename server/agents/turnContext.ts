@@ -14,9 +14,9 @@
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { serverState, getAgentMemoriesForOwner } from '../state/serverState.ts';
 import type { AgentServerRecord } from '../state/types.ts';
-import { searchBrainMemories } from '../../src/services/brain/secondBrain.ts';
-import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
-import type { AgentCoreConfig } from '../../src/services/agents/agentCoreEngine.ts';
+import { searchBrainMemories } from '../../frontend-antigo/services/brain/secondBrain.ts';
+import { canAgentAccessResource } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
+import type { AgentCoreConfig } from '../../frontend-antigo/services/agents/agentCoreEngine.ts';
 import {
   buildAgentRuntimeContext,
   type AgentRouteEntry,

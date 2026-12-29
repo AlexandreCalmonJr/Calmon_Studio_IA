@@ -9,8 +9,8 @@ import {
   getAgentMemoriesForOwner,
   serverState,
 } from '../state/serverState.ts';
-import { searchBrainMemories } from '../../src/services/brain/secondBrain.ts';
-import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
+import { searchBrainMemories } from '../../frontend-antigo/services/brain/secondBrain.ts';
+import { canAgentAccessResource } from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 import {
   buildAgentRuntimeContext,
   type AgentRouteEntry,

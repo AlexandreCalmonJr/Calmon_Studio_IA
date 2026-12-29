@@ -16,7 +16,7 @@ import {
   IntegrationConnectorRecord,
   IntegrationProviderId,
   maskSecret,
-} from '../../src/services/store/integrationsCatalog.ts';
+} from '../../frontend-antigo/services/store/integrationsCatalog.ts';
 import {
   buildImportedSkillFromGitHub,
   inspectGitHubRepository,
@@ -32,7 +32,7 @@ import {
   GitHubIncorporationMode,
   GitHubRepoInspection,
   buildGitHubKnowledgeMarkdown,
-} from '../../src/services/studios/githubImporterEngine.ts';
+} from '../../frontend-antigo/services/studios/githubImporterEngine.ts';
 import { inspectGitHubRepository as inspectGitHubRepoDetailed } from '../studios/githubImporterServer.ts';
 
 export interface IntegrationsRouterDeps {

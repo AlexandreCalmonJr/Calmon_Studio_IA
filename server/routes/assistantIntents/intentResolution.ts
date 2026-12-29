@@ -2,7 +2,7 @@ import {
   detectIntent,
   normalizeIntentText,
   type DetectedIntent,
-} from '../../../src/services/assistant/intents/intentDetector.ts';
+} from '../../../frontend-antigo/services/assistant/intents/intentDetector.ts';
 
 /**
  * Resolução determinística de prioridade entre intenções sobrepostas.
