@@ -317,3 +317,22 @@ Por solicitação explícita do usuário, o launcher Tauri do modo `CALMON_NATIV
 A alteração vale somente para o runtime Rust nativo. O modo legado/frontdoor continua sem escritores Rust, evitando dois runtimes gravando os mesmos domínios. O startup nativo mantém `CALMON_SQLITE_AUTO_MIGRATE=1`: o bootstrap de migração/backup precisa terminar com sucesso antes de o Axum começar a aceitar requisições. Os domínios usam o coordenador/lease compartilhado configurado no diretório de dados.
 
 **Atenção:** habilitar os writers registra as rotas de mutação; isso não comprova paridade funcional nem integridade operacional de todos os domínios. Compilação, testes Rust/Python, execução em Windows/Linux e validação com cópia dos dados continuam pendentes e serão feitos pelo usuário. A primeira execução deve ser feita com backup independente dos dados existentes. Se qualquer rota produzir erro de schema ou persistência, interromper o uso e preservar os logs e o banco para diagnóstico.
+
+
+### Etapa C.2 — alinhamento de contratos do frontend-server (2026-12-30)
+
+Revisão estática dos consumidores em `frontend-server/src/lib` contra os routers Axum e os endpoints do Worker Python. O frontend oficial continua sendo exclusivamente `frontend-server`; `frontend-antigo` não foi alterado.
+
+**Correções implementadas nesta etapa:**
+
+- `/python/artifacts/*`: substituído o stub `POST /python-artifacts` (que respondia 200 vazio) por proxy autenticado do Axum para o Worker Python. O proxy permite somente os tipos de artefato suportados, mantém o token interno no backend, aplica sessão/CSRF/proteção de troca de senha e converte `GET /python/artifacts/status` em leitura de `/health` do Worker.
+- `DELETE /tasks/:id`: rota agora registrada somente com o writer `chat`; remove em SQLite apenas a tarefa ligada a uma sessão cujo `user_id` corresponde ao usuário autenticado. Tarefas órfãs ou de outro dono não são removidas. Resposta segue `{deleted: boolean}` do contrato frontend.
+- `POST /knowledge/index-folder`: além de persistir no índice principal SQLite/Rust, espelha cada arquivo aceito no RAG Python. A resposta informa contagem de sucesso/falha e a interface exibe indexação parcial quando o Worker está indisponível.
+
+**Contratos ainda sem paridade confirmada:**
+
+- `GET /system/metrics`: o frontend ainda chama essa rota, mas o router Rust a declara como adiada e não a registra. Não foi criada resposta fictícia; precisa de implementação nativa de uptime, métricas do Worker e métricas de rota/SQLite ou ajuste explícito da interface.
+- Editor avançado de agentes: o frontend declara `PUT /agents/:role/config`, `PUT/DELETE /agents/:role/references/:path`, `GET/PUT /agents/:role/package` e `POST /agents/:role/package/restore`; o router Rust atual não registra esses handlers. Export/import ZIP, catálogo, versões, skills, memórias e playground têm rotas próprias, mas não substituem essas operações.
+- `POST /tasks/purge` permanece fora do router; não há consumidor ativo correspondente no módulo atual do frontend.
+
+**Validação:** alterações feitas por revisão estática e comparação de contratos. Não foram executados build, testes, fmt ou clippy. A validação runtime e os cenários de persistência continuam pendentes por decisão do usuário.
