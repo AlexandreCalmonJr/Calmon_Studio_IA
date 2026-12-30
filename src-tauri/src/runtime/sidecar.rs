@@ -978,7 +978,7 @@ fn spawn_managed(
 }
 
 /// Inicia somente o backend Axum. Este caminho é opt-in e não ativa
-/// automaticamente escritores SQLite; a autonomia funcional é uma etapa separada.
+/// os 21 escritores Rust reconhecidos. O modo legado/frontdoor permanece sem escritores Rust.
 pub async fn start_native_backend(
     options: NativeBackendOptions,
 ) -> Result<SidecarRuntime, SidecarError> {
