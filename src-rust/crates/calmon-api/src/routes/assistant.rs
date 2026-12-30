@@ -2107,6 +2107,18 @@ async fn dispatch_local_maestro_intent(
                 else { 1 };
             Some(amount.saturating_mul(multiplier).clamp(1, 2_592_000))
         });
+        let body = if delay_seconds.is_some() {
+            schedule_re
+                .replace(body, "")
+                .trim()
+                .trim_end_matches(|character: char| matches!(character, ',' | '.' | ';' | ' '))
+                .to_owned()
+        } else {
+            body.to_owned()
+        };
+        if body.is_empty() {
+            return Err("Informe o conteúdo do lembrete/lista.".to_owned());
+        }
         let now_ms = system_now_ms();
         let created_at = format_iso_ms(now_ms);
         let scheduled_for = delay_seconds
@@ -2114,7 +2126,6 @@ async fn dispatch_local_maestro_intent(
         let owner = session.username.clone();
         let title = if is_list_item { "Item da lista" } else { "Lembrete" }.to_owned();
         let kind = kind.to_owned();
-        let body = body.to_owned();
         let body_for_reply = body.clone();
         let item = run_write(state, move |repo| {
             repo.create_assistant_item(
