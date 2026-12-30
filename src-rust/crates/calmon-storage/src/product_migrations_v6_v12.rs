@@ -105,15 +105,21 @@ impl ProductMigration {
                 Ok(index_exists(db, "idx_agent_history_owner_role_session")?
                     && index_exists(db, "idx_agent_workspaces_owner_active")?)
             }
-            13 => has_columns(
-                db,
-                "assistant_intent_notifications",
-                &[
-                    "id", "user_id", "kind", "title", "body", "source_type",
-                    "source_id", "dedupe_key", "status", "scheduled_for",
-                    "created_at", "delivered_at",
-                ],
-            ),
+            13 => {
+                has_columns(
+                    db,
+                    "assistant_intent_notifications",
+                    &[
+                        "id", "user_id", "kind", "title", "body", "source_type",
+                        "source_id", "dedupe_key", "status", "scheduled_for",
+                        "created_at", "delivered_at",
+                    ],
+                )? && has_unique_index_on_columns(
+                    db,
+                    "assistant_intent_notifications",
+                    &["user_id", "dedupe_key"],
+                )
+            },
             _ => Ok(false),
         }
     }
@@ -159,6 +165,44 @@ fn has_columns(db: &Connection, table: &str, expected: &[&str]) -> Result<bool, 
         .collect::<Result<std::collections::HashSet<_>, _>>()?;
     Ok(expected.iter().all(|column| names.contains(*column)))
 }
+fn has_unique_index_on_columns(
+    db: &Connection,
+    table: &str,
+    expected_columns: &[&str],
+) -> Result<bool, rusqlite::Error> {
+    if !table_exists(db, table)? {
+        return Ok(false);
+    }
+    let list_sql = format!("PRAGMA index_list({})", quote_identifier(table));
+    let mut list_statement = db.prepare(&list_sql)?;
+    let indexes = list_statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(1)?, row.get::<_, i64>(2)? != 0))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(list_statement);
+
+    for (index_name, is_unique) in indexes {
+        if !is_unique {
+            continue;
+        }
+        let info_sql = format!("PRAGMA index_info({})", quote_identifier(&index_name));
+        let mut info_statement = db.prepare(&info_sql)?;
+        let columns = info_statement
+            .query_map([], |row| row.get::<_, Option<String>>(2))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if columns.len() == expected_columns.len()
+            && columns
+                .iter()
+                .zip(expected_columns)
+                .all(|(actual, expected)| actual.as_deref() == Some(*expected))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn legacy_schema_version(db: &Connection, version: i64) -> Result<Option<i64>, rusqlite::Error> {
     let exists = table_exists(db, "schema_migrations")?;
     if !exists { return Ok(None); }
