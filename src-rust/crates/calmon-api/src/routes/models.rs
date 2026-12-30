@@ -1696,6 +1696,59 @@ fn credential_from_record(
         },
     })
 }
+/// Credencial de busca resolvida do cofre, limitada ao usuário autenticado.
+pub(crate) struct WebSearchCredential {
+    pub provider: String,
+    pub api_key: String,
+    pub base_url: String,
+    pub is_default: bool,
+}
+
+/// Lê e decifra apenas conexões ativas cujo protocolo é `web_search`.
+/// Chaves de busca nunca entram no HybridRouter de modelos de linguagem.
+pub(crate) async fn web_search_credentials(
+    state: &AppState,
+    owner_user_id: &str,
+) -> Result<Vec<WebSearchCredential>, ApiError> {
+    let path = storage_path(state)?;
+    let owner = owner_user_id.to_owned();
+    let key = vault_key()?;
+    tokio::task::spawn_blocking(move || {
+        let repo = ModelsRepository::read_only(path).map_err(storage_error)?;
+        let records = repo
+            .list_active_encrypted_provider_vault_records(&owner)
+            .map_err(storage_error)?;
+        let mut credentials = Vec::new();
+        for record in records {
+            let Some(meta) = external_provider(&record.provider) else {
+                continue;
+            };
+            if meta.protocol != "web_search" {
+                continue;
+            }
+            let Ok(api_key) = decrypt_provider_secret(&record.encrypted_api_key, &key) else {
+                continue;
+            };
+            if api_key.trim().is_empty() {
+                continue;
+            }
+            credentials.push(WebSearchCredential {
+                provider: record.provider,
+                api_key,
+                base_url: if record.base_url.trim().is_empty() {
+                    meta.default_base_url.to_owned()
+                } else {
+                    record.base_url
+                },
+                is_default: record.is_default,
+            });
+        }
+        Ok(credentials)
+    })
+    .await
+    .map_err(|error| ApiError::internal(format!("Leitura do cofre de busca falhou: {error}")))?
+}
+
 // Entrada do cookie em credencial (`provider` explícito ou `entry.provider`).
 fn credential_from_cookie(entry: &Value, provider: Option<&str>) -> Option<ResolvedCredential> {
     let api_key = entry.get("apiKey")?;
