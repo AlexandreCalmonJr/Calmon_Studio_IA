@@ -1794,11 +1794,21 @@ impl AuthSessionManager {
             return Err(AuthSessionError::CannotDeactivateSelf);
         }
         target.is_active = is_active;
+        if let Some(store) = &self.store {
+            let now_iso = self.clock.now_iso();
+            if is_active {
+                store.upsert_auth_user(&target, &now_iso).await?;
+            } else {
+                store.upsert_auth_user_and_revoke_sessions(&target, &now_iso, None).await?;
+            }
+        }
         {
             let mut users = lock(&self.users);
             upsert_user(&mut users, target.clone());
         }
-        self.persist_all_users().await?;
+        if !is_active {
+            self.revoke_user_sessions(&target.username, None);
+        }
         Ok(target)
     }
 
