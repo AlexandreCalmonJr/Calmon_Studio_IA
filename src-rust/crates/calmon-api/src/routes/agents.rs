@@ -170,6 +170,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         // `run_write_agents` responde 503 e o Express continua atendendo.
         .route("/api/v1/agents", post(create_agent))
         .route("/api/v1/agents/{role}/skills", put(update_agent_skills))
+        .route("/api/v1/agents/{role}/config", put(update_agent_config))
         .route("/api/v1/agents/{role}", axum::routing::delete(delete_agent))
         .route("/api/v1/agents/{role}/rollback", post(rollback_agent));
     if state.agents_writer.is_some() {
@@ -1283,6 +1284,74 @@ async fn create_agent(
     })
     .await?;
     Ok((StatusCode::CREATED, Json(created)))
+}
+// 7. `PUT /agents/:role/config`: merge parcial + snapshot versionado.
+async fn update_agent_config(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, AgentsError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let response = run_write_agents(&state, move |repo| {
+        let mut agents = load_list_entries(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
+        let index = agents
+            .iter()
+            .position(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
+            .ok_or_else(|| AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado."))?;
+
+        let mut updated = agents[index].clone();
+        let fields = ["name", "mission", "preferred_model", "system_prompt"];
+        for field in fields {
+            if let Some(value) = body.get(field) {
+                if let Some(text) = value.as_str() {
+                    let clean = text.trim();
+                    if field == "name" && (clean.is_empty() || js_len(clean) < 2) {
+                        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Informe um nome válido para o especialista."));
+                    }
+                    set_field(&mut updated, field, Value::String(clean.to_owned()));
+                } else if !value.is_null() {
+                    return Err(AgentsError::detail(StatusCode::BAD_REQUEST, format!("O campo {field} deve ser texto.")));
+                }
+            }
+        }
+        if let Some(value) = body.get("allowed_tools") {
+            let Some(items) = value.as_array() else {
+                return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "allowed_tools deve ser uma lista."));
+            };
+            let mut tools = Vec::new();
+            for item in items {
+                let Some(raw) = item.as_str() else {
+                    return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Cada ferramenta deve ser texto."));
+                };
+                let clean = raw.trim().to_lowercase();
+                if clean.is_empty() || clean.len() > 80 {
+                    return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Nome de ferramenta inválido."));
+                }
+                let normalized = clean.replace(' ', "_");
+                if !tools.contains(&Value::String(normalized.clone())) {
+                    tools.push(Value::String(normalized));
+                }
+            }
+            set_field(&mut updated, "allowed_tools", Value::Array(tools));
+        }
+
+        let summary = body.get("change_summary")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("Edição da configuração do especialista");
+        let current_version = updated.get("version").and_then(Value::as_i64).unwrap_or(1);
+        set_field(&mut updated, "version", Value::from(current_version.saturating_add(1)));
+        let saved_at = repo.now_iso().map_err(storage_error)?;
+        set_field(&mut updated, "updated_at", Value::String(saved_at.clone()));
+        record_agent_version(&mut versions, &updated, summary, &saved_at);
+        agents[index] = updated.clone();
+        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents)).map_err(storage_error)?;
+        save_versions(repo, &versions)?;
+        Ok(updated)
+    }).await?;
+    Ok(Json(response))
 }
 // 8. `PUT /agents/:role/skills` sob o lease `agents`.
 ///
