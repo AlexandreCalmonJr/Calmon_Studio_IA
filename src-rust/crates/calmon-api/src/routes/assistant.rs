@@ -2975,6 +2975,50 @@ mod tests {
             )
         );
     }
+    #[tokio::test]
+    async fn timer_dispatch_informa_bloqueio_quando_writer_nao_esta_habilitado() {
+        let (state, _fixture) = assistant_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/assistant/timers/dispatch",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"iniciar timer de 1 minuto"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(response.body.contains("escritor SQLite"));
+    }
+
+    #[tokio::test]
+    async fn timer_dispatch_persiste_com_writer_do_dominio_assistant() {
+        let (state, fixture) = assistant_app().await;
+        let (writer, _lease_dir) = assistant_writer(fixture.db.path(), 500);
+        let state = state.with_assistant_writer(writer);
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/timers/dispatch",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"iniciar timer de 1 minuto"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["handled"], json!(true));
+        assert_eq!(response.json["timer"]["kind"], json!("timer"));
+
+        let listed = send(
+            state,
+            Method::GET,
+            "/api/v1/assistant/timers",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(listed.status, StatusCode::OK);
+        assert_eq!(listed.json["timers"].as_array().unwrap().len(), 1);
+    }
+
     async fn assistant_app() -> (AppState, Fixture) {
         assistant_app_seeded(&[]).await
     }
