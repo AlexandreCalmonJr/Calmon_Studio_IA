@@ -542,3 +542,53 @@ Classificação:
 Não implementar nesta rodada. A migração deve ocorrer após a conclusão do inventário e sem depender de Node como runtime final.
 
 Nenhum código funcional foi alterado. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
+
+
+### Fase 0 — Servidores MCP e runtime de ferramentas (2026-12-30)
+
+Escopo: cruzamento da Central de Integrações & MCP, contratos frontend em system.ts, rotas brain.rs, supervisor mcp_supervisor.rs e endpoint MCP JSON-RPC externo. Auditoria estática; nenhum servidor MCP foi iniciado ou chamado.
+
+#### Contratos da interface
+
+A UI oficial permite listar e cadastrar servidores MCP, escolher transporte stdio/HTTP, aprovar/revogar aprovação, descobrir ferramentas, excluir servidores e solicitar recarga. Também exibe runtime, estado, ferramentas e logs/feedback. A listagem read-only McpServersCard consulta servidores e runtime.
+
+Os contratos frontend usam:
+- GET /api/v1/brain/mcp/servers;
+- GET /api/v1/brain/mcp/runtime;
+- POST /api/v1/brain/mcp/servers;
+- PATCH /api/v1/brain/mcp/servers/:id/approval;
+- POST /api/v1/brain/mcp/servers/:id/discover;
+- DELETE /api/v1/brain/mcp/servers/:id;
+- POST /api/v1/mcp/reload (contrato chamado por reloadMcpServers em system.ts).
+
+#### Axum e persistência
+
+O router brain.rs registra GET servers/runtime e, quando brain_writer existe, POST create, PATCH approval, POST discover, POST invoke e DELETE. Operações de escrita exigem sessão, CSRF/Origin, password-change guard e papel admin; sem o writer as rotas condicionais não são registradas. Os registros e ferramentas descobertas ficam em SQLite (mcp_servers), com logs em mcp_tool_logs e auditoria nas operações correspondentes.
+
+GET /brain/mcp/runtime constrói o estado do supervisor a partir dos servidores persistidos. O supervisor Rust implementa validação de endpoints, handshake e chamadas JSON-RPC 2.0 para stdio/HTTP, com bloqueio de loopback/rede privada e metadados de cloud por padrão, além de allowlist de binários stdio e shell=false.
+
+#### Achados e limitações
+
+1. **Rota de recarga ausente:** o frontend chama POST /api/v1/mcp/reload, mas não foi encontrada rota correspondente no router brain.rs, control_plane.rs, routes/mod.rs ou lib.rs. A ação de recarga na UI tende a falhar em runtime standalone. Não confundir com GET /brain/mcp/runtime, que existe.
+2. **Runtime stdio não persistente:** o comentário técnico do supervisor declara que o processo stdio é iniciado para uso único por chamada; não há processo contínuo, geração ou reinício automático. Portanto, o status de supervisor não equivale a um daemon MCP persistente.
+3. **HTTPS sem transporte TLS:** URLs HTTPS passam pela validação de endpoint, mas o cliente HTTP implementado sobre TcpStream não tem TLS e retorna erro ao tentar executar o transporte HTTPS.
+4. **Descoberta exige writer:** mesmo uma descoberta que só consulta o servidor precisa persistir ferramentas/status e por isso usa run_write; sem brain_writer não há descoberta funcional.
+5. **Aprovação é barreira de execução:** invoke verifica is_approved e registra bloqueio quando não aprovado. O fluxo exige manter a política de aprovação e auditoria na migração.
+6. **Endpoint JSON-RPC externo é outra superfície:** control_plane/mcp.rs implementa initialize, ping, tools/list e tools/call via ToolGateway. Não substitui o CRUD/supervisão dos servidores cadastrados e não deve ser confundido com POST /mcp/reload.
+
+Classificação:
+- Cadastro, listagem, aprovação, exclusão e descoberta MCP: PARCIAL / ESCRITAS CONDICIONADAS AO WRITER.
+- Runtime MCP stdio/HTTP: PARCIAL; execução por chamada e limitações de transporte declaradas.
+- POST /mcp/reload chamado pela UI: AUSENTE NO AXUM (rota não encontrada).
+- Endpoint JSON-RPC MCP do Calmon Studio: IMPLEMENTADO NO CONTROL PLANE, sujeito às policies/grants do ToolGateway.
+
+#### Direção para a migração futura
+
+1. Corrigir o contrato de recarga: implementar a rota Rust adequada ou retirar/substituir a ação de UI, sem simular sucesso.
+2. Decidir explicitamente se MCP stdio será one-shot ou supervisionado persistentemente; se persistente, projetar lifecycle, shutdown, restart/backoff e isolamento por processo.
+3. Adicionar transporte HTTPS com TLS validado e limites de timeout/tamanho, ou rejeitar HTTPS na UI com mensagem clara até existir suporte.
+4. Manter SSRF guard, allowlist de executáveis, shell=false, política de rede local explícita, aprovação administrativa e auditoria.
+5. Verificar no launcher nativo que brain_writer está habilitado e que diretórios de trabalho e executáveis funcionam em Windows/Linux.
+6. Testar ciclo completo: cadastrar, descobrir, aprovar, invocar, revogar, excluir, recarregar, reiniciar aplicativo e falhas/timeout/SSRF.
+
+Não implementar nesta rodada. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
