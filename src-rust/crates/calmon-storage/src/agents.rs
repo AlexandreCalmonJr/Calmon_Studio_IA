@@ -10,9 +10,9 @@
 //! | 4 | `PUT /agents/:role/core` | sessão | `agent_cores` + `agent_routes` + `agents_list` + disco | adiada (multi-namespace + disco) |
 //! | 5 | `POST /agents` | sessão | `agents_list` + `skills_list` + `agent_versions` | adiada (multi-namespace) |
 //! | 6 | `GET /agents/:role` | sessão | `agents_list` | **migrada** (header interno) |
-//! | 7 | `PUT /agents/:role/config` | sessão | `agents_list` + `agent_versions` + rotas + core | adiada (multi-namespace) |
-//! | 8 | `PUT /agents/:role/skills` | sessão | `agents_list` + `skills_list` + versões | adiada (multi-namespace) |
-//! | 9 | `DELETE /agents/:role` | sessão | `agents_list` + `agent_versions` + `skills_list` | adiada (multi-namespace) |
+//! | 7 | `PUT /agents/:role/config` | sessão | `agents_list` + `agent_versions` | **migrada sob lease** |
+//! | 8 | `PUT /agents/:role/skills` | sessão | `agents_list` + `skills_list` + versões | **migrada sob lease** |
+//! | 9 | `DELETE /agents/:role` | sessão | `agents_list` + `agent_versions` + `skills_list` | **migrada sob lease** |
 //! | 10 | `GET /agents/:role/versions` | sessão | `agent_versions` | **migrada** (header interno) |
 //! | 11 | `POST /agents/:role/rollback` | sessão | `agents_list` + `agent_versions` | adiada (multi-namespace) |
 //! | 12 | `GET /agent-routes` | sessão | `agent_routes` (por dono) | **migrada** (header interno) |
@@ -29,7 +29,7 @@
 //! | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + workspace + auditoria | **migrada sob lease** |
 //! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | `agent_references` + workspace + auditoria | **migrada sob lease** |
 //! | 25 | `GET /agents/:role/package/export` | sessão | `agent_cores` + `agent_references` → ZIP | **migrada** (ZIP armazenado montado no Axum) |
-//! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | **migrada sob flag** (transação de núcleo + referências) |
+//! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências + workspace + auditoria | **migrada sob lease** |
 //! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | adiada (IA) |
 //! | 28 | `POST /agents/:role/task` | sessão | IA + histórico + `app_tasks` | adiada (IA) |
 //! | 29 | `POST /agents/:role/stream` | sessão | IA + SSE + histórico | adiada (IA/streaming) |
