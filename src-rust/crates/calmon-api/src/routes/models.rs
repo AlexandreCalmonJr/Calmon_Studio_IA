@@ -1739,15 +1739,14 @@ pub(crate) async fn web_search_credentials(
             if api_key.trim().is_empty() {
                 continue;
             }
+            let Ok(base_url) = validate_provider_base_url(&record.provider, &record.base_url) else {
+                continue;
+            };
             credentials.push(WebSearchCredential {
                 key_id: record.key_id,
                 provider: record.provider,
                 api_key,
-                base_url: if record.base_url.trim().is_empty() {
-                    meta.default_base_url.to_owned()
-                } else {
-                    record.base_url
-                },
+                base_url,
                 is_default: record.is_default,
             });
         }
