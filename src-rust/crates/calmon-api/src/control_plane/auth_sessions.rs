@@ -675,6 +675,142 @@ impl SqliteAuthRepository {
         Ok(())
     }
 
+    /// Persiste uma coleção de contas numa única transação. Erro de escrita
+    /// aborta a operação: autenticação não pode confirmar estado apenas em memória.
+    pub async fn upsert_auth_users(
+        &self,
+        users: &[UserAccount],
+        updated_at: &str,
+    ) -> Result<(), AuthSessionError> {
+        let mut tx = self.pool.begin().await?;
+        for user in users {
+            sqlx::query(
+                "INSERT INTO auth_users
+                    (username, display_name, role, is_active, must_change_password, salt, password_hash, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(username) DO UPDATE SET
+                    display_name = excluded.display_name,
+                    role = excluded.role,
+                    is_active = excluded.is_active,
+                    must_change_password = excluded.must_change_password,
+                    salt = excluded.salt,
+                    password_hash = excluded.password_hash,
+                    updated_at = excluded.updated_at",
+            )
+            .bind(js_slice(&user.username, AUTH_USERNAME_MAX_UNITS))
+            .bind(js_slice(&user.display_name, AUTH_DISPLAY_NAME_MAX_UNITS))
+            .bind(user.role.as_str())
+            .bind(i64::from(user.is_active))
+            .bind(i64::from(user.must_change_password))
+            .bind(&user.salt)
+            .bind(&user.password_hash)
+            .bind(&user.created_at)
+            .bind(updated_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Cria/atualiza a conta e a sessão atomicamente antes de emitir cookies.
+    pub async fn upsert_auth_user_and_session(
+        &self,
+        user: &UserAccount,
+        session: &SessionRecord,
+        updated_at: &str,
+    ) -> Result<(), AuthSessionError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO auth_users
+                (username, display_name, role, is_active, must_change_password, salt, password_hash, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(username) DO UPDATE SET
+                display_name = excluded.display_name,
+                role = excluded.role,
+                is_active = excluded.is_active,
+                must_change_password = excluded.must_change_password,
+                salt = excluded.salt,
+                password_hash = excluded.password_hash,
+                updated_at = excluded.updated_at",
+        )
+        .bind(js_slice(&user.username, AUTH_USERNAME_MAX_UNITS))
+        .bind(js_slice(&user.display_name, AUTH_DISPLAY_NAME_MAX_UNITS))
+        .bind(user.role.as_str())
+        .bind(i64::from(user.is_active))
+        .bind(i64::from(user.must_change_password))
+        .bind(&user.salt)
+        .bind(&user.password_hash)
+        .bind(&user.created_at)
+        .bind(updated_at)
+        .execute(&mut *tx)
+        .await?;
+        let expires_at = session.created_at.saturating_add(SESSION_TTL_MS);
+        sqlx::query(
+            "INSERT INTO auth_sessions (session_id, username, role, kind, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(session_id) DO NOTHING",
+        )
+        .bind(&session.session_id)
+        .bind(&session.username)
+        .bind(session.role.as_str())
+        .bind(session.kind.as_str())
+        .bind(session.created_at)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Atualiza credenciais/estado e revoga sessões na mesma transação.
+    pub async fn upsert_auth_user_and_revoke_sessions(
+        &self,
+        user: &UserAccount,
+        updated_at: &str,
+        except_session_id: Option<&str>,
+    ) -> Result<u64, AuthSessionError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO auth_users
+                (username, display_name, role, is_active, must_change_password, salt, password_hash, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(username) DO UPDATE SET
+                display_name = excluded.display_name,
+                role = excluded.role,
+                is_active = excluded.is_active,
+                must_change_password = excluded.must_change_password,
+                salt = excluded.salt,
+                password_hash = excluded.password_hash,
+                updated_at = excluded.updated_at",
+        )
+        .bind(js_slice(&user.username, AUTH_USERNAME_MAX_UNITS))
+        .bind(js_slice(&user.display_name, AUTH_DISPLAY_NAME_MAX_UNITS))
+        .bind(user.role.as_str())
+        .bind(i64::from(user.is_active))
+        .bind(i64::from(user.must_change_password))
+        .bind(&user.salt)
+        .bind(&user.password_hash)
+        .bind(&user.created_at)
+        .bind(updated_at)
+        .execute(&mut *tx)
+        .await?;
+        let deleted = if let Some(session_id) = except_session_id {
+            sqlx::query("DELETE FROM auth_sessions WHERE username = ?1 AND session_id != ?2")
+                .bind(&user.username)
+                .bind(session_id)
+                .execute(&mut *tx)
+                .await?
+        } else {
+            sqlx::query("DELETE FROM auth_sessions WHERE username = ?1")
+                .bind(&user.username)
+                .execute(&mut *tx)
+                .await?
+        };
+        tx.commit().await?;
+        Ok(deleted.rows_affected())
+    }
+
     /// `getAuthUser`: metadados sem salt/hash (vazios, como no Node).
     pub async fn get_auth_user(
         &self,
@@ -1083,14 +1219,8 @@ impl AuthSessionManager {
 
         let now_iso = self.clock.now_iso();
         let now_ms = self.clock.now_ms();
-        for user in self.users() {
-            if let Err(error) = store.upsert_auth_user(&user, &now_iso).await {
-                tracing::warn!(%error, "falha ao persistir usuário de auth (não bloqueia)");
-            }
-        }
-        if let Err(error) = store.purge_expired_auth_sessions(now_ms).await {
-            tracing::warn!(%error, "falha ao limpar sessões expiradas (não bloqueia)");
-        }
+        store.upsert_auth_users(&self.users(), &now_iso).await?;
+        store.purge_expired_auth_sessions(now_ms).await?;
         let active_sessions = store.list_active_auth_sessions(now_ms).await?;
         let sessions_loaded = active_sessions.len();
         {
@@ -1141,24 +1271,19 @@ impl AuthSessionManager {
         }
     }
 
-    /// `createSessionForUser`: registra em memória, persiste conta + sessão
-    /// (best-effort, como os `try/catch` do Node) e monta os cookies.
+    /// Persiste conta e sessão atomicamente. Nenhum cookie/token é emitido
+    /// quando a gravação falha.
     pub async fn create_session_for_user(
         &self,
         user: &UserAccount,
         is_https: bool,
-    ) -> CreatedSession {
+    ) -> Result<CreatedSession, AuthSessionError> {
         let created = self.create_session_record(user, is_https);
         if let Some(store) = &self.store {
             let now_iso = self.clock.now_iso();
-            if let Err(error) = store.upsert_auth_user(user, &now_iso).await {
-                tracing::warn!(%error, "falha ao persistir usuário de auth (não bloqueia)");
-            }
-            if let Err(error) = store.upsert_auth_session(&created.session).await {
-                tracing::warn!(%error, "falha ao persistir sessão de auth (não bloqueia)");
-            }
+            store.upsert_auth_user_and_session(user, &created.session, &now_iso).await?;
         }
-        created
+        Ok(created)
     }
 
     /// `getSessionFromReq`: header explícito → Bearer → cookie, com o TTL de
@@ -1248,16 +1373,18 @@ impl AuthSessionManager {
     }
 
     /// Remove uma sessão (logout) e devolve os cookies de limpeza.
-    pub async fn logout(&self, session_id: Option<&str>, is_https: bool) -> Vec<String> {
+    pub async fn logout(
+        &self,
+        session_id: Option<&str>,
+        is_https: bool,
+    ) -> Result<Vec<String>, AuthSessionError> {
         if let Some(session_id) = session_id {
-            lock(&self.sessions).remove(session_id);
             if let Some(store) = &self.store {
-                if let Err(error) = store.delete_auth_session(session_id).await {
-                    tracing::warn!(%error, "falha ao apagar sessão no logout (não bloqueia)");
-                }
+                store.delete_auth_session(session_id).await?;
             }
+            lock(&self.sessions).remove(session_id);
         }
-        build_clear_session_cookie_headers(is_https)
+        Ok(build_clear_session_cookie_headers(is_https))
     }
 
     // ---------------- login ----------------
@@ -1462,22 +1589,20 @@ impl AuthSessionManager {
         user.salt = new_salt.to_owned();
         user.password_hash = new_hash.to_owned();
         user.must_change_password = false;
+        if let Some(store) = &self.store {
+            let now_iso = self.clock.now_iso();
+            store.upsert_auth_user_and_revoke_sessions(
+                &user,
+                &now_iso,
+                Some(&principal.session_id),
+            ).await?;
+        }
         {
             let mut users = lock(&self.users);
             upsert_user(&mut users, user.clone());
         }
-        self.persist_all_users().await;
-
-        // Revoga as demais sessões do usuário, mantendo só a que trocou a senha.
+        // Revoga em memória somente depois do commit durável.
         let revoked = self.revoke_user_sessions(&user.username, Some(&principal.session_id));
-        if let Some(store) = &self.store {
-            if let Err(error) = store
-                .delete_auth_sessions_by_user(&user.username, Some(&principal.session_id))
-                .await
-            {
-                tracing::warn!(%error, "falha ao revogar sessões antigas (não bloqueia)");
-            }
-        }
         tracing::debug!(
             count = revoked.len(),
             "sessões revogadas após troca de senha"
@@ -1503,16 +1628,12 @@ impl AuthSessionManager {
         revoked
     }
 
-    async fn persist_all_users(&self) {
+    async fn persist_all_users(&self) -> Result<(), AuthSessionError> {
         let Some(store) = &self.store else {
-            return;
+            return Ok(());
         };
         let now_iso = self.clock.now_iso();
-        for user in self.users() {
-            if let Err(error) = store.upsert_auth_user(&user, &now_iso).await {
-                tracing::warn!(%error, "falha ao persistir usuário de auth (não bloqueia)");
-            }
-        }
+        store.upsert_auth_users(&self.users(), &now_iso).await
     }
 
     // ---------------- registro pessoal ----------------
@@ -1544,7 +1665,7 @@ impl AuthSessionManager {
             let mut users = lock(&self.users);
             upsert_user(&mut users, user.clone());
         }
-        self.persist_all_users().await;
+        self.persist_all_users().await?;
         Ok(user)
     }
 
@@ -1600,7 +1721,7 @@ impl AuthSessionManager {
             let mut users = lock(&self.users);
             upsert_user(&mut users, user.clone());
         }
-        self.persist_all_users().await;
+        self.persist_all_users().await?;
         Ok(user)
     }
 
@@ -1640,7 +1761,7 @@ impl AuthSessionManager {
                 tracing::warn!(%error, "falha ao revogar sessões do alvo (não bloqueia)");
             }
         }
-        self.persist_all_users().await;
+        self.persist_all_users().await?;
         Ok(target)
     }
 
@@ -1664,7 +1785,7 @@ impl AuthSessionManager {
             let mut users = lock(&self.users);
             upsert_user(&mut users, target.clone());
         }
-        self.persist_all_users().await;
+        self.persist_all_users().await?;
         Ok(target)
     }
 
@@ -1689,7 +1810,7 @@ impl AuthSessionManager {
             }
         };
         if updated.is_some() {
-            self.persist_all_users().await;
+            self.persist_all_users().await?;
         }
         Ok(updated)
     }
