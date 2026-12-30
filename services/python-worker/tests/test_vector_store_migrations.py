@@ -28,6 +28,14 @@ def _create_complete_rag_schema(path) -> None:
             """
         )
         connection.execute(
+            "CREATE INDEX ix_openclaw_rag_documents_workspace_slug "
+            "ON openclaw_rag_documents(workspace_slug)"
+        )
+        connection.execute(
+            "CREATE INDEX ix_openclaw_rag_documents_source_ref "
+            "ON openclaw_rag_documents(source_ref)"
+        )
+        connection.execute(
             "INSERT INTO openclaw_rag_documents VALUES "
             "('doc-1','default','MEMORY.md','Memória','conteúdo','hash',2,'2026-12-30')"
         )
