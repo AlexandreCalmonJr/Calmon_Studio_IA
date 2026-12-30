@@ -56,8 +56,11 @@ export function AssistantTimersPanel() {
         if (payload?.kind === 'timer') void refresh();
       }
     });
+    const onTimersChanged = () => void refresh();
+    window.addEventListener('calmon:timers-updated', onTimersChanged);
     return () => {
       window.clearInterval(tick);
+      window.removeEventListener('calmon:timers-updated', onTimersChanged);
       unsubscribe();
     };
   }, [refresh]);
