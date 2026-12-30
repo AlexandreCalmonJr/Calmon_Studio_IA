@@ -628,7 +628,7 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Auth passou a falhar fechado em erros de persistência: conta/sessão em transação; troca e reset de senha com revogação transacional; desativação de usuário com revogação; logout e hidratação sem best-effort silencioso.
 - Registro pessoal cria conta e sessão atomicamente. Os snapshots auxiliares de perfil/progresso são gravados depois do commit principal.
 - O token de bootstrap automático foi desabilitado no gerenciador request-scoped; o endpoint aceita token explícito de ambiente. Primeiro uso local segue por `/auth/local`.
-- O desbloqueio PIN/senha persiste lockout após cinco falhas por 15 minutos no snapshot SQLite, sobrevivendo ao reinício do processo.
+- O desbloqueio PIN/senha e password-login por conta persistem lockout após cinco falhas por 15 minutos no snapshot SQLite, sobrevivendo ao reinício do processo.
 - O processo Python Worker recebe ambiente limpo e allowlist operacional, incluindo diretório de dados e token interno; segredos de Vault, sessão e API keys não são herdados.
-- Nenhuma execução de build, teste, formatação ou Clippy foi feita. Testes de rollback transacional, lockout persistente e filtragem de ambiente foram adicionados, mas aguardam execução autorizada.
+- Nenhuma execução de build, teste, formatação ou Clippy foi feita. Testes de rollback transacional, lockout persistente de PIN/password-login e filtragem de ambiente foram adicionados, mas aguardam execução autorizada.
 - Biometria/face permanece caminho legado sem verificação criptográfica WebAuthn completa; não é uma capacidade segura homologada do frontend oficial.
