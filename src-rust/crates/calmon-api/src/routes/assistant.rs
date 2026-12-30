@@ -2237,6 +2237,7 @@ pub(crate) async fn run_assistant_command(
         client: configured_runtime.client.clone(),
         model: model.clone(),
         max_steps: configured_runtime.max_steps,
+        fallback_clients: configured_runtime.fallback_clients.clone(),
     };
     let ctx = crate::routes::control_plane::tool_context(
         state.gateway.as_ref(),
@@ -2848,6 +2849,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
+        fallback_clients: Vec::new(),
             },
         ));
         let auth = [("x-calmon-session", "sess-ana")];
@@ -2927,6 +2929,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
+        fallback_clients: Vec::new(),
             },
         ));
         let session = SessionUser {
@@ -2959,6 +2962,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
+        fallback_clients: Vec::new(),
             },
         ));
         let auth = [("x-calmon-session", SESSION)];
