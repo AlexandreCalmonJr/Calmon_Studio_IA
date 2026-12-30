@@ -468,6 +468,8 @@ pub trait LiveTranscriber: Send + Sync {
 pub struct LiveAssistantRequest {
     /// Fala do usuário.
     pub prompt: String,
+    /// Histórico recente desta sessão Live, ordenado do mais antigo ao mais novo.
+    pub history: Vec<Value>,
     /// Sessão Live (vira `sessionId` do comando).
     pub session_id: String,
     /// Usuário dono da sessão WS.
@@ -542,6 +544,8 @@ struct LiveAudioTurn {
 #[derive(Default)]
 struct LiveShared {
     turns: HashMap<String, LiveAudioTurn>,
+    /// Histórico textual recente por usuário + sessão Live (não mistura sessões).
+    histories: HashMap<String, Vec<Value>>,
     /// `AbortController` por sessão: geração + canal de cancelamento.
     inflight: HashMap<String, (u64, oneshot::Sender<()>)>,
     generation: AtomicU64,
@@ -1168,8 +1172,15 @@ impl LiveTransport {
             json!({ "session_id": session.id, "prompt": js_slice(&prompt, 500) }),
         ));
 
+        let history_key = format!("{}::{}", ctx.user_id, session.id);
+        let history = lock(&self.shared)
+            .histories
+            .get(&history_key)
+            .cloned()
+            .unwrap_or_default();
         let request = LiveAssistantRequest {
             prompt: prompt.clone(),
+            history,
             session_id: session.id.clone(),
             user_id: ctx.user_id.clone(),
             user_session_id: ctx.session_id.clone(),
@@ -1192,6 +1203,18 @@ impl LiveTransport {
         };
         match result {
             Ok(reply) => {
+                // Mantém contexto entre turnos da mesma sessão Live. A chave
+                // inclui o proprietário para impedir colisões entre usuários.
+                {
+                    let mut shared = lock(&self.shared);
+                    let history = shared.histories.entry(history_key).or_default();
+                    history.push(json!({ "role": "user", "content": prompt }));
+                    history.push(json!({ "role": "assistant", "content": reply.reply }));
+                    if history.len() > 50 {
+                        let excess = history.len() - 50;
+                        history.drain(0..excess);
+                    }
+                }
                 let navigation = resolve_voice_navigation_action(&prompt);
                 let mut payload = Map::new();
                 payload.insert("session_id".to_owned(), json!(session.id));
