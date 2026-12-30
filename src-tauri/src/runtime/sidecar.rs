@@ -59,6 +59,7 @@ pub const NATIVE_RUST_RUNTIME_ENV: &str = "CALMON_NATIVE_RUST_RUNTIME";
 
 
 const SECRETS_FILE_NAME: &str = "runtime-secrets.json";
+const SECRET_STORE_TARGET: &str = "com.calmonstudio.hub.runtime-secrets.v1";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 const AXUM_LOG_FILE_NAME: &str = "axum.log";
 
@@ -95,8 +96,8 @@ pub fn frontdoor_requested() -> bool {
         .unwrap_or(true)
 }
 
-/// Segredos de runtime gerados/persistidos no Rust. Nunca são logados.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+/// Segredos de runtime carregados do armazenamento seguro do sistema operacional.
+#[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct RuntimeSecrets {
     #[serde(rename = "jwtSecret")]
     pub jwt_secret: String,
@@ -104,83 +105,90 @@ pub struct RuntimeSecrets {
     pub keyvault_master_key: String,
 }
 
-/// Lê os segredos persistidos ou cria o primeiro conjunto com CSPRNG do SO.
-///
-/// O arquivo existente nunca é substituído automaticamente: corrupção, formato
-/// inválido ou link simbólico interrompem a inicialização para não invalidar
-/// silenciosamente credenciais já cifradas. A criação usa arquivo temporário,
-/// permissões restritas e hard-link atômico sem sobrescrita.
+trait RuntimeSecretStore {
+    fn read(&self) -> Result<Option<String>, SidecarError>;
+    fn write(&self, value: &str) -> Result<(), SidecarError>;
+}
+
+struct OsRuntimeSecretStore;
+
+impl RuntimeSecretStore for OsRuntimeSecretStore {
+    fn read(&self) -> Result<Option<String>, SidecarError> {
+        os_secret_store_read()
+    }
+
+    fn write(&self, value: &str) -> Result<(), SidecarError> {
+        os_secret_store_write(value)
+    }
+}
+
+/// Carrega os segredos do cofre nativo do SO. O JSON legado só é usado como
+/// origem de migração: ele é removido depois de gravar e verificar a credencial.
 pub fn load_or_create_secrets(app_data_dir: &Path) -> Result<RuntimeSecrets, SidecarError> {
-    let path = app_data_dir.join(SECRETS_FILE_NAME);
-    if let Some(secrets) = read_runtime_secrets(&path)? {
+    load_or_create_secrets_with(app_data_dir, &OsRuntimeSecretStore)
+}
+
+fn load_or_create_secrets_with(
+    app_data_dir: &Path,
+    store: &dyn RuntimeSecretStore,
+) -> Result<RuntimeSecrets, SidecarError> {
+    let legacy_path = app_data_dir.join(SECRETS_FILE_NAME);
+
+    if let Some(serialized) = store.read()? {
+        let secrets = parse_runtime_secrets(&serialized, "cofre do sistema")?;
+        if let Some(legacy) = read_runtime_secrets(&legacy_path)? {
+            if legacy != secrets {
+                return Err(SidecarError::Secrets(
+                    "o segredo legado diverge do segredo no cofre do sistema; ambos foram preservados"
+                        .to_owned(),
+                ));
+            }
+            remove_legacy_secrets(&legacy_path)?;
+        }
         return Ok(secrets);
     }
 
-    fs::create_dir_all(app_data_dir).map_err(|err| {
-        SidecarError::Secrets(format!(
-            "não foi possível criar {}: {err}",
-            app_data_dir.display()
-        ))
-    })?;
-
-    let secrets = RuntimeSecrets {
-        jwt_secret: generate_secret()?,
-        keyvault_master_key: generate_secret()?,
+    let secrets = match read_runtime_secrets(&legacy_path)? {
+        Some(legacy) => legacy,
+        None => RuntimeSecrets {
+            jwt_secret: generate_secret()?,
+            keyvault_master_key: generate_secret()?,
+        },
     };
-    let serialized = serde_json::to_vec(&secrets)
+    let serialized = serde_json::to_string(&secrets)
         .map_err(|err| SidecarError::Secrets(format!("serialização falhou: {err}")))?;
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temporary = app_data_dir.join(format!(
-        ".{SECRETS_FILE_NAME}.{}.{}.tmp",
-        std::process::id(),
-        nonce
-    ));
 
-    let mut create = fs::OpenOptions::new();
-    create.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        create.mode(0o600);
-    }
-    let mut file = create.open(&temporary).map_err(|err| {
-        SidecarError::Secrets(format!(
-            "não foi possível criar arquivo temporário de segredos: {err}"
-        ))
+    store.write(&serialized)?;
+    let persisted = store.read()?.ok_or_else(|| {
+        SidecarError::Secrets(
+            "o cofre do sistema não confirmou a persistência dos segredos".to_owned(),
+        )
     })?;
-    if let Err(err) = file.write_all(&serialized).and_then(|_| file.sync_all()) {
-        let _ = fs::remove_file(&temporary);
+    if persisted != serialized {
+        return Err(SidecarError::Secrets(
+            "a verificação do cofre do sistema retornou conteúdo divergente; arquivo legado preservado"
+                .to_owned(),
+        ));
+    }
+
+    if legacy_path.exists() {
+        remove_legacy_secrets(&legacy_path)?;
+    }
+    Ok(secrets)
+}
+
+fn parse_runtime_secrets(raw: &str, source: &str) -> Result<RuntimeSecrets, SidecarError> {
+    let parsed = serde_json::from_str::<RuntimeSecrets>(raw).map_err(|err| {
+        SidecarError::Secrets(format!("{source} contém dados inválidos: {err}"))
+    })?;
+    if parsed.jwt_secret.trim().encode_utf16().count() < 16
+        || parsed.keyvault_master_key.trim().encode_utf16().count() < 16
+    {
         return Err(SidecarError::Secrets(format!(
-            "não foi possível persistir segredos temporários: {err}"
+            "{source} contém segredos ausentes ou curtos"
         )));
     }
-    drop(file);
-
-    match fs::hard_link(&temporary, &path) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-            let _ = fs::remove_file(&temporary);
-            return read_runtime_secrets(&path)?.ok_or_else(|| {
-                SidecarError::Secrets(
-                    "arquivo de segredos surgiu durante a criação, mas não pôde ser lido"
-                        .to_owned(),
-                )
-            });
-        }
-        Err(err) => {
-            let _ = fs::remove_file(&temporary);
-            return Err(SidecarError::Secrets(format!(
-                "não foi possível publicar o arquivo de segredos sem sobrescrita: {err}"
-            )));
-        }
-    }
-    let _ = fs::remove_file(&temporary);
-    read_runtime_secrets(&path)?.ok_or_else(|| {
-        SidecarError::Secrets("arquivo de segredos não ficou disponível após a criação".to_owned())
-    })
+    Ok(parsed)
 }
 
 fn read_runtime_secrets(path: &Path) -> Result<Option<RuntimeSecrets>, SidecarError> {
@@ -215,21 +223,193 @@ fn read_runtime_secrets(path: &Path) -> Result<Option<RuntimeSecrets>, SidecarEr
     let raw = fs::read_to_string(path).map_err(|err| {
         SidecarError::Secrets(format!("não foi possível ler {}: {err}", path.display()))
     })?;
-    let parsed = serde_json::from_str::<RuntimeSecrets>(&raw).map_err(|err| {
+    parse_runtime_secrets(&raw, &format!("{} (arquivo legado)", path.display())).map(Some)
+}
+
+fn remove_legacy_secrets(path: &Path) -> Result<(), SidecarError> {
+    fs::remove_file(path).map_err(|err| {
         SidecarError::Secrets(format!(
-            "{} existe, mas está inválido; preservado sem sobrescrita: {err}",
+            "segredos já migrados, mas não foi possível remover o arquivo legado {}: {err}",
             path.display()
         ))
-    })?;
-    if parsed.jwt_secret.trim().encode_utf16().count() < 16
-        || parsed.keyvault_master_key.trim().encode_utf16().count() < 16
-    {
+    })
+}
+
+#[cfg(windows)]
+fn os_secret_store_read() -> Result<Option<String>, SidecarError> {
+    use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
+    use windows_sys::Win32::Security::Credentials::{
+        CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW,
+    };
+
+    let target: Vec<u16> = SECRET_STORE_TARGET.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut credential: *mut CREDENTIALW = std::ptr::null_mut();
+    let ok = unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) };
+    if ok == 0 {
+        let error = unsafe { GetLastError() };
+        if error == ERROR_NOT_FOUND {
+            return Ok(None);
+        }
         return Err(SidecarError::Secrets(format!(
-            "{} contém segredos ausentes ou curtos; preservado sem sobrescrita",
-            path.display()
+            "Windows Credential Manager não pôde ler a credencial (código {error})"
         )));
     }
-    Ok(Some(parsed))
+
+    let result = unsafe {
+        let entry = &*credential;
+        if entry.CredentialBlob.is_null() || entry.CredentialBlobSize == 0 {
+            Err(SidecarError::Secrets(
+                "Windows Credential Manager retornou uma credencial vazia".to_owned(),
+            ))
+        } else {
+            let bytes = std::slice::from_raw_parts(
+                entry.CredentialBlob,
+                entry.CredentialBlobSize as usize,
+            );
+            String::from_utf8(bytes.to_vec()).map(Some).map_err(|err| {
+                SidecarError::Secrets(format!(
+                    "credencial do Windows não contém UTF-8 válido: {err}"
+                ))
+            })
+        }
+    };
+    unsafe { CredFree(credential as *const std::ffi::c_void) };
+    result
+}
+
+#[cfg(windows)]
+fn os_secret_store_write(value: &str) -> Result<(), SidecarError> {
+    use windows_sys::Win32::Security::Credentials::{
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredWriteW,
+    };
+
+    let target: Vec<u16> = SECRET_STORE_TARGET.encode_utf16().chain(std::iter::once(0)).collect();
+    let comment: Vec<u16> = "Calmon Studio runtime secrets".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut bytes = value.as_bytes().to_vec();
+    if bytes.len() > 5 * 512 {
+        return Err(SidecarError::Secrets(
+            "segredos excedem o limite do Windows Credential Manager".to_owned(),
+        ));
+    }
+    let credential = CREDENTIALW {
+        Flags: 0,
+        Type: CRED_TYPE_GENERIC,
+        TargetName: target.as_ptr() as *mut u16,
+        Comment: comment.as_ptr() as *mut u16,
+        LastWritten: unsafe { std::mem::zeroed() },
+        CredentialBlobSize: bytes.len() as u32,
+        CredentialBlob: bytes.as_mut_ptr(),
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        AttributeCount: 0,
+        Attributes: std::ptr::null_mut(),
+        TargetAlias: std::ptr::null_mut(),
+        UserName: std::ptr::null_mut(),
+    };
+    let ok = unsafe { CredWriteW(&credential, 0) };
+    bytes.fill(0);
+    if ok == 0 {
+        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+        return Err(SidecarError::Secrets(format!(
+            "Windows Credential Manager não pôde gravar a credencial (código {error})"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn secret_tool_command(args: &[&str], input: Option<&str>) -> Result<std::process::Output, SidecarError> {
+    use std::process::{Command as ProcessCommand, Stdio};
+
+    let mut command = ProcessCommand::new("secret-tool");
+    command.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
+    }
+    let mut child = command.spawn().map_err(|err| {
+        SidecarError::Secrets(format!(
+            "Secret Service indisponível: não foi possível iniciar secret-tool ({err}); instale libsecret-tools e configure um cofre de sessão"
+        ))
+    })?;
+    if let Some(value) = input {
+        let mut stdin = child.stdin.take().ok_or_else(|| {
+            SidecarError::Secrets("não foi possível abrir stdin de secret-tool".to_owned())
+        })?;
+        stdin.write_all(value.as_bytes()).map_err(|err| {
+            SidecarError::Secrets(format!("não foi possível enviar segredo ao Secret Service: {err}"))
+        })?;
+    }
+    child.wait_with_output().map_err(|err| {
+        SidecarError::Secrets(format!("falha ao aguardar secret-tool: {err}"))
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn os_secret_store_read() -> Result<Option<String>, SidecarError> {
+    let attributes = ["service", "com.calmonstudio.hub", "account", "runtime-secrets-v1"];
+    let mut search_args = vec!["search", "--all", "--unlock"];
+    search_args.extend(attributes);
+    let search = secret_tool_command(&search_args, None)?;
+    if !search.status.success() {
+        return Err(SidecarError::Secrets(format!(
+            "Secret Service não respondeu à pesquisa de credenciais: {}",
+            String::from_utf8_lossy(&search.stderr).trim()
+        )));
+    }
+    if search.stdout.is_empty() {
+        return Ok(None);
+    }
+
+    let mut lookup_args = vec!["lookup"];
+    lookup_args.extend(attributes);
+    let lookup = secret_tool_command(&lookup_args, None)?;
+    if !lookup.status.success() {
+        return Err(SidecarError::Secrets(format!(
+            "Secret Service encontrou a credencial, mas não conseguiu desbloqueá-la: {}",
+            String::from_utf8_lossy(&lookup.stderr).trim()
+        )));
+    }
+    let value = String::from_utf8(lookup.stdout).map_err(|err| {
+        SidecarError::Secrets(format!("Secret Service retornou dados não UTF-8: {err}"))
+    })?;
+    Ok(Some(value.trim_end_matches(['\r', '\n']).to_owned()))
+}
+
+#[cfg(target_os = "linux")]
+fn os_secret_store_write(value: &str) -> Result<(), SidecarError> {
+    let args = [
+        "store",
+        "--label=Calmon Studio runtime secrets",
+        "service",
+        "com.calmonstudio.hub",
+        "account",
+        "runtime-secrets-v1",
+    ];
+    let output = secret_tool_command(&args, Some(value))?;
+    if !output.status.success() {
+        return Err(SidecarError::Secrets(format!(
+            "Secret Service não pôde armazenar a credencial: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn os_secret_store_read() -> Result<Option<String>, SidecarError> {
+    Err(SidecarError::Secrets(
+        "armazenamento seguro nativo ainda não foi implementado para este sistema operacional"
+            .to_owned(),
+    ))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn os_secret_store_write(_value: &str) -> Result<(), SidecarError> {
+    Err(SidecarError::Secrets(
+        "armazenamento seguro nativo ainda não foi implementado para este sistema operacional"
+            .to_owned(),
+    ))
 }
 
 /// 32 bytes do CSPRNG do sistema em hexadecimal (64 caracteres).
