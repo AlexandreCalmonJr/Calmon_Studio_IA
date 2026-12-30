@@ -3017,6 +3017,15 @@ mod tests {
             )
         );
     }
+    #[test]
+    fn timer_parser_respeita_minutos_segundos_e_duracao_mista() {
+        assert_eq!(parse_timer_duration_seconds("timer de 30 segundos", 25), 30);
+        assert_eq!(parse_timer_duration_seconds("timer de 1 minuto e 30 segundos", 25), 90);
+        assert_eq!(parse_timer_duration_seconds("temporizador de 2 minutos", 25), 120);
+        assert_eq!(parse_timer_duration_seconds("timer", 25), 1_500);
+        assert_eq!(parse_timer_duration_seconds("timer de 500 minutos", 25), 10_800);
+    }
+
     #[tokio::test]
     async fn timer_dispatch_informa_bloqueio_quando_writer_nao_esta_habilitado() {
         let (state, _fixture) = assistant_app().await;
