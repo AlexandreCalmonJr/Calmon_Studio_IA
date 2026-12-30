@@ -462,7 +462,7 @@ pub async fn run_assistant_turn(
     events: Option<UnboundedSender<AssistantEvent>>,
 ) -> Result<AssistantTurnResult, ToolLoopError> {
     if let Some(policy) = options.agent_tool_policy.as_ref() {
-        ctx.autonomy = policy.autonomy;
+        ctx.autonomy = policy.autonomy.clone();
         ctx.scopes = policy.gateway_scopes();
     }
     let tools = {
