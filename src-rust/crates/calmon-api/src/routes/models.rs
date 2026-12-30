@@ -244,10 +244,36 @@ fn automatic_model_score(model: &str, agent_role: Option<&str>) -> i32 {
     value
 }
 
+/// Retorna true somente quando um probe real confirmou geração de texto para
+/// a conexão e o modelo exatos. Capacidades não testadas permanecem desconhecidas.
+fn has_verified_text_generation(
+    evidence: &Value,
+    key_id: &str,
+    model: &str,
+) -> bool {
+    evidence
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|entry| {
+            entry.get("key_id").and_then(Value::as_str) == Some(key_id)
+                && entry.get("model").and_then(Value::as_str)
+                    .map(|candidate| candidate.eq_ignore_ascii_case(model))
+                    .unwrap_or(false)
+                && entry.get("evidence")
+                    .and_then(|value| value.get("capabilities"))
+                    .and_then(|value| value.get("text_generation"))
+                    .and_then(Value::as_str) == Some("supported")
+        })
+}
+
 /// Seleciona somente entre modelos habilitados ou anunciados pela conexão.
+/// Evidência confirmada de geração de texto desempata antes da heurística nominal.
 fn automatic_model_for_agent(
     record: &EncryptedVaultRecord,
     agent_role: Option<&str>,
+    capability_evidence: &Value,
 ) -> String {
     let allow_paid = record.is_default
         || std::env::var("CALMON_ALLOW_PAID_AUTO_ROUTING")
@@ -263,8 +289,10 @@ fn automatic_model_for_agent(
             && (allow_paid || model.to_ascii_lowercase().ends_with(":free"))
     });
     candidates.sort_by(|left, right| {
-        automatic_model_score(right, agent_role)
-            .cmp(&automatic_model_score(left, agent_role))
+        has_verified_text_generation(capability_evidence, &record.key_id, right)
+            .cmp(&has_verified_text_generation(capability_evidence, &record.key_id, left))
+            .then_with(|| automatic_model_score(right, agent_role)
+                .cmp(&automatic_model_score(left, agent_role)))
             .then_with(|| left.cmp(right))
     });
     candidates.into_iter().next().unwrap_or_else(|| {
@@ -310,9 +338,11 @@ pub(crate) async fn resolve_chat_runtime(
     let owner = owner_user_id.to_owned();
     let path = state.storage.as_deref()?.path().to_path_buf();
     let key = vault_key().ok();
-    let records = tokio::task::spawn_blocking(move || {
+    let (records, capability_evidence) = tokio::task::spawn_blocking(move || {
         let repo = ModelsRepository::read_only(path).ok()?;
-        repo.list_active_encrypted_provider_vault_records(&owner).ok()
+        let records = repo.list_active_encrypted_provider_vault_records(&owner).ok()?;
+        let evidence = repo.list_provider_model_capability_evidence(&owner).ok()?;
+        Some((records, evidence))
     })
     .await
     .ok()
@@ -335,7 +365,7 @@ pub(crate) async fn resolve_chat_runtime(
             let credential = credential_from_record(provider, record, key.as_ref()?)?;
             let model = explicit
                 .map(str::to_owned)
-                .unwrap_or_else(|| automatic_model_for_agent(record, agent_role));
+                .unwrap_or_else(|| automatic_model_for_agent(record, agent_role, &capability_evidence));
             if model.trim().is_empty() {
                 return None;
             }
