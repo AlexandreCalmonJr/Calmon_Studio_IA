@@ -52,6 +52,9 @@ export interface IndexFolderResponse {
   status?: string;
   folder?: string;
   indexed_count?: number;
+  rag_indexed?: boolean;
+  rag_indexed_count?: number;
+  rag_failed_count?: number;
 }
 
 /** Indexa os arquivos de texto de uma pasta relativa ao workspace do servidor. */
