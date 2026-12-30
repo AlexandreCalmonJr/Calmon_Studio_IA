@@ -1068,3 +1068,45 @@ Foram identificadas pelo menos quatro trilhas distintas:
 - **Baixa/condicional:** sync delta orientado a mobile; conectores BCB/OpenAlex/Open Food Facts; atualização de packs pela rede.
 
 **Limites desta entrega:** leitura estática dos routers e repositórios; sem instalação de packs, execução de sync, acionamento de sidecar, backup real, webhooks, alteração de kill switch ou teste de approval flow; sem compilação e sem banco real.
+
+
+## 19. Auditoria detalhada 11 — inteligência e módulos especializados restantes
+
+**Resultado:** a rota de inteligência está implementada, mas depende de projeções por headers e cwd do processo; quatro módulos registrados no build são stubs ou routers vazios. Um deles expõe endpoint que responde 200 sem executar trabalho, o que é risco de falso sucesso.
+
+### 19.1 Intelligence
+
+As três rotas `productivity-roi`, `tech-debt` e `executive-report` dependem de:
+- `X-Calmon-Tasks-List` e `X-Calmon-Telemetry-Records`;
+- `X-Calmon-Workspace-Projects` e `X-Calmon-Ide-Files`;
+- `X-Calmon-Process-Cwd` e `X-Calmon-Local-Offset-Minutes`.
+
+A análise de dívida técnica lê até 60 arquivos do projeto e usa path guard, mas a raiz ainda é o cwd enviado pelo estado legado. Para standalone, deve usar a raiz do projeto selecionado, validada pelo workspace registry, sem aceitar cwd arbitrário vindo de header. Tarefas e telemetria precisam ser consultadas no SQLite.
+
+Os valores financeiros/ROI usam estimativas fixas (custo USD/1k tokens, câmbio BRL/USD, horas economizadas por tarefa e tokens estimados). A UI deve identificar estimativas e permitir configuração; não tratar como métricas contábeis reais.
+
+### 19.2 Stubs e routers vazios — bloqueio de paridade
+
+Inspeção direta dos arquivos:
+
+| Módulo | Código atual | Estado real |
+|---|---|---|
+| `ontology_router.rs` | Handlers list/upsert retornam HTTP 200 estático; `router()` retorna Router vazio | Nenhuma rota registrada; nenhuma ontologia lida ou gravada |
+| `personal_channels_router.rs` | Handlers list/register retornam HTTP 200 estático; `router()` vazio | Nenhuma rota registrada; nenhum canal pessoal implementado |
+| `assistant_command_handler.rs` | Handler command/intents retorna 200 estático; `router()` vazio | Nenhuma rota registrada; comando unificado não implementado |
+| `assistant_intents.rs` | Handlers list/resolve retornam 200 estático; `router()` vazio | Nenhuma rota registrada; intenções não implementadas |
+| `assistant_media_command.rs` | Handler retorna 200 estático; `router()` vazio | Nenhuma rota registrada; comando de mídia não implementado |
+| `python_artifacts_router.rs` | Registra `POST /python-artifacts`; handler retorna 200 estático | Endpoint falso-positivo: responde sucesso sem gerar/recuperar artefato |
+
+**Decisão imediata:** não contar esses módulos como rotas migradas. Para `python-artifacts`, substituir o 200 estático por 501 explícito enquanto não houver implementação, ou implementar contrato real antes de expor a rota. Para os routers vazios, manter fora da contagem de paridade e criar contratos/handlers antes de ligá-los.
+
+### 19.3 Riscos e próximos passos
+
+1. Conferir o frontend para mapear quais endpoints desses módulos são chamados em telas/ações ativas.
+2. Implementar ontologia com schema, persistência e busca somente se houver requisito funcional atual; não criar tabela sem contrato.
+3. Definir o modelo de canais pessoais e armazenamento seguro de credenciais antes de portar integração customizada.
+4. Unificar comando do assistente e intents com o AssistantRuntime, ToolGateway e aprovação persistente; evitar um segundo executor paralelo.
+5. Conectar artefatos Python ao worker por contrato tipado, ownership, hash, path confinado e persistência de metadados; nunca responder 200 antes de confirmar resultado.
+6. Refatorar Intelligence para usar repositórios e diretórios de projeto explícitos, com limites de leitura e estimativas identificadas.
+
+**Limites desta entrega:** leitura estática dos módulos; sem chamada do frontend, sem implementação de ontologia/canais/intenções/artefatos, sem análise de projeto real e sem compilação.
