@@ -283,7 +283,7 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 
 ### Etapa Assistant Timer — primeira implementação integrada ao frontend oficial
 
-- Os timers usam a tabela existente `assistant_intent_notifications`; não foi criada tabela nem aplicada migração em banco real.
+- A tabela `assistant_intent_notifications` era criada sob demanda pelo notifier Node e pode não existir em instalações limpas. Foi preparada a migração de produto v13 para provisioná-la e validar as 12 colunas esperadas; nenhuma migração foi executada em banco real.
 - O Rust expõe listagem, criação, cancelamento e despacho de intenção pelo Maestro. O despacho é chamado pelo `frontend-server` antes do preflight de IA, permitindo que um comando de timer não dependa de provedor LLM.
 - O daemon verifica prazos persistidos a cada segundo, marca a entrega de forma transacional/idempotente e publica `assistant_notification` pelo WebSocket nativo.
 - O `frontend-server` recebeu cliente de API, painel de timers no AI Studio e atualização do Centro de Notificações por eventos em tempo real. O cliente WebSocket agora usa a origem do backend configurada pelo Tauri.
