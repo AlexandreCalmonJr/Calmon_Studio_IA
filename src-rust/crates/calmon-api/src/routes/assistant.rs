@@ -2166,7 +2166,7 @@ pub(crate) async fn run_assistant_command(
             maestro_owned_intent: is_maestro_owned_intent(&input.prompt),
         },
     );
-    let orchestration = serde_json::json!({
+    let mut orchestration = serde_json::json!({
         "mode": plan.mode.as_str(),
         "summary": &plan.summary,
         "agents": plan.invoked_agents.iter().map(|agent| {
@@ -2245,10 +2245,99 @@ pub(crate) async fn run_assistant_command(
         input.session_id.clone(),
         None,
     );
+    let primary_role = plan
+        .invoked_agents
+        .first()
+        .map(|agent| agent.role.as_str())
+        .unwrap_or("calmon_master");
+    let secondary_specs = crate::control_plane::orchestration::select_secondary_agents(
+        &plan,
+        primary_role,
+        crate::control_plane::orchestration::DEFAULT_SECONDARY_AGENT_LIMIT,
+    );
+    let mut multi_agent_notes = Vec::new();
+    let mut agent_outputs = Vec::new();
+    if !secondary_specs.is_empty() {
+        multi_agent_notes.push(format!(
+            "Plano de Multi-Orquestração ({}):\n{}",
+            plan.mode.as_str(),
+            plan.steps.iter().map(|step| format!("- {step}")).collect::<Vec<_>>().join("\n")
+        ));
+        for spec in &secondary_specs {
+            let display = spec
+                .proper_name
+                .clone()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| spec.name.clone());
+            let mission = spec
+                .mission
+                .clone()
+                .filter(|mission| !mission.is_empty())
+                .unwrap_or_else(|| spec.role.clone());
+            if let Some(sender) = stream_events.as_ref() {
+                let _ = sender.send(json!({
+                    "type": "status",
+                    "message": format!("Maestro delegando para {display} ({mission})..."),
+                }));
+            }
+            let specialist_ctx = crate::routes::control_plane::tool_context(
+                state.gateway.as_ref(),
+                session,
+                None,
+                input.session_id.clone(),
+                None,
+            );
+            match crate::control_plane::assistant_loop::run_secondary_agent_consultation(
+                &runtime.client,
+                state.gateway.clone(),
+                specialist_ctx,
+                &input.prompt,
+                &model,
+                spec,
+                plan.mode.as_str(),
+            )
+            .await
+            {
+                Ok(summary) => {
+                    multi_agent_notes.push(format!(
+                        "Parecer real de {display} (modelo {model}):\n{}",
+                        calmon_storage::js_slice(&summary, 750)
+                    ));
+                    agent_outputs.push(json!({
+                        "agent_role": spec.role,
+                        "agent_name": display,
+                        "objective": mission,
+                        "summary": summary,
+                        "requested_model": model,
+                        "model_used": model,
+                        "fallback_occurred": false,
+                    }));
+                }
+                Err(error) => {
+                    agent_outputs.push(json!({
+                        "agent_role": spec.role,
+                        "agent_name": display,
+                        "objective": mission,
+                        "summary": format!("Especialista indisponível neste turno: {error}"),
+                        "requested_model": model,
+                        "model_used": "indisponível",
+                        "fallback_occurred": true,
+                    }));
+                }
+            }
+        }
+        if let Some(object) = orchestration.as_object_mut() {
+            object.insert("agent_outputs".to_owned(), Value::Array(agent_outputs));
+        }
+    }
     let history = Value::Array(turn.runtime.history.iter().map(|item| {
         serde_json::json!({"role": item.role.as_str(), "content": item.content.as_str()})
     }).collect());
-    let system_extra = turn.runtime.system_instruction.clone();
+    let mut system_extra = turn.runtime.system_instruction.clone();
+    if !multi_agent_notes.is_empty() {
+        system_extra.push_str("\n\n");
+        system_extra.push_str(&multi_agent_notes.join("\n\n"));
+    }
     let metrics = state.assistant_metrics.clone();
     let token_sender = stream_events.clone();
     let on_token = std::sync::Arc::new(move |chunk: &str| {
@@ -2423,6 +2512,7 @@ pub(crate) async fn live_assistant_reply(
     let outcome = run_assistant_command(state, session, &input, None).await?;
     Ok(crate::control_plane::live_transport::LiveAssistantReply {
         reply: outcome.reply,
+        orchestration: Some(outcome.orchestration),
         ..Default::default()
     })
 }
