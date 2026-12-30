@@ -2163,11 +2163,6 @@ pub(crate) async fn run_assistant_command(
             maestro_owned_intent: is_maestro_owned_intent(&input.prompt),
         },
     );
-    let primary_agent = plan
-        .invoked_agents
-        .first()
-        .and_then(|planned| catalog.agents.iter().find(|agent| agent.role == planned.role))
-        .cloned();
     let mut orchestration = serde_json::json!({
         "mode": plan.mode.as_str(),
         "summary": &plan.summary,
@@ -2231,11 +2226,8 @@ pub(crate) async fn run_assistant_command(
         now_iso,
         ..BuildTurnContextInput::default()
     });
-    let primary_role = plan
-        .invoked_agents
-        .first()
-        .map(|agent| agent.role.as_str())
-        .unwrap_or("calmon_master");
+    let primary_agent = turn.agent.clone();
+    let primary_role = primary_agent.role.as_str();
     // O IA Studio e o Modo Live resolvem o runtime pelo mesmo HybridRouter
     // usado pelo chat: cofre por usuário, capacidade, papel e política de custo.
     let requested_model = turn.runtime.resolved_model.requested_model.trim();
@@ -2259,13 +2251,8 @@ pub(crate) async fn run_assistant_command(
     );
     // O catálogo define a allowlist/autonomia do agente primário. Se o
     // registro não existir, a política fecha ferramentas por padrão.
-    let agent_policy_source = primary_agent
-        .as_ref()
-        .map(crate::control_plane::agent_tool_policy::AgentToolPolicySource::from)
-        .unwrap_or_else(|| crate::control_plane::agent_tool_policy::AgentToolPolicySource {
-            role: primary_role.to_owned(),
-            ..Default::default()
-        });
+    let agent_policy_source =
+        crate::control_plane::agent_tool_policy::AgentToolPolicySource::from(&primary_agent);
     let mut search_tool_grants =
         crate::control_plane::agent_tool_policy::active_skill_allowed_tools(
             &turn.runtime.skills_used,
