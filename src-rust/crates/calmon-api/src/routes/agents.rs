@@ -3468,14 +3468,25 @@ async fn agent_stream(
             }
         };
         let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+        let effective_model = if result.model_used.trim().is_empty() {
+            model.clone()
+        } else {
+            result.model_used.clone()
+        };
+        task_state.assistant_metrics.record_inference(
+            &effective_model,
+            latency_ms as f64,
+            true,
+            result.fallback_occurred,
+        );
         let text = result.text.clone();
         if !streamed_any {
             send(serde_json::json!({
                 "type": "assistant",
                 "content": &text,
                 "requested_model": &requested_model,
-                "model_used": &model,
-                "fallback_occurred": false,
+                "model_used": &effective_model,
+                "fallback_occurred": result.fallback_occurred,
                 "routing_note": "Inferência OpenAI-compatible executada pelo runtime Rust.",
                 "skills_used": &turn.runtime.skills_used,
                 "execution_mode": "CLOUD",
