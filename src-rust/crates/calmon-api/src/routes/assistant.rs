@@ -214,7 +214,8 @@ pub fn autostart_timer_daemon(state: &AppState) {
         loop {
             ticker.tick().await;
             let now_iso = format_iso_ms(system_now_ms());
-            let due = match run_write(&state, move |repo| repo.claim_due_timers(&now_iso)).await {
+            let timer_now_iso = now_iso.clone();
+            let due = match run_write(&state, move |repo| repo.claim_due_timers(&timer_now_iso)).await {
                 Ok(items) => items,
                 Err(error) => {
                     tracing::warn!(error = %error, "falha ao verificar timers vencidos");
