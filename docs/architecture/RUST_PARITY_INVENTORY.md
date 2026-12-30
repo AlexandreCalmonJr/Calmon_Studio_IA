@@ -1079,12 +1079,9 @@ Foram identificadas pelo menos quatro trilhas distintas:
 
 ### 19.1 Intelligence
 
-As três rotas `productivity-roi`, `tech-debt` e `executive-report` dependem de:
-- `X-Calmon-Tasks-List` e `X-Calmon-Telemetry-Records`;
-- `X-Calmon-Workspace-Projects` e `X-Calmon-Ide-Files`;
-- `X-Calmon-Process-Cwd` e `X-Calmon-Local-Offset-Minutes`.
+As três rotas `productivity-roi`, `tech-debt` e `executive-report` já leem tarefas, telemetria, projetos e arquivos IDE diretamente do SQLite; os quatro headers de projeção de estado foram removidos.
 
-A análise de dívida técnica lê até 60 arquivos do projeto e usa path guard, mas a raiz ainda é o cwd enviado pelo estado legado. Para standalone, deve usar a raiz do projeto selecionado, validada pelo workspace registry, sem aceitar cwd arbitrário vindo de header. Tarefas e telemetria precisam ser consultadas no SQLite.
+**Dependências restantes:** `X-Calmon-Process-Cwd` e `X-Calmon-Local-Offset-Minutes`. A análise de dívida técnica ainda usa o cwd como raiz histórica para até 60 arquivos e mantém o path guard. Para standalone, a raiz deve vir do projeto selecionado e ser validada pelo workspace registry; o offset deve vir de uma fonte nativa do sistema operacional. Não aceitar esses valores de headers arbitrários no runtime final.
 
 Os valores financeiros/ROI usam estimativas fixas (custo USD/1k tokens, câmbio BRL/USD, horas economizadas por tarefa e tokens estimados). A UI deve identificar estimativas e permitir configuração; não tratar como métricas contábeis reais.
 
