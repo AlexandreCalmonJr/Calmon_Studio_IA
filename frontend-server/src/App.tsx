@@ -35,6 +35,8 @@ import { NavSectionId, SidebarNav } from './components/SidebarNav';
 import { StudioDrawer } from './components/StudioDrawer';
 import { useWakeWordListener } from './hooks/useWakeWordListener';
 import { resolveAssistantTab } from './lib/assistantTabs';
+import { executeDesktopAction, type DesktopAction } from './lib/desktopActions';
+import { subscribeRealtime } from './lib/realtime';
 
 function createTab(index: number): ChatTab {
   return {
@@ -98,6 +100,27 @@ export function App() {
       return true;
     }
   });
+
+  // Recebe apenas ações estruturadas e já autorizadas pelo Dispatcher Rust.
+  // O comando nativo continua restrito à allowlist dos handlers Tauri.
+  useEffect(() => subscribeRealtime((event) => {
+    if (event.type !== 'assistant_desktop_action') return;
+    if (!event.payload || typeof event.payload !== 'object') return;
+    const candidate = (event.payload as { action?: unknown }).action;
+    if (!candidate || typeof candidate !== 'object') return;
+    const action = candidate as DesktopAction;
+    const valid =
+      (action.type === 'volume' && ['up', 'down', 'mute'].includes(action.direction ?? '')) ||
+      (action.type === 'openApp' &&
+        ['calc.exe', 'notepad.exe', 'explorer.exe', 'code', 'spotify:', 'https://www.google.com']
+          .includes(action.target ?? ''));
+    if (!valid) return;
+    void executeDesktopAction(action).then((ok) => {
+      if (!ok) console.warn('O comando desktop não foi executado pelo Tauri.');
+    }).catch((error: unknown) => {
+      console.warn('Falha ao executar comando desktop:', error);
+    });
+  }), []);
 
   // Atalho global do HUD: Ctrl+Shift+L abre o Modo Live (listado em Atalhos).
   useEffect(() => {
