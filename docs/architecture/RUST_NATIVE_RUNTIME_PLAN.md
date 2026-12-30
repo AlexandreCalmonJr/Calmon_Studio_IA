@@ -177,18 +177,25 @@ A primeira fatia da Etapa A foi adicionada à branch:
 
 **Não validado:** compilação, testes Rust, inicialização real e resolução do binário em Windows/Linux. Esses itens permanecem na validação final.
 
-### Etapa A.1 — Provisionamento estável de segredos (primeira fatia)
+### Etapa A.1 — Segredos estáveis e compatibilidade legada
 
-Implementada na branch, ainda sem validação de compilação:
+Implementação inicial que introduziu geração CSPRNG, persistência estável e injeção explícita de `JWT_SECRET` e `KEYVAULT_MASTER_KEY` no Axum. O arquivo JSON foi usado como ponte de compatibilidade e não deve mais ser criado em instalações novas.
 
-- O caminho nativo agora carrega ou cria `runtime-secrets.json` no diretório de dados do aplicativo.
-- `JWT_SECRET` e `KEYVAULT_MASTER_KEY` são injetados explicitamente no processo Axum nativo, preservando a mesma chave usada pelo runtime anterior para cifrar credenciais já armazenadas.
-- Em Unix, o arquivo é restringido para permissão `0600`; arquivos existentes também têm as permissões corrigidas ao serem lidos.
-- A criação usa arquivo temporário, sincronização do conteúdo e publicação por hard-link sem sobrescrita concorrente.
-- Arquivo existente inválido, curto, não regular ou link simbólico causa falha fechada. O arquivo original é preservado; não há geração silenciosa de uma nova chave que tornaria credenciais existentes ilegíveis.
-- Foram adicionados testes para persistência/reuso, corrupção preservada e permissão Unix. Eles ainda não foram executados, conforme a validação Rust adiada.
+### Etapa A.2 — Cofre nativo do sistema operacional
 
-**Limite de segurança ainda aberto:** o JSON continua armazenado em texto claro no diretório de dados. No Windows, a proteção depende das ACLs herdadas do diretório de dados do usuário; não foi configurado DPAPI/Windows Credential Manager. No Linux, a permissão `0600` protege contra outros usuários locais, mas não substitui Secret Service/libsecret. A próxima fatia deve integrar armazenamento nativo do sistema operacional, com migração segura do arquivo legado e sem rotacionar a chave que cifra o cofre.
+Implementada na branch, ainda sem validação de compilação ou execução:
+
+- **Windows:** usa Windows Credential Manager por meio das APIs `CredReadW` e `CredWriteW`, com uma credencial genérica persistente para o usuário.
+- **Linux:** usa Secret Service via `secret-tool` (pacote `libsecret-tools` em Debian/Ubuntu e `libsecret` em Fedora/RPM). A sessão DBus e um cofre de senhas desbloqueado são necessários.
+- Os dois segredos são serializados juntos em uma única credencial, evitando migração parcial de JWT e chave do cofre.
+- Na primeira inicialização após a atualização, o arquivo legado `runtime-secrets.json` é lido e validado, migrado ao cofre nativo, lido novamente para verificar igualdade e removido somente depois da confirmação.
+- Em instalações novas, os segredos são gerados com CSPRNG e gravados diretamente no cofre do sistema; não é criado arquivo JSON em texto claro.
+- Arquivo legado inválido, link simbólico, conteúdo divergente ou falha do cofre causa erro de inicialização sem sobrescrever, apagar ou regenerar silenciosamente os segredos.
+- O acesso ao cofre é executado em `spawn_blocking` para não bloquear workers assíncronos enquanto o usuário desbloqueia o Secret Service.
+- Os pacotes Debian e RPM declaram as dependências do comando `secret-tool`. AppImage e distribuições fora desses formatos ainda precisam ter `secret-tool` instalado e um Secret Service configurado.
+- Testes unitários agora usam um cofre em memória para cobrir criação/reuso, migração verificada, corrupção preservada e divergência entre cofre e arquivo legado. Não foram executados, conforme a validação Rust adiada.
+
+**Limites restantes:** a integração Linux depende do executável `secret-tool` e do serviço Secret Service da sessão gráfica; não há fallback em arquivo claro se esses recursos estiverem ausentes. Outros sistemas operacionais além de Windows/Linux ainda não têm backend de segredos implementado. A remoção do arquivo legado não garante apagamento forense de blocos antigos em SSD, snapshots ou backups. A chave do cofre SQLite não é rotacionada.
 ## 9. Próxima implementação recomendada
 
 A Etapa B já tem o primeiro corte de código na branch: o Axum sobe sem upstream, separa 501 (caminho não implementado) de 405 (verbo não permitido) e não tenta proxy. O próximo trabalho é construir a matriz de paridade por rota e serviço, começando pelos domínios ainda dependentes de estado em memória, autenticação/projeções internas, escrita SQLite, WebSocket e integrações Python. A retirada dos artefatos de runtime antigos e a ativação padrão continuam bloqueadas até essa matriz e os testes finais.
