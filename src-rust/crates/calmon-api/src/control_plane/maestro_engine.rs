@@ -473,7 +473,7 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
     }
 
     if regex_matches!(
-        r"\b(spotify|youtube|musica|tocar|toca|passar de musica|pausa|pausar|continuar|retomar|proxima faixa|faixa anterior|pular faixa|voltar faixa|play pause)\b",
+        r"\b(spotify|youtube|musica|tocar|toca|passar de musica|pausa|pausar|continuar|retomar|proxima faixa|faixa seguinte|faixa anterior|pular faixa|voltar faixa|play pause)\b",
         norm
     ) {
         let mut decision = base_decision(
