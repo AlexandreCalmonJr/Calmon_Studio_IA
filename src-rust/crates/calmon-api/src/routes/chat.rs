@@ -21,10 +21,10 @@
 // | 17 | `POST /chat/runs/:runId/resume` | `requireAuth` | IA + retomada | **migrada sob flag** |
 // | 18 | `GET /chat/runs/:runId/artifacts/:artifactId/download` | `requireAuth` | artefato binário | **migrada** |
 // | 19 | `GET /tasks` | `requireAuth` | `tasksList` do Node via header | **migrada** |
-// | 20 | `DELETE /tasks/:id` | `requireAuth` | memória + `app_tasks` | adiada (memória é a fonte do `deleted`) |
-// | 21 | `POST /tasks/purge` | `requireAuth` | memória + `app_tasks` | adiada (idem, `max(mem, db)`) |
+// | 20 | `DELETE /tasks/:id` | `requireAuth` | remove `app_tasks` sob lease, limitado ao dono da sessão | **migrada sob flag** |
+// | 21 | `POST /tasks/purge` | `requireAuth` | memória + `app_tasks` | adiada; não há contrato de interface ativo |
 // ## Fronteira
-// As 21 rotas do `chatRouter.ts` estão no Axum. `POST /chat` e
+// As rotas migradas do `chatRouter.ts` estão no Axum. `POST /chat` e
 // `POST /chat/stream` existem só com `CALMON_RUST_ASSISTANT_LOOP=1` e
 // provedor OpenAI-compatible configurado. `GET /chat/preflight` responde com
 // o que este processo conhece: Gemini/Ollama nativos são `false`, o runtime
@@ -131,7 +131,8 @@ pub fn router(state: AppState) -> Router<AppState> {
     if writes_enabled {
         session_routes = session_routes
             .route("/api/v1/chat/sessions/{id}/fork", post(fork_session))
-            .route("/api/v1/chat/sessions/{id}/branch", post(branch_session));
+            .route("/api/v1/chat/sessions/{id}/branch", post(branch_session))
+            .route("/api/v1/tasks/{id}", axum::routing::delete(delete_task));
     }
     let session_routes = session_routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
@@ -536,6 +537,19 @@ async fn export_session(
 async fn list_tasks(State(state): State<AppState>) -> Result<Json<Value>, ChatError> {
     let tasks = run_read(&state, |repo| repo.list_task_payloads(250)).await?;
     Ok(Json(Value::Array(map_tasks_list(&tasks))))
+}
+// 20. `DELETE /tasks/:id`: remove somente tarefa vinculada a sessão do usuário.
+async fn delete_task(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(task_id): Path<String>,
+) -> Result<Json<Value>, ChatError> {
+    let owner = session.username;
+    let deleted = run_write(&state, move |repo| {
+        repo.delete_task_for_user(&task_id, &owner)
+    })
+    .await?;
+    Ok(Json(serde_json::json!({ "deleted": deleted })))
 }
 // ------------------------------------------------------------------ escritas
 // 5. `PATCH /chat/sessions/:id`.
