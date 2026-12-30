@@ -4412,6 +4412,10 @@ mod tests {
             "CREATE TABLE app_state_snapshots (
                 namespace TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL
             )",
+            "CREATE TABLE audit_logs (
+                id TEXT PRIMARY KEY, action TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'system',
+                resource TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+            )",
         ] {
             sqlx::query(statement).execute(pool).await.unwrap();
         }
