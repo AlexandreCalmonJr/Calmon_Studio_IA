@@ -2063,7 +2063,7 @@ pub(crate) async fn run_assistant_command(
         ToolStepEvent, ToolStepPhase,
     };
     use crate::control_plane::assistant_loop::{
-        AssistantRuntime, OrchestrationAgent, OrchestrationSummary,
+        OrchestrationAgent, OrchestrationSummary,
     };
     use crate::control_plane::orchestration::{
         is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
@@ -2126,10 +2126,6 @@ pub(crate) async fn run_assistant_command(
         });
     }
 
-    let configured_runtime = state
-        .assistant_loop
-        .as_deref()
-        .ok_or_else(|| "Runtime do assistente não configurado.".to_owned())?;
     let owner = session.username.clone();
     let governance = run_read(state, move |repo| repo.get_governance(&owner))
         .await
@@ -2230,16 +2226,24 @@ pub(crate) async fn run_assistant_command(
         now_iso,
         ..BuildTurnContextInput::default()
     });
-    let model = crate::control_plane::assistant_loop::runtime_model_for(
-        &turn.runtime.resolved_model.requested_model,
-        &configured_runtime.model,
-    );
-    let runtime = AssistantRuntime {
-        client: configured_runtime.client.clone(),
-        model: model.clone(),
-        max_steps: configured_runtime.max_steps,
-        fallback_clients: configured_runtime.fallback_clients.clone(),
-    };
+    let primary_role = plan
+        .invoked_agents
+        .first()
+        .map(|agent| agent.role.as_str())
+        .unwrap_or("calmon_master");
+    // O IA Studio e o Modo Live resolvem o runtime pelo mesmo HybridRouter
+    // usado pelo chat: cofre por usuário, capacidade, papel e política de custo.
+    let requested_model = turn.runtime.resolved_model.requested_model.trim();
+    let configured_runtime = crate::routes::models::resolve_chat_runtime(
+        state,
+        &session.username,
+        Some(requested_model),
+        Some(primary_role),
+    )
+    .await
+    .ok_or_else(|| format!("Nenhum provedor elegível para o agente {primary_role}."))?;
+    let runtime = configured_runtime.as_ref().clone();
+    let model = runtime.model.clone();
     let ctx = crate::routes::control_plane::tool_context(
         state.gateway.as_ref(),
         session,
@@ -2247,11 +2251,6 @@ pub(crate) async fn run_assistant_command(
         input.session_id.clone(),
         None,
     );
-    let primary_role = plan
-        .invoked_agents
-        .first()
-        .map(|agent| agent.role.as_str())
-        .unwrap_or("calmon_master");
     let secondary_specs = crate::control_plane::orchestration::select_secondary_agents(
         &plan,
         primary_role,
@@ -2289,13 +2288,24 @@ pub(crate) async fn run_assistant_command(
                 input.session_id.clone(),
                 None,
             );
+            // Cada especialista recebe sua própria seleção automática pelo papel.
+            // Se não houver conexão elegível, reutiliza o runtime primário autorizado.
+            let specialist_runtime = crate::routes::models::resolve_chat_runtime(
+                state,
+                &session.username,
+                None,
+                Some(&spec.role),
+            )
+            .await
+            .unwrap_or_else(|| std::sync::Arc::new(runtime.clone()));
+            let specialist_model = specialist_runtime.model.clone();
             match crate::control_plane::assistant_loop::run_secondary_agent_consultation(
-                &runtime.client,
-                &runtime.fallback_clients,
+                &specialist_runtime.client,
+                &specialist_runtime.fallback_clients,
                 state.gateway.clone(),
                 specialist_ctx,
                 &input.prompt,
-                &model,
+                &specialist_model,
                 spec,
                 plan.mode.as_str(),
             )
@@ -2309,7 +2319,8 @@ pub(crate) async fn run_assistant_command(
                         summary.fallback_occurred,
                     );
                     multi_agent_notes.push(format!(
-                        "Parecer real de {display} (modelo {model}):\n{}",
+                        "Parecer real de {display} (modelo {}):\\n{}",
+                        summary.model_used,
                         calmon_storage::js_slice(&summary.text, 750)
                     ));
                     agent_outputs.push(json!({
@@ -2317,7 +2328,7 @@ pub(crate) async fn run_assistant_command(
                         "agent_name": &display,
                         "objective": &mission,
                         "summary": &summary.text,
-                        "requested_model": &model,
+                        "requested_model": &specialist_model,
                         "model_used": &summary.model_used,
                         "fallback_occurred": summary.fallback_occurred,
                     }));
