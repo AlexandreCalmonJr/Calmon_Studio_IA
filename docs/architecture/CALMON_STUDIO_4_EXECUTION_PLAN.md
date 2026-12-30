@@ -796,13 +796,17 @@ Nenhum arquivo funcional foi alterado. Esta seção registra a decisão e as evi
 | System e diagnóstico | PARCIAL | Fechar contratos, métricas reais, MCP reload e update-check; Fase 5. |
 | Runtime desktop/empacotamento | MODO RUST NATIVO IMPLEMENTADO, NÃO PADRÃO/NÃO HOMOLOGADO | Tornar Rust o caminho padrão, retirar Node/server.mjs do pacote e validar instalação limpa; Fase 6/7. |
 
-### Divergência documental crítica a resolver na Fase 1
+### Reconciliação dos writers — concluída na Fase 1 (30/12/2026)
 
-Foi encontrada uma divergência entre documentação e código sobre writers no runtime nativo:
-- `src-tauri/src/runtime/sidecar.rs`, em `start_native_backend`, injeta explicitamente uma lista de 21 domínios em `CALMON_RUST_WRITES`.
-- `docs/architecture/RUST_PARITY_INVENTORY.md` registra, na seção do Assistant Timer, que o modo nativo mantém `CALMON_RUST_WRITES` vazio e que as escritas retornam 503.
-- O código fonte é a evidência primária para a configuração atual do launcher, mas isso não prova que cada writer foi inicializado corretamente ou que cada operação é segura. A documentação de inventário pode estar desatualizada.
-- A Fase 1 deve reconciliar essa divergência, rastrear cada writer desde a configuração do launcher até a construção de `AppState` e cada handler, e atualizar os documentos. Até lá, não presumir que as escritas estão liberadas nem que estão bloqueadas em todos os caminhos.
+A divergência documental foi reconciliada por inspeção estática:
+- `start_native_backend` injeta 21 domínios em `CALMON_RUST_WRITES`.
+- `KNOWN_WRITE_DOMAINS` contém os mesmos 21 domínios; `AppState::from_env` cria os 21 writers, compartilhando um único `WriterCoordinator` por diretório de dados.
+- O writer `auth` está incluído e as rotas de escrita só são montadas quando `auth_writer` existe.
+- O coordenador compartilhado serializa as escritas Rust entre domínios; o lease é adquirido antes da conexão gravável e liberado após fechar a conexão.
+- O fluxo de liberação do lease agora falha fechado: erros ao liberar deixam de ser ignorados e são retornados como erro de escrita.
+- A documentação `RUST_PARITY_INVENTORY.md` e `RUST_NATIVE_RUNTIME_PLAN.md` foi corrigida para remover afirmações antigas de lista vazia.
+
+**Limite:** esta reconciliação confirma configuração e encadeamento estático, não execução de todos os 21 domínios, integridade de cada operação, nem homologação de runtime. Cada domínio continua sujeito aos critérios de sua fase e à validação final.
 
 ### Decisão definitiva sobre Node
 
