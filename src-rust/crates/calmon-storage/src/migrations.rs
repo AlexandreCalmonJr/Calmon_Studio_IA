@@ -41,6 +41,7 @@ impl Migration {
 }
 
 include!("schema_v1_v5.rs");
+use crate::product_migrations_v6_v12::PRODUCT_SCHEMA_MIGRATIONS_V6_V12 as PRODUCT_MIGRATIONS_V6_V12;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MigrationReport {
@@ -120,6 +121,56 @@ pub fn run_migrations(
     tx.pragma_update(None, "user_version", current)?;
     tx.commit()?;
 
+    report.current_version = current;
+    Ok(report)
+}
+
+
+/// Executa a cadeia completa do produto (v1-v12) em uma única transação.
+/// Bancos existentes sem ledger são recusados: exigem inventário, backup e
+/// baseline explícitos. Esta função não é chamada automaticamente no startup.
+pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<MigrationReport, StorageError> {
+    use crate::product_migrations_v6_v12::PRODUCT_SCHEMA_MIGRATIONS_V6_V12;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let ledger_exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations')", [], |row| row.get(0)
+    )?;
+    let user_version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let user_tables: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'calmon_schema_migrations'", [], |row| row.get(0)
+    )?;
+    if !ledger_exists && (user_version != 0 || user_tables != 0) {
+        return Err(StorageError::InvalidPath("Banco existente sem ledger: baseline explícito obrigatório.".into()));
+    }
+    if !ledger_exists { tx.execute_batch(LEDGER_SQL)?; }
+    let mut current: i64 = tx.query_row("SELECT COALESCE(MAX(version),0) FROM calmon_schema_migrations", [], |row| row.get(0))?;
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM calmon_schema_migrations", [], |row| row.get(0))?;
+    if count > 0 && user_version != current {
+        return Err(StorageError::InvalidPath(format!("user_version ({user_version}) diverge do ledger ({current}).")));
+    }
+    let mut report = MigrationReport::default();
+    for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5.iter().filter(|m| m.version > current) {
+        tx.execute_batch(migration.sql)?;
+        tx.execute(
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            rusqlite::params![migration.version, migration.name, migration.checksum()],
+        )?;
+        current = migration.version;
+        report.applied_versions.push(current);
+    }
+    for migration in PRODUCT_SCHEMA_MIGRATIONS_V6_V12.iter().filter(|m| m.version > current) {
+        let checksum = migration.checksum().map_err(|error| StorageError::InvalidPath(format!("Checksum da migração {}: {error}", migration.version)))?;
+        migration.apply(&tx, now_ms)?;
+        tx.execute(
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            rusqlite::params![migration.version, migration.name, checksum],
+        )?;
+        current = migration.version;
+        report.applied_versions.push(current);
+    }
+    verify_ledger(&tx)?;
+    tx.pragma_update(None, "user_version", current)?;
+    tx.commit()?;
     report.current_version = current;
     Ok(report)
 }
