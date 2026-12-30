@@ -1543,6 +1543,7 @@ async fn get_agent_package(
     Path(role): Path<String>,
     Extension(session): Extension<SessionUser>,
 ) -> Result<Json<Value>, AgentsError> {
+    let role = read_package_role(&role)?;
     let owner = session.username;
     let role_for_read = role.clone();
     let (core, references) = run_read(&state, move |repo| {
@@ -1550,18 +1551,7 @@ async fn get_agent_package(
         let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
         Ok((core, references))
     }).await?;
-    let reference_values: Vec<Value> = references.iter().map(|reference| reference.full_json()).collect();
-    let reference_count = reference_values.len();
-    let agent = json!({ "role": role, "proper_name": core.get("proper_name").cloned().unwrap_or(Value::Null), "name": core.get("name").cloned().unwrap_or(Value::Null) });
-    Ok(Json(json!({
-        "agent": agent,
-        "soul_markdown": core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
-        "memory_markdown": core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
-        "skill_markdown": core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
-        "references": reference_values,
-        "readiness": { "has_core": !core.is_null(), "reference_count": reference_count },
-        "blueprint": Value::Null
-    })))
+    Ok(Json(package_view(&role, None, &core, &references)))
 }
 
 // 19. Atualiza as seções do pacote numa transação SQLite, preservando
@@ -1572,6 +1562,7 @@ async fn save_agent_package(
     Extension(session): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, AgentsError> {
+    let role = read_package_role(&role)?;
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     for (field, limit) in [("soul_markdown", MAX_SOUL_CHARS), ("memory_markdown", MAX_MEMORY_CHARS), ("skill_markdown", MAX_SKILL_CHARS)] {
         if let Some(value) = body.get(field) {
@@ -1584,6 +1575,7 @@ async fn save_agent_package(
         }
     }
     let owner = session.username.clone();
+    let actor = session.username.clone();
     let role_for_read = role.clone();
     let (existing_core, existing_references) = run_read(&state, move |repo| {
         let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
@@ -1595,21 +1587,23 @@ async fn save_agent_package(
     let memory = body.get("memory_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("memory_markdown"));
     let skill = body.get("skill_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("skill_markdown"));
     let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
-    let owner_for_write = session.username.clone();
+    let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
+    let detail = audit_detail("agent_package.updated", &role, serde_json::json!({
+        "sections": ["soul", "memory", "skill"],
+        "references_count": references.len(),
+        "bytes": soul.len() + memory.len() + skill.len()
+    }));
+    let owner_for_write = actor.clone();
     let role_for_write = role.clone();
-    let saved_core = run_write_agents(&state, move |repo| {
-        repo.import_agent_package(&owner_for_write, &role_for_write, &soul, &memory, &skill, &references)
-            .map_err(storage_error)
+    let (saved_core, saved_references) = run_write_agents(&state, move |repo| {
+        let core = repo.import_agent_package_synced(
+            &owner_for_write, &role_for_write, &soul, &memory, &skill, &references,
+            &workspace_dir, None, &actor, "agent_package.updated", &detail
+        ).map_err(storage_error)?;
+        let refs = repo.list_references(&owner_for_write, &role_for_write).map_err(storage_error)?;
+        Ok((core, refs))
     }).await?;
-    Ok(Json(json!({
-        "agent": { "role": role, "proper_name": Value::Null, "name": Value::Null },
-        "soul_markdown": saved_core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
-        "memory_markdown": saved_core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
-        "skill_markdown": saved_core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
-        "references": existing_references.iter().map(|reference| reference.full_json()).collect::<Vec<_>>(),
-        "readiness": { "has_core": true, "reference_count": existing_references.len() },
-        "blueprint": Value::Null
-    })))
+    Ok(Json(package_view(&role, None, &saved_core, &saved_references)))
 }
 // 8. `PUT /agents/:role/skills` sob o lease `agents`.
 ///
