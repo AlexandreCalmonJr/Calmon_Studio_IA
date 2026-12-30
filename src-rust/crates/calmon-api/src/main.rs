@@ -22,7 +22,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // registra baseline/aplica versões pendentes. Falha interrompe o startup.
     if std::env::var("CALMON_SQLITE_AUTO_MIGRATE").as_deref() == Ok("1") {
         let db_path = calmon_storage::database_path_from_env();
-        let data_dir = db_path.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+        let data_dir = std::env::var_os("SQLITE_DATA_DIR")
+            .map(std::path::PathBuf::from)
+            .or_else(|| db_path.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
         let backups_dir = std::env::var_os("CALMON_SQLITE_BACKUPS_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| data_dir.join("backups").join("sqlite"));
