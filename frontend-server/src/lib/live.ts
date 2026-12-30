@@ -64,6 +64,17 @@ export interface LiveReply {
     direction?: string;
     key?: string;
   } | null;
+  /** Plano e especialistas efetivamente consultados pelo Maestro. */
+  orchestration?: {
+    mode?: string;
+    agents?: Array<{ role?: string; name?: string; handle?: string }>;
+    agent_outputs?: Array<{
+      agent_role?: string;
+      agent_name?: string;
+      summary?: string;
+      fallback_occurred?: boolean;
+    }>;
+  } | null;
 }
 
 export interface LiveFallbackInfo {
