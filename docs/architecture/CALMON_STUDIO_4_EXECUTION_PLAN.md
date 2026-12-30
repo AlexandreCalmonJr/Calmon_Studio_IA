@@ -362,3 +362,62 @@ Escopo desta rodada: leitura estática dos contratos ativos em `frontend-server/
 5. Só então declarar Fase 0 concluída e abrir Fase 1.
 
 Nenhum código de runtime foi alterado nesta rodada; apenas este documento de auditoria. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
+
+
+### Fase 0 — aprofundamento dos contratos Ontology e Personal Channels (2026-12-30)
+
+Esta revisão corrige e detalha a classificação preliminar anterior. Os dois módulos não são equivalentes entre si: Ontology é uma funcionalidade ativa do Knowledge Studio; Personal Channels é uma funcionalidade ativa dentro da Central Integrações & MCP.
+
+#### Ontology — funcionalidade ativa, adapter Rust ausente
+
+Evidências:
+- `KnowledgeStudioPage.tsx` oferece a aba **Ontologia** e monta `OntologyPanel`.
+- `ontology.ts` define:
+  - `GET /api/v1/ontology/status` → `{available, url, detail}`;
+  - `POST /api/v1/ontology/extract` com `filename`, `mime_type?`, `data_base64`, `options?`;
+  - limite de 8 MiB decodificados.
+- `.env.example` define `ONTOLOGY_ANYTHING_URL=http://127.0.0.1:8080`; protocolo documentado para extração: `POST {ONTOLOGY_ANYTHING_URL}/v1/ontology/extract`.
+- O E2E `frontend-server-intelligence-pages.spec.ts` cobre estado offline, sidecar online, upload de arquivo, extração por texto e renderização de entidades/relações.
+- `ontology_router.rs` não registra nenhuma rota: `router()` retorna `Router::new()`. Os handlers comentados são placeholders e não atendem o contrato.
+
+Classificação: **AUSENTE no runtime Rust standalone; comportamento legado/compatibilidade depende do upstream**.
+
+Implementação necessária na futura etapa:
+1. GET status faz health-check controlado do sidecar configurado e retorna contrato estável, sem revelar segredos.
+2. POST extract valida nome, MIME, base64, tamanho decodificado e opções; encaminha para `/v1/ontology/extract`.
+3. Timeout, limite de resposta, erro tipado e estado offline previsível.
+4. Restringir destino ao sidecar local configurado; não aceitar URL fornecida pelo frontend nem criar proxy SSRF genérico.
+5. Frontend continua chamando somente Rust; nenhuma chamada direta ao sidecar.
+6. Cobrir Windows/Linux, sidecar ausente, timeout, HTTP inválido, arquivo acima de 8 MiB e resposta sem entidades/relações.
+
+#### Personal Channels — funcionalidade ativa, handlers Rust ausentes
+
+Evidências:
+- `IntegrationMcpPage.tsx` monta `PersonalChannelsPanel` na seção **Canais pessoais do assistente**.
+- `personalChannels.ts` define os contratos:
+  - GET `/api/v1/assistant/channels`;
+  - PUT `/api/v1/assistant/channels/{google|whatsapp|telegram}`;
+  - DELETE `/api/v1/assistant/channels/{google|whatsapp|telegram}`;
+  - POST `/api/v1/assistant/channels/{id}/test`.
+- O painel permite salvar, mascarar, testar e remover credenciais de Google, WhatsApp Cloud API e Telegram.
+- A UI informa criptografia no cérebro SQLite e fallback de variáveis de ambiente.
+- A triagem E2E `TRIAGEM_E2E_2026-12-26.md` registra teste anterior de salvar/mascarar/testar/remover credenciais via UI. Isso não prova que o runtime Rust standalone possua as rotas.
+- `personal_channels_router.rs` contém handlers placeholder que retornam 200 sem payload útil e `router()` vazio. Não existe implementação funcional registrada no `build_app`.
+
+Classificação: **AUSENTE no runtime Rust standalone** (não classificar como ausente da UI).
+
+Implementação necessária na futura etapa:
+1. Definir storage de credenciais no cérebro SQLite, cifrado com o cofre Rust existente; nunca retornar segredo em claro.
+2. GET retorna metadados, capacidades, origem, status e valores mascarados no formato exato de `PersonalChannelStatus`.
+3. PUT faz merge apenas dos campos enviados, preserva segredos omitidos e atualiza timestamp.
+4. DELETE remove apenas credenciais persistidas daquele canal; não altera variáveis de ambiente.
+5. POST test executa validação de conexão específica do provedor, com timeout e mensagens sem expor tokens.
+6. Manter env fallback, prioridade e semântica coerentes com a UI; definir comportamento se env e credencial persistida divergirem.
+7. Proteger operações com sessão, CSRF, password-change guard, rate limit para teste e auditoria sem conteúdo secreto.
+8. Testar migração/schema, criptografia, mascaramento, merge parcial, remoção, falha de rede, lock do cofre e isolamento dos arquivos locais.
+
+#### Decisão de escopo
+- Não remover nem desativar essas telas: ambas pertencem ao frontend oficial.
+- Não criar endpoints duplicados com nomes diferentes; manter os contratos atuais `/ontology/*` e `/assistant/channels/*`.
+- Não implementar nesta rodada. Primeiro concluir a matriz dos módulos restantes e dependências do runtime; depois executar a migração dos contratos na ordem do plano.
+- O E2E histórico é evidência do fluxo frontend/upstream naquele ambiente, não evidência de paridade Axum standalone nem de testes executados nesta auditoria.
