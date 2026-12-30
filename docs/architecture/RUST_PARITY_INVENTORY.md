@@ -704,7 +704,7 @@ Sem esses headers, as leituras podem responder 503, mesmo com os snapshots dispo
 
 **Bloqueios**
 
-1. O segredo mestre ainda é variável de ambiente/processo. Para um desktop local-first, definir provisionamento no primeiro uso e armazenamento protegido por SO (DPAPI no Windows, Keychain no macOS se aplicável, Secret Service/libsecret no Linux), com política de backup/recuperação e sem gravar chave mestra em arquivo de configuração aberto.
+1. **Provisionamento pelo SO implementado na branch (ainda não validado):** Windows Credential Manager via `CredReadW/CredWriteW`; Linux Secret Service via `secret-tool` (`libsecret-tools` em Debian/Ubuntu, `libsecret` em RPM). O JSON legado é migrado e removido somente após leitura de verificação. Se o cofre estiver indisponível, a inicialização falha fechada. AppImage requer `secret-tool` instalado; macOS e outros sistemas ainda não têm backend nativo.
 2. Não depender de `JWT_SECRET` como chave mestre permanente do cofre. Separar finalidade, rotação e ciclo de vida dos segredos.
 3. `GET /models/hybrid-config`, recomendações, Hugging Face e parte do hardware dependem de headers internos; precisam de estado local persistente ou probes Rust/Python.
 4. Cotas diárias e telemetria de tokens ainda saem zeradas ou dependem de estado em memória. A camada de provedores precisa de usage ledger durável.
