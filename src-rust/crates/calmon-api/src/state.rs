@@ -95,14 +95,16 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
                         if api_key.trim().is_empty() {
                             continue;
                         }
+                        let Ok(base_url) = calmon_storage::validate_provider_base_url(
+                            &record.provider,
+                            &record.base_url,
+                        ) else {
+                            continue;
+                        };
                         credentials.push((
                             record.provider,
                             api_key,
-                            if record.base_url.trim().is_empty() {
-                                meta.default_base_url.to_owned()
-                            } else {
-                                record.base_url
-                            },
+                            base_url,
                             record.is_default,
                         ));
                     }
