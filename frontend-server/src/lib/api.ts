@@ -96,7 +96,7 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Explica quando o runtime Rust está em modo somente leitura para autenticação. */
+/** Acrescenta contexto quando uma rota de autenticação não existe no backend ativo. */
 function authWrite<T>(request: Promise<T>): Promise<T> {
   return request.catch((reason: unknown) => {
     if ((reason as ApiError | null)?.status === 404) {
