@@ -468,7 +468,7 @@ fn quarantine_files(
     })?;
 
     let stamp = now_ms();
-    let mut moved = Vec::new();
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     for path in paths {
         if !path.exists() {
             continue;
@@ -478,13 +478,41 @@ fn quarantine_files(
             .and_then(|name| name.to_str())
             .unwrap_or("sqlite");
         let dest = backups_dir.join(format!("{label}-{stamp}-{base}"));
-        fs::rename(path, &dest).map_err(|source| StorageError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        moved.push(dest);
+        if let Err(source) = fs::rename(path, &dest) {
+            // Se um sidecar anterior já foi movido, tenta restaurá-lo antes
+            // de devolver o erro. Assim não deixamos o banco original sem
+            // um WAL/SHM que ainda possa conter transações commitadas.
+            let mut restore_failures = Vec::new();
+            for (original, quarantined) in moved.iter().rev() {
+                if let Err(restore_error) = fs::rename(quarantined, original) {
+                    restore_failures.push(format!(
+                        "{} -> {}: {}",
+                        quarantined.display(),
+                        original.display(),
+                        restore_error
+                    ));
+                }
+            }
+
+            if restore_failures.is_empty() {
+                return Err(StorageError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                });
+            }
+
+            return Err(StorageError::Backup {
+                path: path.to_path_buf(),
+                detail: format!(
+                    "falha ao mover para quarentena ({source}); não foi possível restaurar                      todos os arquivos já movidos: {}",
+                    restore_failures.join("; ")
+                ),
+            });
+        }
+        moved.push((path.to_path_buf(), dest));
     }
-    Ok(moved)
+
+    Ok(moved.into_iter().map(|(_, quarantined)| quarantined).collect())
 }
 
 #[cfg(test)]
