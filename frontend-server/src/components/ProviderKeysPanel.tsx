@@ -7,6 +7,8 @@ import {
   saveVaultKey,
   setDefaultVaultKey,
   testVaultKey,
+  getVaultKeyCapabilities,
+  type ModelCapabilityEvidence,
   type VaultKey,
 } from '../lib/providerKeys';
 import {
@@ -42,6 +44,9 @@ export function ProviderKeysPanel() {
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [capabilityKey, setCapabilityKey] = useState<string | null>(null);
+  const [capabilities, setCapabilities] = useState<Record<string, ModelCapabilityEvidence[]>>({});
+  const [loadingCapabilities, setLoadingCapabilities] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -101,6 +106,31 @@ export function ProviderKeysPanel() {
     } finally {
       setBusyKey(null);
     }
+  };
+
+  const toggleCapabilities = async (keyId: string) => {
+    if (capabilityKey === keyId) {
+      setCapabilityKey(null);
+      return;
+    }
+    setCapabilityKey(keyId);
+    if (capabilities[keyId]) return;
+    setLoadingCapabilities(keyId);
+    try {
+      const result = await getVaultKeyCapabilities(keyId);
+      setCapabilities((current) => ({ ...current, [keyId]: result.models }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao carregar capacidades do modelo.');
+      setCapabilityKey(null);
+    } finally {
+      setLoadingCapabilities(null);
+    }
+  };
+
+  const capabilityLabel = (value: string | null | undefined) => {
+    if (value === 'supported') return 'Suportado';
+    if (value === 'unsupported') return 'Não suportado';
+    return 'Não testado';
   };
 
   const runKeyAction = async (keyId: string, action: () => Promise<unknown>, done: string) => {
@@ -219,6 +249,48 @@ export function ProviderKeysPanel() {
                       {confirmRemove === key.key_id ? 'Confirmar?' : 'Remover'}
                     </Button>
                   </div>
+                  <div className="mt-2 flex w-full justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={loadingCapabilities === key.key_id}
+                      onClick={() => void toggleCapabilities(key.key_id)}
+                    >
+                      {loadingCapabilities === key.key_id
+                        ? 'Carregando…'
+                        : capabilityKey === key.key_id
+                          ? 'Ocultar capacidades'
+                          : 'Ver capacidades'}
+                    </Button>
+                  </div>
+                  {capabilityKey === key.key_id ? (
+                    <div className="w-full rounded-lg border border-[#EAE6DF] bg-[#FAF9F6] px-3 py-2">
+                      {(capabilities[key.key_id] || []).length === 0 ? (
+                        <p className="m-0 text-[11px] text-[#7A756C]">
+                          Ainda não há evidências registradas para os modelos desta conexão.
+                        </p>
+                      ) : (
+                        (capabilities[key.key_id] || []).map((item) => (
+                          <div key={item.model} className="border-b border-[#EAE6DF] py-2 last:border-0">
+                            <p className="m-0 mb-1 text-[11px] font-medium text-[#1E1D1B]">{item.model}</p>
+                            <div className="flex flex-wrap gap-1">
+                              {Object.entries(item.evidence?.capabilities || {}).map(([name, value]) => (
+                                <Badge
+                                  key={name}
+                                  tone={value === 'supported' ? 'success' : value === 'unsupported' ? 'warning' : 'neutral'}
+                                >
+                                  {name.replaceAll('_', ' ')}: {capabilityLabel(value)}
+                                </Badge>
+                              ))}
+                            </div>
+                            <p className="m-0 mt-1 text-[10px] text-[#7A756C]">
+                              {item.evidence?.probe?.kind || 'Probe'} · HTTP {item.evidence?.probe?.status_code ?? '—'} · {item.evidence?.probe?.latency_ms ?? '—'} ms
+                            </p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
