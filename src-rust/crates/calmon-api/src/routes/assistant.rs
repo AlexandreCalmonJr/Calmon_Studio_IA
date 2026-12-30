@@ -2319,7 +2319,7 @@ pub(crate) async fn run_assistant_command(
                         "agent_name": &display,
                         "objective": &mission,
                         "summary": format!("Especialista indisponível neste turno: {error}"),
-                        "requested_model": model,
+                        "requested_model": &model,
                         "model_used": "indisponível",
                         "fallback_occurred": true,
                     }));
