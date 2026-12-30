@@ -1319,3 +1319,11 @@ Foram adicionadas APIs de armazenamento que permitem abrir um workspace existent
 **Segurança:** workspace ausente ou `state.db` ausente retorna erro; não há criação automática nem fallback para outro perfil. Nenhum banco real foi aberto ou alterado.
 
 **Validação:** alterações revisadas estaticamente; sem compilação, `cargo fmt`, `cargo test` ou `cargo clippy`, conforme a ordem definida para a etapa final.
+ 
+### 23.1 Integração read-only nas rotas Brain
+
+- `GET /brain/workspaces` agora consulta o registro e as estatísticas do perfil ativo sem `brain_writer`.
+- `GET /brain/memory/markdown` e `GET /brain/memory/entries` usam abertura read-only do banco do perfil.
+- `GET /brain/schema` e `GET /brain/info` continuam em revisão; não foram alteradas nesta fatia.
+- Os testes de rota foram atualizados para esperar leitura sem escritor e preparar um `state.db` existente. Testes ainda não executados.
+- Rotas de criação/ativação e mutações de memória permanecem writer-gated.
