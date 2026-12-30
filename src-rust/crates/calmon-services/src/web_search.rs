@@ -1,0 +1,225 @@
+//! Adaptadores HTTP de busca web para Brave, Tavily e Exa.
+//!
+//! As credenciais são recebidas pelo chamador após resolução no cofre Rust;
+//! este módulo nunca lê variáveis de ambiente nem persiste segredos.
+
+use reqwest::{Client, StatusCode};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use url::Url;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebSearchRequest {
+    pub query: String,
+    pub max_results: Option<usize>,
+    pub topic: Option<String>,
+    pub country: Option<String>,
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebSearchItem {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+    pub published_date: Option<String>,
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebSearchResponse {
+    pub provider: String,
+    pub query: String,
+    pub results: Vec<WebSearchItem>,
+}
+
+fn bounded_text(value: Option<&Value>, max: usize) -> String {
+    value
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
+}
+
+fn valid_result_url(raw: &str) -> bool {
+    Url::parse(raw)
+        .map(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+        .unwrap_or(false)
+}
+
+fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchItem> {
+    let source_items = match provider {
+        "brave" => body.pointer("/web/results").and_then(Value::as_array),
+        "tavily" | "exa" => body.get("results").and_then(Value::as_array),
+        _ => None,
+    };
+    let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in source_items.into_iter().flatten().take(max.saturating_mul(3)) {
+        let url = bounded_text(item.get("url"), 2_048);
+        if !valid_result_url(&url) || !seen.insert(url.clone()) {
+            continue;
+        }
+        let title = bounded_text(item.get("title"), 500);
+        let snippet = match provider {
+            "brave" => bounded_text(item.get("description"), 2_000),
+            "tavily" => bounded_text(item.get("content"), 2_000),
+            "exa" => item
+                .get("highlights")
+                .and_then(Value::as_array)
+                .and_then(|values| values.first())
+                .and_then(Value::as_str)
+                .map(|value| value.chars().take(2_000).collect())
+                .unwrap_or_else(|| bounded_text(item.get("text"), 2_000)),
+            _ => String::new(),
+        };
+        let published_date = match provider {
+            "brave" => item.get("page_age").or_else(|| item.get("published")),
+            "tavily" => item.get("published_date"),
+            "exa" => item.get("publishedDate"),
+            _ => None,
+        }
+        .and_then(Value::as_str)
+        .map(|value| value.chars().take(80).collect());
+        let source = item
+            .pointer("/meta_url/hostname")
+            .and_then(Value::as_str)
+            .or_else(|| item.get("author").and_then(Value::as_str))
+            .map(|value| value.chars().take(160).collect());
+        items.push(WebSearchItem {
+            title,
+            url,
+            snippet,
+            published_date,
+            source,
+        });
+        if items.len() >= max {
+            break;
+        }
+    }
+    items
+}
+
+fn provider_error(provider: &str, status: StatusCode, body: &str) -> String {
+    let safe_body: String = body.chars().take(400).collect();
+    format!("{provider} Search respondeu HTTP {}: {safe_body}", status.as_u16())
+}
+
+/// Executa uma busca em um dos adaptadores suportados.
+pub async fn search(
+    client: &Client,
+    provider: &str,
+    base_url: &str,
+    api_key: &str,
+    input: &WebSearchRequest,
+) -> Result<WebSearchResponse, String> {
+    let query = input.query.trim();
+    if query.is_empty() || query.chars().count() > 600 {
+        return Err("A consulta deve conter entre 1 e 600 caracteres.".to_owned());
+    }
+    if api_key.trim().is_empty() {
+        return Err("Chave do provedor de busca não configurada.".to_owned());
+    }
+    let max = input.max_results.unwrap_or(5).clamp(1, 10);
+    let base = base_url.trim_end_matches('/');
+    let response = match provider {
+        "brave" => {
+            let url = format!("{base}/res/v1/web/search");
+            let mut request = client
+                .get(url)
+                .header("X-Subscription-Token", api_key)
+                .header("Accept", "application/json")
+                .query(&[("q", query), ("count", &max.to_string())]);
+            if let Some(country) = input.country.as_deref().filter(|v| v.len() == 2) {
+                request = request.query(&[("country", country)]);
+            }
+            if let Some(language) = input.language.as_deref().filter(|v| !v.is_empty()) {
+                request = request.query(&[("search_lang", language)]);
+            }
+            request.send().await
+        }
+        "tavily" => {
+            let topic = if input.topic.as_deref() == Some("news") { "news" } else { "general" };
+            client
+                .post(format!("{base}/search"))
+                .bearer_auth(api_key)
+                .json(&json!({
+                    "query": query,
+                    "search_depth": "basic",
+                    "topic": topic,
+                    "max_results": max,
+                    "include_answer": false,
+                    "include_raw_content": false,
+                    "safe_search": true
+                }))
+                .send()
+                .await
+        }
+        "exa" => {
+            client
+                .post(format!("{base}/search"))
+                .header("x-api-key", api_key)
+                .json(&json!({
+                    "query": query,
+                    "type": "lite",
+                    "numResults": max,
+                    "moderation": true,
+                    "contents": { "highlights": true }
+                }))
+                .send()
+                .await
+        }
+        _ => return Err(format!("Provedor de busca não suportado: {provider}")),
+    }
+    .map_err(|error| format!("Falha de rede em {provider} Search: {error}"))?;
+
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|error| format!("Resposta inválida de {provider} Search: {error}"))?;
+    if !status.is_success() {
+        return Err(provider_error(provider, status, &body));
+    }
+    let parsed: Value = serde_json::from_str(&body)
+        .map_err(|error| format!("JSON inválido de {provider} Search: {error}"))?;
+    let results = normalize_items(provider, &parsed, max);
+    Ok(WebSearchResponse {
+        provider: provider.to_owned(),
+        query: query.to_owned(),
+        results,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn normaliza_e_deduplica_resultados_com_urls_http_validas() {
+        let body = json!({
+            "results": [
+                {"title":"A","url":"https://example.com/a","content":"Resumo A"},
+                {"title":"A duplicado","url":"https://example.com/a","content":"Duplicado"},
+                {"title":"URL local","url":"http://127.0.0.1/admin","content":"não deve aparecer"},
+                {"title":"B","url":"https://example.org/b","content":"Resumo B"}
+            ]
+        });
+        let items = normalize_items("tavily", &body, 5);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].snippet, "Resumo A");
+        assert_eq!(items[1].url, "https://example.org/b");
+    }
+
+    #[test]
+    fn limite_de_resultados_e_aplicado() {
+        let body = json!({"web":{"results":[
+            {"title":"A","url":"https://a.example","description":"a"},
+            {"title":"B","url":"https://b.example","description":"b"}
+        ]}});
+        assert_eq!(normalize_items("brave", &body, 1).len(), 1);
+    }
+}
