@@ -189,8 +189,8 @@ async fn initialize_native_production(
     }
 }
 
-/// O acesso ao cofre do sistema pode bloquear enquanto o usuário desbloqueia
-/// o Secret Service; mantenha esse trabalho fora dos workers assíncronos.
+/// O acesso ao cofre nativo pode bloquear enquanto o usuário o desbloqueia;
+/// mantenha esse trabalho fora dos workers assíncronos.
 async fn load_runtime_secrets(app_data: std::path::PathBuf) -> Result<RuntimeSecrets, String> {
     tokio::task::spawn_blocking(move || load_or_create_secrets(&app_data))
         .await
