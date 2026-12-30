@@ -7,3 +7,4 @@
 
 pub mod provider;
 pub mod python_worker;
+pub mod web_search;
