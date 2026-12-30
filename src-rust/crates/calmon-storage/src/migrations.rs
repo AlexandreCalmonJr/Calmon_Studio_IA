@@ -120,13 +120,6 @@ pub fn run_migrations(
         report.applied_versions.push(current);
     }
 
-    // Também valida schemas registrados como baseline v13. O ledger sozinho
-    // não prova que a tabela e a restrição UNIQUE realmente existem.
-    if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
-        return Err(StorageError::InvalidPath(
-            "Schema assistant_intent_notifications incompatível com v13; transação revertida.".into(),
-        ));
-    }
     verify_ledger(&tx)?;
     tx.pragma_update(None, "user_version", current)?;
     tx.commit()?;
@@ -252,6 +245,13 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
         )?;
         current = PRODUCT_SCHEMA_MIGRATION_V13.version;
         report.applied_versions.push(current);
+    }
+    // Validação específica do schema do produto: não pertence ao runner
+    // genérico, que também é usado por migrações independentes em testes.
+    if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
+        return Err(StorageError::InvalidPath(
+            "Schema assistant_intent_notifications incompatível com v13; transação revertida.".into(),
+        ));
     }
     verify_ledger(&tx)?;
     tx.pragma_update(None, "user_version", current)?;
