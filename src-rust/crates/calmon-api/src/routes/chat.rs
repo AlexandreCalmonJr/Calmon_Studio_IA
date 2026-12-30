@@ -117,11 +117,11 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/chat/runs/{run_id}/artifacts/{artifact_id}/download",
             get(download_artifact),
         );
-    if state.assistant_loop.is_some() {
-        session_routes = session_routes
-            .route("/api/v1/chat/stream", post(chat_stream))
-            .route("/api/v1/chat", post(chat_completion));
-    }
+    // O runtime é resolvido por usuário a partir do cofre criptografado;
+    // as rotas não podem depender de uma chave global em variável de ambiente.
+    session_routes = session_routes
+        .route("/api/v1/chat/stream", post(chat_stream))
+        .route("/api/v1/chat", post(chat_completion));
     let session_detail = if writes_enabled {
         get(get_session).patch(patch_session).delete(delete_session)
     } else {
@@ -1855,16 +1855,25 @@ async fn chat_stream(
         )
             .into_response();
     }
-    let Some(runtime) = state.assistant_loop.clone() else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "code": "not_found", "error": "Rota desligada." })),
-        )
-            .into_response();
-    };
     let prepared = match prepare_chat_stream(&state, &session, &input, attachments).await {
         Ok(prepared) => prepared,
         Err(error) => return error.into_response(),
+    };
+    let Some(runtime) = crate::routes::models::resolve_chat_runtime(
+        &state,
+        &session.username,
+        Some(prepared.requested_model.as_str()),
+    )
+    .await
+    else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "code": "provider_unavailable",
+                "error": "Nenhum provedor de IA ativo foi encontrado no cofre. Configure uma conexão em Configurações > Chaves de API."
+            })),
+        )
+            .into_response();
     };
     let (sender, receiver) = mpsc::unbounded_channel::<Value>();
     let task_state = state.clone();
@@ -3387,10 +3396,15 @@ async fn chat_completion(
         },
     )
     .await?;
-    let runtime = state
-        .assistant_loop
-        .clone()
-        .ok_or_else(|| ApiError::service_unavailable("Runtime do assistente não configurado."))?;
+    let runtime = crate::routes::models::resolve_chat_runtime(
+        &state,
+        &session.username,
+        Some(prepared.requested_model.as_str()),
+    )
+    .await
+    .ok_or_else(|| ApiError::service_unavailable(
+        "Nenhum provedor de IA ativo foi encontrado no cofre. Configure uma conexão em Configurações > Chaves de API."
+    ))?;
     let agent = prepared.turn.agent.clone();
     let model = prepared.model.clone();
     let requested_model = prepared.requested_model.clone();
