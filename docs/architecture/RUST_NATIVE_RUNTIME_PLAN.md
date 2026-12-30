@@ -233,3 +233,17 @@ O Axum deixou de depender das projeções internas de tarefas:
 - A leitura permanece somente leitura; nenhuma flag de writer foi habilitada.
 
 Os testes de repositório e de rota foram adicionados, mas não executados. Exclusão e purga de tarefas permanecem pendentes porque a antiga semântica combinava estado em memória com SQLite.
+
+
+### Etapa B.3 — Intelligence com estado persistido
+
+As três rotas do domínio Intelligence passaram a obter dados de negócio diretamente do SQLite:
+
+- ROI: tarefas de `app_tasks` e telemetria de `app_state_snapshots`.
+- Dívida técnica e relatório executivo: projetos e arquivos IDE dos namespaces `workspace_projects` e `ide_files`.
+- Os dados globais de ROI só são carregados quando a sessão é admin.
+- Os quatro headers de projeção de estado foram removidos do caminho de leitura.
+
+**Ainda não é paridade standalone completa:** o diretório-base da varredura de arquivos e o offset local continuam chegando como metadados HTTP. A próxima fatia deve fornecer esses dois valores pelo runtime Tauri/Rust, sem assumir que o processo Node existe e sem alterar a semântica histórica de resolução de caminhos.
+
+Testes atualizados/adicionados, ainda não executados. Nenhuma compilação, formatação ou Clippy foi executado. Nenhuma escrita ou migração foi ativada.
