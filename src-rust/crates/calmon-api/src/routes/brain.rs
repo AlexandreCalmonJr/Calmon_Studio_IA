@@ -1517,12 +1517,41 @@ where
         }
     }
 }
+// Executa leitura do registro e do state.db sem lease de escrita.
+async fn run_workspace_registry_read_only<T, F>(
+    state: &AppState,
+    op: F,
+) -> Result<Result<T, calmon_storage::WorkspaceRegistryError>, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&calmon_storage::WorkspaceRegistry) -> Result<T, calmon_storage::WorkspaceRegistryError>
+        + Send + 'static,
+{
+    let db_path = storage_path(state)?;
+    let workspaces_dir = db_path.parent().unwrap_or(std::path::Path::new(".")).join("workspaces");
+    let outcome = tokio::task::spawn_blocking(move || {
+        let conn = rusqlite::Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ).map_err(calmon_storage::StorageError::from)?;
+        conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000;")
+            .map_err(calmon_storage::StorageError::from)?;
+        let registry = calmon_storage::WorkspaceRegistry::new(conn, &workspaces_dir);
+        op(&registry)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa read-only do registro de workspaces falhou: {err}")))?;
+    match outcome {
+        Ok(value) => Ok(Ok(value)),
+        Err(error) => Err(BrainRouteError::Api(error.into_api_error("brain"))),
+    }
+}
 // `getActiveWorkspaceStore().getIndexStats()` como JSON.
 fn active_index_stats(
     registry: &calmon_storage::WorkspaceRegistry,
     owner: &str,
 ) -> Result<Value, calmon_storage::WorkspaceRegistryError> {
-    let store = registry.get_active_workspace_store(owner)?;
+    let store = registry.get_active_workspace_store_read_only(owner)?;
     store
         .get_index_stats()
         .map(|stats| serde_json::to_value(stats).unwrap_or(Value::Null))
@@ -1567,7 +1596,7 @@ async fn list_workspaces(
     Extension(session): Extension<SessionUser>,
 ) -> Result<Json<Value>, BrainRouteError> {
     let owner = session.username.clone();
-    let outcome = run_workspace_registry(&state, move |registry| {
+    let outcome = run_workspace_registry_read_only(&state, move |registry| {
         let listed = registry.list_workspaces(&owner)?;
         let stats = active_index_stats(registry, &owner)?;
         Ok((listed, stats))
@@ -1748,7 +1777,7 @@ fn route_failure_text(error: BrainRouteError, fallback: &str) -> String {
 async fn active_workspace_row(state: &AppState, owner: &str) -> Result<Value, BrainRouteError> {
     let owner = owner.to_owned();
     let outcome =
-        run_workspace_registry(state, move |registry| registry.get_active_workspace(&owner))
+        run_workspace_registry_read_only(state, move |registry| registry.get_active_workspace(&owner))
             .await?;
     outcome
         .map(|workspace| serde_json::to_value(workspace).unwrap_or(Value::Null))
@@ -3021,37 +3050,24 @@ where
     T: Send + 'static,
     F: FnOnce(&calmon_storage::WorkspaceMemoryStore) -> Result<T, String> + Send + 'static,
 {
-    let Some(writer) = state.brain_writer.clone() else {
-        return Err(ApiError::service_unavailable(
-            "Escritor Rust do cérebro não configurado (CALMON_RUST_WRITES=brain).",
-        )
-        .into());
-    };
-    let data_dir = storage_path(state)?
-        .parent()
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
-    let workspaces_dir = data_dir.join("workspaces");
+    let db_path = storage_path(state)?;
+    let workspaces_dir = db_path.parent().unwrap_or(std::path::Path::new(".")).join("workspaces");
     let owner = owner.to_owned();
     let outcome = tokio::task::spawn_blocking(move || {
-        writer.with_lease_domain(|db_path| {
-            let registry = calmon_storage::WorkspaceRegistry::open(db_path, &workspaces_dir)
-                .map_err(|error| error.to_string())?;
-            let store = registry
-                .get_active_workspace_store(&owner)
-                .map_err(|error| error.to_string())?;
-            op(&store)
-        })
+        let conn = rusqlite::Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ).map_err(|error| error.to_string())?;
+        conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000;")
+            .map_err(|error| error.to_string())?;
+        let registry = calmon_storage::WorkspaceRegistry::new(conn, &workspaces_dir);
+        let store = registry.get_active_workspace_store_read_only(&owner)
+            .map_err(|error| error.to_string())?;
+        op(&store)
     })
     .await
-    .map_err(|err| ApiError::internal(format!("Tarefa do workspace ativo falhou: {err}")))?;
-    match outcome {
-        Ok(value) => Ok(value),
-        Err(crate::writer::DomainWriteError::Domain(message)) => Err(worker_error(message)),
-        Err(crate::writer::DomainWriteError::Write(err)) => {
-            Err(BrainRouteError::Api(err.into_api_error("brain")))
-        }
-    }
+    .map_err(|err| ApiError::internal(format!("Tarefa read-only do workspace ativo falhou: {err}")))?;
+    outcome.map_err(worker_error)
 }
 // 21. `POST /python/extract-facts`.
 ///
