@@ -91,6 +91,8 @@ const DEPLOYMENT_MODE_HEADER: &str = "x-calmon-deployment-mode";
 // Namespace de `serverState.localSecurity` (`persistStateNamespace`).
 const LOCAL_SECURITY_NAMESPACE: &str = "local_security";
 const AUTH_LOGIN_LOCKOUT_NAMESPACE: &str = "auth_login_lockouts";
+const AUTH_LOGIN_MAX_FAILURES: u64 = 5;
+const AUTH_LOGIN_LOCKOUT_MS: i64 = 15 * 60 * 1000;
 const LOCAL_SECURITY_MAX_FAILURES: u64 = 5;
 const LOCAL_SECURITY_LOCKOUT_MS: i64 = 15 * 60 * 1000;
 // Namespace da Map `userProfiles` (`persistAllUsersAndProfiles`).
@@ -1313,8 +1315,8 @@ async fn reject_password_login(
         .and_then(Value::as_u64)
         .unwrap_or(0)
         .saturating_add(1);
-    let locked_until = if attempts >= LOCAL_SECURITY_MAX_FAILURES {
-        crate::auth::now_ms().saturating_add(LOCAL_SECURITY_LOCKOUT_MS)
+    let locked_until = if attempts >= AUTH_LOGIN_MAX_FAILURES {
+        crate::auth::now_ms().saturating_add(AUTH_LOGIN_LOCKOUT_MS)
     } else {
         0
     };
@@ -1329,7 +1331,7 @@ async fn reject_password_login(
     if locked_until > 0 {
         return Err(rate_limited(format!(
             "Muitas tentativas de login para esta conta. Tente novamente em {}s.",
-            (LOCAL_SECURITY_LOCKOUT_MS + 999) / 1_000
+            (AUTH_LOGIN_LOCKOUT_MS + 999) / 1_000
         )));
     }
     Err(plain_error(
