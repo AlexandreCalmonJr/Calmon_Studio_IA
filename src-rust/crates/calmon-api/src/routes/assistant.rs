@@ -2211,11 +2211,11 @@ async fn dispatch_local_maestro_intent(
             };
             json!({"type": "openApp", "target": target})
         } else {
-            let key = if ["proxima musica", "próxima música", "proxima faixa", "próxima faixa", "pular musica", "pular faixa", "avancar musica", "faixa seguinte"]
+            let key = if ["proxima musica", "próxima música", "proxima faixa", "próxima faixa", "pular musica", "pular música", "pular faixa", "avancar musica", "avançar música", "faixa seguinte"]
                 .iter().any(|term| normalized.contains(term))
             {
                 "next"
-            } else if ["musica anterior", "música anterior", "faixa anterior", "voltar musica", "voltar faixa"]
+            } else if ["musica anterior", "música anterior", "faixa anterior", "voltar musica", "voltar música", "voltar faixa"]
                 .iter().any(|term| normalized.contains(term))
             {
                 "prev"
