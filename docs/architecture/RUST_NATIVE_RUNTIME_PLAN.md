@@ -546,3 +546,26 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - **Contexto Live:** cada sessão mantém até 50 mensagens recentes em memória do processo, indexadas por proprietário + ID Live; o contexto é encaminhado ao mesmo `build_turn_context` do comando. A retomada da sessão valida o proprietário e não permite assumir o histórico de outro usuário. Esse histórico é volátil: não sobrevive ao reinício do processo e ainda não é mesclado a uma sessão do Chat/IA Studio. Não reutilizar o ID Live como ID de chat.
 - **Áudio:** os probes de modelos confirmam texto, streaming, tools, JSON Schema e visão quando a resposta sintética é válida. Áudio de modelo permanece `unknown`; não se infere suporte multimodal pelo protocolo de chat. O Worker expõe disponibilidade/configuração de Faster-Whisper, Kokoro e Piper, mas transcrição e síntese reais, qualidade e barge-in continuam sujeitos à homologação local.
 - Alterações ainda não compiladas nem testadas. Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado.
+
+### Etapa C.22 — Contexto e permissões compartilhados entre IA Studio e Live (2026-12-30)
+
+- O transporte Live mantém histórico textual limitado a 50 mensagens por sessão (25 turnos), em cache de processo limitado a 256 sessões. A chave é `owner_user_id::live_session_id`; somente respostas concluídas entram no histórico.
+- O histórico é passado a `live_assistant_reply` e convertido no mesmo `BuildTurnContextInput` usado pelo comando do assistente. A retomada de uma sessão Live agora exige o mesmo proprietário; sessão de outro usuário não pode ser retomada.
+- **Limite explícito:** o histórico Live é volátil, não sobrevive ao reinício do processo e ainda não é mesclado a uma sessão persistida do Chat/IA Studio. A unificação é do pipeline/orquestrador, não de um único ID de conversa.
+- O agente primário do comando agora recebe `AgentToolPolicy` derivada do catálogo; a lista `allowed_tools` filtra as declarações enviadas ao modelo e é reavaliada na execução. Autonomia e escopos do Gateway vêm da política do agente e do papel do usuário. Se o agente não tiver cadastro, a política fecha ferramentas por padrão.
+- Agentes secundários continuam sendo consultas de análise sem execução de ferramentas; apenas o agente primário executa ações no Gateway neste caminho.
+- `web_search` é concedida como ferramenta adicional apenas a `calmon_master`, `maestro`, `research`, `researcher`, `research_analyst` e `news_analyst`; os demais papéis precisam receber autorização explícita em `allowed_tools`.
+- **Paridade Maestro ainda não concluída:** o roteador nativo classifica os intents, mas o executor determinístico nativo permanece completo apenas para cálculo e timer persistente; outros intents ainda dependem de ferramentas/conectores ou da ponte de compatibilidade. Não remover o Express frontdoor antes da matriz intent → ação → resultado estar fechada.
+- Foram adicionados testes para continuidade de histórico Live, isolamento de proprietário e negação de ferramenta fora da allowlist. Não executados.
+
+### Etapa C.23 — Brave Search, Tavily e Exa (2026-12-30)
+
+- Adicionados `brave`, `tavily` e `exa` ao catálogo de credenciais, com protocolo separado `web_search`. O HybridRouter de modelos continua aceitando apenas `openai_compatible`; chaves de busca não podem ser selecionadas como modelos de chat e são excluídas do cookie legado de LLM.
+- As chaves continuam cifradas no cofre SQLite existente. As rotas resolvem credenciais por proprietário autenticado e só usam conexões ativas. O usuário não recebe o segredo em respostas HTTP.
+- URLs customizadas de busca são limitadas aos hosts oficiais HTTPS: `api.search.brave.com`, `api.tavily.com` e `api.exa.ai`; caminhos/query/fragmentos customizados são recusados para reduzir risco de SSRF.
+- Serviço `calmon-services::web_search` normaliza os três formatos em título, URL, trecho, data e fonte; limita a 10 resultados, corta trechos, deduplica URLs e aceita apenas links HTTP/HTTPS.
+- API autenticada: `GET /api/v1/web-search/providers`, `POST /api/v1/web-search/search` e `POST /api/v1/web-search/test/:key_id`. O teste explícito realiza uma consulta e pode consumir cota.
+- A capacidade `web.search` foi adicionada ao manifesto do Gateway e ligada ao cofre por usuário. O comando de agentes expõe `web_search` somente aos papéis de pesquisa/Maestro listados acima; o conteúdo retornado é marcado como externo e não confiável.
+- Brave usa `X-Subscription-Token` em `/res/v1/web/search`; Tavily usa Bearer em `/search` com `search_depth=basic`; Exa usa `x-api-key` em `/search` com `type=lite` e highlights. Não há fallback automático entre provedores de busca nesta versão: seleção explícita ou primeiro provedor ativo.
+- O frontend adicionou os três tipos ao painel de chaves e substituiu o teste de modelos por teste de busca (1 consulta); botões de default global e probes de capacidades LLM ficam ocultos para esses tipos.
+- Testes de normalização/deduplicação e limites foram escritos no serviço. Nenhum probe real, build ou teste foi executado.
