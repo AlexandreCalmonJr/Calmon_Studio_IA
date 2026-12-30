@@ -183,7 +183,7 @@ pub(crate) fn migrate_workspace_databases(
 
         conn.execute_batch(WORKSPACE_SQLITE_PRAGMAS)?;
         let tx = conn.transaction()?;
-        tx.execute_batch(WORKSPACE_SQLITE_DDL)?;
+        tx.execute_batch(WORKSPACE_SQLITE_SCHEMA_DDL)?;
         if !workspace_schema_is_complete(&tx)? {
             return Err(crate::StorageError::InvalidPath(format!(
                 "Workspace {} não corresponde ao schema v1 após migração; backup preservado.",
@@ -250,7 +250,9 @@ PRAGMA wal_autocheckpoint = 1000;
 "#;
 
 /// DDL transacional das tabelas, FTS5 e índices do workspace.
-pub const WORKSPACE_SQLITE_DDL: &str = r#"
+macro_rules! workspace_schema_sql {
+    () => {
+        r#"
 CREATE TABLE IF NOT EXISTS memory_entries (
   id TEXT PRIMARY KEY,
   workspace_slug TEXT NOT NULL,
@@ -306,7 +308,27 @@ CREATE TABLE IF NOT EXISTS memory_embeddings (
 CREATE INDEX IF NOT EXISTS idx_memory_entries_scope ON memory_entries(workspace_slug, scope, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memory_chunks_source ON memory_chunks(workspace_slug, source_type, source_ref);
 
-"#;
+"#
+    };
+}
+
+/// Schema sem PRAGMAs, executado dentro de transação.
+pub const WORKSPACE_SQLITE_SCHEMA_DDL: &str = workspace_schema_sql!();
+
+/// Contrato legado completo: PRAGMAs + schema, mantido para consumidores existentes.
+pub const WORKSPACE_SQLITE_DDL: &str = concat!(
+    r#"PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA synchronous = NORMAL;
+PRAGMA busy_timeout = 5000;
+PRAGMA cache_size = -64000;
+PRAGMA temp_store = MEMORY;
+PRAGMA mmap_size = 268435456;
+PRAGMA journal_size_limit = 67108864;
+PRAGMA wal_autocheckpoint = 1000;
+"#,
+    workspace_schema_sql!()
+);
 
 // ---------------------------------------------------------------------------
 // Erros
