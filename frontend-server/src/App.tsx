@@ -335,7 +335,7 @@ export function App() {
     // Intenções de timer são resolvidas pelo Maestro/Rust antes do preflight
     // de IA; assim funcionam sem provedor de modelo configurado.
     void (async () => {
-      if (/\b(timers?|temporizadores?|cron[oô]metros?)\b/i.test(prompt)) {
+      if (/\b(timers?|temporizadores?|alarmes?|pomodoros?|cron[oô]metros?)\b/i.test(prompt)) {
         try {
           const dispatch = await dispatchAssistantTimerPrompt(prompt);
           if (controller.signal.aborted) return;
