@@ -1,4 +1,4 @@
-# Banco de Dados, Memória Híbrida e RAG (`server/brain/` e Firestore)
+# Banco de Dados, Memória Híbrida e RAG (SQLite local-first)
 
 ## 1. `server/brain/` — Núcleo SQLite WAL, Vetores e Repositórios
 
@@ -41,12 +41,14 @@
 
 ---
 
-## 3. Nuvem / Firebase (Raiz)
+## 3. Identidade e perfil local (sem Firebase)
 
-| Arquivo | Responsabilidade |
-| :--- | :--- |
-| `firestore.rules` | Regras de segurança RBAC, isolamento estrito por `ownerId` e camada compartilhada `households`. |
-| `firestore.rules.test.ts` | Testes unitários validando as 12 invariantes de segurança do Firestore. |
-| `firebase-blueprint.json` | Schema declarativo das coleções Firestore. |
-| `firebase-applet-config.json` | Configuração do applet Firebase. |
+O Calmon Studio não utiliza Firebase Auth, Firestore, sincronização familiar em nuvem ou login Google externo.
+
+- `auth_users`: contas locais e hashes de senha.
+- `auth_sessions`: sessões locais persistidas.
+- `user_profiles` e `learning_progress`: perfil e progresso associados à aplicação local.
+- `app_state_snapshots`: estado local versionado, incluindo a configuração de segurança local.
+
+O frontend usa a API local e armazenamento com escopo de perfil. A identidade não depende de um UID Firebase nem de serviços remotos.
 
