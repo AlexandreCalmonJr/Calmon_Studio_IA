@@ -1882,6 +1882,7 @@ async fn assistant_stream(
     let (sender, receiver) = mpsc::unbounded_channel::<AssistantEvent>();
     let client = runtime.client.clone();
     let max_steps = runtime.max_steps;
+    let fallback_clients = runtime.fallback_clients.clone();
     let prompt = prompt_with_attachments;
     tokio::spawn(async move {
         let options = AssistantLoopOptions {
@@ -1894,6 +1895,7 @@ async fn assistant_stream(
             },
             memory_summary,
             user_images,
+            fallback_clients,
             ..AssistantLoopOptions::default()
         };
         let _ = run_assistant_turn(
