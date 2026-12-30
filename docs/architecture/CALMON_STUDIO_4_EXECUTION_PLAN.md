@@ -487,3 +487,58 @@ A documentação do router declara decks globais, sem escopo por dono, como no l
 7. Não implementar nesta rodada; seguir inventário dos demais módulos e dependências.
 
 Nenhum código de runtime foi alterado. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
+
+
+### Fase 0 — Integrações externas, OAuth, GitHub e Figma (2026-12-30)
+
+Escopo: cruzamento estático da Loja Unificada (StorePage.tsx), Central de Integrações (IntegrationMcpPage.tsx), contratos integrationsStore.ts, catálogo, router Axum routes/integrations.rs, storage e documentação dos conectores. Nenhum fluxo externo foi executado.
+
+#### Frontend oficial — capacidades efetivamente expostas
+
+- A página oficial StoreIntegrationsPage reúne Loja e Integrações & MCP.
+- A Loja carrega conectores por GET /api/v1/integrations, conecta/desconecta e configura tokens por PUT /api/v1/integrations/:id.
+- Para conectores OAuth, a interface consulta status, permite salvar/remover credenciais do OAuth App e inicia o redirecionamento ao provedor. O retorno ?oauth=... apenas apresenta feedback e limpa a query.
+- O mapa frontend declara provedores OAuth para GitHub, Google (incluindo Gmail, Drive e Calendar), Slack, Notion e Microsoft/Outlook. Isso é contrato de UI; não prova que todos os provedores tenham implementação no backend atual.
+- Figma usa token pessoal e referência do arquivo; a documentação descreve sincronização para criar um pack/context set. A sincronização dedicada não está registrada no router Axum.
+- A loja também oferece Context Sets com criação, atribuição de agentes e remoção.
+- Webhooks Discord/Telegram são um domínio separado em /system/webhooks, não devem ser confundidos com OAuth/conectores.
+
+#### Axum — rotas realmente registradas
+
+O router routes/integrations.rs registra GET /api/v1/integrations e GET /api/v1/github/history. PUT /api/v1/integrations/:id, POST /api/v1/integrations/context-sets, PUT /api/v1/integrations/context-sets/:id/agents e DELETE /api/v1/integrations/context-sets/:id só são expostas quando integrations_writer existe.
+
+As leituras exigem headers internos com conectores, estado Hugging Face, context sets e histórico GitHub serializados pelo Express. Header ausente resulta em 503. Portanto, GET de conectores e histórico não são fontes de estado autônomas no runtime Rust standalone.
+
+O router enumera 18 rotas do legado. As 12 não registradas no Axum incluem inspeção/importação GitHub, sincronização Figma, inspeção/incorporação GitHub e OAuth. O teste Rust dominio_integrations_adiado_nao_e_exposto_no_axum verifica 404 para esses caminhos; o teste foi apenas lido, não executado nesta auditoria.
+
+#### Achado crítico — credenciais e estado transitório
+
+- O comentário do router identifica integrationSecrets como mapa em memória do Express. A escrita Axum persiste metadados/token mascarado nos namespaces SQLite, mas o token puro continua sendo mantido/espelhado pelo Express após resposta 2xx.
+- oauthClientCredentials e oauthStates também são mapas em memória no legado; não há armazenamento equivalente no Rust.
+- Os endpoints de status/credenciais OAuth não estão registrados no router Rust. O frontend os chama ativamente, portanto não são apenas rotas históricas.
+- O início/callback OAuth está documentado no legado para GitHub e Google. A UI tem contratos para mais provedores, mas não foi encontrada implementação Rust correspondente.
+- A lista de conectores e o histórico GitHub dependem de headers transitórios, não de uma leitura autônoma da fonte persistente Rust.
+- O endpoint de sincronização Figma e as operações GitHub inspect/import/incorporate permanecem adiados; exigem rede externa, validação de destino/SSRF, estado seguro e, em alguns casos, escrita coordenada em múltiplos domínios.
+
+Classificação:
+- Loja de conectores: PARCIAL / DEPENDENTE DO EXPRESS.
+- Context Sets: PARCIAL / ESCRITA CONDICIONAL AO WRITER.
+- OAuth efetivamente usado pela UI: AUSENTE NO AXUM STANDALONE.
+- Figma sync e GitHub inspect/import/incorporate: AUSENTES NO AXUM STANDALONE.
+- Webhooks: DOMÍNIO SEPARADO, com rotas em system.rs; não classificar como OAuth.
+
+#### Direção para a migração futura
+
+1. Substituir headers de estado do Express por leitura direta dos repositórios SQLite no Rust; eliminar dependência de mapas transitórios.
+2. Persistir tokens e client secrets cifrados pelo Vault Rust. Nunca armazenar apenas a versão mascarada como substituto do segredo real; nunca devolver segredo em claro.
+3. Implementar OAuth com state/PKCE quando aplicável, expiração, uso único, callback local seguro, validação de redirect e proteção contra CSRF; armazenar tokens com escopos e expiração.
+4. Priorizar apenas provedores realmente utilizados e documentados; mapear individualmente GitHub, Google, Slack, Notion e Microsoft antes de declarar cobertura.
+5. Implementar GitHub inspect/import/incorporate com limites de rede, validação de URL/repositório, timeouts, limites de payload e operações multi-domínio coordenadas.
+6. Implementar Figma sync com token no Vault, validação de file key, URLs permitidas e criação idempotente do pack/context set.
+7. Definir reconexão, revogação, exclusão de credenciais, falha parcial e migração de segredos do legado sem expor ou perder credenciais.
+8. Manter sessão, CSRF/Origin, password-change guard, auditoria sem segredos e erros tipados.
+9. Homologar cada provedor em Windows/Linux, com credenciais inválidas/expiradas, cancelamento OAuth, callback repetido, indisponibilidade de rede e reinício do aplicativo.
+
+Não implementar nesta rodada. A migração deve ocorrer após a conclusão do inventário e sem depender de Node como runtime final.
+
+Nenhum código funcional foi alterado. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
