@@ -272,6 +272,14 @@ pub fn run_product_migrations(
         report.applied_versions.push(PRODUCT_SCHEMA_MIGRATION_V13.version);
     }
 
+    for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
+        if !product_migration_v1_v5_is_applied(&tx, migration.version)? {
+            return Err(StorageError::InvalidPath(format!(
+                "Schema não corresponde à migração v{} ({}); transação revertida.",
+                migration.version, migration.name
+            )));
+        }
+    }
     for migration in PRODUCT_MIGRATIONS_V6_V12 {
         if migration.version == 7 { continue; }
         if !migration.is_applied(&tx)? {
