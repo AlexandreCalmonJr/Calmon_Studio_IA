@@ -108,6 +108,15 @@ async fn search_web(
             "A consulta deve conter entre 1 e 600 caracteres.",
         ));
     }
+    if body.topic.as_deref().is_some_and(|topic| !matches!(topic, "general" | "news")) {
+        return Err(ApiError::bad_request("invalid_search_topic", "O tópico deve ser general ou news."));
+    }
+    if body.country.as_deref().is_some_and(|country| country.len() != 2) {
+        return Err(ApiError::bad_request("invalid_search_country", "O país deve usar um código ISO de duas letras."));
+    }
+    if body.language.as_deref().is_some_and(|language| !(2..=8).contains(&language.len())) {
+        return Err(ApiError::bad_request("invalid_search_language", "O idioma deve ter entre 2 e 8 caracteres."));
+    }
     let credentials = crate::routes::models::web_search_credentials(&state, &session.username).await?;
     let chosen = if let Some(provider) = body.provider.as_deref() {
         if !ALLOWED_PROVIDERS.contains(&provider) {
