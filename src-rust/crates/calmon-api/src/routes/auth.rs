@@ -1,5 +1,5 @@
 // Domínio `auth` (server/routes/authRouter.ts) — Lote W da Fase 4.
-// ## Enumeração das 24 rotas declaradas no router
+// ## Enumeração das 23 rotas declaradas no router
 // | # | Rota | Auth / rate limit | Estado / banco | Situação |
 // |---|---|---|---|---|
 // | 1 | `GET /auth/mode` | pública | `CALMON_DEPLOYMENT_MODE` + origem loopback | **migrada** |
@@ -8,11 +8,11 @@
 // | 4 | `POST /auth/login` | rate limit login | token de admin (`calmon_ADMIN_TOKEN`) + emite sessão | **migrada sob flag** (`auth`) |
 // | 5 | `POST /auth/bootstrap/exchange` | rate limit bootstrap | token inicial de env + emite sessão | **migrada sob flag** (`auth`; token gerado no boot não é compartilhado) |
 // | 6 | `POST /auth/local` | rate limit + loopback | emite sessão; snapshot `local_security` | **migrada sob flag** (`auth`) |
-// | 7 | `GET /auth/profiles` | pública | `users`/`userProfiles` (memória) | **migrada** |
+// | 7 | `GET /auth/profiles` | pública | `auth_users` + snapshot `user_profiles` (SQLite) | **migrada** |
 // | 8 | `POST /auth/register-personal` | rate limit registro | cria conta (scrypt) + `user_profiles`/`learning_progress` + sessão | **migrada sob flag** (`auth`) |
 // | 10 | `POST /auth/logout` | lê a sessão | apaga sessão + `Set-Cookie` | **migrada sob flag** (`auth`) |
 // | 11 | `POST /auth/change-password` | `requireAuth` | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
-// | 12 | `GET /auth/users` | `requireAuth` + admin | `users` (memória) | **migrada** |
+// | 12 | `GET /auth/users` | `requireAuth` + admin | `auth_users` (SQLite) | **migrada** |
 // | 13 | `POST /auth/users` | `requireAuth` + admin | cria conta (scrypt) + persiste | **migrada sob flag** (`auth`) |
 // | 14 | `PUT /auth/users/:username/password` | `requireAuth` + admin | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
 // | 15 | `PATCH /auth/users/:username/status` | `requireAuth` + admin | `auth_users.is_active` + persiste | **migrada sob flag** (`auth`) |
@@ -21,12 +21,10 @@
 // | 18 | `GET /auth/local-security/challenge` | pública + loopback | desafio em memória do processo | **migrada sob flag** (`auth`) |
 // | 19 | `POST /auth/local-security/setup` | `requireAuth` + admin | hash do PIN em `local_security` | **migrada sob flag** (`auth`) |
 // | 20 | `POST /auth/local-security/unlock` | rate limit + loopback | `verifyPassword`/challenge + emite sessão | **migrada sob flag** (`auth`) |
-// | 21 | `GET /user/profile` | `requireAuth` | `userProfiles` (memória) | **migrada** |
+// | 21 | `GET /user/profile` | `requireAuth` | snapshot `user_profiles` (SQLite) | **migrada** |
 // | 22 | `POST /user/profile` | `requireAuth` | `user_profiles` + `auth_users.display_name` | **migrada sob flag** (`auth`) |
-// | 23 | `GET /learning/progress` | `requireAuth` | `learningProgress` (memória) | **migrada** |
+// | 23 | `GET /learning/progress` | `requireAuth` | snapshot `learning_progress` (SQLite) | **migrada** |
 // | 24 | `POST /learning/progress` | `requireAuth` | `learning_progress` | **migrada sob flag** (`auth`) |
-// O briefing fala em 23 rotas; a contagem real de declarações no router é 24
-// (a documentação de domínios também registra 24).
 // ## Escrita sob flag (`CALMON_RUST_WRITES=auth`)
 // As rotas marcadas **sob flag** só são registradas quando `AppState.auth_writer`
 // existe; cada uma executa inteiramente sob o lease do domínio `auth`
@@ -53,17 +51,10 @@
 // uso único e com validade de 5 minutos; não são persistidos no SQLite.
 // ## Fronteira
 // As 23 rotas declaradas existem no Axum: 8 sem escritor (leituras e `mobile/pair`)
-// e 15 sob `CALMON_RUST_WRITES=auth` (login/bootstrap/
-// registro/logout/troca de senha, segurança local e as escritas de perfil e
-// progresso). O token de bootstrap
-// gerado no boot do Node (`console.log` em `authSessionManager.ts`) também
-// permanece lá: o processo Axum não o recebe, então `/auth/bootstrap/exchange`
-// no Axum aceita apenas os tokens de `calmon_BOOTSTRAP_TOKEN` (com a lista de
-// env o gerenciador não gera token, e um token gerado do Axum não é conhecido
-// por ninguém). O estado em memória do Node chega às leituras migradas por
-// headers internos (`X-Calmon-Auth-Users`, `X-Calmon-Auth-Profiles`,
-// `X-Calmon-User-Profile`, `X-Calmon-Learning-Progress`): ausente → 503,
-// inválido/acima do teto → 400; o proxy omite (nunca trunca) e o Express atende.
+// e 15 sob `CALMON_RUST_WRITES=auth` (login/bootstrap/registro/logout/troca de
+// senha, segurança local e escritas de perfil/progresso). As leituras de usuários,
+// perfis e progresso consultam `auth_users` e os snapshots SQLite READ-ONLY;
+// não dependem de projeções ou headers enviados por outro processo.
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
 use axum::extract::{Extension, Path, State};
@@ -232,7 +223,7 @@ fn role_denied(detail: &str) -> AuthRouteError {
     }
 }
 // ------------------------------------------------------------------ helpers
-// Linha da `users` Map projetada pelo proxy (`UserAccount` sem credenciais).
+// Linha de `auth_users` lida diretamente do banco local (sem credenciais).
 #[derive(Debug, Clone)]
 struct AuthUserState {
     username: String,
