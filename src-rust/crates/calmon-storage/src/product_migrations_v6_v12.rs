@@ -82,9 +82,8 @@ impl ProductMigration {
             }
             7 => {
                 let Some(rule) = self.retention else { return Ok(false); };
-                let Some(version) = legacy_schema_version(db, 2)? else { return Ok(false); };
-                let _ = version;
-                Ok(table_exists(db, rule.table)? && has_columns(db, rule.table, &[rule.column])?)
+                let _ = rule;
+                Ok(legacy_schema_version(db, 2)?.is_some())
             }
             8..=11 => {
                 let required: &[(&str, &[&str])] = match self.version {
