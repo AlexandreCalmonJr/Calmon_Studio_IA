@@ -116,6 +116,17 @@ pub(crate) async fn proxy_ws(State(state): State<AppState>, req: Request<Body>) 
     if state.native_ws {
         return serve_native(state, req).await;
     }
+    if state.frontdoor.as_ref().is_some_and(|config| config.upstream.is_none()) {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            axum::Json(json!({
+                "detail": "WebSocket ainda não está disponível no runtime Rust standalone.",
+                "code": "route_not_implemented",
+                "runtime": "rust",
+            })),
+        )
+            .into_response();
+    }
     proxy_tunnel(state, req).await
 }
 
@@ -892,7 +903,8 @@ async fn tunnel(
     headers: HeaderMap,
     on_upgrade: OnUpgrade,
 ) -> io::Result<Response<Body>> {
-    let mut upstream = tokio::time::timeout(config.connect_timeout, config.upstream.connect())
+    let upstream_target = config.upstream.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Axum standalone não possui upstream"))?;
+    let mut upstream = tokio::time::timeout(config.connect_timeout, upstream_target.connect())
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timeout"))??;
 
