@@ -8,6 +8,7 @@ import {
   setDefaultVaultKey,
   testVaultKey,
   getVaultKeyCapabilities,
+  testWebSearchKey,
   type ModelCapabilityEvidence,
   type VaultKey,
 } from '../lib/providerKeys';
@@ -92,6 +93,16 @@ export function ProviderKeysPanel() {
     setError(null);
     setFeedback(null);
     try {
+      const configuredKey = keys.find((item) => item.key_id === keyId);
+      if (configuredKey && ['brave', 'tavily', 'exa'].includes(configuredKey.provider)) {
+        const searchResult = await testWebSearchKey(keyId);
+        setFeedback({
+          tone: 'success',
+          message: `Busca validada em ${searchResult.latency_ms} ms; ${searchResult.results_count} resultado(s) recebido(s).`,
+        });
+        await load();
+        return;
+      }
       const result = await testVaultKey(keyId);
       const detected = Array.isArray(result.models_detected)
         ? result.models_detected.filter((item): item is string => typeof item === 'string')
@@ -224,7 +235,9 @@ export function ProviderKeysPanel() {
                         void runKeyTest(key.key_id)
                       }
                     >
-                      Testar conexão + capacidades
+                      {['brave', 'tavily', 'exa'].includes(key.provider)
+                        ? 'Testar busca (1 consulta)'
+                        : 'Testar conexão + capacidades'}
                     </Button>
                     {!key.is_default ? (
                       <Button
