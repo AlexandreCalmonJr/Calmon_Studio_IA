@@ -1228,41 +1228,88 @@ mod tests {
         )
     }
 
+    #[derive(Default)]
+    struct MemorySecretStore {
+        value: Mutex<Option<String>>,
+    }
+
+    impl RuntimeSecretStore for MemorySecretStore {
+        fn read(&self) -> Result<Option<String>, SidecarError> {
+            Ok(self.value.lock().unwrap().clone())
+        }
+
+        fn write(&self, value: &str) -> Result<(), SidecarError> {
+            *self.value.lock().unwrap() = Some(value.to_owned());
+            Ok(())
+        }
+    }
+
     #[test]
-    fn runtime_secrets_are_created_once_and_reused() {
+    fn runtime_secrets_are_created_once_and_reused_from_store() {
         let dir = temp_dir("secrets-reuse");
-        let first = load_or_create_secrets(&dir).unwrap();
-        let second = load_or_create_secrets(&dir).unwrap();
-        assert_eq!(first.jwt_secret, second.jwt_secret);
-        assert_eq!(first.keyvault_master_key, second.keyvault_master_key);
+        let store = MemorySecretStore::default();
+        let first = load_or_create_secrets_with(&dir, &store).unwrap();
+        let second = load_or_create_secrets_with(&dir, &store).unwrap();
+        assert_eq!(first, second);
+        assert!(!dir.join(SECRETS_FILE_NAME).exists());
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn malformed_runtime_secrets_are_preserved_and_rejected() {
+    fn legacy_runtime_secrets_are_migrated_and_removed_after_verification() {
+        let dir = temp_dir("secrets-migration");
+        let path = dir.join(SECRETS_FILE_NAME);
+        let legacy = RuntimeSecrets {
+            jwt_secret: "j".repeat(64),
+            keyvault_master_key: "k".repeat(64),
+        };
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let store = MemorySecretStore::default();
+
+        let migrated = load_or_create_secrets_with(&dir, &store).unwrap();
+        assert_eq!(migrated, legacy);
+        assert!(!path.exists());
+        let stored = store.read().unwrap().unwrap();
+        assert_eq!(parse_runtime_secrets(&stored, "teste").unwrap(), legacy);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn malformed_legacy_runtime_secrets_are_preserved_and_rejected() {
         let dir = temp_dir("secrets-corrupt");
         let path = dir.join(SECRETS_FILE_NAME);
         let original = b"{not-json";
         fs::write(&path, original).unwrap();
+        let store = MemorySecretStore::default();
 
-        assert!(load_or_create_secrets(&dir).is_err());
+        assert!(load_or_create_secrets_with(&dir, &store).is_err());
         assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(store.read().unwrap().is_none());
         let _ = fs::remove_dir_all(dir);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn runtime_secrets_file_is_owner_only() {
-        use std::os::unix::fs::PermissionsExt;
+    fn mismatched_legacy_and_os_secrets_fail_without_deleting_either() {
+        let dir = temp_dir("secrets-mismatch");
+        let path = dir.join(SECRETS_FILE_NAME);
+        let legacy = RuntimeSecrets {
+            jwt_secret: "j".repeat(64),
+            keyvault_master_key: "k".repeat(64),
+        };
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let store = MemorySecretStore::default();
+        let conflicting = RuntimeSecrets {
+            jwt_secret: "x".repeat(64),
+            keyvault_master_key: "y".repeat(64),
+        };
+        *store.value.lock().unwrap() = Some(serde_json::to_string(&conflicting).unwrap());
 
-        let dir = temp_dir("secrets-permissions");
-        load_or_create_secrets(&dir).unwrap();
-        let mode = fs::metadata(dir.join(SECRETS_FILE_NAME))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600);
+        assert!(load_or_create_secrets_with(&dir, &store).is_err());
+        assert!(path.exists());
+        assert_eq!(
+            parse_runtime_secrets(&store.read().unwrap().unwrap(), "teste").unwrap(),
+            conflicting
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
