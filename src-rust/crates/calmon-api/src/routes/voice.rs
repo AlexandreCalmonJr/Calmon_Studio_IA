@@ -567,6 +567,13 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
         .or_else(|| sidecar_payload.get("tts").filter(|value| js_truthy(value)))
         .cloned()
         .unwrap_or_else(|| json!({}));
+    let sidecar_stt = sidecar_payload
+        .get("stt")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let stt_installed = sidecar_stt.get("installed").map(js_truthy).unwrap_or(false);
+    let stt_loaded = sidecar_stt.get("model_loaded").map(js_truthy).unwrap_or(false);
+    let stt_model = sidecar_stt.get("model").map(js_string).unwrap_or_default();
     let tts_flag = |name: &str| sidecar_tts.get(name).map(js_truthy).unwrap_or(false);
     let piper_bin = std::env::var("PIPER_BIN_PATH")
         .map(|value| !value.is_empty())
@@ -578,6 +585,16 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
             "kokoro_local": if kokoro_online || tts_flag("kokoro_onnx") { "online" } else { "nao_iniciado" },
             "piper_local": if piper_bin || tts_flag("piper") { "configurado" } else { "nao_configurado" },
             "python_sidecar": if sidecar_online { "online" } else { "nao_iniciado" },
+            "stt_faster_whisper": if !sidecar_online {
+                "worker_offline"
+            } else if !stt_installed {
+                "nao_instalado"
+            } else if stt_loaded {
+                "modelo_carregado"
+            } else {
+                "instalado_nao_validado"
+            },
+            "stt_model": stt_model,
             "embeddings": sidecar_embeddings,
         },
         "manifest": LOCAL_VOICE_MODEL_MANIFEST.to_vec(),
