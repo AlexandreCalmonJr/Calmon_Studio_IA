@@ -249,7 +249,8 @@ fn workspace_schema_is_complete(db: &Connection) -> Result<bool, rusqlite::Error
         let mut info = db.prepare(&sql)?;
         let columns = info.query_map([], |row| row.get::<_, String>(2))?
             .collect::<Result<Vec<_>, _>>()?;
-        if columns.iter().map(String::as_str).ne(expected.iter().copied()) {
+        let actual = columns.iter().map(String::as_str).collect::<Vec<_>>();
+        if actual.as_slice() != expected {
             return Ok(false);
         }
     }
