@@ -1235,3 +1235,21 @@ A implementação antiga do servidor e a pasta `server/` foram removidas do cód
 ### Restrições de segurança
 
 Não aplicar baseline automática a qualquer banco existente. A baseline precisa reconhecer a estrutura real por versão, registrar checksums compatíveis e criar backup verificável antes de qualquer DDL/DML. Em caso de schema desconhecido, incompleto ou divergente, a inicialização deve falhar sem alterar o banco. Nenhum teste/build Rust foi executado nesta etapa, conforme a ordem definida para a validação final.
+
+
+## 21. Auditoria detalhada 13 — tarefas do chat sem projeção por header
+
+**Implementação estática adicionada na branch:**
+
+- `GET /tasks` consulta `app_tasks.payload_json` pelo `ChatRepository`; a projeção de compatibilidade `map_tasks_list` foi preservada.
+- `GET /chat/sessions/:id` consulta tarefas pelo `session_id` e faz `JOIN chat_sessions` para confirmar que a sessão pertence ao usuário autenticado.
+- Os dois handlers deixaram de ler `X-Calmon-Tasks-List` e `X-Calmon-Chat-Tasks`.
+- Removidos os parsers e limites de tamanho específicos desses headers.
+- Adicionados testes de unidade no storage e testes de rota para leitura SQLite e isolamento de tarefas por dono.
+
+**Limites:**
+
+- Os testes foram escritos, mas não executados; não houve compilação.
+- A listagem global mantém o contrato legado de até 250 tarefas, pois `app_tasks` não possui coluna própria de owner. O detalhe de sessão é escopado pelo dono da sessão.
+- `DELETE /tasks/:id` e `POST /tasks/purge` continuam adiados; a exclusão/purga exige definir a semântica de estado e contagem sem a antiga lista em memória.
+- O domínio `intelligence` ainda consome projeções de tarefas e telemetria por headers; será auditado separadamente antes de retirar esses headers.
