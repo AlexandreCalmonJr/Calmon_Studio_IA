@@ -1,4 +1,4 @@
-//! Ciclo de vida do backend local: Node/Express e, na Fase 4b, Axum.
+//! Ciclo de vida do backend local: modo de compatibilidade e runtime Rust nativo opt-in.
 //!
 //! ## Topologia
 //!
