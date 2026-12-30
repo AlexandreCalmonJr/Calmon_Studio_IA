@@ -88,11 +88,11 @@ test('AssistantIdentityContext reutiliza o value entre renders sem mudança de d
     const second = renderValue(harness);
     assert.equal(first, second);
 
-    // Muda uma dependência (syncedWithCloud, 5º useState) → nova referência.
-    harness.slots[4].value = true;
+    // Muda o nome do assistente (2º useState) → nova referência.
+    harness.slots[1].value = 'Calmon';
     const third = renderValue(harness);
     assert.notEqual(third, second);
-    assert.equal((third as { syncedWithCloud: boolean }).syncedWithCloud, true);
+    assert.equal((third as { assistantName: string }).assistantName, 'Calmon');
   } finally {
     internals.H = previousDispatcher;
   }
