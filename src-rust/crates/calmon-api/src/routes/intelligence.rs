@@ -1092,16 +1092,15 @@ mod tests {
             ).unwrap();
         }
     }
-    fn roi_headers(_tasks: &str, _telemetry: &str) -> Vec<(&'static str, &'static str)> {
-        vec![("x-calmon-session", SESSION)]
+    fn roi_session_headers() -> [(&'static str, &'static str); 1] {
+        [("x-calmon-session", SESSION)]
     }
     #[tokio::test]
-    async fn roi_sem_sessao_responde_401_mesmo_com_headers() {
+    async fn roi_sem_sessao_responde_401() {
         let response = request(
             AppState::new("4.2.1"),
             "/api/v1/intelligence/productivity-roi",
-            &[
-            ],
+            &[],
         )
         .await;
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
@@ -1134,7 +1133,7 @@ mod tests {
         let response = request(
             state,
             "/api/v1/intelligence/productivity-roi",
-            &roi_headers(tasks, "[]"),
+            &roi_session_headers(),
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
@@ -1161,7 +1160,7 @@ mod tests {
         let response = request(
             state,
             "/api/v1/intelligence/productivity-roi",
-            &roi_headers("[]", telemetry),
+            &roi_session_headers(),
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
