@@ -70,6 +70,10 @@ pub fn router(state: AppState) -> Router<AppState> {
     let mut session_routes = Router::new()
         .route("/api/v1/knowledge/documents", get(list_documents))
         .route("/api/v1/knowledge/search", post(search_documents))
+        // RAG Python é uma capacidade separada do índice lexical SQLite.
+        // As rotas passam pelo Axum para manter o token interno fora do frontend.
+        .route("/api/v1/knowledge/rag/ingest", post(rag_ingest))
+        .route("/api/v1/knowledge/rag/query", post(rag_query))
         .route("/api/v1/brain/memories", get(list_memories))
         .route("/api/v1/assistants/federation", get(federation));
     if writes_enabled {
@@ -95,6 +99,85 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state, require_session));
     Router::new().merge(session_routes)
 }
+// RAG Python HTTP — o frontend nunca recebe nem envia o token interno do worker.
+const PYTHON_RAG_WORKSPACE: &str = "default";
+
+async fn rag_ingest(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let name = body.get("name").and_then(Value::as_str).unwrap_or("").trim();
+    let content = body.get("content").and_then(Value::as_str).unwrap_or("");
+    let category = body.get("category").and_then(Value::as_str).unwrap_or("geral");
+    if name.is_empty() || content.trim().is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_rag_document",
+            "Nome e conteúdo são obrigatórios para indexar no RAG Python.",
+        ));
+    }
+    if content.chars().count() > 200_000 {
+        return Err(ApiError::bad_request(
+            "rag_document_too_large",
+            "O conteúdo excede o limite de 200.000 caracteres do RAG Python.",
+        ));
+    }
+    let payload = json!({
+        "workspace_slug": PYTHON_RAG_WORKSPACE,
+        "source_ref": name,
+        "content": content,
+        "metadata": {
+            "category": category,
+            "owner_user_id": session.username,
+        },
+    });
+    let config = state.python_worker.as_deref().cloned()
+        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
+    let result = calmon_services::python_worker::call_worker_route(
+        &config,
+        "/rag/ingest",
+        "POST",
+        Some(&payload),
+        Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
+    ).await.ok_or_else(|| ApiError::service_unavailable(
+        "Worker Python indisponível ou recusou a ingestão RAG.",
+    ))?;
+    Ok(Json(result))
+}
+
+async fn rag_query(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let query = body.get("query").and_then(Value::as_str).unwrap_or("").trim();
+    if query.is_empty() {
+        return Err(ApiError::bad_request(
+            "empty_rag_query",
+            "Informe uma pergunta para a busca RAG.",
+        ));
+    }
+    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 20);
+    let payload = json!({
+        "workspace_slug": PYTHON_RAG_WORKSPACE,
+        "query": query,
+        "top_k": limit,
+    });
+    let config = state.python_worker.as_deref().cloned()
+        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
+    let result = calmon_services::python_worker::call_worker_route(
+        &config,
+        "/rag/query",
+        "POST",
+        Some(&payload),
+        None,
+    ).await.ok_or_else(|| ApiError::service_unavailable(
+        "Worker Python indisponível ou recusou a consulta RAG.",
+    ))?;
+    Ok(Json(result))
+}
+
 // Erro local: as rotas `knowledge` do Express respondem `{detail, code}` sem
 // `error` nos 400/404 de handler; o envelope padrão [`ApiError`] cobre 401,
 // 403 e as falhas internas de header/lease/SQLite.
