@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import asyncio
 import hmac
 import sys
 import threading
@@ -42,6 +43,9 @@ _STT_SEMAPHORE = threading.BoundedSemaphore(2)
 async def lifespan(_app: FastAPI):
     """PY-10: sem warmup por padrão; modelos só carregam com PYTHON_WORKER_WARMUP=1."""
     settings.ensure_dirs()
+    # Migra o SQLite RAG no startup; Chroma permanece lazy e usa o migrador
+    # interno da própria biblioteca quando a coleção for aberta.
+    await asyncio.to_thread(store.initialize_sql_storage)
     voice_sidecar.warmup()
     try:
         yield
