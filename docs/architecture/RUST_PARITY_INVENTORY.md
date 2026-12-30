@@ -1334,3 +1334,12 @@ Foram adicionadas APIs de armazenamento que permitem abrir um workspace existent
 - `GET /brain/info` obtém workspace ativo e estatísticas do índice por conexão read-only.
 - Ambas exigem bancos e workspace previamente existentes; não inicializam schema nem perfil.
 - Testes foram ajustados para cobrir acesso sem writer e autenticação. Ainda não executados.
+
+
+### 23.3 Health e diagnóstico sem escrita
+
+- `GET /brain/health` já usa `BrainRepository::read_only` e consulta o workspace ativo apenas pelo registro SQLite; não exige writer nem abre/cria `state.db`.
+- `GET /brain/infra/diagnostics` já obtém saúde do banco e servidores MCP por leituras read-only; a sondagem MCP é opcional via `probe=true`.
+- Corrigido um efeito colateral: a rota de diagnóstico agora resolve o caminho de `workspaces` sem executar `create_dir_all`.
+- `GET /brain/health` continua respondendo 500 quando não há workspace para o owner legado `admin`, preservando o contrato atual.
+- A validação continua pendente; nenhum teste/build executado.
