@@ -74,6 +74,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         // As rotas passam pelo Axum para manter o token interno fora do frontend.
         .route("/api/v1/knowledge/rag/ingest", post(rag_ingest))
         .route("/api/v1/knowledge/rag/query", post(rag_query))
+        .route("/api/v1/knowledge/rag/delete", post(rag_delete))
         .route("/api/v1/brain/memories", get(list_memories))
         .route("/api/v1/assistants/federation", get(federation));
     if writes_enabled {
@@ -142,6 +143,36 @@ async fn rag_ingest(
         Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
     ).await.ok_or_else(|| ApiError::service_unavailable(
         "Worker Python indisponível ou recusou a ingestão RAG.",
+    ))?;
+    Ok(Json(result))
+}
+
+async fn rag_delete(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let name = body.get("name").and_then(Value::as_str).unwrap_or("").trim();
+    if name.is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_rag_document",
+            "Nome do documento é obrigatório para removê-lo do RAG Python.",
+        ));
+    }
+    let payload = json!({
+        "workspace_slug": PYTHON_RAG_WORKSPACE,
+        "source_ref": name,
+    });
+    let config = state.python_worker.as_deref().cloned()
+        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
+    let result = calmon_services::python_worker::call_worker_route(
+        &config,
+        "/rag/delete",
+        "POST",
+        Some(&payload),
+        Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
+    ).await.ok_or_else(|| ApiError::service_unavailable(
+        "Worker Python indisponível ou recusou a remoção do índice RAG.",
     ))?;
     Ok(Json(result))
 }
