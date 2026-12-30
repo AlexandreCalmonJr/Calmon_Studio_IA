@@ -48,6 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             baseline_versions = ?report.baseline_versions,
             applied_versions = ?report.migration.applied_versions,
             current_version = report.migration.current_version,
+            workspace_databases_migrated = report.workspace_databases_migrated.len(),
             backup = ?report.backup.as_ref().map(|backup| backup.path.display().to_string()),
             "Migrações SQLite do banco principal concluídas"
         );
