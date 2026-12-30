@@ -8,7 +8,7 @@
 // | 4 | `PUT /agents/:role/core` | sessão | `agent_cores` + `agent_routes` + `agents_list` + disco | adiada (upsert de núcleo + arquivos do workspace) |
 // | 5 | `POST /agents` | sessão | `agents_list` + `skills_list` + `agent_versions` | **migrada** (lease `agents`; 503 sem escritor) |
 // | 6 | `GET /agents/:role` | sessão | `agents_list` | **migrada** (header interno) |
-// | 7 | `PUT /agents/:role/config` | sessão | `agents_list` + `agent_versions` + rotas + core | adiada (upsert de núcleo) |
+// | 7 | `PUT /agents/:role/config` | sessão | `agents_list` + `agent_versions` | **migrada sob lease** |
 // | 8 | `PUT /agents/:role/skills` | sessão | `agents_list` + `skills_list` + versões | **migrada** (lease `agents`; 503 sem escritor) |
 // | 9 | `DELETE /agents/:role` | sessão | `agents_list` + `agent_versions` + `skills_list` | **migrada** (lease `agents`; 503 sem escritor) |
 // | 10 | `GET /agents/:role/versions` | sessão | `agent_versions` | **migrada** (header interno) |
@@ -19,13 +19,13 @@
 // | 15 | `GET /agents/:role/memories` | sessão | `agent_memories` (por dono) | **migrada** (header interno) |
 // | 16 | `POST /agents/:role/memories` | sessão | `agent_memories` (por dono) | **migrada sob flag** |
 // | 17 | `DELETE /agents/:role/memories/:memoryId` | sessão | `agent_memories` (por dono) | **migrada sob flag** |
-// | 18 | `GET /agents/:role/package` | sessão | `agent_cores` + `agent_references` + blueprint (semeia) | adiada (blueprint + semeadura) |
-// | 19 | `PUT /agents/:role/package` | sessão | `agent_cores` + `agent_references` + disco | adiada (upsert de núcleo + cota) |
+// | 18 | `GET /agents/:role/package` | sessão | `agent_cores` + `agent_references` | **migrada read-only** (sem semear blueprint) |
+// | 19 | `PUT /agents/:role/package` | sessão | `agent_cores` + `agent_references` | **migrada sob lease** (sem sync de arquivos/auditoria) |
 // | 20 | `POST /agents/:role/package/restore` | sessão | idem 19 | adiada (blueprint + upserts de núcleo/referências) |
 // | 21 | `GET /agents/:role/references` | sessão | `agent_references` | **migrada** (SQLite read-only) |
 // | 22 | `GET /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada** (SQLite read-only) |
-// | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + arquivos + auditoria | adiada (upsert de referência + arquivos + auditoria) |
-// | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | idem 23 | adiada (idem 23) |
+// | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada sob lease** (sem sync de arquivos/auditoria) |
+// | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada sob lease** (sem sync de arquivos/auditoria) |
 // | 25 | `GET /agents/:role/package/export` | sessão | núcleo + referências → ZIP | **migrada** (ZIP armazenado) |
 // | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | **migrada sob flag** (só ZIP armazenado) |
 // | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
