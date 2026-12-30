@@ -1286,8 +1286,10 @@ async fn check_auth_login_lockout(
         )));
     }
     if locked_until > 0 {
-        if let Some(fields) = lockouts.as_object_mut() {
-            fields.remove(username);
+        let removed = lockouts
+            .as_object_mut()
+            .is_some_and(|fields| fields.remove(username).is_some());
+        if removed {
             save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
         }
     }
@@ -1302,8 +1304,10 @@ async fn reject_password_login(
     if !lockouts.is_object() {
         lockouts = Value::Object(Map::new());
     }
-    let fields = lockouts.as_object_mut().expect("lockouts convertido em objeto");
-    let current = fields.get(username).cloned().unwrap_or_else(|| json!({}));
+    let current = lockouts
+        .get(username)
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     let attempts = current
         .get("failedAttempts")
         .and_then(Value::as_u64)
@@ -1314,10 +1318,13 @@ async fn reject_password_login(
     } else {
         0
     };
-    fields.insert(username.to_owned(), json!({
-        "failedAttempts": if locked_until > 0 { 0 } else { attempts },
-        "lockedUntilMs": locked_until,
-    }));
+    {
+        let fields = lockouts.as_object_mut().expect("lockouts convertido em objeto");
+        fields.insert(username.to_owned(), json!({
+            "failedAttempts": if locked_until > 0 { 0 } else { attempts },
+            "lockedUntilMs": locked_until,
+        }));
+    }
     save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
     if locked_until > 0 {
         return Err(rate_limited(format!(
@@ -1336,10 +1343,11 @@ async fn clear_password_login_failures(
     username: &str,
 ) -> Result<(), AuthRouteError> {
     let mut lockouts = load_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE).await?;
-    if let Some(fields) = lockouts.as_object_mut() {
-        if fields.remove(username).is_some() {
-            save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
-        }
+    let removed = lockouts
+        .as_object_mut()
+        .is_some_and(|fields| fields.remove(username).is_some());
+    if removed {
+        save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
     }
     Ok(())
 }
