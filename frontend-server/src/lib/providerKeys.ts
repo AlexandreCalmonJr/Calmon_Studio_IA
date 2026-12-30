@@ -98,6 +98,7 @@ export interface WebSearchProviderStatus {
   name: string;
   active: boolean;
   is_default: boolean;
+  keyless?: boolean;
 }
 
 export const listWebSearchProviders = (): Promise<{ providers: WebSearchProviderStatus[] }> =>
