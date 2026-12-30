@@ -222,13 +222,14 @@ pub async fn search(
             {
                 // News Search depende do plano contratado. Se não estiver
                 // habilitado, tenta uma busca contextual geral com freshness.
+                let max_urls = max.to_string();
                 let mut fallback = client
                     .get(format!("{base}/res/v1/llm/context"))
                     .header("X-Subscription-Token", api_key)
                     .header("Accept", "application/json")
                     .query(&[
                         ("q", query),
-                        ("maximum_number_of_urls", max.to_string().as_str()),
+                        ("maximum_number_of_urls", max_urls.as_str()),
                         ("maximum_number_of_tokens", "4096"),
                         ("context_threshold_mode", "balanced"),
                         ("enable_source_metadata", "true"),
