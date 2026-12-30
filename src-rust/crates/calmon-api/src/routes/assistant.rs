@@ -2111,13 +2111,16 @@ async fn dispatch_local_maestro_intent(
         let scheduled_for = delay_seconds
             .map(|seconds| format_iso_ms(now_ms.saturating_add(seconds.saturating_mul(1_000))));
         let owner = session.username.clone();
-        let title = if is_list_item { "Item da lista" } else { "Lembrete" };
+        let title = if is_list_item { "Item da lista" } else { "Lembrete" }.to_owned();
+        let kind = kind.to_owned();
+        let body = body.to_owned();
+        let body_for_reply = body.clone();
         let item = run_write(state, move |repo| {
             repo.create_assistant_item(
                 &owner,
-                kind,
-                title,
-                body,
+                &kind,
+                &title,
+                &body,
                 scheduled_for.as_deref(),
                 &created_at,
             )
@@ -2125,11 +2128,11 @@ async fn dispatch_local_maestro_intent(
         .await
         .map_err(|error| error.to_string())?;
         let reply = if is_list_item {
-            format!("Adicionei à sua lista: {body}")
+            format!("Adicionei à sua lista: {body_for_reply}")
         } else if let Some(seconds) = delay_seconds {
             format!("Lembrete agendado para daqui a {}.", format_timer_duration(seconds))
         } else {
-            format!("Lembrete salvo: {body}")
+            format!("Lembrete salvo: {body_for_reply}")
         };
         if let Some(sender) = stream_events {
             let _ = sender.send(json!({"type":"token","chunk":reply}));
