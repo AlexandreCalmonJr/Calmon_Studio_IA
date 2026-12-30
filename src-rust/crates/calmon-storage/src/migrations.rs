@@ -516,6 +516,27 @@ mod tests {
     }
 
     #[test]
+    fn product_v13_baseline_requires_unique_user_dedupe_constraint() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE legacy_placeholder(id INTEGER);
+             CREATE TABLE assistant_intent_notifications (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,
+                title TEXT NOT NULL, body TEXT NOT NULL, source_type TEXT,
+                source_id TEXT, dedupe_key TEXT, status TEXT NOT NULL DEFAULT 'unread',
+                scheduled_for TEXT, created_at TEXT NOT NULL, delivered_at TEXT
+             );",
+        )
+        .unwrap();
+        baseline_existing_schema(&mut db, 13, "audited-v13", "fnv1a64:audited").unwrap();
+
+        let error = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap_err();
+        assert!(error.to_string().contains("assistant_intent_notifications"));
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 13);
+    }
+
+    #[test]
     fn product_v13_refuses_incomplete_lazy_notifications_table_and_rolls_back() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(
