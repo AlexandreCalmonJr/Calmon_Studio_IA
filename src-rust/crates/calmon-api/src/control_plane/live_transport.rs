@@ -1208,8 +1208,8 @@ impl LiveTransport {
                 {
                     let mut shared = lock(&self.shared);
                     let history = shared.histories.entry(history_key).or_default();
-                    history.push(json!({ "role": "user", "content": prompt }));
-                    history.push(json!({ "role": "assistant", "content": reply.reply }));
+                    history.push(json!({ "role": "user", "content": prompt.clone() }));
+                    history.push(json!({ "role": "assistant", "content": reply.reply.clone() }));
                     if history.len() > 50 {
                         let excess = history.len() - 50;
                         history.drain(0..excess);
