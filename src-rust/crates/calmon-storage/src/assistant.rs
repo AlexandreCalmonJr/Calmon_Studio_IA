@@ -1601,6 +1601,42 @@ mod tests {
     }
 
     #[test]
+    fn lembretes_agendados_e_itens_de_lista_sao_persistidos_por_usuario() {
+        let (_db, repo) = seeded();
+        let list_item = repo
+            .create_assistant_item(
+                "ana",
+                "list_item",
+                "Item da lista",
+                "Comprar pão",
+                None,
+                "2099-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        assert_eq!(list_item["kind"], json!("list_item"));
+        assert_eq!(repo.list_notifications("ana", "unread").unwrap().len(), 1);
+        assert!(repo.list_notifications("bia", "all").unwrap().is_empty());
+
+        let reminder = repo
+            .create_assistant_item(
+                "ana",
+                "reminder",
+                "Lembrete",
+                "Tomar água",
+                Some("2099-01-01T00:05:00.000Z"),
+                "2099-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        assert!(repo.list_notifications("ana", "all").unwrap().iter().all(|item| item["id"] != reminder["id"]));
+        assert!(repo.claim_due_reminders("2099-01-01T00:04:59.999Z").unwrap().is_empty());
+        let due = repo.claim_due_reminders("2099-01-01T00:05:00.000Z").unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0]["id"], reminder["id"]);
+        assert!(repo.claim_due_reminders("2099-01-01T00:06:00.000Z").unwrap().is_empty());
+        assert_eq!(repo.list_notifications("ana", "all").unwrap().len(), 2);
+    }
+
+    #[test]
     fn fila_notificacoes_e_automacoes_sob_escrita() {
         let (_db, repo) = seeded();
         let item = repo
