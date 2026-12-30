@@ -3328,11 +3328,17 @@ async fn preflight(
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa do preflight falhou: {err}")))?
     .map_err(storage_error)?;
-    let runtime = state.assistant_loop.clone();
+    let runtime = crate::routes::models::resolve_chat_runtime(
+        &state,
+        &owner,
+        None,
+        Some("maestro"),
+    )
+    .await;
     let ready = runtime.is_some();
     let default_model = runtime
         .map(|runtime| runtime.model.clone())
-        .unwrap_or_else(|| "gemini-4-hydrogen".to_owned());
+        .unwrap_or_else(|| "auto".to_owned());
     let guidance = if ready {
         "Pronto para conversar.".to_owned()
     } else {
