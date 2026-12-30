@@ -319,6 +319,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn standalone_unknown_route_returns_501_without_upstream() {
+        let mut state = AppState::new("standalone-test");
+        state.frontdoor = Some(Arc::new(FrontdoorConfig {
+            upstream: None,
+            debug_headers: true,
+            connect_timeout: Duration::from_secs(5),
+        }));
+        let app = crate::build_app(state);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/nao-migrada")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload["code"], "route_not_implemented");
+        assert_eq!(payload["runtime"], "rust");
+    }
+    #[tokio::test]
     async fn local_503_falls_back_to_express() {
         // Sem storage e COM credencial, require_session responde 503; o
         // frontdoor então tenta o Express (que tem o estado).
