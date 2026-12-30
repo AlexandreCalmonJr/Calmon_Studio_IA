@@ -1,14 +1,8 @@
-//! Acesso somente leitura ao SQLite compartilhado do Calmon Studio.
+//! Persistência SQLite do Calmon Studio.
 //!
-//! Regra de ouro da Fase 4: o Node continua sendo o único escritor do banco.
-//! Este crate existe para que o lado Rust não tenha nem a possibilidade de
-//! emitir DDL/DML: a conexão é aberta em modo READ-ONLY e toda query passa por
-//! [`validate_read_query`] antes de chegar ao SQLite.
-//!
-//! A Fase 5 adiciona o coordenador de propriedade de escrita
-//! ([`WriterCoordinator`]): ele só manipula arquivos de controle (lock do SO,
-//! epoch, heartbeat) e nunca abre o banco para escrita. O runtime do
-//! `calmon-api` continua read-only.
+//! O runtime padrão usa `ReadOnlyDb` e consultas validadas. Operações de
+//! migração, baseline e backup que podem alterar estado exigem a feature
+//! explícita `writer`; não são ativadas automaticamente pelo startup desktop.
 
 mod agents;
 mod assistant;
