@@ -105,6 +105,15 @@ impl ProductMigration {
                 Ok(index_exists(db, "idx_agent_history_owner_role_session")?
                     && index_exists(db, "idx_agent_workspaces_owner_active")?)
             }
+            13 => has_columns(
+                db,
+                "assistant_intent_notifications",
+                &[
+                    "id", "user_id", "kind", "title", "body", "source_type",
+                    "source_id", "dedupe_key", "status", "scheduled_for",
+                    "created_at", "delivered_at",
+                ],
+            ),
             _ => Ok(false),
         }
     }
@@ -202,6 +211,33 @@ const V12_SQL: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS idx_agent_history_owner_role_session ON agent_conversation_history(owner_user_id, agent_role, session_id, id ASC);",
     "CREATE INDEX IF NOT EXISTS idx_agent_workspaces_owner_active ON agent_workspaces(owner_user_id, is_active);",
 ];
+
+/// Schema opcional de notificações, historicamente criado sob demanda pelo
+/// notifier Node. A versão 13 o provisiona explicitamente para o runtime Rust.
+pub const PRODUCT_SCHEMA_MIGRATION_V13: ProductMigration = ProductMigration {
+    version: 13,
+    name: "013_assistant_intent_notifications",
+    sql: &[concat!(
+        "CREATE TABLE IF NOT EXISTS assistant_intent_notifications (",
+        "id TEXT PRIMARY KEY,",
+        "user_id TEXT NOT NULL,",
+        "kind TEXT NOT NULL,",
+        "title TEXT NOT NULL,",
+        "body TEXT NOT NULL,",
+        "source_type TEXT,",
+        "source_id TEXT,",
+        "dedupe_key TEXT,",
+        "status TEXT NOT NULL DEFAULT 'unread',",
+        "scheduled_for TEXT,",
+        "created_at TEXT NOT NULL,",
+        "delivered_at TEXT,",
+        "UNIQUE(user_id, dedupe_key)",
+        ");"
+    )],
+    guarded_indexes: &[],
+    added_columns: &[],
+    retention: None,
+};
 
 pub const PRODUCT_SCHEMA_MIGRATIONS_V6_V12: &[ProductMigration] = &[
     ProductMigration { version:6, name:"006_composite_indices", sql:&[], guarded_indexes:V6_INDEXES, added_columns:&[], retention:None },
