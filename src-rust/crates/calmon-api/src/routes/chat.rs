@@ -1331,6 +1331,7 @@ async fn resume_run(
             &task_state,
             &session.username,
             Some(&preparation.run.model_used),
+            Some(preparation.run.agent_role.as_str()),
         )
         .await;
         let continuation = match runtime {
@@ -1866,6 +1867,7 @@ async fn chat_stream(
         &state,
         &session.username,
         Some(prepared.requested_model.as_str()),
+        Some(prepared.turn.agent.role.as_str()),
     )
     .await
     else {
@@ -3403,6 +3405,7 @@ async fn chat_completion(
         &state,
         &session.username,
         Some(prepared.requested_model.as_str()),
+        Some(prepared.turn.agent.role.as_str()),
     )
     .await
     .ok_or_else(|| ApiError::service_unavailable(
