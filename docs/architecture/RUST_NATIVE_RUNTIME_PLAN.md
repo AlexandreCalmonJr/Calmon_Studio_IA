@@ -262,3 +262,7 @@ As rotas `GET /brain/workspaces`, `GET /brain/memory/markdown` e `GET /brain/mem
 ### Etapa B.7 — Health e diagnósticos sem escrita
 
 A auditoria confirmou que `GET /brain/health` e `GET /brain/infra/diagnostics` já usam leituras SQLite sem writer. Foi removido da rota de diagnóstico o `create_dir_all` indireto do diretório de workspaces; a rota apenas calcula o caminho. A sondagem MCP permanece opcional. Testes e builds continuam reservados para a validação final.
+
+### Etapa Assistant A — pipeline de inferência unificado
+
+As rotas de comando JSON e SSE foram ligadas a `generate_assistant_reply`, centralizando política de privacidade, timeout, histórico/contexto, tool-calling e callbacks. O modo `air_gapped` bloqueia chamadas externas; a flag `ASSISTANT_EXTERNAL_TOOLS` controla ferramentas de provedores externos. A ponte Express de intenções Live ainda não foi removida e será tratada no despacho determinístico nativo. Validação final permanece pendente.
