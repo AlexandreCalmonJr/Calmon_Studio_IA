@@ -2381,7 +2381,7 @@ pub(crate) async fn run_assistant_command(
     stream_events: Option<mpsc::UnboundedSender<Value>>,
 ) -> Result<AssistantCommandOutcome, String> {
     use crate::control_plane::assistant_llm::{
-        generate_assistant_reply, AssistantPrivacyMode, GenerateAssistantReplyInput,
+        generate_assistant_reply, GenerateAssistantReplyInput,
         ToolStepEvent, ToolStepPhase,
     };
     use crate::control_plane::assistant_loop::{
@@ -2409,10 +2409,6 @@ pub(crate) async fn run_assistant_command(
         .get("privacyMode")
         .and_then(Value::as_str)
         .unwrap_or("hybrid_redacted");
-    if AssistantPrivacyMode::from_label(Some(privacy_mode)) == AssistantPrivacyMode::AirGapped {
-        return Err("O modo air_gapped bloqueia chamadas ao provedor externo; o caminho determinístico local ainda não está integrado.".to_owned());
-    }
-
     let path = state
         .storage
         .as_deref()
@@ -2714,7 +2710,11 @@ pub(crate) async fn run_assistant_command(
     })
     .await
     .ok_or_else(|| {
-        "O provedor não retornou uma resposta válida (falha, timeout ou resposta vazia).".to_owned()
+        if privacy_mode == "air_gapped" {
+            "Modo air_gapped exige um runtime local elegível (modelo Ollama); nenhum fallback externo foi permitido.".to_owned()
+        } else {
+            "O provedor não retornou uma resposta válida (falha, timeout ou resposta vazia).".to_owned()
+        }
     })?;
 
     state.assistant_metrics.record_inference(
