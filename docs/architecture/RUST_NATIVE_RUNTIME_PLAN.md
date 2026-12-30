@@ -332,7 +332,20 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 **Contratos ainda sem paridade confirmada:**
 
 - `GET /system/metrics`: o frontend ainda chama essa rota, mas o router Rust a declara como adiada e não a registra. Não foi criada resposta fictícia; precisa de implementação nativa de uptime, métricas do Worker e métricas de rota/SQLite ou ajuste explícito da interface.
-- Editor avançado de agentes: o frontend declara `PUT /agents/:role/config`, `PUT/DELETE /agents/:role/references/:path`, `GET/PUT /agents/:role/package` e `POST /agents/:role/package/restore`; o router Rust atual não registra esses handlers. Export/import ZIP, catálogo, versões, skills, memórias e playground têm rotas próprias, mas não substituem essas operações.
+- Editor avançado de agentes: `PUT /agents/:role/config`, `PUT/DELETE /agents/:role/references/:path` e `GET/PUT /agents/:role/package` agora têm handlers Rust. Configuração faz merge parcial e grava versão; referências são limitadas ao dono+papel, validadas e persistidas transacionalmente no SQLite; pacote lê/grava SOUL/MEMORY/SKILL e preserva as referências existentes. A sincronização de referências em arquivos externos do workspace e auditoria dedicada ainda não foi portada.
+- `POST /agents/:role/package/restore` continua pendente: não existe catálogo/blueprint nativo confiável para restaurar sem inventar conteúdo. O campo `blueprint` do pacote permanece `null`; export/import ZIP continuam suportados separadamente.
 - `POST /tasks/purge` permanece fora do router; não há consumidor ativo correspondente no módulo atual do frontend.
 
 **Validação:** alterações feitas por revisão estática e comparação de contratos. Não foram executados build, testes, fmt ou clippy. A validação runtime e os cenários de persistência continuam pendentes por decisão do usuário.
+
+
+
+### Etapa C.3 — Editor de Agentes (2026-12-30)
+
+- Implementado `PUT /agents/:role/config`: valida os campos aceitos pelo frontend, faz merge parcial do registro `agents_list`, atualiza `updated_at`/versão e registra snapshot no namespace `agent_versions`, sob lease do domínio `agents`.
+- Implementado `GET /agents/:role/package`: leitura read-only de `agent_cores` e `agent_references`, sem semear blueprints nem escrever incidentalmente.
+- Implementado `PUT /agents/:role/package`: valida os limites SOUL/MEMORY/SKILL e persiste as seções numa transação SQLite, preservando as referências existentes.
+- Implementados `PUT/DELETE /agents/:role/references/:path`: referências Markdown limitadas a 256 KB, até 20 por agente, caminho normalizado, hash SHA-256 e isolamento por usuário/papel.
+- O router combina GET/PUT/DELETE no mesmo path Axum para evitar registro duplicado de rota.
+- Limitação declarada: referências são persistidas no SQLite; sincronização com arquivos físicos do workspace e auditoria dedicada ainda não foram implementadas. Restauração de blueprint não foi simulada porque não há catálogo nativo de blueprints confiável.
+- Revisão estática apenas. Não foram executados build, testes, fmt ou clippy.
