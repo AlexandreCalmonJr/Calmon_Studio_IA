@@ -351,6 +351,34 @@ async fn uma_tool_call_executa_e_a_segunda_rodada_responde() {
 }
 
 #[tokio::test]
+async fn failover_usa_alternativa_antes_de_tokens_e_preserva_modelo() {
+    let (fake, backup_server, _drop) =
+        spawn_fake(vec![text_round("resposta do backup")], false).await;
+    let primary = OpenAiClient::builder("http://127.0.0.1:1/v1", "primary-key")
+        .model("primary-model")
+        .build()
+        .unwrap();
+    let backup = client(&backup_server);
+    let executor = FakeExecutor::default();
+
+    let result = run_tool_loop(
+        &primary,
+        request(),
+        &executor,
+        ToolLoopOptions::default()
+            .fallbacks(vec![(backup, "backup-model".to_owned())]),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(result.text, "resposta do backup");
+    assert!(executor.calls().is_empty());
+    let captured = fake.captured();
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0]["model"], "backup-model");
+}
+
+#[tokio::test]
 async fn duas_tool_calls_na_mesma_rodada() {
     let scripts = vec![
         tool_round(vec![
