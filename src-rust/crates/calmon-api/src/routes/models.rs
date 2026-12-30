@@ -3070,22 +3070,26 @@ async fn test_vault_key(
         let owner_for_write = owner.clone();
         let message = result.message.clone();
         let status = if result.ok { "ok" } else { "error" };
+        let persist_result = result.clone();
+        let persist_evidence = model_evidence.clone();
+        let persist_provider = provider.clone();
+        let persist_key_id = record_key_id.clone();
         run_models_write(&state, move |repo| {
             repo.record_provider_vault_test_result(
                 &owner_for_write,
-                &record_key_id,
+                &persist_key_id,
                 status,
                 &message,
-                Some(result.latency_ms as f64),
-                Some(result.status_code as f64),
-                Some(&result.models_detected),
+                Some(persist_result.latency_ms as f64),
+                Some(persist_result.status_code as f64),
+                Some(&persist_result.models_detected),
             )
             .map_err(|err| ModelsError::Api(storage_error(err)))?;
-            if let Some((model, evidence)) = model_evidence.as_ref() {
+            if let Some((model, evidence)) = persist_evidence.as_ref() {
                 repo.record_provider_model_capability_evidence(
                     &owner_for_write,
-                    &record_key_id,
-                    &provider,
+                    &persist_key_id,
+                    &persist_provider,
                     model,
                     evidence,
                 )
