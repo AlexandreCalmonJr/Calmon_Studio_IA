@@ -573,7 +573,11 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
         .unwrap_or_else(|| json!({}));
     let stt_installed = sidecar_stt.get("installed").map(js_truthy).unwrap_or(false);
     let stt_loaded = sidecar_stt.get("model_loaded").map(js_truthy).unwrap_or(false);
-    let stt_model = sidecar_stt.get("model").map(js_string).unwrap_or_default();
+    let stt_model = sidecar_stt
+        .get("model")
+        .filter(|value| !js_trim(&js_string(value)).is_empty())
+        .map(js_string)
+        .unwrap_or_else(|| "base".to_owned());
     let tts_flag = |name: &str| sidecar_tts.get(name).map(js_truthy).unwrap_or(false);
     let piper_bin = std::env::var("PIPER_BIN_PATH")
         .map(|value| !value.is_empty())
