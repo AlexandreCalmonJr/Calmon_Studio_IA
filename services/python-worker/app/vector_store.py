@@ -1,8 +1,8 @@
 """Armazenamento híbrido compatível com OpenClaw: SQLAlchemy (SQLite WAL / Postgres) + ChromaDB + SentenceTransformers.
 
 As dependências pesadas (SQLAlchemy/ORM, ChromaDB e o SentenceTransformer) são
-importadas e instanciadas apenas na primeira operação que realmente precisa
-delas; o `/health` usa `diagnostics()` e não abre banco, ChromaDB nem modelo.
+importadas apenas quando necessárias. O startup prepara/migra o SQLite RAG;
+o `/health` não inicializa ChromaDB nem carrega modelos de embedding.
 """
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
         schema_ok = _verify_rag_sqlite_schema(connection)
         if user_version == RAG_SQLITE_SCHEMA_VERSION:
             if not schema_ok:
-                raise RuntimeError("RAG SQLite declara v1, mas a tabela/colunas esperadas estão ausentes")
+                raise RuntimeError("RAG SQLite declara v1, mas tabela, colunas ou índices esperados estão ausentes")
             return
         if schema_ok:
             # Schema legado reconhecido: backup antes de registrar a baseline.
