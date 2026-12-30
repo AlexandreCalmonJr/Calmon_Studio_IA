@@ -2655,7 +2655,7 @@ async fn run_chat_stream_task(
         Some(ctx.role),
         &extra_allowed_tools,
     );
-    ctx.autonomy = agent_tool_policy.autonomy;
+    ctx.autonomy = agent_tool_policy.autonomy.clone();
     ctx.scopes = agent_tool_policy.gateway_scopes();
     let (assistant_sender, mut assistant_receiver) = mpsc::unbounded_channel::<AssistantEvent>();
     let client = runtime.client.clone();
