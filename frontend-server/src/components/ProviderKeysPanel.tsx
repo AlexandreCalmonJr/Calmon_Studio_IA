@@ -100,6 +100,11 @@ export function ProviderKeysPanel() {
         ? ` Modelos encontrados: ${detected.slice(0, 8).join(', ')}${detected.length > 8 ? '…' : ''}.`
         : '';
       setFeedback({ tone: 'success', message: `Conexão validada.${detail}` });
+      setCapabilities((current) => {
+        const next = { ...current };
+        delete next[keyId];
+        return next;
+      });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao testar o provedor.');
