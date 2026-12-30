@@ -60,6 +60,8 @@ pub struct IntegrityReport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatabaseFingerprint {
     pub user_version: i64,
+    /// Digest do catálogo SQLite (tabelas, índices, views e triggers).
+    pub schema_digest: u64,
     pub tables: BTreeMap<String, TableFingerprint>,
 }
 
@@ -121,10 +123,28 @@ pub fn fingerprint(path: impl AsRef<Path>) -> Result<DatabaseFingerprint, Storag
     let path = path.as_ref();
     crate::path::ensure_database_file(path)?;
     let conn = open_read_only(path)?;
+    fingerprint_connection(&conn)
+}
 
+fn fingerprint_connection(conn: &Connection) -> Result<DatabaseFingerprint, StorageError> {
     let user_version = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let mut schema_hash = FNV_OFFSET_BASIS;
+    {
+        let mut stmt = conn.prepare(
+            "SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master \
+             WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            for index in 0..4 {
+                hash_value(&mut schema_hash, row.get_ref(index)?);
+            }
+            fnv(&mut schema_hash, &[0xfe]);
+        }
+    }
+
     let mut tables = BTreeMap::new();
-    for table in table_names(&conn)? {
+    for table in table_names(conn)? {
         let mut hash = FNV_OFFSET_BASIS;
         let rows = {
             let mut stmt = conn.prepare(&format!("SELECT * FROM {}", quote_ident(&table)))?;
@@ -134,7 +154,6 @@ pub fn fingerprint(path: impl AsRef<Path>) -> Result<DatabaseFingerprint, Storag
                 for index in 0..row.as_ref().column_count() {
                     hash_value(&mut hash, row.get_ref(index)?);
                 }
-                // Separador de linha para distinguir (a,b) de (ab,).
                 fnv(&mut hash, &[0xff]);
                 count += 1;
             }
@@ -143,10 +162,7 @@ pub fn fingerprint(path: impl AsRef<Path>) -> Result<DatabaseFingerprint, Storag
         tables.insert(table, TableFingerprint { rows, digest: hash });
     }
 
-    Ok(DatabaseFingerprint {
-        user_version,
-        tables,
-    })
+    Ok(DatabaseFingerprint { user_version, schema_digest: schema_hash, tables })
 }
 
 /// Verifica um backup já gerado: integridade completa + manifesto.
@@ -204,7 +220,7 @@ pub fn verify_backup(path: impl AsRef<Path>) -> Result<BackupReport, StorageErro
 /// Funciona com WAL pendente: a transação de leitura do `VACUUM INTO` enxerga
 /// os frames commitados do WAL e o arquivo gerado é autocontido (sem `-wal`).
 /// O destino precisa não existir. Só disponível em teste/`test-writable`.
-#[cfg(any(test, feature = "test-writable"))]
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
 pub fn backup_verified(
     source: &Connection,
     dest: impl AsRef<Path>,
@@ -223,10 +239,32 @@ pub fn backup_verified(
         })?;
     }
 
+    // Consolida frames commitados antes da cópia. Se houver outro escritor
+    // impedindo o checkpoint, aborta sem iniciar a migração.
+    let (busy, _log_frames, _checkpointed_frames): (i64, i64, i64) =
+        source.query_row("PRAGMA wal_checkpoint(FULL)", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+    if busy != 0 {
+        return Err(StorageError::Backup {
+            path: dest.to_path_buf(),
+            detail: "checkpoint WAL ocupado; backup/migração cancelados".to_owned(),
+        });
+    }
+
+    let source_fingerprint = fingerprint_connection(source)?;
     let literal = dest.to_string_lossy().replace('\'', "''");
     source.execute_batch(&format!("VACUUM INTO '{literal}'"))?;
 
-    verify_backup(dest)
+    let report = verify_backup(dest)?;
+    let backup_fingerprint = fingerprint(dest)?;
+    if source_fingerprint != backup_fingerprint {
+        return Err(StorageError::Backup {
+            path: dest.to_path_buf(),
+            detail: "fingerprint do backup difere da origem; backup preservado para inspeção e migração cancelada".to_owned(),
+        });
+    }
+    Ok(report)
 }
 
 /// Abre `db_path` para escrita seguindo a política de quarentena do Node.
