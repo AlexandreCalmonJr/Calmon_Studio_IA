@@ -421,3 +421,69 @@ Implementação necessária na futura etapa:
 - Não criar endpoints duplicados com nomes diferentes; manter os contratos atuais `/ontology/*` e `/assistant/channels/*`.
 - Não implementar nesta rodada. Primeiro concluir a matriz dos módulos restantes e dependências do runtime; depois executar a migração dos contratos na ordem do plano.
 - O E2E histórico é evidência do fluxo frontend/upstream naquele ambiente, não evidência de paridade Axum standalone nem de testes executados nesta auditoria.
+
+
+### Fase 0 — Media Studio, Worker de artefatos e Apresentações (2026-12-30)
+
+Escopo: cruzamento estático de `MediaStudioPage.tsx`, `VideoStudioPage.tsx`, `media.ts`, `pythonArtifacts.ts`, `PresentationStudioPage.tsx`, `presentations.ts`, routers Rust e rotas FastAPI do Worker. Sem execução de runtime nesta rodada.
+
+#### Media Studio — geração por provedores / galeria de mídia
+
+O frontend oficial consome:
+- `GET /api/v1/media/assets`;
+- `POST /api/v1/media/images`;
+- `POST /api/v1/media/videos`;
+- `GET /api/v1/media/videos/:jobId`;
+- `GET /api/v1/media/videos/:jobId/file`;
+- `DELETE /api/v1/media/assets/:id`.
+
+A página suporta geração/edição de imagem por modelo e chave de provedor, imagem de referência, galeria, variações, jobs de vídeo, polling, preview, download e remoção.
+
+O router Rust `routes/media.rs` registra apenas:
+- `GET /api/v1/spreadsheets`;
+- `GET /api/v1/media/videos/:jobId`.
+
+As demais operações acima estão explicitamente adiadas no comentário e no teste `dominio_media_adiado_nao_e_exposto_no_axum`. O handler de vídeo existente lê um header interno injetado pelo frontdoor/Express; sem esse header responde 404. A listagem de planilhas também depende de headers transitórios do Express. Portanto, **não constituem persistência nem implementação standalone**.
+
+Classificação:
+- Galeria/imagem por provedores e CRUD de assets: **AUSENTE no Axum standalone**.
+- Jobs de vídeo por provedores, polling e download MP4: **AUSENTE no Axum standalone**.
+- Endpoints de planilhas antigos em `media.rs`: **COMPATIBILIDADE TRANSITÓRIA / BLOQUEADO para standalone**, pois dependem de headers do Node.
+- Não considerar o estado em memória documentado em `media.ts` como armazenamento adequado para o objetivo local-first; definir persistência em disco/SQLite e gestão segura dos binários antes da migração.
+
+#### Geração local pelo Python Worker — disponível por proxy Rust
+
+O frontend também oferece dez tipos de artefatos locais:
+`spreadsheet`, `slides`, `pdf`, `image`, `animation`, `notebook`, `chart`, `dashboard`, `document`, `video`.
+
+O router `python_artifacts_router.rs` registra `/api/v1/python/artifacts/{*path}`, aplica sessão, CSRF/Origin e password-change guard, restringe os tipos por allowlist e encaminha ao Worker usando o token interno não exposto ao navegador. O Worker FastAPI implementa as rotas correspondentes e `/health` expõe capacidades disponíveis sem segredos.
+
+Classificação: **PARCIAL / CAMINHO DE CÓDIGO IMPLEMENTADO**. A cobertura depende de o Worker estar iniciado, token interno configurado, dependências Python instaladas e capacidade reportada. Vídeo local depende de FFmpeg; imagem/animação/gráfico dependem de Pillow; planilhas de openpyxl; slides de python-pptx; PDF de reportlab; documento de python-docx. Notebook e dashboard têm geradores próprios. O frontend consulta o status, mas nem toda capacidade está garantida em toda instalação.
+
+O E2E `frontend-server-media.spec.ts` verifica a galeria no backend de teste e, quando Worker está online, gera imagem PNG local. Não dispara geração de imagem por provedor nem geração de vídeo por provedor. Isso não homologa Axum standalone, Windows/Linux ou todos os tipos de artefato.
+
+#### Estúdio de Apresentações — domínio separado de Media
+
+O frontend usa `/api/v1/presentations` para listar, criar, atualizar e remover decks; adicionar/editar/remover slides; editar por IA; gerar artefato estruturado e baixar arquivo binário.
+
+O router Rust registra as leituras e exportações; CRUD, edição por IA e mutações de slides só são expostos quando `presentations_writer` está ativo. Os decks são persistidos no namespace SQLite `presentation_decks`. O router aplica sessão, CSRF/Origin e password-change guard. Export binário PPTX/PDF é implementado diretamente em Rust; PNG binário retorna 501, enquanto o export estruturado oferece SVG/artefato.
+
+Classificação:
+- CRUD e slides: **PARCIALMENTE MIGRADO / CONDICIONAL AO WRITER**.
+- Export estruturado PPTX/PDF/PNG-SVG: **IMPLEMENTADO NO RUST**, sujeito a provider/fallback e homologação.
+- Export binário PPTX/PDF: **IMPLEMENTADO NO RUST**.
+- Export binário PNG: **AUSENTE (501 explícito)**; manter SVG estruturado ou decidir rasterização posteriormente.
+- Fallback de exportação no frontend usa Python para PPTX/PDF quando a rota binária não está disponível. Isso é fallback de compatibilidade, não substitui o contrato principal Rust.
+
+A documentação do router declara decks globais, sem escopo por dono, como no legado. Como o produto 4.0 é single-user local-first, confirmar se essa semântica é intencional e manter os dados no perfil local; não introduzir multi-tenancy.
+
+#### Conclusão e ordem futura
+1. Não migrar a galeria e geração por provedor para uma solução em memória. Definir storage persistente de imagens/vídeos, metadados, quotas, cancelamento e limpeza de jobs.
+2. Integrar provedores de imagem/vídeo pelo gateway Rust existente, com credenciais no vault e política de capacidade/modelo; evitar lógica de provider duplicada no frontend.
+3. Decidir se geração local Python permanece Worker especializado ou se algum gerador determinístico deve ser Rust; manter Worker apenas para capacidades Python/ML conforme arquitetura.
+4. Garantir instalação/descoberta das dependências por capacidade, incluindo FFmpeg em Windows/Linux, e retorno fiel de status para cada artefato.
+5. Confirmar `presentations_writer` no launcher nativo e a semântica single-user do namespace global.
+6. Manter PNG binário como limitação conhecida, sem bloquear PPTX/PDF.
+7. Não implementar nesta rodada; seguir inventário dos demais módulos e dependências.
+
+Nenhum código de runtime foi alterado. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
