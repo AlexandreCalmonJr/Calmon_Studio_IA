@@ -266,3 +266,16 @@ A auditoria confirmou que `GET /brain/health` e `GET /brain/infra/diagnostics` j
 ### Etapa Assistant A — pipeline de inferência unificado
 
 As rotas de comando JSON e SSE foram ligadas a `generate_assistant_reply`, centralizando política de privacidade, timeout, histórico/contexto, tool-calling e callbacks. O modo `air_gapped` bloqueia chamadas externas; a flag `ASSISTANT_EXTERNAL_TOOLS` controla ferramentas de provedores externos. A ponte Express de intenções Live ainda não foi removida e será tratada no despacho determinístico nativo. Validação final permanece pendente.
+
+
+### Despacho determinístico local — primeira fatia
+
+A rota do Assistant agora consulta `route_maestro_command` antes de preparar o runtime do provedor. Quando a ação é `alexa_calculo` e `evaluate_quick_math_or_conversion` consegue resolver a expressão, responde diretamente pelo motor Rust, sem LLM, catálogo de agentes, rede ou gateway.
+
+- Abrange percentuais, raiz quadrada, conversões suportadas e expressões aritméticas simples já cobertas pelo motor.
+- A resposta mantém o envelope de comando (`route`, `cascadeTier`, `orchestration`, `reply`, `llm`) e usa `cascadeTier=local_fast`.
+- No SSE, envia o resultado como evento `token` e mantém o evento `final` produzido pela rota.
+- Se o motor não reconhecer ou não conseguir resolver a expressão, o fluxo segue para o pipeline LLM; não inventa resultado.
+- Timer ainda não é iniciado: a classificação `alexa_timer` não foi tratada como execução real porque falta um serviço persistente de timers/notificações.
+- Volume, abertura de aplicativos e ações do SO também continuam fora deste despacho; exigem integração nativa, autorização e confirmação.
+- Testes de unidade foram adicionados, mas não executados. Sem build/fmt/clippy.
