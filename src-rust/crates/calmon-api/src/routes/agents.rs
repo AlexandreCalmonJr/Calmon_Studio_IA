@@ -79,7 +79,7 @@ use calmon_storage::{
 };
 use regex::Regex;
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use crate::auth::{
@@ -823,10 +823,10 @@ async fn save_agent_reference(
     let was_created = !existing.iter().any(|reference| reference.path == reference_path);
     let mut references: Vec<Value> = existing.iter().map(|reference| reference.full_json()).collect();
     let new_reference = serde_json::json!({
-        "path": reference_path,
+        "path": reference_path.clone(),
         "title": title,
         "when_to_load": when_to_load,
-        "content_markdown": content
+        "content_markdown": content.clone()
     });
     if let Some(item) = references.iter_mut().find(|item| item.get("path").and_then(Value::as_str) == Some(reference_path.as_str())) {
         *item = new_reference;
@@ -894,7 +894,7 @@ async fn delete_agent_reference(
     }
     let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
     let detail = audit_detail("agent_reference.deleted", &role, serde_json::json!({
-        "path": reference_path
+        "path": reference_path.clone()
     }));
     let owner_for_write = actor.clone();
     let role_for_write = role.clone();
@@ -1665,9 +1665,9 @@ async fn restore_agent_package(
     let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
     let workspace_dir = agent_package_workspace_dir(&state, &session.username, &role)?;
     let detail = audit_detail("agent_package.restored", &role, serde_json::json!({
-        "blueprint_id": role,
+        "blueprint_id": role.clone(),
         "blueprint_version": AGENT_BLUEPRINT_VERSION,
-        "sections": sections,
+        "sections": sections.clone(),
         "references_preserved": references.len(),
         "forced": force
     }));
@@ -1702,7 +1702,17 @@ async fn get_agent_package(
         let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
         Ok((core, references))
     }).await?;
-    Ok(Json(package_view(&role, None, &core, &references)))
+    let mut view = package_view(&role, None, &core, &references);
+    if view.get("blueprint").map(Value::is_null).unwrap_or(true)
+        && read_blueprint_package(&role).is_ok()
+    {
+        view["blueprint"] = serde_json::json!({
+            "id": role,
+            "version": AGENT_BLUEPRINT_VERSION,
+            "appliedVersion": 0
+        });
+    }
+    Ok(Json(view))
 }
 
 // 19. Atualiza as seções do pacote numa transação SQLite, preservando
