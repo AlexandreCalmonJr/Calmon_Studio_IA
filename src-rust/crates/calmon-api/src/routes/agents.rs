@@ -3514,8 +3514,8 @@ async fn agent_stream(
             "requested_model".to_owned(),
             Value::String(requested_model.clone()),
         );
-        task_map.insert("model_used".to_owned(), Value::String(model.clone()));
-        task_map.insert("fallback_occurred".to_owned(), Value::Bool(false));
+        task_map.insert("model_used".to_owned(), Value::String(effective_model.clone()));
+        task_map.insert("fallback_occurred".to_owned(), Value::Bool(result.fallback_occurred));
         task_map.insert(
             "routing_note".to_owned(),
             Value::String("Inferência OpenAI-compatible executada pelo runtime Rust.".to_owned()),
