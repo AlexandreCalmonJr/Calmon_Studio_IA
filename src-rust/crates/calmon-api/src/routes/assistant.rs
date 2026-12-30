@@ -2304,20 +2304,20 @@ pub(crate) async fn run_assistant_command(
                         calmon_storage::js_slice(&summary, 750)
                     ));
                     agent_outputs.push(json!({
-                        "agent_role": spec.role,
-                        "agent_name": display,
-                        "objective": mission,
+                        "agent_role": &spec.role,
+                        "agent_name": &display,
+                        "objective": &mission,
                         "summary": summary,
-                        "requested_model": model,
-                        "model_used": model,
+                        "requested_model": &model,
+                        "model_used": &model,
                         "fallback_occurred": false,
                     }));
                 }
                 Err(error) => {
                     agent_outputs.push(json!({
-                        "agent_role": spec.role,
-                        "agent_name": display,
-                        "objective": mission,
+                        "agent_role": &spec.role,
+                        "agent_name": &display,
+                        "objective": &mission,
                         "summary": format!("Especialista indisponível neste turno: {error}"),
                         "requested_model": model,
                         "model_used": "indisponível",
