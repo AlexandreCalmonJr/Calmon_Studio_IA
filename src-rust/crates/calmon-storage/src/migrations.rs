@@ -312,6 +312,58 @@ pub fn run_product_migrations(
     Ok(report)
 }
 
+/// Abre o banco principal e executa backup/baseline/migrações sob o lease
+/// exclusivo Rust. Destinado ao bootstrap opt-in do runtime desktop.
+#[cfg(feature = "writer")]
+pub fn migrate_product_database_at_path(
+    db_path: &std::path::Path,
+    backups_dir: &std::path::Path,
+    now_ms: i64,
+) -> Result<ProductMigrationExecution, StorageError> {
+    use rusqlite::OpenFlags;
+    use crate::writer_lease::{WriterCoordinator, WriterMode};
+
+    let data_dir = db_path.parent().ok_or_else(|| {
+        StorageError::InvalidPath(format!("Banco sem diretório pai: {}", db_path.display()))
+    })?;
+    std::fs::create_dir_all(data_dir).map_err(|source| StorageError::Io {
+        path: data_dir.to_path_buf(),
+        source,
+    })?;
+
+    let coordinator = WriterCoordinator::new(data_dir);
+    let lease = coordinator.acquire(WriterMode::Rust)
+        .map_err(|error| StorageError::InvalidPath(format!("Não foi possível adquirir lease SQLite: {error}")))?;
+
+    let operation = (|| {
+        let mut conn = Connection::open_with_flags(
+            db_path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA foreign_keys=ON;
+             PRAGMA busy_timeout=5000;
+             PRAGMA wal_autocheckpoint=1000;",
+        )?;
+        let report = migrate_product_database_with_backup(&mut conn, backups_dir, now_ms)?;
+        drop(conn);
+        Ok(report)
+    })();
+
+    let release = lease.release()
+        .map_err(|error| StorageError::InvalidPath(format!("Falha ao liberar lease SQLite: {error}")));
+    match (operation, release) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+    }
+}
+
 /// Executa o fluxo seguro do banco principal. O chamador deve possuir o
 /// WriterLease do diretório de dados durante toda a chamada.
 #[cfg(feature = "writer")]
