@@ -852,7 +852,7 @@ A divergência documental foi reconciliada por inspeção estática:
 **Primeiro uso e segurança local**
 - O primeiro uso local permanece no caminho loopback `POST /auth/local`, utilizado pelo frontend oficial.
 - O token de bootstrap gerado automaticamente foi desabilitado no gerenciador request-scoped, pois era efêmero por requisição e não existia canal seguro de entrega. `POST /auth/bootstrap/exchange` aceita apenas `calmon_BOOTSTRAP_TOKEN` configurado explicitamente.
-- PIN/senha local permanece armazenado como salt + hash scrypt; nenhum PIN é gravado em claro.
+- PIN/senha local permanece armazenado como salt + hash scrypt; nenhum PIN é gravado em claro. Snapshot ausente significa primeiro uso; snapshot corrompido, schema inesperado ou tabela ausente agora bloqueiam status e auto-login com 503, em vez de liberar o acesso.
 - O desbloqueio local agora persiste contador de falhas e bloqueio no snapshot SQLite: cinco falhas geram bloqueio de 15 minutos, mantido após reiniciar o processo. A janela de rate limit em memória permanece como camada adicional.
 - Configurar, trocar ou desativar a segurança local zera o bloqueio persistido; desbloqueio bem-sucedido também o limpa.
 
@@ -871,7 +871,7 @@ A divergência documental foi reconciliada por inspeção estática:
 
 ### Limites que permanecem explícitos
 
-1. **Homologação não executada:** não foram executados `cargo check`, `cargo test`, testes Python/TypeScript, builds, `cargo fmt` ou Clippy. As alterações e testes adicionados foram revisados estaticamente; a validação de execução continua pendente de autorização.
+1. **Homologação não executada:** não foram executados `cargo check`, `cargo test`, testes Python/TypeScript, builds, `cargo fmt` ou Clippy. Foram adicionados testes de rollback transacional, lockout persistente de PIN e password-login, snapshot local corrompido e filtragem do ambiente do Worker; a validação de execução continua pendente de autorização.
 2. **Biometria legada:** o caminho `biometric/face` ainda compara identificador e challenge, sem validação criptográfica WebAuthn completa. O frontend oficial atual oferece PIN/senha, não biometria. Não considerar esse caminho uma autenticação biométrica segura; permanece identificado como legado/bloqueado para uso de produção.
 3. **Rate limiting:** a janela por IP continua em memória como camada adicional; password-login por conta e desbloqueio PIN/senha local agora persistem lockout após cinco falhas por 15 minutos. Tokens de admin/bootstrap continuam protegidos pelo rate limit por IP e pela alta entropia dos segredos configurados.
 4. **Cofre Linux:** depende de Secret Service disponível e desbloqueado; se indisponível, o runtime falha fechado em vez de gravar segredos em arquivo simples.
@@ -883,6 +883,7 @@ A divergência documental foi reconciliada por inspeção estática:
 - [x] Erros de persistência de autenticação não são mais ignorados nos fluxos críticos.
 - [x] Sessão/conta e alterações de credenciais/revogação usam transações.
 - [x] Bloqueio de PIN/senha local e de password-login por conta persiste no SQLite.
+- [x] Snapshot local de segurança corrompido falha fechado e não libera auto-login.
 - [x] Bootstrap efêmero request-scoped foi removido; primeiro uso local e token de ambiente têm caminhos explícitos.
 - [x] Segredos de runtime usam armazenamento nativo do sistema e não são herdados pelo Worker Python.
 - [x] Liberação do lease falha fechada.
