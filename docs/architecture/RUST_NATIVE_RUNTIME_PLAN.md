@@ -221,3 +221,15 @@ O modo Rust standalone não deve depender do frontdoor para possuir o canal WebS
 - Foram adicionados dois testes de roteamento: endpoint nativo registrado (401 sem credencial) e endpoint ausente quando desabilitado (404).
 
 Os testes foram escritos, mas não executados. O handshake autenticado, mensagens Live, reconexão e ciclo de vida ainda fazem parte da validação final.
+
+
+### Etapa B.2 — tarefas do chat diretamente no SQLite
+
+O Axum deixou de depender das projeções internas de tarefas:
+
+- `GET /tasks` lê `app_tasks` através de `ChatRepository` e preserva a projeção JSON existente.
+- `GET /chat/sessions/:id` lê tarefas por sessão e confirma o owner via `chat_sessions`.
+- Os headers `X-Calmon-Tasks-List` e `X-Calmon-Chat-Tasks` não são mais consumidos por `routes/chat.rs`.
+- A leitura permanece somente leitura; nenhuma flag de writer foi habilitada.
+
+Os testes de repositório e de rota foram adicionados, mas não executados. Exclusão e purga de tarefas permanecem pendentes porque a antiga semântica combinava estado em memória com SQLite.
