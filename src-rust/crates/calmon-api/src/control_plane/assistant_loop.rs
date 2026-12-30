@@ -995,6 +995,7 @@ pub struct SecondaryAgentConsultationResult {
     pub text: String,
     pub model_used: String,
     pub fallback_occurred: bool,
+    pub latency_ms: f64,
 }
 
 /// Executa a consulta de um especialista secundário. Compartilhado pelo Chat
@@ -1036,6 +1037,7 @@ pub async fn run_secondary_agent_consultation(
         ..AssistantLoopOptions::default()
     };
     let history: Vec<ChatMessage> = Vec::new();
+    let started = std::time::Instant::now();
     run_assistant_turn(
         client,
         gateway,
@@ -1050,6 +1052,7 @@ pub async fn run_secondary_agent_consultation(
         text: turn.text,
         model_used: turn.model_used,
         fallback_occurred: turn.fallback_occurred,
+        latency_ms: started.elapsed().as_secs_f64() * 1_000.0,
     })
     .map_err(|error| error.to_string())
 }
