@@ -1,9 +1,8 @@
 /**
- * Contratos e utilitários de conhecimento/RAG do backend Calmon.
+ * Contratos e utilitários da Base de Conhecimento no backend Rust/Axum.
  *
- * Endpoints reais (`/api/v1/knowledge/*`, server/routes/knowledgeRouter.ts):
- * - GET  /knowledge/documents  → lista os documentos indexados;
- * - POST /knowledge/upload     → indexa arquivo (multipart ou JSON {name, category, content}).
+ * O índice documental principal fica no SQLite/Rust; a indexação vetorial
+ * complementar e a consulta RAG são encaminhadas pelo Axum ao Worker Python.
  */
 import { apiJson } from './api';
 
