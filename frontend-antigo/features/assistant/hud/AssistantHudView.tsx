@@ -811,10 +811,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   );
 
   const deliverHudNotification = useCallback(
-    (notification: { id?: string; title?: string; body?: string }) => {
+    (notification: { id?: string; title?: string; body?: string; kind?: string }) => {
       const id = String(notification.id || '');
       if (!id || seenNotificationIdsRef.current.has(id)) return;
       seenNotificationIdsRef.current.add(id);
+      if (notification.kind === 'timer') {
+        setPomodoroTimerId((current) => (current === id ? null : current));
+        setPomodoroRunning(false);
+        setPomodoroSeconds(0);
+      }
       const title = String(notification.title || 'Calmon');
       const body = String(notification.body || '').trim();
       if (body) {
@@ -837,7 +842,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     try {
       const response = await apiFetch(`${API_BASE}/assistant/notifications?status=unread&limit=50`);
       if (!response.ok) return;
-      const result = (await response.json()) as { notifications?: Array<{ id: string; title: string; body: string }> };
+      const result = (await response.json()) as { notifications?: Array<{ id: string; title: string; body: string; kind?: string }> };
       result.notifications?.forEach(deliverHudNotification);
     } catch {
       // A conexão pode estar offline; a próxima consulta recupera notificações persistidas.
