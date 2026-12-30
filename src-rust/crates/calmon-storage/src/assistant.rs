@@ -712,6 +712,14 @@ impl AssistantRepository {
 
     /// Lista timers ainda ativos ou concluídos que não foram reconhecidos.
     pub fn list_timers(&self, user_id: &str) -> Result<Vec<Value>, StorageError> {
+        let table_exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_intent_notifications')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !table_exists {
+            return Ok(Vec::new());
+        }
         let owner = js_slice(user_id, 64);
         let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
         let mut statement = self.conn.prepare_cached(
