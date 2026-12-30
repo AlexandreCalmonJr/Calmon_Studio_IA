@@ -200,6 +200,28 @@ pub(crate) async fn fallback(State(state): State<AppState>, req: Request) -> Res
     .await
 }
 
+/// Handler específico para método não permitido em um caminho já registrado.
+/// No standalone, 405 é autoritativo: o caminho existe no Axum, mas não aceita
+/// este verbo. Apenas caminhos sem rota passam pelo fallback 501 acima.
+pub(crate) async fn method_not_allowed(State(state): State<AppState>, req: Request) -> Response {
+    let Some(config) = state.frontdoor.clone() else {
+        return crate::error::not_found().await.into_response();
+    };
+    if config.upstream.is_none() {
+        tracing::debug!(method = %req.method(), path = %req.uri().path(), "método não permitido no runtime Rust standalone");
+        return (
+            StatusCode::METHOD_NOT_ALLOWED,
+            axum::Json(serde_json::json!({
+                "detail": "Este método HTTP não é suportado para a rota no backend Rust.",
+                "code": "method_not_allowed",
+                "runtime": "rust",
+            })),
+        )
+            .into_response();
+    }
+    fallback(State(state), req).await
+}
+
 /// Encaminha uma requisição ao Express interno e devolve a resposta com o
 /// marcador interno. Erros de conexão viram 502 no envelope da API.
 pub(crate) async fn forward(
