@@ -569,3 +569,13 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Brave usa `X-Subscription-Token` e o endpoint LLM Context `/res/v1/llm/context` para consultas de agentes (conteúdo pré-extraído, orçamento de 4096 tokens e metadados de fonte); para tópico news usa `/res/v1/news/search` e, se o plano não habilitar News Search (HTTP 400/403), recua para LLM Context com freshness semanal. Tavily usa Bearer em `/search` com `search_depth=basic`; Exa usa `x-api-key` em `/search` com `type=auto` e highlights. Tavily também oferece modo keyless com `X-Tavily-Access-Mode: keyless`, gratuito e sujeito a rate limit; quando nenhuma chave de busca estiver configurada, o gateway pode usar esse modo sem armazenar segredo. O plano gratuito com chave documenta 1.000 créditos mensais. Não há fallback automático entre provedores de busca nesta versão: seleção explícita ou primeiro provedor ativo.
 - O frontend adicionou os três tipos ao painel de chaves e substituiu o teste de modelos por teste de busca (1 consulta); botões de default global e probes de capacidades LLM ficam ocultos para esses tipos.
 - Testes de normalização/deduplicação e limites foram escritos no serviço. Nenhum probe real, build ou teste foi executado.
+### Etapa C.24 — dispatcher determinístico compartilhado do Maestro (2026-12-30)
+
+- `run_assistant_command` passa a chamar `dispatch_local_maestro_intent` antes da orquestração LLM.
+- O dispatcher recebe `AppState`, sessão, prompt e canal opcional de eventos; centraliza a decisão entre execução local determinística e continuação para o assistente.
+- Cálculos/conversões continuam no executor local `try_local_deterministic_dispatch`.
+- Timer/Pomodoro agora é tratado no mesmo dispatcher, com persistência sob lease do domínio `assistant`, prazo UTC e eventos SSE.
+- IA Studio e Live compartilham `run_assistant_command`; portanto passam pelo mesmo despacho local, em vez de manter um executor determinístico separado no transporte Live.
+- Intenções sem executor nativo continuam retornando `None` e seguem para o pipeline LLM/ferramentas; o dispatcher não afirma sucesso para ações ainda não implementadas.
+- O dispatcher ainda cobre somente cálculo/conversão e timer. Volume, aplicativos, listas/lembretes, pesquisa de domínio, mídia, workspace, automações, IoT e administração continuam pendentes de executores próprios e suas políticas de autorização.
+- Não foram executados `cargo fmt`, `cargo check`, testes, builds ou testes de runtime. Implementação estática, ainda não homologada.
