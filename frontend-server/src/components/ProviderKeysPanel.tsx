@@ -48,6 +48,7 @@ export function ProviderKeysPanel() {
   const [capabilityKey, setCapabilityKey] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<Record<string, ModelCapabilityEvidence[]>>({});
   const [loadingCapabilities, setLoadingCapabilities] = useState<string | null>(null);
+  const isSearchProvider = ['brave', 'tavily', 'exa'].includes(provider);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,7 +74,14 @@ export function ProviderKeysPanel() {
     setError(null);
     setFeedback(null);
     try {
-      await saveVaultKey({ provider, apiKey, baseUrl, defaultModel, keyId, label });
+      await saveVaultKey({
+        provider,
+        apiKey,
+        baseUrl: isSearchProvider ? undefined : baseUrl,
+        defaultModel: isSearchProvider ? undefined : defaultModel,
+        keyId,
+        label,
+      });
       setApiKey('');
       setBaseUrl('');
       setDefaultModel('');
@@ -213,7 +221,7 @@ export function ProviderKeysPanel() {
                   <div className="min-w-0 text-[12px]">
                     <p className="m-0 flex flex-wrap items-center gap-1.5 font-medium text-[#1E1D1B]">
                       {key.provider_name || key.provider}
-                      {key.is_default ? <Badge tone="accent">padrão</Badge> : null}
+                      {key.is_default && !['brave', 'tavily', 'exa'].includes(key.provider) ? <Badge tone="accent">padrão</Badge> : null}
                       {key.last_test_status ? (
                         <Badge tone={key.last_test_status === 'ok' ? 'success' : 'warning'}>
                           {key.last_test_status}
@@ -354,7 +362,11 @@ export function ProviderKeysPanel() {
                 <SelectInput
                   id="vault-provider"
                   value={provider}
-                  onChange={(event) => setProvider(event.target.value)}
+                  onChange={(event) => {
+                    setProvider(event.target.value);
+                    setBaseUrl('');
+                    setDefaultModel('');
+                  }}
                 >
                   {PROVIDER_OPTIONS.map((option) => (
                     <option key={option.id} value={option.id}>
@@ -369,31 +381,39 @@ export function ProviderKeysPanel() {
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="sk-..."
+                  placeholder={isSearchProvider ? 'Chave de API do provedor' : 'sk-...'}
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
                 />
               </Field>
-              <Field
-                label="Base URL (opcional)"
-                htmlFor="vault-base-url"
-                hint="Para endpoints HTTPS compatíveis com OpenAI. Cloudflare exige a URL com seu Account ID; provedores locais são configurados no gerenciador de modelos local."
-              >
-                <TextInput
-                  id="vault-base-url"
-                  placeholder="https://integrate.api.nvidia.com/v1"
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                />
-              </Field>
-              <Field label="Modelo padrão (opcional)" htmlFor="vault-model">
-                <TextInput
-                  id="vault-model"
-                  placeholder="nvidia/nemotron-3.5-lightning-30b-a3b"
-                  value={defaultModel}
-                  onChange={(event) => setDefaultModel(event.target.value)}
-                />
-              </Field>
+              {isSearchProvider ? (
+                <p className="m-0 text-[11px] text-[#77716A]">
+                  O endpoint oficial é configurado automaticamente. A chave fica no cofre e é usada somente pelo serviço de pesquisa web.
+                </p>
+              ) : (
+                <>
+                  <Field
+                    label="Base URL (opcional)"
+                    htmlFor="vault-base-url"
+                    hint="Para endpoints HTTPS compatíveis com OpenAI. Cloudflare exige a URL com seu Account ID; provedores locais são configurados no gerenciador de modelos local."
+                  >
+                    <TextInput
+                      id="vault-base-url"
+                      placeholder="https://integrate.api.nvidia.com/v1"
+                      value={baseUrl}
+                      onChange={(event) => setBaseUrl(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Modelo padrão (opcional)" htmlFor="vault-model">
+                    <TextInput
+                      id="vault-model"
+                      placeholder="nvidia/nemotron-3.5-lightning-30b-a3b"
+                      value={defaultModel}
+                      onChange={(event) => setDefaultModel(event.target.value)}
+                    />
+                  </Field>
+                </>
+              )}
             </div>
             <div className="flex justify-end">
               <Button type="submit" variant="primary" size="sm" disabled={saving || !apiKey.trim()}>
