@@ -2268,7 +2268,7 @@ pub(crate) async fn run_assistant_command(
         Some(ctx.role),
         &search_tool_grants,
     );
-    ctx.autonomy = agent_tool_policy.autonomy;
+    ctx.autonomy = agent_tool_policy.autonomy.clone();
     ctx.scopes = agent_tool_policy.gateway_scopes();
     let secondary_specs = crate::control_plane::orchestration::select_secondary_agents(
         &plan,
