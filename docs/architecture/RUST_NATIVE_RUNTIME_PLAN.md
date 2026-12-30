@@ -468,7 +468,7 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - A classificação por nome do modelo continua sendo somente heurística. Tokens como `vision`, `reason` ou `coder` não são prova de visão, raciocínio ou qualidade; o router não deve apresentar esses indícios como capacidades certificadas.
 - O cliente Rust já sabe serializar pedidos de streaming, tools/function calling e `response_format` no protocolo OpenAI-compatible. Isso comprova apenas a capacidade do adaptador de enviar esses campos; não comprova que cada provedor/modelo os aceite ou implemente corretamente.
 - Context window, preço por token, modalidades, JSON schema, tool calling e limites específicos do modelo permanecem desconhecidos até haver metadados oficiais por modelo ou probes funcionais controlados. Valores ausentes devem continuar `unknown`, nunca ser preenchidos por suposição.
-- Ainda não existe matriz runtime certificada por modelo nem benchmark de latência/custo. O próximo incremento deve introduzir evidência de capacidade por modelo e telemetria agregada sem conteúdo de prompt; depois, usar esses dados na pontuação.
+- Ainda não existe matriz runtime completa por modelo nem benchmark de latência/custo. A primeira evidência limitada a geração de texto foi introduzida na Etapa C.15; faltam probes controlados para tools, streaming, JSON estruturado, visão, áudio e contexto, além de telemetria agregada sem conteúdo de prompt.
 - Adicionado teste unitário para a regra de seleção de conexões não-default e modelos explicitamente gratuitos. O teste foi escrito, mas não executado.
 - Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado.
 
