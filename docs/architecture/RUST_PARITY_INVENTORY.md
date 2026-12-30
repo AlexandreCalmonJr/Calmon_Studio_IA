@@ -133,3 +133,57 @@ Nenhum endpoint será marcado como `PARIDADE` apenas por existir uma função/ro
 - Não foi alterado o comportamento de rotas nem ativado writer.
 - Não foi removido nenhum artefato do empacotamento.
 - Os números históricos precisam ser reconciliados com os routers atuais; a próxima auditoria deve gerar a matriz método + caminho diretamente do código de origem e do Axum.
+
+## 9. Auditoria detalhada 1 — autenticação e sessão
+
+**Resultado:** o router Rust declara as 24 rotas do inventário histórico, mas o runtime nativo atual não tem paridade de autenticação completa.
+
+### 9.1 Rotas e disponibilidade
+
+| Endpoint | Implementação Rust observada | Situação no modo nativo atual |
+|---|---|---|
+| `GET /auth/mode` | Handler local, sem sessão | Disponível; depende da configuração de deployment/origem |
+| `GET /auth/me` | Consulta sessão no SQLite read-only | Disponível para sessões já persistidas; 503 se storage indisponível |
+| `POST /auth/password-login` | Registrada apenas com `auth_writer` | Não registrada, pois runtime nativo força writers desabilitados |
+| `POST /auth/login` | Registrada apenas com `auth_writer` | Não registrada |
+| `POST /auth/bootstrap/exchange` | Registrada apenas com `auth_writer` | Não registrada; além disso, token de bootstrap gerado no boot antigo não é compartilhado |
+| `POST /auth/local` | Registrada apenas com `auth_writer` | Não registrada |
+| `GET /auth/profiles` | Depende de `X-Calmon-Auth-Users` / projeção de estado | Sem projeção do processo antigo, handler retorna 503 |
+| `POST /auth/register-personal` | Registrada apenas com `auth_writer` | Não registrada |
+| `POST /auth/firebase-session` | Resposta estática 501 | Rota presente, mas funcionalidade não implementada |
+| `POST /auth/logout` | Registrada apenas com `auth_writer` | Não registrada |
+| `POST /auth/change-password` | Registrada apenas com `auth_writer` | Não registrada |
+| `GET /auth/users` | Depende de header interno com usuários | Sem projeção, retorna 503; exige sessão/admin |
+| `POST /auth/users` | Registrada apenas com `auth_writer` | Não registrada |
+| `PUT /auth/users/:username/password` | Registrada apenas com `auth_writer` | Não registrada |
+| `PATCH /auth/users/:username/status` | Registrada apenas com `auth_writer` | Não registrada |
+| `POST /mobile/pair` | Gera token efêmero após sessão | Handler presente; depende de sessão válida |
+| `GET /auth/local-security` | Lê snapshot SQLite read-only | Disponível se storage e snapshot existirem |
+| `GET /auth/local-security/challenge` | Registrada apenas com `auth_writer`; desafio em memória | Não registrada |
+| `POST /auth/local-security/setup` | Registrada apenas com `auth_writer` | Não registrada |
+| `POST /auth/local-security/unlock` | Registrada apenas com `auth_writer` | Não registrada |
+| `GET /user/profile` | Depende de header interno de perfil | Sem projeção, retorna 503 |
+| `POST /user/profile` | Registrada apenas com `auth_writer` | Não registrada |
+| `GET /learning/progress` | Depende de header interno de progresso | Sem projeção, retorna 503 |
+| `POST /learning/progress` | Registrada apenas com `auth_writer` | Não registrada |
+
+A classificação é derivada dos comentários e da montagem condicional em `routes/auth.rs`, não de testes executados nesta etapa.
+
+### 9.2 Bloqueios confirmados
+
+1. **Login e mutações desligados:** `AppState::from_env` cria `auth_writer` apenas se `CALMON_RUST_WRITES` incluir `auth`. O launcher nativo força essa variável vazia; portanto, login, logout, bootstrap, troca de senha e gravações de perfil não são registrados.
+2. **Projeções internas ainda necessárias:** leituras de usuários, perfis e progresso esperam headers internos preenchidos no fluxo de compatibilidade. Em standalone, não há processo que forneça esses headers. O handler devolve 503, não 501, porque a rota existe e falha ao obter estado.
+3. **Bootstrap não compartilhado:** o comentário do router informa que o token gerado no boot do processo antigo não chega ao Axum. A troca só aceita o token de ambiente.
+4. **Desafio local efêmero:** o challenge de segurança local fica em memória do processo. Isso é aceitável durante a vida do processo, mas deve ser validado para uso único, expiração e reinício.
+5. **Firebase:** endpoint estático 501 não deve ser confundido com suporte real à autenticação Firebase.
+6. **Single-user não significa desprotegido:** mesmo sem tela de login obrigatória, a sessão local, CSRF, proteção de origem e operações sensíveis precisam continuar corretas.
+
+### 9.3 Decisão recomendada
+
+Não habilitar `auth` writer como correção rápida. Primeiro separar a autenticação local em três capacidades explícitas:
+
+- **Fonte de verdade de identidade:** SQLite `auth_users`, `auth_sessions` e snapshots relevantes, sem depender de headers do processo anterior.
+- **Bootstrap local seguro:** fluxo de primeiro uso com segredo inicial protegido, sem credencial fixa no repositório, e com rotação/consumo único.
+- **Sessão e segurança:** login/logout/expiração, mudança obrigatória de senha, cookie/CSRF/origin e segurança local; todas as mutações sob o writer lease.
+
+**Porta de saída:** os fluxos de primeiro uso, sessão existente, login, logout, alteração de senha, perfil, progresso e segurança local precisam ser exercitados em banco temporário e no Tauri empacotado, sem headers internos e sem upstream. Até lá, autenticação é bloqueador de ativação padrão do runtime nativo.
