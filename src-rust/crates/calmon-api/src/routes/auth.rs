@@ -676,16 +676,39 @@ async fn save_namespace(
     Ok(())
 }
 // --------------------------------------------------------------- segurança local
-// `serverState.localSecurity?.enabled` lido do snapshot persistido por
-// `persistStateNamespace(store, 'local_security', ls)`. Tabela/linha ausente ou
-// JSON inválido = desabilitado, como o `?.` do Node sobre o objeto indefinido;
-// falha de leitura com a tabela presente fecha o acesso (503), nunca libera o
-// auto-login por engano.
+// Lê o estado local de segurança com semântica fail-closed. Ausência da linha
+// significa primeiro uso/desativado; tabela ausente, JSON inválido ou schema
+// inesperado não podem liberar o auto-login.
 async fn local_security_enabled(pool: Option<&SqlitePool>) -> Result<bool, AuthRouteError> {
     let Some(pool) = pool else {
+        return Err(AuthRouteError::Api(ApiError::service_unavailable(
+            "Armazenamento da segurança local indisponível.",
+        )));
+    };
+    let payload: Option<String> = sqlx::query_scalar(LOAD_STATE_NAMESPACE_SQL)
+        .bind(LOCAL_SECURITY_NAMESPACE)
+        .fetch_optional(pool)
+        .await
+        .map_err(|err| {
+            tracing::warn!(error = %err, "falha ao ler segurança local");
+            AuthRouteError::Api(ApiError::service_unavailable(
+                "Não foi possível verificar a segurança local.",
+            ))
+        })?;
+    let Some(payload) = payload else {
         return Ok(false);
     };
-    let value = load_namespace(pool, LOCAL_SECURITY_NAMESPACE).await?;
+    let value: Value = serde_json::from_str(&payload).map_err(|err| {
+        tracing::warn!(error = %err, "snapshot de segurança local inválido");
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Configuração de segurança local inválida; auto-login bloqueado.",
+        ))
+    })?;
+    if !value.is_object() {
+        return Err(AuthRouteError::Api(ApiError::service_unavailable(
+            "Configuração de segurança local inválida; auto-login bloqueado.",
+        )));
+    }
     Ok(value.get("enabled").is_some_and(js_truthy))
 }
 // Corpo de `GET /auth/local-security` a partir do snapshot (`ls || {enabled:
