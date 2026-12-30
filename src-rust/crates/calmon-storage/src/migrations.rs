@@ -369,7 +369,7 @@ pub fn migrate_product_database_at_path(
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.execute_batch("PRAGMA busy_timeout=5000;")?;
+        conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;")?;
         // O backup é a primeira operação que pode alterar o estado SQLite.
         let mut report = migrate_product_database_with_backup(&mut conn, backups_dir, now_ms)?;
         let workspace_root = data_dir.join("workspaces");
