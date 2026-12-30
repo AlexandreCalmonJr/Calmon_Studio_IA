@@ -588,7 +588,7 @@ impl ModelCapabilityProbe {
         }
     }
 
-    fn request_body(self, model: &str) -> Value {
+    fn request_body(self, model: &str, anthropic: bool) -> Value {
         let base = json!({
             "model": model,
             "stream": false,
@@ -601,12 +601,11 @@ impl ModelCapabilityProbe {
                     "role": "user",
                     "content": "Solicite a ferramenta calmon_probe_echo com probe_value igual a CALMON_TOOL_PROBE_OK. Não responda em texto."
                 }]);
-                body["tools"] = json!([{
-                    "type": "function",
-                    "function": {
+                if anthropic {
+                    body["tools"] = json!([{
                         "name": "calmon_probe_echo",
                         "description": "Probe sintético de compatibilidade. Não execute ações externas.",
-                        "parameters": {
+                        "input_schema": {
                             "type": "object",
                             "properties": {
                                 "probe_value": {
@@ -617,12 +616,35 @@ impl ModelCapabilityProbe {
                             "required": ["probe_value"],
                             "additionalProperties": false
                         }
-                    }
-                }]);
-                body["tool_choice"] = json!({
-                    "type": "function",
-                    "function": { "name": "calmon_probe_echo" }
-                });
+                    }]);
+                    body["tool_choice"] = json!({
+                        "type": "tool",
+                        "name": "calmon_probe_echo"
+                    });
+                } else {
+                    body["tools"] = json!([{
+                        "type": "function",
+                        "function": {
+                            "name": "calmon_probe_echo",
+                            "description": "Probe sintético de compatibilidade. Não execute ações externas.",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "probe_value": {
+                                        "type": "string",
+                                        "enum": ["CALMON_TOOL_PROBE_OK"]
+                                    }
+                                },
+                                "required": ["probe_value"],
+                                "additionalProperties": false
+                            }
+                        }
+                    }]);
+                    body["tool_choice"] = json!({
+                        "type": "function",
+                        "function": { "name": "calmon_probe_echo" }
+                    });
+                }
             }
             Self::StructuredOutput => {
                 body["messages"] = json!([{
@@ -649,27 +671,64 @@ impl ModelCapabilityProbe {
                 });
             }
             Self::Vision => {
-                body["messages"] = json!([{
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": "Observe a imagem anexada. Se o quadrado central for laranja, responda exatamente ORANGE. Caso contrário, responda UNKNOWN."
-                        },
-                        {
-                            "type": "image_url",
-                            "image_url": {
-                                "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAYElEQVR42u3asQoAIAhAwYz+O/pyG1ujRYJ7s4MHjkZmtp/r7fMAAAAAAAAAKhtXUyvKFpzphAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATuHpDwAAAAAAAOC9DeRcCHsBAU8xAAAAAElFTkSuQmCC"
+                if anthropic {
+                    body["messages"] = json!([{
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "Observe a imagem anexada. Se o quadrado central for laranja, responda exatamente ORANGE. Caso contrário, responda UNKNOWN."
+                            },
+                            {
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": "image/png",
+                                    "data": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAYElEQVR42u3asQoAIAhAwYz+O/pyG1ujRYJ7s4MHjkZmtp/r7fMAAAAAAAAAKhtXUyvKFpzphAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATuHpDwAAAAAAAOC9DeRcCHsBAU8xAAAAAElFTkSuQmCC"
+                                }
                             }
-                        }
-                    ]
-                }]);
+                        ]
+                    }]);
+                } else {
+                    body["messages"] = json!([{
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "Observe a imagem anexada. Se o quadrado central for laranja, responda exatamente ORANGE. Caso contrário, responda UNKNOWN."
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAYElEQVR42u3asQoAIAhAwYz+O/pyG1ujRYJ7s4MHjkZmtp/r7fMAAAAAAAAAKhtXUyvKFpzphAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATuHpDwAAAAAAAOC9DeRcCHsBAU8xAAAAAElFTkSuQmCC"
+                                }
+                            }
+                        ]
+                    }]);
+                }
             }
         }
         body
     }
 
-    fn response_valid(self, response: &Value) -> bool {
+    fn response_valid(self, response: &Value, anthropic: bool) -> bool {
+        if anthropic {
+            let blocks = response.get("content").and_then(Value::as_array);
+            return match self {
+                Self::Tools => blocks.into_iter().flatten().any(|block| {
+                    block.get("type").and_then(Value::as_str) == Some("tool_use")
+                        && block.get("name").and_then(Value::as_str) == Some("calmon_probe_echo")
+                        && block.get("input").and_then(|input| input.get("probe_value"))
+                            .and_then(Value::as_str) == Some("CALMON_TOOL_PROBE_OK")
+                }),
+                Self::Vision => blocks.into_iter().flatten().any(|block| {
+                    block.get("type").and_then(Value::as_str) == Some("text")
+                        && block.get("text").and_then(Value::as_str)
+                            .is_some_and(|text| text.trim().eq_ignore_ascii_case("ORANGE"))
+                }),
+                Self::StructuredOutput => false,
+            };
+        }
         let Some(message) = response
             .get("choices")
             .and_then(Value::as_array)
@@ -730,7 +789,8 @@ async fn probe_openai_model_capability(
             message: "Provedor inválido para probe de capacidade.".to_owned(),
         };
     };
-    if meta.protocol != "openai_compatible" {
+    let anthropic = meta.protocol == "anthropic";
+    if meta.protocol != "openai_compatible" && !(anthropic && !matches!(capability, ModelCapabilityProbe::StructuredOutput)) {
         return ProviderModelProbeResult {
             verdict: "unknown",
             status_code: 0,
@@ -759,23 +819,32 @@ async fn probe_openai_model_capability(
     };
     let timeout = timeout_ms.unwrap_or(MODEL_PROBE_TIMEOUT_MS).clamp(1_000, 10_000);
     let started = Instant::now();
-    match client
-        .post(format!("{normalized}/chat/completions"))
+    let endpoint = if anthropic {
+        format!("{}/v1/messages", normalized_without_v1(&normalized))
+    } else {
+        format!("{normalized}/chat/completions")
+    };
+    let mut request = client
+        .post(endpoint)
         .timeout(Duration::from_millis(timeout))
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT, "application/json")
         .header(reqwest::header::USER_AGENT, PROVIDER_USER_AGENT)
-        .bearer_auth(&api_key)
-        .json(&capability.request_body(&model))
-        .send()
-        .await
-    {
+        .json(&capability.request_body(&model, anthropic));
+    request = if anthropic {
+        request
+            .header("x-api-key", &api_key)
+            .header("anthropic-version", "2023-06-01")
+    } else {
+        request.bearer_auth(&api_key)
+    };
+    match request.send().await {
         Ok(response) => {
             let status = response.status().as_u16();
             let body = response.text().await.unwrap_or_default();
             let parsed = serde_json::from_str::<Value>(&body).ok();
             let supported = (200..300).contains(&status)
-                && parsed.as_ref().is_some_and(|value| capability.response_valid(value));
+                && parsed.as_ref().is_some_and(|value| capability.response_valid(value, anthropic));
             let unsupported_hint = parsed.as_ref().and_then(|value| {
                 value.get("error")
                     .and_then(|error| error.get("message"))
