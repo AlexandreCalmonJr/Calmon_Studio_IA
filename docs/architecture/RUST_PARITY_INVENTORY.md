@@ -146,7 +146,7 @@ Nenhum endpoint será marcado como `PARIDADE` apenas por existir uma função/ro
 | `GET /auth/me` | Consulta sessão no SQLite read-only | Disponível para sessões já persistidas; 503 se storage indisponível |
 | `POST /auth/password-login` | Registrada apenas com `auth_writer` | Não registrada, pois runtime nativo força writers desabilitados |
 | `POST /auth/login` | Registrada apenas com `auth_writer` | Não registrada |
-| `POST /auth/bootstrap/exchange` | Registrada apenas com `auth_writer` | Não registrada; além disso, token de bootstrap gerado no boot antigo não é compartilhado |
+| `POST /auth/bootstrap/exchange` | Registrada apenas com `auth_writer` | No runtime Rust request-scoped, aceita somente `calmon_BOOTSTRAP_TOKEN` explícito; token efêmero automático foi desabilitado porque não havia canal seguro de entrega/compartilhamento |
 | `POST /auth/local` | Registrada apenas com `auth_writer` | Não registrada |
 | `GET /auth/profiles` | Consulta `auth_users` + snapshot `user_profiles` pelo SQLite READ-ONLY | Disponível sem headers internos quando storage está configurado |
 | `POST /auth/register-personal` | Registrada apenas com `auth_writer` | Não registrada |
@@ -177,7 +177,7 @@ A classificação é derivada dos comentários e da montagem condicional em `rou
 ### 9.3 Bloqueios confirmados
 
 1. **Login e mutações desligados:** `AppState::from_env` cria `auth_writer` apenas se `CALMON_RUST_WRITES` incluir `auth`. O launcher nativo força essa variável vazia; portanto, login, logout, bootstrap, troca de senha e gravações de perfil não são registrados. Não habilitar o writer até integrar o runner de migrações no startup e validar o schema completo de `auth_users`, `auth_sessions` e `app_state_snapshots` em banco temporário.
-2. **Bootstrap não compartilhado:** o comentário do router informa que o token gerado no boot do processo antigo não chega ao Axum. A troca só aceita o token de ambiente.
+2. **Bootstrap explícito no runtime Rust:** o gerenciador é criado por requisição; por isso o token gerado automaticamente foi desabilitado no caminho Axum. A troca permanece disponível somente quando `calmon_BOOTSTRAP_TOKEN` é configurado explicitamente. O primeiro uso local do produto single-user segue por `POST /auth/local` em loopback; a UI oficial não usa o endpoint de bootstrap.
 3. **Desafio local efêmero:** o challenge de segurança local fica em memória do processo. Isso é aceitável durante a vida do processo, mas deve ser validado para uso único, expiração e reinício.
 4. **Single-user não significa desprotegido:** mesmo sem tela de login obrigatória, a sessão local, CSRF, proteção de origem e operações sensíveis precisam continuar corretas.
 
@@ -1122,7 +1122,7 @@ Inspeção direta dos arquivos:
 - O caminho nativo não resolve `calmon-node` nem `server.mjs`.
 - O processo Axum recebe porta loopback, diretório de dados, raiz de recursos e caminhos do worker Python.
 - O ciclo de vida do processo é gerenciado pelo Tauri e o launcher aguarda `/readyz`.
-- `CALMON_RUST_WRITES` é explicitamente vazio; writers permanecem desativados.
+- **Registro histórico supersedido em 30/12/2026:** o launcher nativo atual configura os 21 domínios de escrita reconhecidos; `AppState::from_env` cria os respectivos writers e os compartilha por um único `WriterCoordinator`. A configuração não substitui homologação de cada domínio.
 - O caminho de compatibilidade continua como padrão quando a flag não está definida.
 
 ### 20.2 O que ainda empacota Node
@@ -1289,7 +1289,7 @@ Não aplicar baseline automática a qualquer banco existente. A baseline precisa
 ### 23.2 Brain — bloqueio de leitura de workspaces sem writer
 
 - `BrainRepository::read_only` já permite consultar o banco principal sem habilitar escrita.
-- Entretanto, `run_workspace_registry` exige `brain_writer` e abre `WorkspaceRegistry::open` (conexão gravável). Assim, `GET /brain/workspaces`, `GET /brain/schema`, `GET /brain/info` e as leituras de memória do workspace que usam esse helper ficam indisponíveis (503) no launcher nativo atual, que mantém `CALMON_RUST_WRITES` vazio.
+- O helper `run_workspace_registry` exige `brain_writer` e abre `WorkspaceRegistry::open` (conexão gravável). Como o launcher atual configura `brain`, essas leituras não devem mais ser classificadas como bloqueadas por writer ausente; continuam condicionadas à migração, integridade do banco, aquisição do lease e sucesso do repositório. A disponibilidade real não foi executada/homologada.
 - A causa estrutural está em `WorkspaceMemoryStore::open`: cria diretório/arquivo e executa DDL antes de abrir o banco. Esse caminho não pode ser usado como leitura pura.
 - `WorkspaceRegistry::list_workspaces` e `get_active_workspace` já são consultas sem mutação, mas `get_active_workspace_store` depende da abertura gravável do store.
 - Não se deve habilitar o writer apenas para recuperar essas leituras: isso ampliaria a superfície de escrita antes da integração e validação das migrações.
@@ -1376,5 +1376,5 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - Painel `AssistantTimersPanel` no AI Studio oferece timers rápidos, contagem regressiva, cancelamento e restauração da lista após reinício.
 - Eventos de conclusão são publicados no WebSocket nativo e atualizam o Centro de Notificações.
 - `frontend-antigo` foi restaurado ao conteúdo anterior; não integra esta funcionalidade.
-- **Bloqueio atual:** `CALMON_NATIVE_RUST_RUNTIME=1` mantém `CALMON_RUST_WRITES` vazio. As rotas de escrita respondem 503 até o writer e o fluxo de migração do banco serem liberados após validação. Nenhum banco real foi alterado.
+- **Estado atualizado em 30/12/2026:** `start_native_backend` injeta 21 domínios em `CALMON_RUST_WRITES`, incluindo `auth`; `AppState::from_env` monta os writers correspondentes. A configuração anterior com flag vazia foi substituída. O writer de auth agora falha fechado em erros de persistência e usa transações para sessão/conta e alteração/revogação de credenciais. Isso ainda requer execução de testes e homologação antes de produção.
 - Testes adicionados, ainda não executados; compilação e validação final pendentes.
