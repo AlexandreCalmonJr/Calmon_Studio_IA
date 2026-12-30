@@ -299,12 +299,16 @@ pub async fn generate_assistant_reply(
         return None;
     }
     let privacy = AssistantPrivacyMode::from_label(input.privacy_mode);
-    if privacy == AssistantPrivacyMode::AirGapped {
+    // Air-gapped aceita somente identificadores locais do Ollama
+    // (mesma convenção usada por resolve_chat_runtime); nunca aceita fallback cloud.
+    let runtime = input.runtime?;
+    let runtime_model = runtime.model.trim();
+    let runtime_is_local = runtime_model.contains(':') && !runtime_model.contains('/');
+    if privacy == AssistantPrivacyMode::AirGapped && !runtime_is_local {
         return None;
     }
-    // Disponibilidade do provedor: no Node é `isAssistantLlmAvailable`
-    // (Gemini/Ollama/credencial externa); aqui é o runtime injetado.
-    let runtime = input.runtime?;
+    // Disponibilidade do provedor: no Node é `isAssistantLlmAvailable`;
+    // aqui o runtime já foi resolvido pelo HybridRouter/cofre.
 
     // Modo híbrido: a mesma redação de PII do `assistantCommandHandler.ts`
     // antes de qualquer texto sair para o provedor.
@@ -338,8 +342,10 @@ pub async fn generate_assistant_reply(
 
     // Plano de ferramentas: o provedor injetado é externo, então a flag decide.
     let tools_requested = input.gateway.is_some() && input.enable_tools;
-    let tools_allowed =
-        tools_requested && input.provider_tool_capable && input.external_tools_enabled;
+    let tools_allowed = tools_requested
+        && input.provider_tool_capable
+        && input.external_tools_enabled
+        && privacy != AssistantPrivacyMode::AirGapped;
     let tool_specs = if tools_allowed {
         match &input.gateway {
             Some(gateway) => {
