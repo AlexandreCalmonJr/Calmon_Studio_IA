@@ -2241,6 +2241,7 @@ pub(crate) async fn run_assistant_command(
         Some(primary_role),
     )
     .await
+    .or_else(|| state.assistant_loop.clone())
     .ok_or_else(|| format!("Nenhum provedor elegível para o agente {primary_role}."))?;
     let runtime = configured_runtime.as_ref().clone();
     let model = runtime.model.clone();
