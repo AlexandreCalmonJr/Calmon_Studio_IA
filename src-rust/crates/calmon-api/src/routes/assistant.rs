@@ -199,6 +199,53 @@ pub fn router(state: AppState) -> Router<AppState> {
         post(automation_webhook),
     )
 }
+/// Inicia o disparador de timers persistidos. Só roda quando o processo
+/// possui o lease de escrita do domínio assistant.
+pub fn autostart_timer_daemon(state: &AppState) {
+    if state.assistant_writer.is_none() {
+        tracing::info!("timer daemon aguardando CALMON_RUST_WRITES=assistant");
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            let now_iso = format_iso_ms(system_now_ms());
+            let due = match run_write(&state, move |repo| repo.claim_due_timers(&now_iso)).await {
+                Ok(items) => items,
+                Err(error) => {
+                    tracing::warn!(error = %error, "falha ao verificar timers vencidos");
+                    continue;
+                }
+            };
+            for timer in due {
+                let owner = timer
+                    .get("userId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("admin")
+                    .to_owned();
+                let payload = json!({
+                    "id": timer.get("id").cloned().unwrap_or(Value::Null),
+                    "kind": "timer",
+                    "title": timer.get("title").cloned().unwrap_or(Value::String("Timer concluído".to_owned())),
+                    "body": timer.get("body").cloned().unwrap_or(Value::String("Seu timer terminou.".to_owned())),
+                    "scheduled_for": timer.get("scheduled_for").cloned().unwrap_or(Value::Null),
+                });
+                let event = RealtimeEvent::targeted(
+                    "assistant_notification",
+                    payload,
+                    RealtimeTarget::user(owner),
+                );
+                if let Err(error) = state.emit_realtime(event).await {
+                    tracing::warn!(error = %error, "falha ao publicar notificação de timer");
+                }
+            }
+        }
+    });
+}
+
 // ------------------------------------------------------------------- erros
 // Erro local do domínio: preserva as formas observáveis do Express
 // (`{error,code}`, `{detail,code}`, `{error:{code,fields}}` e o 400 de JSON).
