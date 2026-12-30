@@ -230,7 +230,6 @@ struct AuthUserState {
     display_name: String,
     role: String,
     is_active: bool,
-    #[serde(default)]
     created_at: String,
 }
 // Projeção de um perfil: só os campos lidos pelo router de auth. Valores são
