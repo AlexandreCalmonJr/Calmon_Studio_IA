@@ -807,7 +807,10 @@ async fn save_agent_reference(
     let owner = session.username;
     let saved = run_write_agents(&state, move |repo| {
         repo.upsert_agent_reference(&owner, &role, &reference_path, title, when_to_load, content)
-            .map_err(storage_error)
+            .map_err(|error| match error {
+                StorageError::InvalidData(message) => AgentsError::detail(StatusCode::BAD_REQUEST, message),
+                other => storage_error(other),
+            })
     }).await?;
     Ok(Json(saved.summary_json()))
 }
