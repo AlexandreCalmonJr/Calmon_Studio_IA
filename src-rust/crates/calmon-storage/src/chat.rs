@@ -361,6 +361,54 @@ impl ChatRepository {
             })?)
     }
 
+    /// Lista tarefas persistidas, substituindo a projeção transitória de tasksList.
+    pub fn list_task_payloads(&self, limit: usize) -> Result<Vec<Value>, StorageError> {
+        let mut statement = self.conn.prepare(
+            "SELECT payload_json FROM app_tasks ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let rows = statement.query_map([limit.clamp(1, 1000) as i64], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut tasks = Vec::new();
+        for row in rows {
+            if let Ok(value) = serde_json::from_str::<Value>(&row?) {
+                tasks.push(value);
+            }
+        }
+        Ok(tasks)
+    }
+
+    /// Lista tarefas da sessão somente se ela pertencer ao usuário autenticado.
+    pub fn list_task_payloads_for_session(
+        &self,
+        session_id: &str,
+        owner_user_id: &str,
+        limit: usize,
+    ) -> Result<Vec<Value>, StorageError> {
+        let owner = js_slice(
+            if owner_user_id.is_empty() { LEGACY_OWNER_USER_ID } else { owner_user_id },
+            64,
+        );
+        let mut statement = self.conn.prepare(
+            "SELECT t.payload_json
+             FROM app_tasks t
+             INNER JOIN chat_sessions s ON s.id = t.session_id
+             WHERE t.session_id = ?1 AND s.user_id = ?2
+             ORDER BY t.created_at DESC LIMIT ?3",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![session_id, owner, limit.clamp(1, 1000) as i64],
+            |row| row.get::<_, String>(0),
+        )?;
+        let mut tasks = Vec::new();
+        for row in rows {
+            if let Ok(value) = serde_json::from_str::<Value>(&row?) {
+                tasks.push(value);
+            }
+        }
+        Ok(tasks)
+    }
+
     // ------------------------------------------------------------------ leituras
 
     /// `listChatSessionsForUser(owner, { folder_id, project_id, pinned_only })`
