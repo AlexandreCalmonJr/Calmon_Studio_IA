@@ -1225,16 +1225,21 @@ async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
         .map(|config| (**config).clone())
         .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
     let worker = calmon_services::python_worker::PythonWorker::new(worker_config);
-    let python_worker_queue = worker.jobs_stats().await.and_then(|stats| {
-        Some(json!({
-            "max_workers": stats.get("max_workers")?.as_u64()?,
-            "queued": stats.get("queued")?.as_u64()?,
-            "running": stats.get("running")?.as_u64()?,
-            "completed": stats.get("completed")?.as_u64()?,
-            "failed": stats.get("failed")?.as_u64()?,
-            "tracked_jobs": stats.get("tracked_jobs").and_then(Value::as_u64),
-        }))
-    });
+    let python_worker_queue = if state.python_bridge.is_some() {
+        // O transporte stdio não expõe a fila HTTP do FastAPI.
+        None
+    } else {
+        worker.jobs_stats().await.and_then(|stats| {
+            Some(json!({
+                "max_workers": stats.get("max_workers")?.as_u64()?,
+                "queued": stats.get("queued")?.as_u64()?,
+                "running": stats.get("running")?.as_u64()?,
+                "completed": stats.get("completed")?.as_u64()?,
+                "failed": stats.get("failed")?.as_u64()?,
+                "tracked_jobs": stats.get("tracked_jobs").and_then(Value::as_u64),
+            }))
+        })
+    };
     let python_worker_metrics =
         calmon_services::python_worker::python_worker_metrics_snapshot();
 
