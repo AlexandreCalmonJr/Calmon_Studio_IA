@@ -111,6 +111,7 @@ export function App() {
     const action = candidate as DesktopAction;
     const valid =
       (action.type === 'volume' && ['up', 'down', 'mute'].includes(action.direction ?? '')) ||
+      (action.type === 'mediaKey' && ['next', 'prev', 'play_pause'].includes(action.key ?? '')) ||
       (action.type === 'openApp' &&
         ['calc.exe', 'notepad.exe', 'explorer.exe', 'code', 'spotify:', 'https://www.google.com']
           .includes(action.target ?? ''));
