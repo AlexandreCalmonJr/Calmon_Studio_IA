@@ -537,6 +537,7 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 
 ### Etapa C.21 — HybridRouter compartilhado pelo IA Studio e Modo Live (2026-12-30)
 
+- As rotas HTTP de assistant e o WebSocket Live são habilitados quando há storage local, mesmo sem `CALMON_RUST_ASSISTANT_LOOP`; isso permite que o cofre seja a fonte de credenciais. O runtime de ambiente continua como fallback de compatibilidade.
 - `run_assistant_command`, usado pelo IA Studio/Assistant e chamado pelo adaptador `AxumLiveAssistant`, passou a resolver o runtime com `resolve_chat_runtime`, o mesmo HybridRouter do chat principal.
 - A seleção do agente primário considera o papel, as conexões ativas do cofre, as evidências de capacidade e a política conservadora de custo. O runtime configurado por ambiente permanece como fallback de compatibilidade quando o resolver do cofre não encontra candidato.
 - Cada agente secundário agora solicita seu próprio runtime ao HybridRouter usando o papel do especialista. Se não houver candidato específico, reutiliza o runtime primário já autorizado; não cria uma nova conexão nem amplia a política de custo.
