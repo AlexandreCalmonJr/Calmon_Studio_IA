@@ -171,3 +171,45 @@ Nenhum endpoint foi marcado como **AUSENTE** apenas porque não apareceu no prim
 Inspecionar `routes/mod.rs` e a montagem de `build_app`, todos os routers restantes (`studios`, `workflows`, `voice`, `web_search`, `workspace`, `notebooks`, `packs`, `brand_kits`, `studio_extensions`, `sync`, `control_plane`, `intelligence`, `ontology_router`, `personal_channels_router`) e então fechar a matriz por método + caminho + handler + flag + consumidor.
 
 **Validação:** revisão estática apenas. Não houve build, testes, migrações ou acesso a bancos reais.
+
+
+### Fase 0 — divergências confirmadas no cruzamento dos routers (2026-12-30)
+
+**Estado:** inventário ainda parcial; divergências abaixo confirmadas por leitura estática dos consumidores e do registro Axum.
+
+#### Montagem real do Axum
+`calmon-api/src/lib.rs` monta 33 routers no `build_app`. Portanto, os dois routers vazios abaixo são montados, mas não publicam rotas. A existência do módulo no `routes/mod.rs` não representa cobertura funcional.
+
+#### Divergências confirmadas
+
+| Domínio | Consumidor frontend | Estado no Axum | Classificação provisória |
+|---|---|---|---|
+| Ontology | `GET /ontology/status`, `POST /ontology/extract` | `ontology_router::router()` retorna `Router::new()`; handlers declarados são stubs e não são registrados | **AUSENTE** no Axum |
+| Canais pessoais | `GET/PUT/POST /assistant/channels/*` (inclui teste por canal) | `personal_channels_router::router()` retorna `Router::new()`; handlers declarados são stubs e não são registrados | **AUSENTE** no Axum |
+| Galeria de mídia | `GET /media/assets`, `POST /media/images`, `DELETE /media/assets/:id` | `media.rs` documenta explicitamente essas operações como adiadas e não as registra | **AUSENTE/ADIADA** no Axum |
+| Geração de vídeo | `POST /media/videos`, `GET /media/videos/:id/file` | `media.rs` documenta criação do job e arquivo binário como adiados; apenas `GET /media/videos/:jobId` está registrado | **PARCIAL** |
+| OAuth de integrações | `GET/POST/DELETE /integrations/oauth/:provider/*` | `integrations.rs` enumera status/credentials/start/callback como adiados; verificar disponibilidade via upstream legado antes de retirar fallback | **PARCIAL/BLOQUEADO** |
+| Sessões Live | `/control-plane/live/*` + WebSocket `/ws` | Rotas REST estão em `control_plane.rs`; `lib.rs` configura WS por proxy ou modo nativo conforme flags | **PARCIAL, condicionado à configuração WS** |
+
+#### Confirmações positivas
+- `/apps` e operações de scaffold/download/delete estão em `studios.rs`.
+- `/presentations` está em `presentations.rs`.
+- `/prompts`, `/usage/quotas` e extensões de studio estão em `studio_extensions.rs`.
+- `/workflows` e `/office/*` estão em `workflows.rs`.
+- `/workspace/*` e endpoints IDE estão em `workspace.rs`.
+- `/voice/*` tem rotas registradas em `voice.rs`.
+- `/skills/*` está em `skills.rs`.
+- Os endpoints Live REST consultados pelo frontend têm registros correspondentes em `control_plane.rs`.
+
+#### Pontos que permanecem em aberto
+1. Cruzar todos os métodos HTTP e payloads dos módulos frontend restantes, especialmente auth, security, integrations, media, workspace e agent editor.
+2. Conferir os endpoints de mídia em modo standalone: os comentários Rust indicam adiamento; verificar o comportamento do fallback e confirmar se o frontend recebe 404/501.
+3. Fechar contratos de OAuth e determinar se o fallback legado é requisito temporário ou funcionalidade bloqueada.
+4. Verificar se `weather.ts` faz chamada externa deliberada ou se deveria passar pelo backend Rust.
+5. Extrair endpoints WebSocket e eventos Live completos, incluindo o modo `CALMON_RUST_WS=1`.
+6. Verificar rotas de controle-plane que o frontend usa e métodos exatos, além da cobertura já observada para Live.
+
+#### Decisão de escopo
+Não implementar ainda Ontology, canais pessoais, galeria/geração de mídia ou OAuth. Primeiro concluir a matriz completa e determinar quais capacidades fazem parte do produto ativo e quais podem ser formalmente retiradas/adiadas. Não criar endpoints vazios apenas para obter status HTTP 200.
+
+**Validação:** inspeção estática dos arquivos no branch; sem build, testes, migrações ou banco real.
