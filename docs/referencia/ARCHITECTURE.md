@@ -14,10 +14,10 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 | **Design System** | CSS puro com Custom Properties (`src/index.css`) — **Obsidian Studio** | Paleta escura cool-obsidian, acento único laranja calmon (`#f97316`), bordas hairline `1px` e tipografia tabular. |
 | **Backend Principal ("Cérebro")** | Node.js 22+, Express 5, `tsx`, WebSockets (`ws`), `@google/genai`, `node:sqlite` | 489 declarações de rota `/api/v1/*` (+1 `router.all`) em ~24 routers, autenticação de sessão, cofre criptografado AES-256-GCM + Cookie `HttpOnly`, roteamento multi-provedor e geração de artefatos (`exceljs`, `jspdf`, `pptxgenjs`, `jszip`). |
 | **Banco Local (Padrão)** | SQLite WAL + **FTS5** + vetores (`.calmon-brain/brain.db`) + Markdown (`MEMORY.md`, `SOUL.md`) | 47 tabelas + 2 FTS5 (49 objetos), 38 índices e 3 triggers; busca híbrida lexical + semântica, filas seriais por sessão e backups em disco. |
-| **Nuvem / Identidade** | Firebase SDK 13 (`firebase/firebase-blueprint.json`, `firebase/firestore.rules`) | Autenticação Google, identidade do assistente, perfis privados isolados e memórias compartilhadas por família (*households*). |
+| **Identidade / Sessão** | SQLite local (`auth_users`, `auth_sessions`, `user_profiles`, `learning_progress`) + armazenamento local do cliente | Autenticação local, perfis e preferências no dispositivo; sem Firebase, Firestore ou login Google externo. |
 | **Worker Python (RAG)** | Python 3.11, FastAPI, Uvicorn, SQLAlchemy, LangChain, LangGraph, Sentence-Transformers, ChromaDB | Serviço dedicado (`services/python-worker`, porta `8001`) + ponte local (`server/brain/python_worker.py`) compatível com OpenClaw. |
 | **Gateway & Crawler Go** | Go 1.23 (`services/go-gateway`, porta `8080`, stdlib `net/http`) | Proxy reverso de alta concorrência, rate limiting, health checks agregados e crawler web assíncrono. |
-| **Testes & Verificação** | `node:test` via `npx tsx --test`, TypeScript (`tsc --noEmit`), Playwright | Testes unitários determinísticos de lógica pura e backend + testes de regras Firestore + E2E. |
+| **Testes & Verificação** | `node:test` via `npx tsx --test`, TypeScript (`tsc --noEmit`), Playwright e testes Rust | Testes unitários determinísticos de lógica pura e backend + contratos locais + E2E. |
 
 > **Estado atual (v3.2.0):** `frontend-server/` é o frontend principal, servido em `:5174` no desenvolvimento e compilado para `dist/` no desktop. Axum é a porta pública em desenvolvimento e no runtime Tauri; Express fica interno como fallback para domínios ainda não migrados. Tauri 2 é o único shell desktop do produto. A UI antiga não é empacotada; módulos em `src/services/` e `src/shared/` ainda são importados por backend, contratos e testes e precisam de extração antes da remoção completa de `src/`.
 
@@ -33,7 +33,6 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 ├── package.json                      # Scripts dev/start/build/lint/test e dependências (v3.2.0)
 ├── Dockerfile                        # Multi-stage Node 22 Alpine (build + runner não-root + healthcheck)
 ├── docker-compose.yml                # Stack completa: Brain API, Postgres pgvector, Redis, Ollama, Python Worker, Go Gateway
-├── firebase/                         # firebase-blueprint.json (schema Firestore), firestore.rules (RBAC/ownerId), firebase-applet-config.json
 ├── src-tauri/                        # Único shell desktop Tauri 2
 ├── src-rust/                         # API Axum (Rust) em migração gradual
 ├── docs/referencia/                  # Documentação: ARCHITECTURE.md, security_spec.md, ADRs e auditorias
@@ -125,11 +124,12 @@ Definido em `server/brain/models.ts` com **47 tabelas + 2 FTS5 (49 objetos), 38 
    - `audit_logs`
    - `provider_vault_keys` — credenciais criptografadas em **AES-256-GCM** (`encrypted_api_key`), `masked_key`, `base_url`, `default_model`, `is_default`, e telemetria real de saúde (`last_tested_at`, `last_test_status`, `last_test_message`, `last_latency_ms`, `last_status_code`).
 
-### B. Firebase Firestore (`firebase/firebase-blueprint.json` + `firebase/firestore.rules`)
-- `/users/{userId}` (`UserIdentity`): nome do assistente, saudação, modo (`simple`/`engineering`), tema.
-- `/users/{userId}/private/{docId}` (`UserPrivateProfile`): dados privados (PII) e diretrizes de resposta (restrito ao dono/admin).
-- `/households/{householdId}` + `members/{memberId}` + `shared_memories/{memoryId}`: colaboração familiar entre assistentes.
-- `/admins/{adminId}`: controle RBAC de administradores.
+### B. Identidade e perfil local
+- `auth_users` e `auth_sessions`: identidade local, credenciais com hash e sessões do aplicativo.
+- `user_profiles` e `learning_progress`: preferências do usuário e progresso persistidos no SQLite.
+- `local_security`: configuração de proteção local, com PIN armazenado como hash.
+- Preferências visuais e escopo do perfil permanecem no armazenamento local do cliente.
+- Firebase Auth, Firestore, sincronização familiar e login Google externo não fazem parte do produto.
 
 ### C. Stack Docker de Produção (`docker-compose.yml`)
 - **PostgreSQL 16 + `pgvector`** (`calmon-brain-db`) + **Redis 7 AOF** (`calmon-brain-redis`) + **ChromaDB** (no Python Worker) + **Ollama** (perfil `local-ai`).
