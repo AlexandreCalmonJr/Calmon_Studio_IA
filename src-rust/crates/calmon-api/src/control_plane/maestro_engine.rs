@@ -461,6 +461,18 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
     }
 
     if regex_matches!(
+        r"\b(abrir|abre)\s+(spotify|calculadora|bloco de notas|notepad|explorador|explorer|vscode|visual studio code|google|navegador)\b",
+        norm
+    ) {
+        return base_decision(
+            MaestroSpecialistDomain::AlexaRotinas,
+            "Controle do Sistema",
+            explicit_agents,
+            MaestroActionKind::AlexaApp,
+        );
+    }
+
+    if regex_matches!(
         r"\b(spotify|youtube|musica|tocar|toca|passar de musica|pausa)\b",
         norm
     ) {
