@@ -2,12 +2,11 @@
 // - tarefas: `app_tasks`;
 // - telemetria: `app_state_snapshots['telemetry_records']`;
 // - projetos e arquivos IDE: namespaces `workspace_projects` e `ide_files`.
-// Permanecem como metadados de runtime apenas o diretório-base para leitura
-// dos arquivos do projeto e o offset local usado na formatação do relatório.
+// Caminhos são resolvidos pelo projeto persistido/runtime local; datas usam o fuso do SO.
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::OnceLock;
 use axum::extract::{Path, RawQuery, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -24,8 +23,6 @@ use crate::auth::{
 use crate::error::ApiError;
 use crate::routes::auth::now_iso;
 use crate::state::AppState;
-const PROCESS_CWD_HEADER: &str = "x-calmon-process-cwd";
-const LOCAL_OFFSET_HEADER: &str = "x-calmon-local-offset-minutes";
 const CLOUD_REFERENCE_USD_PER_1K_TOKENS: f64 = 0.005;
 const BRL_PER_USD: f64 = 5.4;
 const HOURS_SAVED_PER_TASK: f64 = 0.42;
@@ -151,7 +148,6 @@ async fn productivity_roi(State(state): State<AppState>) -> Result<Json<Value>, 
 async fn tech_debt(
     State(state): State<AppState>,
     Path(project_id): Path<String>,
-    headers: HeaderMap,
 ) -> Result<Json<Value>, IntelligenceError> {
     let (projects, ide_files) = load_workspace_inputs(&state).await?;
 
@@ -159,8 +155,8 @@ async fn tech_debt(
         code: "project_not_found",
         message: "Projeto não encontrado para análise de dívida técnica.",
     })?;
-    let cwd = read_scan_cwd(&headers)?;
-    let debt = build_tech_debt(project, &ide_files, &cwd);
+    let root = project_scan_root(project);
+    let debt = build_tech_debt(project, &ide_files, &root);
     Ok(Json(json!({
         "project_id": js_or_string(project.get("id"), &Value::Null),
         "project_name": project_name(project),
@@ -182,7 +178,6 @@ async fn tech_debt(
 // Espelha `GET /intelligence/executive-report` (`requireAuth` + papel).
 async fn executive_report(
     State(state): State<AppState>,
-    headers: HeaderMap,
     session: axum::Extension<SessionUser>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<Value>, IntelligenceError> {
@@ -200,9 +195,9 @@ async fn executive_report(
         code: "project_not_found",
         message: "Projeto não encontrado para o relatório executivo.",
     })?;
-    let cwd = read_scan_cwd(&headers)?;
-    let offset = offset_header(&headers)?;
-    let debt = build_tech_debt(project, &ide_files, &cwd);
+    let root = project_scan_root(project);
+    let offset = local_offset_minutes()?;
+    let debt = build_tech_debt(project, &ide_files, &root);
     let markdown = build_executive_markdown(
         project,
         session.role == Role::Admin,
@@ -258,34 +253,66 @@ async fn load_roi_inputs(state: &AppState) -> Result<(Vec<Value>, Vec<Value>), A
     .map_err(|error| ApiError::internal(format!("Leitura de produtividade falhou: {error}")))?
     .map_err(|error| ApiError::internal(format!("Falha ao ler tarefas/telemetria do SQLite: {error}")))
 }
-// ------------------------------------------------------------------ headers
-// Metadados do processo/ambiente; estado de negócio vem do SQLite.
-fn state_header<'a>(headers: &'a HeaderMap, name: &str, max_bytes: usize, invalid_code: &'static str) -> Result<&'a str, ApiError> {
-    let value = headers.get(name).ok_or_else(|| ApiError::service_unavailable(format!("Metadado de runtime ausente: {name}.")))?;
-    let raw = value.to_str().map_err(|_| ApiError::bad_request(invalid_code, format!("Header {name} inválido (não ASCII).")))?;
-    if raw.len() > max_bytes {
-        return Err(ApiError::bad_request(invalid_code, format!("Header {name} excede {max_bytes} bytes.")));
+// ------------------------------------------------------------------ ambiente local
+/// Raiz de leitura do projeto: caminho absoluto persistido e existente; caso
+/// contrário, o diretório de trabalho herdado pelo processo Rust/Tauri.
+fn project_scan_root(project: &Value) -> PathBuf {
+    if let Some(path) = project.get("path").and_then(Value::as_str) {
+        let candidate = FsPath::new(path);
+        if candidate.is_absolute() && candidate.is_dir() {
+            return candidate.to_path_buf();
+        }
     }
-    Ok(raw)
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
-fn parse_json_string_header(headers: &HeaderMap, name: &str, max_bytes: usize, invalid_code: &'static str) -> Result<String, ApiError> {
-    let raw = state_header(headers, name, max_bytes, invalid_code)?;
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::String(value)) => Ok(value),
-        _ => Err(ApiError::bad_request(invalid_code, format!("Header {name} deve ser uma string JSON."))),
+
+/// Offset no mesmo sentido de JavaScript `getTimezoneOffset()` (UTC − local).
+/// Obtido diretamente da configuração de fuso horário do sistema operacional.
+#[cfg(unix)]
+fn local_offset_minutes() -> Result<i64, ApiError> {
+    use std::os::raw::{c_char, c_int, c_long};
+
+    #[repr(C)]
+    struct LocalTm {
+        tm_sec: c_int, tm_min: c_int, tm_hour: c_int, tm_mday: c_int,
+        tm_mon: c_int, tm_year: c_int, tm_wday: c_int, tm_yday: c_int,
+        tm_isdst: c_int, tm_gmtoff: c_long, tm_zone: *const c_char,
     }
-}
-fn read_scan_cwd(headers: &HeaderMap) -> Result<String, ApiError> {
-    parse_json_string_header(headers, PROCESS_CWD_HEADER, 1_024, "invalid_process_cwd_header")
-}
-// `new Date().getTimezoneOffset()` (minutos UTC−local) em [-1440, 1440].
-fn offset_header(headers: &HeaderMap) -> Result<i64, ApiError> {
-    let raw = state_header(headers, LOCAL_OFFSET_HEADER, 8, "invalid_local_offset_header")?;
-    let offset: i64 = raw.parse().map_err(|_| ApiError::bad_request("invalid_local_offset_header", format!("Header {LOCAL_OFFSET_HEADER} deve ser um inteiro de minutos.")))?;
-    if !(-1_440..=1_440).contains(&offset) {
-        return Err(ApiError::bad_request("invalid_local_offset_header", format!("Header {LOCAL_OFFSET_HEADER} fora do intervalo [-1440, 1440].")));
+    extern "C" {
+        fn time(timer: *mut c_long) -> c_long;
+        fn localtime_r(timer: *const c_long, result: *mut LocalTm) -> *mut LocalTm;
     }
-    Ok(offset)
+    let timestamp = unsafe { time(std::ptr::null_mut()) };
+    let mut local: LocalTm = unsafe { std::mem::zeroed() };
+    let converted = unsafe { localtime_r(&timestamp, &mut local) };
+    if converted.is_null() {
+        return Err(ApiError::internal("Não foi possível consultar o fuso horário local do sistema."));
+    }
+    Ok(-(local.tm_gmtoff as i64) / 60)
+}
+
+#[cfg(windows)]
+fn local_offset_minutes() -> Result<i64, ApiError> {
+    use windows_sys::Win32::System::Time::{
+        GetTimeZoneInformation, TIME_ZONE_INFORMATION, TIME_ZONE_ID_DAYLIGHT,
+        TIME_ZONE_ID_STANDARD,
+    };
+    let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    let status = unsafe { GetTimeZoneInformation(&mut info) };
+    if status == u32::MAX {
+        return Err(ApiError::internal("Não foi possível consultar o fuso horário local do Windows."));
+    }
+    let seasonal_bias = match status {
+        TIME_ZONE_ID_DAYLIGHT => info.DaylightBias,
+        TIME_ZONE_ID_STANDARD => info.StandardBias,
+        _ => 0,
+    };
+    Ok((info.Bias + seasonal_bias) as i64)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn local_offset_minutes() -> Result<i64, ApiError> {
+    Ok(0)
 }
 // ------------------------------------------------------------ regras puras
 fn find_project<'a>(projects: &'a [Value], project_id: &str) -> Option<&'a Value> {
@@ -529,7 +556,7 @@ fn accumulate(scan: &mut ScanResult, content: &str) {
         scan.large_files += 1;
     }
 }
-fn scan_project(project: &Value, ide_files: &[Value], cwd: &str) -> ScanResult {
+fn scan_project(project: &Value, ide_files: &[Value], root: &FsPath) -> ScanResult {
     let mut scan = ScanResult::default();
     let declared: Vec<&str> = project
         .get("files")
@@ -537,7 +564,7 @@ fn scan_project(project: &Value, ide_files: &[Value], cwd: &str) -> ScanResult {
         .map(|items| items.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
     for relative in declared.into_iter().take(MAX_SCANNED_FILES) {
-        let Some(absolute) = resolve_safe_project_file_path(cwd, relative) else {
+        let Some(absolute) = resolve_safe_project_file_path(root, relative) else {
             continue;
         };
         let Ok(metadata) = std::fs::metadata(&absolute) else {
@@ -568,7 +595,7 @@ fn scan_project(project: &Value, ide_files: &[Value], cwd: &str) -> ScanResult {
 }
 // `resolveSafeProjectFilePath` de `serverHardening.ts` (resolução lexical,
 // sem tocar no disco, como o `path.resolve` do Node).
-fn resolve_safe_project_file_path(base_dir: &str, relative: &str) -> Option<PathBuf> {
+fn resolve_safe_project_file_path(base_dir: &FsPath, relative: &str) -> Option<PathBuf> {
     let cleaned = relative.replace('\\', "/");
     let cleaned = cleaned.trim_start_matches('/');
     let cleaned = js_trim(cleaned);
@@ -578,7 +605,7 @@ fn resolve_safe_project_file_path(base_dir: &str, relative: &str) -> Option<Path
     if git_dir_regex().is_match(cleaned) {
         return None;
     }
-    let base = lexical_resolve(FsPath::new(base_dir), FsPath::new(""));
+    let base = lexical_resolve(base_dir, FsPath::new(""));
     let target = lexical_resolve(&base, FsPath::new(cleaned));
     if target != base && !target.starts_with(&base) {
         return None;
@@ -611,8 +638,8 @@ fn lexical_resolve(base: &FsPath, subject: &FsPath) -> PathBuf {
     }
     out
 }
-fn build_tech_debt(project: &Value, ide_files: &[Value], cwd: &str) -> TechDebt {
-    let scan = scan_project(project, ide_files, cwd);
+fn build_tech_debt(project: &Value, ide_files: &[Value], root: &FsPath) -> TechDebt {
+    let scan = scan_project(project, ide_files, root);
     let comment_ratio: f64 = if scan.total_lines > 0 {
         js_to_fixed(
             (scan.comment_lines as f64 / scan.total_lines as f64) * 100.0,
