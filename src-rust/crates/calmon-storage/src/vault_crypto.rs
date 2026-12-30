@@ -4,7 +4,7 @@
 //! ## Esquema do Node (fonte da verdade)
 //!
 //! - **Derivação da chave** (`deriveVaultKey`): `raw = (override ||
-//!   KEYVAULT_MASTER_KEY || JWT_SECRET || '').trim()`; se `raw.length >= 16`
+//!   KEYVAULT_MASTER_KEY || '').trim()`; se `raw.length >= 16`
 //!   (unidades UTF-16), `key = SHA-256("calmon-provider-vault-v1:" + raw)`.
 //!   Sem segredo válido o Node usa um seed efêmero aleatório por processo
 //!   (dados ilegíveis após reiniciar); o Rust **recusa** em vez de degradar em
@@ -57,7 +57,7 @@ pub const VAULT_COOKIE_MAX_AGE_SECONDS: i64 = 60 * 60 * 24 * 30;
 /// Falhas da criptografia do cofre.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum VaultCryptoError {
-    /// Nem `KEYVAULT_MASTER_KEY` nem `JWT_SECRET` têm >= 16 caracteres.
+    /// `KEYVAULT_MASTER_KEY` ausente ou curto (mínimo 16 caracteres).
     #[error("Segredo mestre do cofre ausente ou curto (mínimo 16 caracteres).")]
     MissingMasterSecret,
     /// `encryptProviderSecret` faz `trim()` e recusa string vazia.
@@ -129,20 +129,15 @@ pub fn derive_vault_key(secret: &str) -> Result<[u8; 32], VaultCryptoError> {
     Ok(hasher.finalize().into())
 }
 
-/// Segredo mestre do ambiente com a precedência do Node:
-/// `KEYVAULT_MASTER_KEY` e depois `JWT_SECRET`.
+/// Segredo mestre do ambiente. A chave do cofre é independente do segredo JWT:
+/// nunca reutilizar `JWT_SECRET` como fallback criptográfico.
 pub fn vault_master_secret_from_env() -> Option<String> {
-    for name in ["KEYVAULT_MASTER_KEY", "JWT_SECRET"] {
-        if let Ok(value) = std::env::var(name) {
-            if vault_secret_is_usable(&value) {
-                return Some(value);
-            }
-        }
-    }
-    None
+    std::env::var("KEYVAULT_MASTER_KEY")
+        .ok()
+        .filter(|value| vault_secret_is_usable(value))
 }
 
-/// Deriva a chave a partir de `KEYVAULT_MASTER_KEY`/`JWT_SECRET`.
+/// Deriva a chave exclusivamente a partir de `KEYVAULT_MASTER_KEY`.
 pub fn vault_key_from_env() -> Result<[u8; 32], VaultCryptoError> {
     let secret = vault_master_secret_from_env().ok_or(VaultCryptoError::MissingMasterSecret)?;
     derive_vault_key(&secret)
