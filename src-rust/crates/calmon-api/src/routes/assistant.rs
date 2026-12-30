@@ -2171,6 +2171,98 @@ async fn dispatch_local_maestro_intent(
             timer_seconds: None,
         }));
     }
+    if route.action_kind == MaestroActionKind::AlexaVolume
+        || route.action_kind == MaestroActionKind::AlexaApp
+    {
+        let normalized = prompt.to_lowercase();
+        let action = if route.action_kind == MaestroActionKind::AlexaVolume {
+            let direction = if ["silenciar", "silencie", "mutar", "mudo", "mute"]
+                .iter().any(|term| normalized.contains(term))
+            {
+                "mute"
+            } else if ["abaixar", "abaixe", "diminuir", "diminua", "baixar", "reduzir"]
+                .iter().any(|term| normalized.contains(term))
+            {
+                "down"
+            } else if ["aumentar", "aumente", "subir", "mais alto", "volume alto"]
+                .iter().any(|term| normalized.contains(term))
+            {
+                "up"
+            } else {
+                return Err("Informe se deseja aumentar, diminuir ou silenciar o volume.".to_owned());
+            };
+            json!({"type": "volume", "direction": direction})
+        } else {
+            let target = if normalized.contains("calculadora") {
+                "calc.exe"
+            } else if normalized.contains("bloco de notas") || normalized.contains("notepad") {
+                "notepad.exe"
+            } else if normalized.contains("explorador") || normalized.contains("explorer") {
+                "explorer.exe"
+            } else if normalized.contains("vscode") || normalized.contains("visual studio code") {
+                "code"
+            } else if normalized.contains("spotify") {
+                "spotify:"
+            } else if normalized.contains("google") || normalized.contains("navegador") {
+                "https://www.google.com"
+            } else {
+                return Err("Aplicativo não reconhecido. Posso abrir Calculadora, Bloco de Notas, Explorador, VS Code, Spotify ou Google.".to_owned());
+            };
+            json!({"type": "openApp", "target": target})
+        };
+
+        if !state.native_ws && state.event_bridge.is_none() {
+            return Err("Canal seguro de comunicação com o desktop indisponível.".to_owned());
+        }
+        let event = RealtimeEvent::targeted(
+            "assistant_desktop_action",
+            json!({"action": action}),
+            RealtimeTarget::user(session.username.clone()),
+        );
+        state.emit_realtime(event).await.map_err(|error| {
+            format!("Não foi possível encaminhar a ação ao desktop: {error}")
+        })?;
+
+        let reply = if action["type"] == "volume" {
+            let direction = action["direction"].as_str().unwrap_or_default();
+            let label = match direction {
+                "up" => "aumentar",
+                "down" => "diminuir",
+                _ => "silenciar",
+            };
+            format!("Comando para {label} o volume encaminhado ao desktop.")
+        } else {
+            format!(
+                "Comando para abrir {} encaminhado ao desktop.",
+                action["target"].as_str().unwrap_or("o aplicativo")
+            )
+        };
+        if let Some(sender) = stream_events {
+            let _ = sender.send(json!({"type":"token","chunk":reply}));
+        }
+        return Ok(Some(AssistantCommandOutcome {
+            route: serde_json::to_value(route).unwrap_or(Value::Null),
+            cascade_tier: "local_fast".to_owned(),
+            orchestration: json!({
+                "mode": "single",
+                "summary": "Ação desktop encaminhada ao cliente Tauri por evento realtime direcionado ao usuário.",
+                "agents": [],
+                "steps": ["Validar intent e allowlist no Rust.", "Encaminhar comando estruturado ao Tauri; sem shell ou argumentos livres."],
+                "deliverable": action,
+            }),
+            reply,
+            llm: json!({
+                "provider": "local_deterministic",
+                "model": "tauri-desktop-bridge",
+                "latencyMs": 0,
+                "toolsEnabled": false,
+                "toolsUnavailableReason": "deterministic_local_dispatch",
+                "toolCalls": null,
+            }),
+            timer_seconds: None,
+        }));
+    }
+
     if route.action_kind != MaestroActionKind::AlexaTimer {
         return Ok(None);
     }
