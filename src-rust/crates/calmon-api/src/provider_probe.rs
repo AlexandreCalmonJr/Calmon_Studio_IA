@@ -433,6 +433,142 @@ pub async fn probe_provider_model_support(
     probe_model_endpoint(client, provider, &api_key, &normalized, &model, timeout_ms).await
 }
 
+/// Confirma streaming real: exige Content-Type SSE e recebimento de ao
+/// menos um chunk. Só envia uma mensagem sintética e não registra seu conteúdo.
+pub async fn probe_provider_streaming_support(
+    client: &reqwest::Client,
+    provider: &str,
+    api_key: &str,
+    base_url: Option<&str>,
+    model: &str,
+    timeout_ms: Option<u64>,
+) -> ProviderModelProbeResult {
+    let model = calmon_storage::js_trim(model).to_owned();
+    let api_key = calmon_storage::js_trim(api_key).to_owned();
+    let Some(meta) = external_provider(provider) else {
+        return ProviderModelProbeResult {
+            verdict: "unknown",
+            status_code: 0,
+            latency_ms: 0,
+            message: "Provedor inválido para probe de streaming.".to_owned(),
+        };
+    };
+    if model.is_empty() || api_key.is_empty() {
+        return ProviderModelProbeResult {
+            verdict: "unknown",
+            status_code: 0,
+            latency_ms: 0,
+            message: "Modelo ou credencial ausente para probe de streaming.".to_owned(),
+        };
+    }
+    let normalized = match validate_provider_base_url(provider, base_url.unwrap_or("")) {
+        Ok(value) => value,
+        Err(error) => {
+            return ProviderModelProbeResult {
+                verdict: "unknown",
+                status_code: 0,
+                latency_ms: 0,
+                message: error.to_owned(),
+            }
+        }
+    };
+    let timeout = timeout_ms.unwrap_or(MODEL_PROBE_TIMEOUT_MS).clamp(1_000, 10_000);
+    let anthropic = meta.protocol == "anthropic";
+    let endpoint = if anthropic {
+        format!("{}/v1/messages", normalized_without_v1(&normalized))
+    } else {
+        format!("{normalized}/chat/completions")
+    };
+    let body = if anthropic {
+        json!({
+            "model": model,
+            "max_tokens": 4,
+            "stream": true,
+            "messages": [{ "role": "user", "content": "Responda apenas OK." }],
+        })
+    } else {
+        json!({
+            "model": model,
+            "max_tokens": 4,
+            "stream": true,
+            "messages": [{ "role": "user", "content": "Responda apenas OK." }],
+        })
+    };
+    let started = Instant::now();
+    let mut request = client
+        .post(endpoint)
+        .timeout(Duration::from_millis(timeout))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::ACCEPT, "text/event-stream")
+        .header(reqwest::header::USER_AGENT, PROVIDER_USER_AGENT)
+        .json(&body);
+    request = if anthropic {
+        request
+            .header("x-api-key", &api_key)
+            .header("anthropic-version", "2023-06-01")
+    } else {
+        request.bearer_auth(&api_key)
+    };
+    match request.send().await {
+        Ok(mut response) => {
+            let status = response.status().as_u16();
+            if !(200..300).contains(&status) {
+                return ProviderModelProbeResult {
+                    verdict: "unknown",
+                    status_code: status,
+                    latency_ms: elapsed_ms(started),
+                    message: format!("HTTP {status}; streaming não confirmado."),
+                };
+            }
+            let content_type = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !content_type.contains("text/event-stream") {
+                return ProviderModelProbeResult {
+                    verdict: "unknown",
+                    status_code: status,
+                    latency_ms: elapsed_ms(started),
+                    message: "O endpoint respondeu sem Content-Type text/event-stream.".to_owned(),
+                };
+            }
+            let received_chunk = tokio::time::timeout(
+                Duration::from_millis(timeout),
+                async {
+                    loop {
+                        match response.chunk().await {
+                            Ok(Some(chunk)) if !chunk.is_empty() => return Ok(true),
+                            Ok(Some(_)) => continue,
+                            Ok(None) => return Ok(false),
+                            Err(error) => return Err(error),
+                        }
+                    }
+                },
+            )
+            .await;
+            let supported = matches!(received_chunk, Ok(Ok(true)));
+            ProviderModelProbeResult {
+                verdict: if supported { "supported" } else { "unknown" },
+                status_code: status,
+                latency_ms: elapsed_ms(started),
+                message: if supported {
+                    "SSE confirmado: Content-Type e primeiro chunk recebidos.".to_owned()
+                } else {
+                    "SSE anunciado, mas não foi possível confirmar o primeiro chunk.".to_owned()
+                },
+            }
+        }
+        Err(error) => ProviderModelProbeResult {
+            verdict: "unknown",
+            status_code: 0,
+            latency_ms: elapsed_ms(started),
+            message: format_provider_network_error(&error, meta.short_label),
+        },
+    }
+}
+
 /// Parte HTTP de `probeProviderModelSupport` sobre uma URL já validada.
 async fn probe_model_endpoint(
     client: &reqwest::Client,
