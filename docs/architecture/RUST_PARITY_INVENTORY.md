@@ -1110,3 +1110,115 @@ Inspeção direta dos arquivos:
 6. Refatorar Intelligence para usar repositórios e diretórios de projeto explícitos, com limites de leitura e estimativas identificadas.
 
 **Limites desta entrega:** leitura estática dos módulos; sem chamada do frontend, sem implementação de ontologia/canais/intenções/artefatos, sem análise de projeto real e sem compilação.
+
+
+## 20. Auditoria detalhada 12 — runtime desktop, empacotamento e remoção de dependências
+
+**Resultado:** a branch já tem um caminho opt-in que inicia somente o processo Rust/Axum, mas o bundle Tauri ainda empacota o runtime Node e o servidor standalone. O pipeline de preparação ainda exige Node para construir/empacotar; isso é diferente de exigir Node instalado no computador final. O caminho nativo também não injeta os segredos locais necessários para o cofre.
+
+### 20.1 O que o runtime nativo já faz
+
+- `CALMON_NATIVE_RUST_RUNTIME=1` desvia do caminho de produção antigo e inicia somente `calmon-api`.
+- O caminho nativo não resolve `calmon-node` nem `server.mjs`.
+- O processo Axum recebe porta loopback, diretório de dados, raiz de recursos e caminhos do worker Python.
+- O ciclo de vida do processo é gerenciado pelo Tauri e o launcher aguarda `/readyz`.
+- `CALMON_RUST_WRITES` é explicitamente vazio; writers permanecem desativados.
+- O caminho de compatibilidade continua como padrão quando a flag não está definida.
+
+### 20.2 O que ainda empacota Node
+
+`src-tauri/tauri.conf.json` ainda declara:
+- `externalBin: binaries/calmon-node`;
+- `externalBin: binaries/calmon-api`;
+- recurso `resources/server.mjs`.
+
+`scripts/desktop/prepare-sidecar.mjs` ainda:
+- copia `process.execPath` para `calmon-node-<target-triple>`;
+- exige `dist-server/server.standalone.mjs`;
+- copia o bundle para `resources/server.mjs`;
+- copia também `calmon-api-<target-triple>`;
+- prepara e empacota o worker Python.
+
+**Conclusão:** o runtime nativo não inicia Node, mas o bundle de produção ainda inclui o executável Node e o servidor JavaScript. A remoção real exige alterar `tauri.conf.json`, o script de preparação, os scripts de build e os recursos empacotados. Não basta definir a flag.
+
+### 20.3 Build-time versus runtime
+
+| Dependência | Uso atual | Destino recomendado |
+|---|---|---|
+| Node.js/npm/Bun | Vite, React build, TypeScript, scripts de contrato, lint e testes legados | Pode continuar como ferramenta de desenvolvimento/CI; não deve ser requisito do computador final |
+| Node sidecar | Backend legado Express | Remover do bundle depois da paridade |
+| `server.mjs` | Servidor standalone antigo | Remover dos recursos finais |
+| Express, `tsx`, `ws`, `@google/genai`, `exceljs` e demais libs server | Runtime/contratos do backend antigo e scripts | Classificar por uso; retirar do runtime final quando não houver consumidor. Não apagar antes de migrar o último consumidor |
+| Rust `calmon-api` | Backend desktop nativo | Único backend HTTP do desktop |
+| Python worker | RAG, embeddings, extração, TTS/STT e tarefas ML | Serviço especializado opcional/gerenciado pelo Rust |
+| Docker | Sandbox isolado opcional | Não obrigatório para iniciar o app; fallback local confinado com capacidades limitadas |
+
+O build atual do frontend usa `npm run build` e Vite; portanto, Node pode continuar necessário na máquina de desenvolvimento/CI sem estar instalado no desktop do usuário. O objetivo aqui é remover o **runtime Node do produto**, não trocar imediatamente o ecossistema de build do frontend.
+
+### 20.4 Bloqueador crítico — segredos no modo nativo
+
+- O caminho antigo chama `load_or_create_secrets()` e injeta `JWT_SECRET` e `KEYVAULT_MASTER_KEY` no processo.
+- O ramo `initialize_native_production()` não chama esse helper e `start_native_backend()` não injeta essas duas variáveis.
+- `vault_crypto.rs` exige segredo mestre válido e falha fechado sem ele.
+- Portanto, o runtime nativo atual não tem provisionamento explícito de segredo mestre para abrir/gravar o cofre de provedores. Autenticação/bootstrap que dependam de `JWT_SECRET` também precisam de validação específica.
+
+**Não corrigir copiando cegamente `runtime-secrets.json`:** `load_or_create_secrets()` grava os segredos em JSON no diretório de dados com permissões padrão do usuário. Antes de usar isso como solução definitiva, implementar um serviço de segredos do desktop:
+- Windows: DPAPI/Credential Manager;
+- Linux: Secret Service/libsecret quando disponível, com fallback local protegido e política explícita;
+- chave de dados aleatória, separada de JWT/session secret;
+- versionamento, rotação e recuperação de ciphertexts existentes;
+- logs sempre redigidos.
+
+Até essa implementação, o modo nativo não deve ser considerado pronto para usar o cofre nem OAuth persistente.
+
+### 20.5 Python empacotado — lacuna Linux
+
+- O script fixa runtime Python standalone 3.12 apenas para Windows x64.
+- Em Linux, macOS e Windows ARM64 ele grava placeholder e não empacota o interpretador.
+- O código do worker é copiado, mas sem interpretador/dependências core empacotados o supervisor pode depender de Python do sistema/ambiente do usuário.
+- O runtime nativo tenta resolver Python do usuário ou do bundle; isso não garante instalação zero-setup em todos os targets.
+
+**Decisão:** definir matriz de runtimes por target (Windows x64/ARM64, Linux x64/ARM64) com versão, origem, tamanho, SHA-256, dependências nativas e testes de startup. Se o runtime não puder ser embutido por licença/tamanho, o instalador deve oferecer provisionamento explícito e diagnóstico claro, nunca alegar que o worker está pronto.
+
+### 20.6 Resolução de binário Tauri
+
+- O script gera nomes com target triple, conforme contrato `externalBin` do Tauri.
+- O resolver nativo procura `calmon-api`/ `calmon-api.exe` em diretórios conhecidos.
+- A equivalência entre o nome gerado, o nome instalado pelo bundle e os diretórios pesquisados ainda não foi verificada em artefatos instalados Windows/Linux.
+- Confirmar a resolução em pacote real antes de remover o sidecar antigo; não inferir que o nome final é igual ao nome de origem.
+
+### 20.7 Firebase — remoção do produto
+
+**Decisão do produto:** Calmon Studio não utilizará Firebase (Auth, Firestore, Storage ou dependência de identidade Google/Firebase).
+
+Referências ainda encontradas:
+- dependência `firebase` no `package.json`;
+- código legado em `frontend-antigo/services/security/firebase.ts` e tipo Firebase em `AssistantIdentityContext.tsx`;
+- chunk splitting dedicado a Firebase/Firestore em `vite.config.ts`;
+- domínios `*.firebaseio.com` e `*.firebaseapp.com` na CSP de desenvolvimento e produção;
+- testes de regras Firestore em `tests/unit/firestore.rules.test.ts` e scripts de teste;
+- diretório `firebase/` com blueprint, regras e configuração de projeto;
+- stub legado `POST /auth/firebase-session` documentado na auditoria de autenticação.
+
+**Plano de remoção seguro:**
+1. Confirmar que `frontend-antigo` não é importado pelo build atual `frontend-server`; migrar qualquer fluxo de identidade que ainda esteja ativo para auth local.
+2. Remover imports/types Firebase ativos e o serviço legado depois de confirmar ausência de consumidores.
+3. Remover dependência `firebase`, chunks especiais, domínios Firebase da CSP e lockfile atualizado.
+4. Retirar testes/regras/blueprints Firestore do pipeline do produto; substituir invariantes úteis por testes de isolamento local SQLite.
+5. Remover o stub `/auth/firebase-session` e referências de contrato depois de confirmar que o frontend não o chama.
+6. Atualizar documentação de arquitetura, banco, segurança e onboarding para identidade/sessão local.
+7. Não apagar arquivos de configuração ou dados privados automaticamente; fazer revisão de referências e apresentar diff antes da exclusão final.
+
+### 20.8 Ordem de implementação recomendada
+
+1. Serviço seguro de segredos para runtime nativo (sem JSON plaintext).
+2. Injeção de `JWT_SECRET`/segredo de sessão e chave mestra no processo Rust, com separação de finalidade.
+3. Matriz de startup Python empacotado Windows/Linux.
+4. Corrigir resolver e provar o binário Rust em pacotes instalados.
+5. Alterar bundle para incluir somente `calmon-api`, frontend estático e recursos Python necessários.
+6. Remover `calmon-node` e `server.mjs` de `externalBin`/resources.
+7. Separar dependências server legadas das dependências de build e atualizar lockfiles.
+8. Remover Firebase após verificação de consumidores ativos.
+9. Fazer smoke test em Windows e Linux, sem Node instalado no sistema, com banco temporário, primeiro uso, sessão, cofre, worker, shutdown e reinstalação.
+
+**Limites desta entrega:** leitura estática de `package.json`, `tauri.conf.json`, scripts de preparação, Vite e runtime Tauri; sem build Tauri, sem empacotamento, sem teste em máquina limpa, sem remoção de dependências e sem alterações de segredos/dados.
