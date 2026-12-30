@@ -111,6 +111,7 @@ export function ProviderKeysPanel() {
       setFeedback({ tone: 'success', message: `Conexão validada.${probeDetail}${detail}` });
       const capabilityData = await getVaultKeyCapabilities(keyId);
       setCapabilities((current) => ({ ...current, [keyId]: capabilityData.models }));
+      setCapabilityKey(keyId);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao testar o provedor.');
