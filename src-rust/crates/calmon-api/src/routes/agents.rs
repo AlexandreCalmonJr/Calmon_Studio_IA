@@ -821,11 +821,12 @@ async fn delete_agent_reference(
     let role = read_package_role(&role)?;
     let reference_path = read_reference_path(&reference_path)?;
     let owner = session.username;
+    let response_path = reference_path.clone();
     let deleted = run_write_agents(&state, move |repo| {
         repo.delete_agent_reference(&owner, &role, &reference_path)
             .map_err(storage_error)
     }).await?;
-    Ok(Json(json!({ "deleted": deleted, "path": reference_path })))
+    Ok(Json(json!({ "deleted": deleted, "path": response_path })))
 }
 
 // 25. `GET /agents/:role/package/export` — ZIP armazenado com o núcleo, as
