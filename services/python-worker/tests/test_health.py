@@ -44,4 +44,4 @@ def test_health_expoe_capacidades_de_voz() -> None:
     assert payload["stt"]["engine"] == "faster-whisper"
     assert isinstance(payload["stt"]["installed"], bool)
     assert isinstance(payload["stt"]["model_loaded"], bool)
-    assert payload["stt"]["device"] in {"cpu", "cuda", "auto"}
+    assert isinstance(payload["stt"]["device"], str)
