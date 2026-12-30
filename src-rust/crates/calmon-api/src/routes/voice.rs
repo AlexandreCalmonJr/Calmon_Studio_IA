@@ -3667,6 +3667,13 @@ mod tests {
                     "embeddings": "sentence-transformers",
                     "tts": { "kokoro_onnx": true, "piper": true },
                 },
+                "stt": {
+                    "engine": "faster-whisper",
+                    "installed": true,
+                    "model": "base",
+                    "device": "cpu",
+                    "model_loaded": false,
+                },
             }))
         }
         async fn tts(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
@@ -4018,6 +4025,8 @@ mod tests {
         );
         assert_eq!(response.json["localStatus"]["kokoro_local"], "online");
         assert_eq!(response.json["localStatus"]["piper_local"], "configurado");
+        assert_eq!(response.json["localStatus"]["stt_faster_whisper"], "instalado_nao_validado");
+        assert_eq!(response.json["localStatus"]["stt_model"], "base");
         assert_eq!(response.json["manifest"].as_array().unwrap().len(), 2);
         let keys: Vec<&str> = response
             .json
