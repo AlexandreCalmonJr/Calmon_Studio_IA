@@ -14,6 +14,8 @@ export interface VoiceLocalStatus {
   kokoro_local?: string;
   piper_local?: string;
   python_sidecar?: string;
+  stt_faster_whisper?: string;
+  stt_model?: string;
   embeddings?: string;
 }
 
