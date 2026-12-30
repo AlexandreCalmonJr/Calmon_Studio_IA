@@ -99,7 +99,7 @@ export function ProviderKeysPanel() {
       const detail = detected.length > 0
         ? ` Modelos encontrados: ${detected.slice(0, 8).join(', ')}${detected.length > 8 ? '…' : ''}.`
         : '';
-      setFeedback({ tone: 'success', message: `Conexão validada.${detail}` });
+      setFeedback({ tone: 'success', message: `Conexão validada. Probes de texto, streaming, tools, JSON Schema e visão registrados; confira os resultados abaixo.${detail}` });
       setCapabilities((current) => {
         const next = { ...current };
         delete next[keyId];
@@ -172,7 +172,7 @@ export function ProviderKeysPanel() {
 
         <Card
           title="Chaves configuradas"
-          description="Por provedor: chave mascarada, modelo padrão e último teste."
+          description="O teste faz chamadas sintéticas de texto, streaming, tools, JSON Schema e visão; pode consumir uma pequena parte da cota do provedor."
           actions={<Badge tone="neutral">{keys.length}</Badge>}
         >
           {loading ? (
