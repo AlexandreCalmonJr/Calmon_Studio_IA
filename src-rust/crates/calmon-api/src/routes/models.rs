@@ -2929,6 +2929,12 @@ async fn provider_keys_health(
                 }
                 let provider = item.get("provider").map(js_string).unwrap_or_default();
                 let provider_id = normalize_provider_id(&provider);
+                if provider_id
+                    .and_then(external_provider)
+                    .is_some_and(|meta| meta.protocol != "openai_compatible")
+                {
+                    continue;
+                }
                 let db_record = match provider_id {
                     Some(provider_id) => repo
                         .get_encrypted_provider_vault_record(&owner, provider_id)
@@ -3144,6 +3150,12 @@ async fn test_vault_key(
         }
     })
     .await?;
+    if external_provider(&provider).is_some_and(|meta| meta.protocol == "web_search") {
+        return Ok(Json(serde_json::json!({
+            "success": false,
+            "error": "Use POST /api/v1/web-search/test/:key_id para validar credenciais de pesquisa."
+        })).into_response());
+    }
     let client = probe_client().map_err(|err| {
         ApiError::internal(format!("Cliente HTTP das sondas indisponível: {err}"))
     })?;
