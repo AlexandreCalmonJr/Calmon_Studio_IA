@@ -1442,6 +1442,55 @@ mod tests {
     }
 
     #[test]
+    fn timers_sao_persistidos_isolados_e_disparados_uma_unica_vez() {
+        let (_db, repo) = seeded();
+        let timer = repo
+            .create_timer(
+                "ana",
+                5,
+                "2099-01-01T00:05:00.000Z",
+                "2099-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        let id = timer["id"].as_str().unwrap();
+        assert_eq!(timer["kind"], json!("timer"));
+        assert_eq!(repo.list_timers("ana").unwrap().len(), 1);
+        assert!(repo.list_timers("outro").unwrap().is_empty());
+
+        assert!(repo
+            .claim_due_timers("2099-01-01T00:04:59.999Z")
+            .unwrap()
+            .is_empty());
+        let due = repo
+            .claim_due_timers("2099-01-01T00:05:00.000Z")
+            .unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0]["id"], json!(id));
+        assert_eq!(
+            repo.claim_due_timers("2099-01-01T00:06:00.000Z")
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(repo.list_timers("ana").unwrap()[0]["delivered_at"], json!("2099-01-01T00:05:00.000Z"));
+
+        let cancelled = repo
+            .create_timer(
+                "ana",
+                10,
+                "2099-01-01T00:10:00.000Z",
+                "2099-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        assert!(repo
+            .cancel_timer("ana", cancelled["id"].as_str().unwrap())
+            .unwrap());
+        assert!(!repo
+            .cancel_timer("ana", cancelled["id"].as_str().unwrap())
+            .unwrap());
+    }
+
+    #[test]
     fn fila_notificacoes_e_automacoes_sob_escrita() {
         let (_db, repo) = seeded();
         let item = repo
