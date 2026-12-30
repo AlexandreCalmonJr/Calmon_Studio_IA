@@ -16,6 +16,7 @@ import {
   type AssistantNotification,
 } from '../lib/notifications';
 import { formatRelativeTime } from '../lib/overview';
+import { subscribeRealtime } from '../lib/realtime';
 import { Alert, Button, EmptyState, Spinner, Switch } from './ui';
 
 type TabId = 'todos' | 'sistema' | 'downloads' | 'fluxos' | 'seguranca' | 'lidas';
@@ -228,6 +229,13 @@ export function NotificationsCenterPage() {
       // storage indisponível
     }
   }, [prefs]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeRealtime((event) => {
+      if (event.type === 'assistant_notification') setReloadToken((value) => value + 1);
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     let active = true;
