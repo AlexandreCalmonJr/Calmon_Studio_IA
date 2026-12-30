@@ -40,6 +40,7 @@ pub fn run_migrations(conn: &mut Connection, migrations: &[Migration]) -> Result
         )));
     }
     let mut current: i64 = tx.query_row("SELECT COALESCE(MAX(version),0) FROM calmon_schema_migrations", [], |r| r.get(0))?;
+    verify_declared_migrations(&tx, migrations)?;
     let mut report = MigrationReport::default();
     for migration in migrations.iter().filter(|m| m.version > current) {
         tx.execute_batch(migration.sql)?;
@@ -92,6 +93,28 @@ fn validate(migrations: &[Migration]) -> Result<(), StorageError> {
     Ok(())
 }
 
+fn verify_declared_migrations(
+    conn: &Connection,
+    migrations: &[Migration],
+) -> Result<(), StorageError> {
+    for migration in migrations {
+        let stored: Option<(String, String)> = conn.query_row(
+            "SELECT checksum, mode FROM calmon_schema_migrations WHERE version=?1",
+            [migration.version],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        if let Some((checksum, mode)) = stored {
+            if mode == "applied" && checksum != migration.checksum() {
+                return Err(StorageError::InvalidPath(format!(
+                    "Checksum divergente na migração {} ({}); migração aplicada não pode ser alterada.",
+                    migration.version, migration.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn verify_ledger(conn: &Connection) -> Result<(), StorageError> {
     let mut stmt = conn.prepare("SELECT version,name,checksum FROM calmon_schema_migrations ORDER BY version")?;
     let mut rows = stmt.query([])?;
@@ -111,7 +134,7 @@ fn verify_ledger(conn: &Connection) -> Result<(), StorageError> {
 #[cfg(test)]
 mod tests {
     use super::{baseline_existing_schema, run_migrations, Migration};
-    use rusqlite::Connection;
+    use rusqlite::{Connection, OptionalExtension};
 
     #[test]
     fn applies_migration_and_records_checksum() {
