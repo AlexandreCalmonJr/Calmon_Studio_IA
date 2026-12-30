@@ -722,14 +722,14 @@ impl AssistantRepository {
         created_at: &str,
     ) -> Result<Value, StorageError> {
         if !matches!(kind, "reminder" | "list_item") {
-            return Err(StorageError::Validation("tipo de item do assistente inválido".to_owned()));
+            return Err(StorageError::InvalidData("tipo de item do assistente inválido".to_owned()));
         }
         let owner = js_slice(user_id, 64);
         let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
         let title = title.trim();
         let body = body.trim();
         if title.is_empty() || title.chars().count() > 120 || body.is_empty() || body.chars().count() > 2_000 {
-            return Err(StorageError::Validation("título ou conteúdo do item inválido".to_owned()));
+            return Err(StorageError::InvalidData("título ou conteúdo do item inválido".to_owned()));
         }
         let id = format!("item_{}", uuid_slice(&self.conn)?);
         let tx = ImmediateTx::begin(&self.conn)?;
