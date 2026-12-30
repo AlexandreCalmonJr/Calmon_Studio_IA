@@ -23,7 +23,7 @@
 //! | 17 | `POST /chat/runs/:runId/resume` | adiada | IA + retomada do motor |
 //! | 18 | `GET /chat/runs/:runId/artifacts/:artifactId/download` | adiada | binário (artefato) |
 //! | 19 | `GET /tasks` | **migrada** | `tasksList` do Node via header interno |
-//! | 20 | `DELETE /tasks/:id` | adiada | memória é a fonte do `deleted` (memória OU banco) |
+//! | 20 | `DELETE /tasks/:id` | **migrada sob flag** | remove `app_tasks` vinculada a sessão do usuário |
 //! | 21 | `POST /tasks/purge` | adiada | idem (`purged_count = max(mem, db)`) |
 //!
 //! ## Escopo por dono
