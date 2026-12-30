@@ -364,6 +364,18 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Adicionado teste de storage para staging, preservação de arquivos não gerenciados e rollback do espelho. Testes/build/fmt/clippy não foram executados nesta etapa.
 - Limitação operacional: SQLite e filesystem não oferecem uma transação distribuída contra queda abrupta do processo/energia. A operação compensa falhas detectadas em runtime; a reconciliação após crash e validação em Windows/Linux permanecem parte da homologação, sem declarar atomicidade distribuída.
 
+### Etapa C.5 — métricas nativas do runtime Axum (2026-12-30)
+
+- Registrado GET /api/v1/system/metrics sob a mesma cadeia de sessão, CSRF/Origin e troca de senha das demais leituras de sistema.
+- O relógio de uptime é inicializado no bootstrap do router Axum.
+- Um middleware no router mede requisições /api/v1 por padrão de rota, agregando total, respostas 4xx/5xx, latência média, latência máxima e último status HTTP. O endpoint de métricas não mede a própria chamada.
+- O estado do Python sidecar é incluído quando existe supervisor nativo injetado; sem supervisor, o campo permanece null.
+- python_worker_metrics, python_worker_queue e sqlite_read_latency permanecem null. Não foram reaproveitados contadores do processo Node, nem confundida a fila serial de sessões do Axum com a fila interna do Worker Python.
+- O contrato TypeScript do frontend-server passou a aceitar python_worker_metrics null; a interface identifica o runtime Axum e apresenta campos não medidos como indisponíveis.
+- Não houve alteração em frontend-antigo.
+- Revisão estática apenas. Build, testes Rust/TypeScript, fmt e clippy não foram executados. O painel deve ser homologado pelo usuário no runtime nativo e no modo compatibilidade.
+
+
 ### Etapa C.6 — métricas do Worker Python (2026-12-30)
 
 - O cliente HTTP Rust em `calmon-services::python_worker` agrega chamadas, falhas, latência média/máxima e última falha genérica.
@@ -382,16 +394,4 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - O caminho frontdoor continua compatível com os headers internos existentes.
 - `POST /workspace/projects/:id/files/write` já usa `WorkspaceRepository` e permanece condicionado ao writer `workspace`.
 - Não foram executados builds, testes, fmt ou clippy nesta etapa.
-
-### Etapa C.5 — métricas nativas do runtime Axum (2026-12-30)
-
-- Registrado GET /api/v1/system/metrics sob a mesma cadeia de sessão, CSRF/Origin e troca de senha das demais leituras de sistema.
-- O relógio de uptime é inicializado no bootstrap do router Axum.
-- Um middleware no router mede requisições /api/v1 por padrão de rota, agregando total, respostas 4xx/5xx, latência média, latência máxima e último status HTTP. O endpoint de métricas não mede a própria chamada.
-- O estado do Python sidecar é incluído quando existe supervisor nativo injetado; sem supervisor, o campo permanece null.
-- python_worker_metrics, python_worker_queue e sqlite_read_latency permanecem null. Não foram reaproveitados contadores do processo Node, nem confundida a fila serial de sessões do Axum com a fila interna do Worker Python.
-- O contrato TypeScript do frontend-server passou a aceitar python_worker_metrics null; a interface identifica o runtime Axum e apresenta campos não medidos como indisponíveis.
-- Não houve alteração em frontend-antigo.
-- Revisão estática apenas. Build, testes Rust/TypeScript, fmt e clippy não foram executados. O painel deve ser homologado pelo usuário no runtime nativo e no modo compatibilidade.
-
 
