@@ -245,6 +245,7 @@ impl LiveAssistant for AxumLiveAssistant {
                 &session,
                 &request.prompt,
                 &request.session_id,
+                &request.history,
             )
             .await
         })
