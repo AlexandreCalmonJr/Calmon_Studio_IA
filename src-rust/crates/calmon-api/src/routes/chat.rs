@@ -3320,9 +3320,10 @@ async fn preflight(
         .into());
     }
     let path = storage_path(&state)?;
+    let owner_for_count = owner.clone();
     let external_providers_count = tokio::task::spawn_blocking(move || {
         let repo = calmon_storage::ModelsRepository::read_only(path)?;
-        let keys = repo.list_provider_vault_keys(&owner)?;
+        let keys = repo.list_provider_vault_keys(&owner_for_count)?;
         Ok::<usize, StorageError>(keys.iter().filter(|key| key.is_active).count())
     })
     .await
