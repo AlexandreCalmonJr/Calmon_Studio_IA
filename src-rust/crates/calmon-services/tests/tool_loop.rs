@@ -352,8 +352,19 @@ async fn uma_tool_call_executa_e_a_segunda_rodada_responde() {
 
 #[tokio::test]
 async fn failover_usa_alternativa_antes_de_tokens_e_preserva_modelo() {
-    let (fake, backup_server, _drop) =
-        spawn_fake(vec![text_round("resposta do backup")], false).await;
+    let (fake, backup_server, _drop) = spawn_fake(
+        vec![
+            tool_round(vec![tool_delta(
+                0,
+                Some("backup_call"),
+                Some("echo"),
+                r#"{"via":"backup"}"#,
+            )]),
+            text_round("resposta do backup"),
+        ],
+        false,
+    )
+    .await;
     let primary = OpenAiClient::builder("http://127.0.0.1:1/v1", "primary-key")
         .model("primary-model")
         .build()
@@ -372,10 +383,11 @@ async fn failover_usa_alternativa_antes_de_tokens_e_preserva_modelo() {
     .unwrap();
 
     assert_eq!(result.text, "resposta do backup");
-    assert!(executor.calls().is_empty());
+    assert_eq!(executor.calls().len(), 1);
     let captured = fake.captured();
-    assert_eq!(captured.len(), 1);
+    assert_eq!(captured.len(), 2);
     assert_eq!(captured[0]["model"], "backup-model");
+    assert_eq!(captured[1]["model"], "backup-model");
 }
 
 #[tokio::test]
