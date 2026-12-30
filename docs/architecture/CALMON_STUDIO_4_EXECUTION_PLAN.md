@@ -891,4 +891,53 @@ A divergência documental foi reconciliada por inspeção estática:
 
 **Status:** IMPLEMENTAÇÃO DA FASE 1 CONCLUÍDA POR REVISÃO ESTÁTICA. A homologação de execução permanece pendente; isso não será apresentado como teste aprovado.
 
-**Próxima fase:** Fase 2 — Maestro, Assistant, IA Studio e Live, com foco na remoção das pontes Express e na continuidade do fluxo sem estado transitório.
+**Estado atual:** Fase 2 em execução; a integração principal foi unificada e a ponte Express do Live removida. A paridade integral permanece bloqueada pelos itens registrados na atualização da Fase 2 abaixo.
+
+
+## Fase 2 — Maestro, Assistant, IA Studio e Live (30/12/2026)
+
+### Alterações implementadas nesta etapa
+
+1. **Pipeline único:** IA Studio e Live usam o núcleo Rust de comando. O caminho HTTP/SSE usa `generate_assistant_reply`, com contexto, política de privacidade, seleção de modelo, política de ferramentas, timeout e eventos do loop.
+2. **Despacho determinístico compartilhado:** `dispatch_local_maestro_intent` é executado antes da inferência. Os executores locais existentes abrangem cálculo/conversão, timer, lembretes/listas, volume, abertura de aplicativos por allowlist e controles básicos de mídia.
+3. **Remoção da ponte Express no Live:** `live_assistant_reply` deixou de fazer POST para `/api/v1/assistant/intent` no upstream Express. Agora chama `run_assistant_command` diretamente, usando o mesmo pipeline do IA Studio.
+4. **Contexto multiagente:** o turno mantém catálogo, agente de sessão, memórias, context sets, projetos, skills, rotas e consultas de especialistas secundários.
+5. **Fronteira de execução:** ferramentas seguem exclusivamente pelo ToolGateway e pela política de ferramentas do agente. Ferramentas externas dependem da flag `ASSISTANT_EXTERNAL_TOOLS`; o modelo não deve declarar uma ação concluída sem retorno de execução.
+6. **Contrato Live:** a desambiguação presente na decisão Maestro agora é encaminhada no envelope do Live. O documento do transporte foi atualizado para refletir o pipeline nativo.
+
+### Matriz de execução de intents
+
+| Grupo | Tratamento atual | Estado |
+|---|---|---|
+| Cálculo/conversão | Executor determinístico local | PARIDADE local suportada |
+| Timer/pomodoro | Writer assistant + notificação persistida | PARCIAL — schema e operação dependem de homologação |
+| Lembretes/listas | Writer assistant e registro vinculado ao usuário | PARCIAL — schema e operação dependem de homologação |
+| Volume, abertura de apps e mídia básica | Evento realtime estruturado; alvos limitados por allowlist | PARCIAL — confirmação de execução do host ainda não fecha o ciclo |
+| Conversa e especialistas | Pipeline LLM + gateway/skills autorizadas | PARCIAL — depende das capacidades disponíveis |
+| Economia, ciência, notícias, clima, saúde, IoT, geração de mídia, automações, workspace e TI | Só executáveis quando existe capability/handler nativo elegível; sem handler não há execução livre | BLOQUEADO/PARCIAL por integração, credencial ou handler ausente |
+
+### Pendências que impedem declarar paridade integral
+
+1. **Persistência do Control Plane:** approvals, undo e parte da auditoria do ToolGateway continuam em memória. O `AuditSink` existe, mas o runtime padrão não o conecta a uma escrita SQLite sob lease. Estado pendente e ledger de undo não são recuperáveis após reinício. É necessário integrar esses stores ao domínio de persistência e definir recuperação segura antes de habilitar ações críticas.
+2. **Modo air-gapped:** o fluxo bloqueia corretamente chamadas externas, mas ainda não seleciona um runtime local elegível para inferência. A capacidade de IA local nesse modo permanece bloqueada; não contornar a política com fallback para nuvem.
+3. **Envelope Live:** desambiguação é propagada; `control`, `pendingApproval` e `card` ainda não fazem parte do resultado comum do Assistant.
+4. **Conectores de domínio:** serviços externos e capacidades que ainda dependem do Express não estão migrados. Permanecem indisponíveis no runtime nativo até haver cliente Rust/Python Worker, credenciais, timeout, autorização, erros e contrato frontend.
+5. **Confirmação desktop:** volume, abertura de apps e mídia são encaminhados por realtime; a resposta atual confirma o encaminhamento, não a execução efetiva pelo host. Falta correlacionar ACK/erro do host ao comando.
+
+### Critérios de saída da Fase 2
+
+- [x] IA Studio e Live compartilham o mesmo executor Rust.
+- [x] Ponte HTTP do Live para Express removida.
+- [x] Despacho determinístico local acontece antes do LLM para os intents suportados.
+- [x] Contexto multiagente e política de ferramentas permanecem no pipeline unificado.
+- [x] Desambiguação Maestro é propagada no Live.
+- [ ] Aprovações, undo e auditoria persistidos e recuperáveis.
+- [ ] IA local funcional em modo air-gapped sem possibilidade de fallback externo.
+- [ ] Envelope estruturado Live completo (control, pendingApproval, card e confirmação de ação).
+- [ ] Matriz de conectores e handlers nativos fechada para todas as intents existentes.
+- [ ] ACK/erro de ações desktop correlacionado ao comando.
+- [ ] Builds, testes e homologação — reservados para a fase de validação autorizada.
+
+**Status:** IMPLEMENTAÇÃO PRINCIPAL INTEGRADA; FASE 2 AINDA NÃO FECHADA COMO PARIDADE INTEGRAL. Os itens pendentes estão explicitamente bloqueados e não devem ser tratados como funcionalidades concluídas. Nenhum build, teste, `cargo fmt`, Clippy, migração ou acesso a banco real foi executado.
+
+**Próxima ação dentro da Fase 2:** integrar persistência segura do Control Plane (aprovações/auditoria e recuperação de undo) sem bypass do WriterCoordinator; em seguida fechar seleção local air-gapped, envelope Live e ACK desktop. A Fase 3 só começa após esses bloqueios da Fase 2 serem resolvidos ou formalmente reclassificados com autorização.
