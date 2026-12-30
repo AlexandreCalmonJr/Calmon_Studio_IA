@@ -1049,7 +1049,7 @@ gateway:
 | Repositório (módulo) | Principais tabelas/namespaces | Uso |
 |---|---|---|
 | `agents::AgentsRepository` | `agents`, `agent_references`, `agent_conversation_history`, `agent_skills`; snapshots `agent_memories`, `agent_routes`, `agent_versions` | Catálogo de agentes, referências, histórico e memórias/rotas/versões. |
-| `assistant::AssistantRepository` | `assistant_sessions`, `assistant_session_messages`, `assistant_governance_prefs`, `assistant_privacy_audit`, `assistant_intent_notifications`, `assistant_automations`, `assistant_automation_runs`, `assistant_automation_outbox`, `offline_semantic_cache`, `offline_sync_queue` | Sessões, governança, cérebro offline, fila offline, notificações e automações do assistente. |
+| `assistant::AssistantRepository` | `assistant_sessions`, `assistant_session_messages`, `assistant_governance_prefs`, `assistant_privacy_audit`, `assistant_intent_notifications` (provisionada pela migração de produto v13), `assistant_automations`, `assistant_automation_runs`, `assistant_automation_outbox`, `offline_semantic_cache`, `offline_sync_queue` | Sessões, governança, cérebro offline, fila offline, notificações e automações do assistente. A tabela de notificações era lazy no Node e não é criada no startup Rust. |
 | `brain::BrainRepository` | `brain_identity`, `brain_profiles`, `mcp_servers`, `mcp_tool_logs`, `audit_logs` | Identidade, perfis e registro MCP do Cérebro. |
 | `chat::ChatRepository` | `chat_sessions`, `chat_messages`, `chat_messages_fts`, `app_tasks`, `usage_ledger` | Sessões/mensagens, busca FTS, tarefas e consumo do chat. |
 | `durable_runs::DurableRunsRepository` | `agent_runs`, `agent_run_steps`, `run_artifacts`, `sandbox_sessions` | Runs duráveis, passos, artefatos e sessões de sandbox. |
