@@ -2435,15 +2435,9 @@ pub(crate) async fn run_assistant_command(
         cancel: None,
         enable_tools: true,
         agent_tool_policy: Some(&agent_tool_policy),
-        external_tools_enabled: std::env::var("ASSISTANT_EXTERNAL_TOOLS")
-            .ok()
-            .map(|value| {
-                matches!(
-                    value.trim().to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes"
-                )
-            })
-            .unwrap_or(false),
+        // Ferramentas nativas ficam disponíveis nos dois caminhos; a allowlist
+        // AgentToolPolicy e o Gateway continuam sendo os controles de autorização.
+        external_tools_enabled: true,
         provider_tool_capable: true,
         provider_label: Some("openai_compatible"),
         on_token: Some(on_token),
