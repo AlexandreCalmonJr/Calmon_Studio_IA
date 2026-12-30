@@ -244,6 +244,11 @@ As três rotas do domínio Intelligence passaram a obter dados de negócio diret
 - Os dados globais de ROI só são carregados quando a sessão é admin.
 - Os quatro headers de projeção de estado foram removidos do caminho de leitura.
 
-**Ainda não é paridade standalone completa:** o diretório-base da varredura de arquivos e o offset local continuam chegando como metadados HTTP. A próxima fatia deve fornecer esses dois valores pelo runtime Tauri/Rust, sem assumir que o processo Node existe e sem alterar a semântica histórica de resolução de caminhos.
+**Etapa B.4 — metadados locais sem headers HTTP:**
 
-Testes atualizados/adicionados, ainda não executados. Nenhuma compilação, formatação ou Clippy foi executado. Nenhuma escrita ou migração foi ativada.
+- Removidos os dois headers restantes (`X-Calmon-Process-Cwd` e `X-Calmon-Local-Offset-Minutes`).
+- A raiz de varredura é o `project.path` persistido quando absoluto e existente; caso contrário, usa o diretório de trabalho herdado pelo processo Rust/Tauri. O path guard lexical, bloqueio de `.git` e limite de 60 arquivos foram preservados.
+- O offset do relatório é consultado diretamente no SO: `localtime_r` em Unix e `GetTimeZoneInformation` no Windows.
+- O contrato de integração foi ajustado para comparar as rotas sem headers de estado. Os projetos de contrato apontam para a raiz do repositório, para que o teste de varredura use a mesma pasta nos dois runtimes.
+
+**Resultado estático:** as rotas Intelligence não dependem mais de headers internos de estado ou de metadados do processo. Ainda falta executar a validação de compilação/contrato na etapa final. Nenhuma escrita ou migração foi ativada.
