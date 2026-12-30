@@ -1,6 +1,6 @@
 # 2 · Chat & Assistente
 
-**Camada:** L2 (Interação) · **Status:** rascunho acordado · **Depende de:** 1 Núcleo, 3 Cérebro, 5 Modelos & Voz · **É usado por:** 8 Integrações, 10 Shell.
+**Camada:** L2 (Interação) · **Status:** implementação Rust parcial; paridade integral bloqueada · **Depende de:** 1 Núcleo, 3 Cérebro, 5 Modelos & Voz · **É usado por:** 8 Integrações, 10 Shell.
 **Atualizado:** 2026-12-21
 
 ## Ficha-mãe
@@ -39,3 +39,12 @@
 - Rotas de outros módulos dentro dos routers do 2: `/tasks/*` (9c), `/assistant/mobile/*` (8), `/assistant/system/*` (11/7).
 - Voz: motores TTS/STT no 5; pareamento e push do companion no 8. O HUD (Live) é do 2.
 - `prompt_templates`/`prompt_versions` são do 2; 4a consome por API.
+
+
+## Atualização da Fase 2 — 30/12/2026
+
+- IA Studio e Live usam o mesmo pipeline Rust para comando, contexto, privacidade, seleção de modelo e gateway.
+- O Live não consulta mais `/api/v1/assistant/intent` no Express; a ponte foi removida do caminho nativo.
+- Despacho local existente: cálculo/conversão, timer, lembretes/listas, volume, abertura de aplicativos por allowlist e controles básicos de mídia.
+- Paridade integral permanece bloqueada pela persistência de aprovações/undo/auditoria do Control Plane, suporte local de IA em modo air-gapped, envelope estruturado completo do Live e conectores de domínio ainda não integrados ao Axum.
+- Testes, builds e homologação não foram executados.
