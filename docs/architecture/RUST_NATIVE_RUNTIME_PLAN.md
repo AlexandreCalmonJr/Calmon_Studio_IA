@@ -62,7 +62,20 @@ Não haverá proxy obrigatório para um servidor Node. Rotas ainda não migradas
 
 ## 4. Plano de execução
 
-### Etapa A — Contrato de runtime independente
+### Etapa B — primeiro desacoplamento do upstream
+
+Implementada na branch de trabalho, ainda sem ativação como padrão:
+
+- `CALMON_AXUM_STANDALONE=1` permite criar `FrontdoorConfig` sem destino upstream.
+- O fallback global e o fallback de método não encaminham requisições nesse modo.
+- Uma rota não registrada responde `501` com `code=route_not_implemented` e `runtime=rust`.
+- Respostas locais `503` permanecem locais; não são repetidas contra um serviço externo.
+- O caminho de WebSocket não tenta abrir túnel externo quando não existe upstream. A implementação nativa só é usada quando habilitada explicitamente.
+- O modo de compatibilidade com upstream permanece disponível para transição e regressão.
+
+Limite atual: `501` identifica rotas não implementadas, mas não representa um inventário completo de rotas ainda ausentes. A matriz de paridade por domínio e método precisa ser reconciliada antes de remover o caminho legado ou ativar standalone por padrão. O runtime também ainda não está liberado para produção: escritores, autenticação/estado e serviços auxiliares precisam passar pelas etapas seguintes.
+
+## Etapa A — Contrato de runtime independente
 
 1. Definir configuração explícita de runtime Rust nativo, separada do modo de compatibilidade.
 2. Tornar o estado Tauri capaz de guardar e encerrar um único processo backend, sem pressupor dois processos.
