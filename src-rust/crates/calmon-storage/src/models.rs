@@ -97,6 +97,9 @@ pub fn external_provider_name(provider: &str) -> &str {
         "groq" => "Groq Cloud",
         "openrouter" => "OpenRouter",
         "xai" => "xAI (Grok)",
+        "brave" => "Brave Search",
+        "tavily" => "Tavily Search",
+        "exa" => "Exa Search",
         "custom" => "Endpoint Compatível OpenAI",
         _ => provider,
     }
@@ -121,7 +124,7 @@ pub struct ExternalProviderMeta {
 }
 
 /// Ordem de `EXTERNAL_PROVIDER_IDS` (usada pelo payload de settings).
-pub const EXTERNAL_PROVIDER_IDS: [&str; 14] = [
+pub const EXTERNAL_PROVIDER_IDS: [&str; 17] = [
     "anthropic",
     "openai",
     "deepseek",
@@ -135,10 +138,13 @@ pub const EXTERNAL_PROVIDER_IDS: [&str; 14] = [
     "hetzner",
     "mistral",
     "xai",
+    "brave",
+    "tavily",
+    "exa",
     "custom",
 ];
 
-const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 14] = [
+const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 17] = [
     ExternalProviderMeta {
         id: "anthropic",
         name: "Anthropic (Claude)",
@@ -324,6 +330,45 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 14] = [
         protocol: "openai_compatible",
         suggested_models: &["grok-2-latest", "grok-beta"],
         docs_hint: "Modelos Grok com protocolo compatível OpenAI.",
+    },
+    ExternalProviderMeta {
+        id: "brave",
+        name: "Brave Search",
+        short_label: "Brave Search",
+        tier: "search",
+        default_base_url: "https://api.search.brave.com",
+        default_model: "web-search",
+        env_var: "BRAVE_SEARCH_API_KEY",
+        key_prefix_hint: "Brave API key",
+        protocol: "web_search",
+        suggested_models: &[],
+        docs_hint: "Busca web independente. Usa X-Subscription-Token e endpoint /res/v1/web/search.",
+    },
+    ExternalProviderMeta {
+        id: "tavily",
+        name: "Tavily Search",
+        short_label: "Tavily",
+        tier: "search",
+        default_base_url: "https://api.tavily.com",
+        default_model: "web-search",
+        env_var: "TAVILY_API_KEY",
+        key_prefix_hint: "tvly-...",
+        protocol: "web_search",
+        suggested_models: &[],
+        docs_hint: "Busca otimizada para agentes; basic usa 1 crédito e advanced 2 créditos por consulta.",
+    },
+    ExternalProviderMeta {
+        id: "exa",
+        name: "Exa Search",
+        short_label: "Exa",
+        tier: "search",
+        default_base_url: "https://api.exa.ai",
+        default_model: "web-search",
+        env_var: "EXA_API_KEY",
+        key_prefix_hint: "Exa API key",
+        protocol: "web_search",
+        suggested_models: &[],
+        docs_hint: "Busca semântica para agentes com resultados e highlights de páginas.",
     },
     ExternalProviderMeta {
         id: "custom",
