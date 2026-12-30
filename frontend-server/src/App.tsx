@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AgentItem } from './data/agents';
 import { fetchChatPreflight, streamChat, type ChatSendOptions } from './lib/chat';
 import { fetchChatSessionDetails, forkChatSession } from './lib/conversations';
+import { dispatchAssistantTimerPrompt } from './lib/timers';
 import { ChatTab, ChatWorkspace } from './components/ChatWorkspace';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -331,23 +332,47 @@ export function App() {
         );
       });
 
-    // Preflight barato: não abre stream que já falharia por falta de provedor.
-    void fetchChatPreflight()
-      .catch(() => null)
-      .then((preflight) => {
-        if (controller.signal.aborted) return;
-        if (preflight && !preflight.ready) {
+    // Intenções de timer são resolvidas pelo Maestro/Rust antes do preflight
+    // de IA; assim funcionam sem provedor de modelo configurado.
+    void (async () => {
+      if (/\\b(timer|temporizador|cron[oô]metro)\\b/i.test(prompt)) {
+        try {
+          const dispatch = await dispatchAssistantTimerPrompt(prompt);
+          if (controller.signal.aborted) return;
+          if (dispatch.handled) {
+            controllersRef.current.delete(tabId);
+            markStreamFinished(tabId);
+            updateMessage(tabId, assistantId, dispatch.reply || 'Timer iniciado.');
+            return;
+          }
+        } catch (reason) {
+          if (controller.signal.aborted) return;
           controllersRef.current.delete(tabId);
           markStreamFinished(tabId);
           updateMessage(
             tabId,
             assistantId,
-            `⚠️ ${preflight.guidance || 'Nenhum provedor de IA ativo agora.'}`
+            `⚠️ ${reason instanceof Error ? reason.message : 'Não foi possível iniciar o timer.'}`
           );
           return;
         }
-        return runStream();
-      });
+      }
+
+      // Preflight barato para os turnos que realmente precisam de inferência.
+      const preflight = await fetchChatPreflight().catch(() => null);
+      if (controller.signal.aborted) return;
+      if (preflight && !preflight.ready) {
+        controllersRef.current.delete(tabId);
+        markStreamFinished(tabId);
+        updateMessage(
+          tabId,
+          assistantId,
+          `⚠️ ${preflight.guidance || 'Nenhum provedor de IA ativo agora.'}`
+        );
+        return;
+      }
+      await runStream();
+    })();
   };
 
   /** Aborta o stream da aba mantendo o texto já recebido. */
