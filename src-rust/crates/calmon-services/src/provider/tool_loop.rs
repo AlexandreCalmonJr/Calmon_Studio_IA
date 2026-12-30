@@ -137,6 +137,9 @@ pub struct ToolLoopOptions {
     pub known_tools: Option<Vec<String>>,
     /// Recebe cada fragmento de texto do provedor ao vivo (SSE do chat).
     pub on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    /// Provedores alternativos autorizados. Usados apenas se a primeira
+    /// abertura de stream falhar transitoriamente, antes de tokens/ferramentas.
+    pub fallbacks: Vec<(OpenAiClient, String)>,
 }
 
 impl fmt::Debug for ToolLoopOptions {
@@ -148,6 +151,7 @@ impl fmt::Debug for ToolLoopOptions {
             .field("cancel", &self.cancel)
             .field("known_tools", &self.known_tools)
             .field("on_text", &self.on_text.is_some())
+            .field("fallback_count", &self.fallbacks.len())
             .finish()
     }
 }
@@ -160,6 +164,7 @@ impl Default for ToolLoopOptions {
             cancel: None,
             known_tools: None,
             on_text: None,
+            fallbacks: Vec::new(),
         }
     }
 }
@@ -196,6 +201,13 @@ impl ToolLoopOptions {
     /// Recebe cada fragmento de texto do provedor ao vivo.
     pub fn on_text(mut self, callback: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.on_text = Some(Arc::new(callback));
+        self
+    }
+
+    /// Configura alternativas pré-autorizadas para falha transitória antes
+    /// do primeiro stream. Cada alternativa inclui seu próprio ID de modelo.
+    pub fn fallbacks(mut self, candidates: Vec<(OpenAiClient, String)>) -> Self {
+        self.fallbacks = candidates;
         self
     }
 }
@@ -254,6 +266,7 @@ where
     let mut tool_results = Vec::new();
     let mut text = String::new();
     let mut steps = 0;
+    let mut active_client = client;
 
     for step in 0..max_steps {
         if options
@@ -273,7 +286,32 @@ where
             round_request.tools = None;
         }
 
-        let stream = client.stream_chat(round_request).await?;
+        let stream = match active_client.stream_chat(round_request.clone()).await {
+            Ok(stream) => stream,
+            Err(first_error) if step == 0 && retryable_before_stream(&first_error) => {
+                let mut last_error = first_error;
+                let mut connected = None;
+                for (fallback_client, fallback_model) in &options.fallbacks {
+                    let fallback_request = round_request.clone().model(fallback_model.clone());
+                    match fallback_client.stream_chat(fallback_request).await {
+                        Ok(stream) => {
+                            active_client = fallback_client;
+                            connected = Some(stream);
+                            break;
+                        }
+                        Err(error) if retryable_before_stream(&error) => {
+                            last_error = error;
+                        }
+                        Err(error) => return Err(ToolLoopError::Provider(error)),
+                    }
+                }
+                match connected {
+                    Some(stream) => stream,
+                    None => return Err(ToolLoopError::Provider(last_error)),
+                }
+            }
+            Err(error) => return Err(ToolLoopError::Provider(error)),
+        };
         let round = read_round(
             stream,
             options.cancel.as_ref(),
@@ -320,6 +358,18 @@ where
         steps,
         tool_results,
     })
+}
+
+/// Erros transitórios na abertura HTTP do primeiro stream.
+/// Falhas depois das headers chegam como eventos do stream e nunca são repetidas.
+fn retryable_before_stream(error: &ProviderError) -> bool {
+    match error {
+        ProviderError::Network(_) | ProviderError::Timeout(_) => true,
+        ProviderError::Http { status, .. } => *status == 429 || (500..=599).contains(status),
+        ProviderError::InvalidConfig(_)
+        | ProviderError::StreamInterrupted(_)
+        | ProviderError::Stream(_) => false,
+    }
 }
 
 /// Estado agregado de uma rodada.
