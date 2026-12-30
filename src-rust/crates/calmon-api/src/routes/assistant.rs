@@ -2163,6 +2163,11 @@ pub(crate) async fn run_assistant_command(
             maestro_owned_intent: is_maestro_owned_intent(&input.prompt),
         },
     );
+    let primary_agent = plan
+        .invoked_agents
+        .first()
+        .and_then(|planned| catalog.agents.iter().find(|agent| agent.role == planned.role))
+        .cloned();
     let mut orchestration = serde_json::json!({
         "mode": plan.mode.as_str(),
         "summary": &plan.summary,
@@ -2245,13 +2250,29 @@ pub(crate) async fn run_assistant_command(
     .ok_or_else(|| format!("Nenhum provedor elegível para o agente {primary_role}."))?;
     let runtime = configured_runtime.as_ref().clone();
     let model = runtime.model.clone();
-    let ctx = crate::routes::control_plane::tool_context(
+    let mut ctx = crate::routes::control_plane::tool_context(
         state.gateway.as_ref(),
         session,
         None,
         input.session_id.clone(),
         None,
     );
+    // O catálogo define a allowlist/autonomia do agente primário. Se o
+    // registro não existir, a política fecha ferramentas por padrão.
+    let agent_policy_source = primary_agent
+        .as_ref()
+        .map(crate::control_plane::agent_tool_policy::AgentToolPolicySource::from)
+        .unwrap_or_else(|| crate::control_plane::agent_tool_policy::AgentToolPolicySource {
+            role: primary_role.to_owned(),
+            ..Default::default()
+        });
+    let agent_tool_policy = crate::control_plane::agent_tool_policy::build_agent_tool_policy(
+        &agent_policy_source,
+        Some(ctx.role),
+        &[],
+    );
+    ctx.autonomy = agent_tool_policy.autonomy;
+    ctx.scopes = agent_tool_policy.gateway_scopes();
     let secondary_specs = crate::control_plane::orchestration::select_secondary_agents(
         &plan,
         primary_role,
@@ -2403,6 +2424,7 @@ pub(crate) async fn run_assistant_command(
         timeout_ms: None,
         cancel: None,
         enable_tools: true,
+        agent_tool_policy: Some(&agent_tool_policy),
         external_tools_enabled: std::env::var("ASSISTANT_EXTERNAL_TOOLS")
             .ok()
             .map(|value| {
