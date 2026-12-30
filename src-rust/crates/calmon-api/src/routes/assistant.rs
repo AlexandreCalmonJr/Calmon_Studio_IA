@@ -2080,7 +2080,8 @@ async fn dispatch_local_maestro_intent(
         let normalized = prompt.to_lowercase();
         let is_list_item = normalized.contains("lista de compras")
             || normalized.contains("adicionar na lista")
-            || normalized.contains("adicionar à lista");
+            || normalized.contains("adicionar à lista")
+            || normalized.contains("adicionar a lista");
         let kind = if is_list_item { "list_item" } else { "reminder" };
         let content_re = regex::Regex::new(
             r"(?i)(?:me\s+lembra(?:r)?\s+de|lembre-me\s+de|lembra-me\s+de|anotar|lista\s+de\s+compras|adicionar\s+(?:na|à|a)\s+lista(?:\s+de\s+compras)?)\s+(.+)$"
