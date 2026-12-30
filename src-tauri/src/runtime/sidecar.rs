@@ -347,33 +347,29 @@ fn secret_tool_command(args: &[&str], input: Option<&str>) -> Result<std::proces
 
 #[cfg(target_os = "linux")]
 fn os_secret_store_read() -> Result<Option<String>, SidecarError> {
-    let attributes = ["service", "com.calmonstudio.hub", "account", "runtime-secrets-v1"];
-    let mut search_args = vec!["search", "--all", "--unlock"];
-    search_args.extend(attributes);
-    let search = secret_tool_command(&search_args, None)?;
-    if !search.status.success() {
-        return Err(SidecarError::Secrets(format!(
-            "Secret Service não respondeu à pesquisa de credenciais: {}",
-            String::from_utf8_lossy(&search.stderr).trim()
-        )));
-    }
-    if search.stdout.is_empty() {
-        return Ok(None);
-    }
-
-    let mut lookup_args = vec!["lookup"];
-    lookup_args.extend(attributes);
-    let lookup = secret_tool_command(&lookup_args, None)?;
+    let args = [
+        "lookup",
+        "service",
+        "com.calmonstudio.hub",
+        "account",
+        "runtime-secrets-v1",
+    ];
+    let lookup = secret_tool_command(&args, None)?;
     if !lookup.status.success() {
+        let stderr = String::from_utf8_lossy(&lookup.stderr);
+        if stderr.trim().is_empty() {
+            // secret-tool retorna status 1 e stderr vazio quando não há item.
+            return Ok(None);
+        }
         return Err(SidecarError::Secrets(format!(
-            "Secret Service encontrou a credencial, mas não conseguiu desbloqueá-la: {}",
-            String::from_utf8_lossy(&lookup.stderr).trim()
+            "Secret Service não conseguiu ler/desbloquear a credencial: {}",
+            stderr.trim()
         )));
     }
     let value = String::from_utf8(lookup.stdout).map_err(|err| {
         SidecarError::Secrets(format!("Secret Service retornou dados não UTF-8: {err}"))
     })?;
-    Ok(Some(value.trim_end_matches(['\r', '\n']).to_owned()))
+    Ok(Some(value.trim_end_matches(['\\r', '\\n']).to_owned()))
 }
 
 #[cfg(target_os = "linux")]
