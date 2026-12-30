@@ -10,10 +10,11 @@
 //! 5. fecha a conexão (escopo) e libera o lease.
 //!
 //! A conexão gravável nunca sobrevive ao lease: ela é criada depois da
-//! aquisição e destruída antes do `release`. O Node continua escrevendo os
-//! outros domínios com a própria conexão; o lease protege o domínio entre
-//! instâncias/sessões, e o WAL + `busy_timeout` serializam escritas entre
-//! processos (o lease não é global do app).
+//! aquisição e destruída antes do `release`. No runtime Rust, os domínios
+//! compartilham um único coordenador por diretório de dados; portanto as
+//! escritas Rust ficam serializadas entre domínios. No modo legado, a flag fica
+//! desligada e o Express permanece como escritor. WAL + `busy_timeout` ainda
+//! protegem contra processos externos que abram o mesmo SQLite.
 //!
 //! A flag `CALMON_RUST_WRITES` (default desligada) é uma lista separada por
 //! vírgula (`skills,notebooks,workflows`). Domínios desconhecidos são ignorados
@@ -268,13 +269,19 @@ impl DomainWriter {
         let lease = self.acquire().map_err(DomainWriteError::Write)?;
         let guard = lease.write_guard();
         if let Err(err) = guard.check() {
-            let _ = lease.release();
+            let release = lease.release();
+            if let Err(release_error) = release {
+                return Err(DomainWriteError::Write(WriteError::from_lease(release_error)));
+            }
             return Err(DomainWriteError::Write(WriteError::from_lease(err)));
         }
 
         let outcome = guard.run(|| op(&self.db_path));
         // A conexão gravável já foi destruída dentro de `op`; só então o lease sai.
-        let _ = lease.release();
+        let release = lease.release();
+        if let Err(err) = release {
+            return Err(DomainWriteError::Write(WriteError::from_lease(err)));
+        }
 
         match outcome {
             Ok(result) => result.map_err(DomainWriteError::Domain),
