@@ -250,9 +250,10 @@ fn copy_agent_directory(source: &Path, target: &Path) -> Result<(), StorageError
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 fn agent_audit_id(owner: &str, role: &str, action: &str, detail: &str) -> String {
     use sha2::{Digest, Sha256};
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_millis()).unwrap_or(0);
-    let seed = format!("{now}:{owner}:{role}:{action}:{detail}:{}", std::process::id());
+    let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let now = elapsed.as_millis();
+    let seed = format!("{}:{owner}:{role}:{action}:{detail}:{}", elapsed.as_nanos(), std::process::id());
     let digest = Sha256::digest(seed.as_bytes());
     format!("aud_{now:x}_{}", digest[..8].iter().map(|byte| format!("{byte:02x}")).collect::<String>())
 }
