@@ -221,7 +221,7 @@ fn read_runtime_secrets(path: &Path) -> Result<Option<RuntimeSecrets>, SidecarEr
             path.display()
         ))
     })?;
-    if parsed.jwt_secret.trim().len() < 16 || parsed.keyvault_master_key.trim().len() < 16 {
+    if parsed.jwt_secret.trim().encode_utf16().count() < 16 || parsed.keyvault_master_key.trim().encode_utf16().count() < 16 {
         return Err(SidecarError::Secrets(format!(
             "{} contém segredos ausentes ou curtos; preservado sem sobrescrita",
             path.display()
@@ -1044,6 +1044,44 @@ mod tests {
             "a".repeat(64),
             "b".repeat(64),
         )
+    }
+
+    #[test]
+    fn runtime_secrets_are_created_once_and_reused() {
+        let dir = temp_dir("secrets-reuse");
+        let first = load_or_create_secrets(&dir).unwrap();
+        let second = load_or_create_secrets(&dir).unwrap();
+        assert_eq!(first.jwt_secret, second.jwt_secret);
+        assert_eq!(first.keyvault_master_key, second.keyvault_master_key);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn malformed_runtime_secrets_are_preserved_and_rejected() {
+        let dir = temp_dir("secrets-corrupt");
+        let path = dir.join(SECRETS_FILE_NAME);
+        let original = b"{not-json";
+        fs::write(&path, original).unwrap();
+
+        assert!(load_or_create_secrets(&dir).is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runtime_secrets_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_dir("secrets-permissions");
+        load_or_create_secrets(&dir).unwrap();
+        let mode = fs::metadata(dir.join(SECRETS_FILE_NAME))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
