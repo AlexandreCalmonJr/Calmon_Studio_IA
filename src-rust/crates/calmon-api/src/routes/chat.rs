@@ -2769,6 +2769,12 @@ async fn run_chat_stream_task(
     let result = match turn_result {
         Ok(result) => result,
         Err(error) => {
+            state.assistant_metrics.record_inference(
+                &model,
+                run_started.elapsed().as_secs_f64() * 1_000.0,
+                false,
+                false,
+            );
             emit_stream_failure(&state, &sender, &run_id, run_started, &error.to_string()).await;
             return;
         }
