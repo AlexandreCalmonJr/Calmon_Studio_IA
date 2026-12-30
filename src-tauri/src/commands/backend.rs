@@ -7,8 +7,9 @@ use tauri::{AppHandle, Manager, State};
 use crate::runtime::health::wait_for_readiness;
 use crate::runtime::ports::find_free_port;
 use crate::runtime::sidecar::{
-    SidecarEnv, SidecarOptions, is_dev_mode, load_or_create_secrets, resolve_dev_endpoint,
-    resolve_production_paths, start_sidecar,
+    NativeBackendOptions, NATIVE_RUST_RUNTIME_ENV, SidecarEnv, SidecarOptions, is_dev_mode,
+    load_or_create_secrets, resolve_dev_endpoint, resolve_native_axum_binary,
+    resolve_production_paths, start_native_backend, start_sidecar,
 };
 use crate::state::{AppState, BackendSnapshot};
 
@@ -67,6 +68,14 @@ async fn initialize_production(app: AppHandle) {
             return;
         }
     };
+    // Runtime Rust nativo opt-in: não resolve Node, server.mjs nem segredos
+    // exclusivos do backend antigo. O modo padrão permanece inalterado até
+    // a paridade funcional e a validação final serem aprovadas.
+    if std::env::var(NATIVE_RUST_RUNTIME_ENV).ok().as_deref() == Some("1") {
+        initialize_native_production(app, app_data, resource_dir).await;
+        return;
+    }
+
     let port = match find_free_port() {
         Ok(port) => port,
         Err(err) => {
@@ -114,6 +123,52 @@ async fn initialize_production(app: AppHandle) {
             state.attach_child(runtime);
             state.set_ready(&endpoint);
             log::info!("Backend de produção pronto em {endpoint}.");
+        }
+        Err(err) => {
+            log::error!("{err}");
+            state.set_failed(Some(&endpoint));
+        }
+    }
+}
+
+async fn initialize_native_production(
+    app: AppHandle,
+    app_data: std::path::PathBuf,
+    resource_dir: std::path::PathBuf,
+) {
+    let state = app.state::<AppState>();
+    let port = match find_free_port() {
+        Ok(port) => port,
+        Err(err) => {
+            log::error!("Não foi possível reservar uma porta loopback livre: {err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+    let binary = match resolve_native_axum_binary(&resource_dir) {
+        Ok(binary) => binary,
+        Err(err) => {
+            log::error!("{err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+    let endpoint = format!("http://127.0.0.1:{port}");
+    state.set_starting(&endpoint);
+
+    let options = NativeBackendOptions {
+        axum_binary: binary,
+        port,
+        data_dir: app_data.join("calmon-brain"),
+        resource_dir,
+        log_path: app_data.join("logs").join("rust-backend.log"),
+    };
+
+    match start_native_backend(options).await {
+        Ok(runtime) => {
+            state.attach_child(runtime);
+            state.set_ready(&endpoint);
+            log::info!("Backend Rust nativo pronto em {endpoint}.");
         }
         Err(err) => {
             log::error!("{err}");
