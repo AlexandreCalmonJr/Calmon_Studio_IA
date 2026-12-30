@@ -61,3 +61,24 @@ A implementação modela:
 **Limite atual:** as operações estruturadas estão disponíveis como módulo, mas ainda não foram conectadas ao executor transacional geral nem ao startup Axum/Tauri. Não há baseline automática, backup integrado ou ativação de escritores. A v12 pressupõe as tabelas completas, como a implementação histórica; a integração deverá validar esse pré-requisito antes de executá-la.
 
 **Revisão pendente:** conferir equivalência byte a byte dos checksums v6–v12 com fixtures produzidas pelo registro TypeScript, verificar o comportamento de retenção em timestamps reais e executar testes em bancos temporários na etapa final. Nenhuma compilação ou suíte Rust foi executada.
+
+
+## Executor unificado v1–v12
+
+Foi adicionado `run_product_migrations(conn, now_ms)` em `calmon-storage/src/migrations.rs` e exportado pelo crate.
+
+- Executa v1–v5 (SQL congelado) e v6–v12 (operações estruturadas) em uma transação `IMMEDIATE`.
+- Registra checksum e modo `applied` no ledger.
+- Confere checksums de versões já aplicadas.
+- Atualiza `PRAGMA user_version` somente antes do commit.
+- Reverte toda a cadeia em caso de erro.
+- Recusa banco legado sem ledger e ledger vazio em banco que já contém tabelas.
+- **Recusa migrações pendentes em banco existente**, pois o backup verificado ainda não está integrado como pré-condição de runtime.
+
+O executor é uma API explícita; não foi ligado ao startup Tauri/Axum. Assim, nenhuma inicialização automática abre o banco para escrita. A baseline de bancos existentes continua sendo decisão explícita, não inferida apenas pelo número de versão.
+
+### Estado da entrega
+
+A cadeia v1–v12 está representada e possui executor transacional unificado para banco novo. A migração segura de banco existente ainda depende de integrar backup verificado e reconhecimento de baseline por schema; por isso o modo nativo permanece read-only e `auth_writer` desativado.
+
+Nenhuma compilação, formatação ou suíte Rust foi executada, conforme a sequência acordada.
