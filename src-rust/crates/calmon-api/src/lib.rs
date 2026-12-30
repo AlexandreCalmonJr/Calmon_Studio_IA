@@ -58,6 +58,9 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::intelligence::router(state.clone()))
         .merge(routes::control_plane::router(state.clone()))
         .merge(routes::auth::router(state.clone()));
+        .layer(middleware::from_fn(routes::system::collect_route_metrics));
+
+    routes::system::initialize_runtime_metrics();
 
     // Fase 4b: frontdoor desligado = comportamento da Fase 4 (fallback 404).
     let app = if state.frontdoor.is_some() {
