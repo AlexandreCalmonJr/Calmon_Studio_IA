@@ -197,10 +197,11 @@ pub async fn search(
             if is_news {
                 request = request.query(&[("q", query), ("count", &max.to_string())]);
             } else {
+                let max_urls = max.to_string();
                 request = request.query(&[
                     ("q", query),
-                    ("maximum_number_of_urls", &max.to_string()),
-                    ("maximum_number_of_tokens", "4096".to_owned().as_str()),
+                    ("maximum_number_of_urls", max_urls.as_str()),
+                    ("maximum_number_of_tokens", "4096"),
                     ("context_threshold_mode", "balanced"),
                     ("enable_source_metadata", "true"),
                     ("safesearch", "moderate"),
