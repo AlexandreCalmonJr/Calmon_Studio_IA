@@ -52,6 +52,15 @@ pub struct MigrationReport {
     pub current_version: i64,
 }
 
+/// Resultado do ciclo completo de backup, baseline e migração do banco principal.
+#[cfg(feature = "writer")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductMigrationExecution {
+    pub backup: Option<crate::BackupReport>,
+    pub baseline_versions: Vec<i64>,
+    pub migration: MigrationReport,
+}
+
 /// Aplica em ordem estritamente crescente; falhas revertem toda a transação.
 ///
 /// A primeira inspeção acontece antes de criar o ledger. Assim, um banco
@@ -301,6 +310,75 @@ pub fn run_product_migrations(
     tx.commit()?;
     report.current_version = final_version;
     Ok(report)
+}
+
+/// Executa o fluxo seguro do banco principal. O chamador deve possuir o
+/// WriterLease do diretório de dados durante toda a chamada.
+#[cfg(feature = "writer")]
+pub fn migrate_product_database_with_backup(
+    conn: &mut Connection,
+    backups_dir: &std::path::Path,
+    now_ms: i64,
+) -> Result<ProductMigrationExecution, StorageError> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let ledger_exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations')",
+        [],
+        |row| row.get(0),
+    )?;
+    let user_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let user_tables: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'calmon_schema_migrations'",
+        [],
+        |row| row.get(0),
+    )?;
+    let ledger_count: i64 = if ledger_exists {
+        conn.query_row("SELECT COUNT(*) FROM calmon_schema_migrations", [], |row| row.get(0))?
+    } else {
+        0
+    };
+    let current = if ledger_count > 0 {
+        conn.query_row(
+            "SELECT COALESCE(MAX(version),0) FROM calmon_schema_migrations",
+            [],
+            |row| row.get(0),
+        )?
+    } else {
+        0
+    };
+
+    let needs_backup = user_tables > 0 && current < PRODUCT_SCHEMA_MIGRATION_V13.version;
+    let mut backup = None;
+    let mut baseline_versions = Vec::new();
+
+    if needs_backup {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        std::fs::create_dir_all(backups_dir).map_err(|source| StorageError::Io {
+            path: backups_dir.to_path_buf(),
+            source,
+        })?;
+        let backup_path = backups_dir.join(format!(
+            "brain-pre-migration-v{}-to-v13-{stamp}-{}.db",
+            current,
+            std::process::id(),
+        ));
+        let report = crate::backup_verified(conn, &backup_path)?;
+        if !ledger_exists || ledger_count == 0 {
+            baseline_versions = baseline_product_schema_after_backup(conn, &report)?;
+        }
+        backup = Some(report);
+    }
+
+    let migration = run_product_migrations(conn, now_ms)?;
+    Ok(ProductMigrationExecution {
+        backup,
+        baseline_versions,
+        migration,
+    })
 }
 
 /// Baseline direta disponível apenas nos testes. Em runtime, use o fluxo
