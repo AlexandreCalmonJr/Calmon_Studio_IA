@@ -1,7 +1,8 @@
 //! API Axum do Calmon Studio.
 //!
-//! Durante a Fase 4 o Express continua sendo a porta pública; este processo
-//! escuta apenas em loopback e recebe os domínios já migrados via proxy.
+//! Durante a migração, o Axum pode operar em compatibilidade com um upstream
+//! legado ou em modo standalone. No modo standalone, rotas ainda não migradas
+//! respondem explicitamente 501 e nunca são encaminhadas para outro processo.
 
 pub mod auth;
 pub mod control_plane;
