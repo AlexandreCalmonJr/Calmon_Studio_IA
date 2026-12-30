@@ -1378,3 +1378,16 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - `frontend-antigo` foi restaurado ao conteúdo anterior; não integra esta funcionalidade.
 - **Estado atualizado em 30/12/2026:** `start_native_backend` injeta 21 domínios em `CALMON_RUST_WRITES`, incluindo `auth`; `AppState::from_env` monta os writers correspondentes. A configuração anterior com flag vazia foi substituída. O writer de auth agora falha fechado em erros de persistência e usa transações para sessão/conta e alteração/revogação de credenciais. Isso ainda requer execução de testes e homologação antes de produção.
 - Testes adicionados, ainda não executados; compilação e validação final pendentes.
+
+
+### Atualização — fundação segura da Fase 1 (30/12/2026)
+
+- O launcher nativo injeta 21 writers; `AppState::from_env` cria todos os domínios reconhecidos com um `WriterCoordinator` compartilhado. O inventário antigo que dizia que a flag ficava vazia foi corrigido como registro histórico supersedido.
+- A liberação de lease agora propaga erro em vez de ignorá-lo.
+- O gerenciador de auth request-scoped não gera token de bootstrap efêmero por requisição. Bootstrap via Axum requer `calmon_BOOTSTRAP_TOKEN` explícito; primeiro uso single-user local usa `/auth/local` em loopback.
+- Persistência crítica de auth foi endurecida: sessão+conta em transação; alteração de senha+revogação em transação; reset de senha+revogação em transação; desativação de conta+revogação em transação; logout e hidratação falham em erro de banco.
+- Registro pessoal do frontend oficial agora cria conta e sessão na mesma transação; snapshots de perfil/progresso continuam sendo gravados após esse commit.
+- Desbloqueio PIN/senha local persiste contador de falhas e bloqueio de 15 minutos após cinco falhas, inclusive após reinício do processo. O rate limit geral por IP continua adicional e em memória.
+- O Python Worker inicia com ambiente limpo e allowlist de variáveis operacionais; `JWT_SECRET`, `KEYVAULT_MASTER_KEY` e API keys não são herdados. `PYTHON_WORKER_DATA_DIR` e `INTERNAL_WORKER_TOKEN` são explicitamente fornecidos.
+- Biometria/face legada ainda não implementa verificação criptográfica WebAuthn; não considerar essa rota autenticação biométrica segura. O frontend oficial atual oferece PIN/senha.
+- Não houve builds/testes/fmt/Clippy ou execução em Windows/Linux. Os testes de transação, isolamento de ambiente e lockout foram adicionados/ajustados, mas não executados.
