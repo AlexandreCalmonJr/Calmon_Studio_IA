@@ -187,7 +187,13 @@ async fn executive_report(
     RawQuery(query): RawQuery,
 ) -> Result<Json<Value>, IntelligenceError> {
     let (projects, ide_files) = load_workspace_inputs(&state).await?;
-    let (tasks, telemetry) = load_roi_inputs(&state).await?;
+    // Indicadores globais são carregados somente para admin; outras sessões
+    // não precisam nem recebem acesso aos dados agregados.
+    let (tasks, telemetry) = if session.role == Role::Admin {
+        load_roi_inputs(&state).await?
+    } else {
+        (Vec::new(), Vec::new())
+    };
 
     let requested = query_project_id(query.as_deref());
     let project = find_project(&projects, &requested).ok_or(IntelligenceError::Fail {
