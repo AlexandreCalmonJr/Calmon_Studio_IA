@@ -483,3 +483,14 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Limitações: a evidência ainda não expira automaticamente, não há UI para inspecionar o histórico, e o catálogo não mede contexto, preço, cotas, tools, streaming, JSON, visão ou áudio. A próxima etapa deve acrescentar probes funcionais controlados e telemetria de falhas/latência antes de habilitar fallback automático.
 - Adicionado teste de storage para persistência, auditoria e isolamento por proprietário. O teste foi escrito, mas não executado.
 - Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado nesta etapa.
+
+### Etapa C.16 — failover conservador entre provedores elegíveis (2026-12-30)
+
+- O resolver preserva até dois clientes alternativos, ordenados pela pontuação do HybridRouter, somente entre conexões ativas do mesmo proprietário e já aprovadas pela política de custo: conexão padrão, modelo OpenRouter `:free` ou opt-in `CALMON_ALLOW_PAID_AUTO_ROUTING=1`.
+- Escolha manual de modelo não recebe alternativas automáticas. O runtime local Ollama e o fallback por variáveis de ambiente também não recebem alternativas de nuvem implicitamente.
+- O loop tenta a próxima conexão somente se a abertura HTTP do primeiro stream falhar antes de receber headers, e somente para falhas de rede, timeout, HTTP 429 ou 5xx. HTTP 400/401/403, configuração inválida e erros depois de o stream começar não são repetidos.
+- A regra `step == 0` impede failover após uma rodada anterior ter executado ferramentas. Como a execução de ferramentas só ocorre depois que uma rodada completa é recebida, a tentativa alternativa não duplica ferramentas. O callback de tokens também não é acionado antes da abertura do stream; depois de iniciado, qualquer falha é terminal para evitar duplicar texto.
+- Quando um provedor alternativo é escolhido, o ID do modelo alternativo passa a ser usado nas rodadas seguintes do mesmo loop.
+- Limite atual: a política não tenta trocar de provedor depois de erro no corpo SSE/stream, mesmo se nenhum token tiver sido entregue. Essa restrição é intencional e conservadora. Falhas de rede/timeout durante o envio podem ter resultado ambíguo no provedor remoto; não há garantia de idempotência universal entre APIs OpenAI-compatible. A telemetria/UI ainda não exibe de forma persistente o provedor efetivamente usado após failover.
+- Adicionado teste unitário da classificação de erros transitórios versus erros de autenticação/solicitação e stream interrompido. O teste foi escrito, mas não executado.
+- Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado nesta etapa.
