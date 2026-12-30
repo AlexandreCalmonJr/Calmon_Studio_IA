@@ -94,10 +94,9 @@ async fn search_web(
         }
         credentials.into_iter().find(|item| item.provider == provider)
     } else {
-        credentials.into_iter().find(|item| item.is_default).or_else(|| {
-            // O vetor já vem ordenado pelo default/updated_at no repositório.
-            None
-        })
+        let mut available = credentials.into_iter();
+        let ordered = available.by_ref().collect::<Vec<_>>();
+        ordered.iter().find(|item| item.is_default).cloned().or_else(|| ordered.into_iter().next())
     }
     .ok_or_else(|| ApiError::service_unavailable(
         "Nenhum provedor de busca ativo foi encontrado no cofre. Configure Brave, Tavily ou Exa.",
