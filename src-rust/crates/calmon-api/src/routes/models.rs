@@ -384,6 +384,7 @@ pub(crate) async fn resolve_chat_runtime(
                 if listed { 1_000 } else if default_match { 900 } else if record.is_default { 10 } else { return None; }
             } else {
                 automatic_model_score(&model, agent_role)
+                    + if has_verified_text_generation(&capability_evidence, &record.key_id, &model) { 100 } else { 0 }
                     + if listed { 2 } else { 0 }
                     + if record.is_default { 1 } else { 0 }
             };
