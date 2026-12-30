@@ -471,3 +471,15 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Ainda não existe matriz runtime certificada por modelo nem benchmark de latência/custo. O próximo incremento deve introduzir evidência de capacidade por modelo e telemetria agregada sem conteúdo de prompt; depois, usar esses dados na pontuação.
 - Adicionado teste unitário para a regra de seleção de conexões não-default e modelos explicitamente gratuitos. O teste foi escrito, mas não executado.
 - Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado.
+
+### Etapa C.15 — evidência persistida de capacidade por modelo (2026-12-30)
+
+- O smoke test de geração mínima já executado ao salvar um novo modelo padrão agora gera evidência persistida quando o resultado é explicitamente `supported`.
+- A evidência registra apenas: conexão, provedor, ID exato do modelo, protocolo, host do endpoint, data da verificação, tipo de probe, status HTTP e latência. Nenhuma chave, prompt ou conteúdo de resposta é persistido.
+- A capacidade confirmada nesta etapa é exclusivamente `text_generation: supported`, obtida por uma chamada mínima `/chat/completions`. Streaming, tools, JSON estruturado, visão, áudio e demais capacidades permanecem `null`/desconhecidas. O suporte do adaptador a enviar um campo não é prova de suporte do modelo.
+- Os registros ficam em `app_state_snapshots`, em namespace derivado por SHA-256 do proprietário, com limite de 250 modelos por usuário e 512 KB por payload. A gravação usa transação SQLite e registra `models.capability.evidence.recorded` em `audit_logs`.
+- A leitura é limitada ao proprietário autenticado. O HybridRouter passa a priorizar, entre candidatos habilitados/anunciados, modelos cuja geração de texto foi comprovada para aquela conexão exata; a heurística por nome permanece apenas como desempate. Se não existir evidência, o comportamento anterior é preservado.
+- A verificação é feita apenas quando o modelo padrão muda durante o salvamento da conexão; não há probes automáticos periódicos nem chamadas adicionais a provedores. Para atualizar evidência, o usuário pode salvar uma alteração de modelo padrão e deixar o smoke test executar.
+- Limitações: a evidência ainda não expira automaticamente, não há UI para inspecionar o histórico, e o catálogo não mede contexto, preço, cotas, tools, streaming, JSON, visão ou áudio. A próxima etapa deve acrescentar probes funcionais controlados e telemetria de falhas/latência antes de habilitar fallback automático.
+- Adicionado teste de storage para persistência, auditoria e isolamento por proprietário. O teste foi escrito, mas não executado.
+- Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado nesta etapa.
