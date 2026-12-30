@@ -21,13 +21,13 @@
 // | 17 | `DELETE /agents/:role/memories/:memoryId` | sessão | `agent_memories` (por dono) | **migrada sob flag** |
 // | 18 | `GET /agents/:role/package` | sessão | `agent_cores` + `agent_references` | **migrada read-only** (sem semear blueprint) |
 // | 19 | `PUT /agents/:role/package` | sessão | `agent_cores` + `agent_references` + workspace + auditoria | **migrada sob lease** |
-// | 20 | `POST /agents/:role/package/restore` | sessão | idem 19 | adiada (blueprint + upserts de núcleo/referências) |
+// | 20 | `POST /agents/:role/package/restore` | sessão | blueprint + núcleo + referências + workspace + auditoria | **migrada sob lease** |
 // | 21 | `GET /agents/:role/references` | sessão | `agent_references` | **migrada** (SQLite read-only) |
 // | 22 | `GET /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada** (SQLite read-only) |
 // | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + workspace + auditoria | **migrada sob lease** |
 // | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | `agent_references` + workspace + auditoria | **migrada sob lease** |
 // | 25 | `GET /agents/:role/package/export` | sessão | núcleo + referências → ZIP | **migrada** (ZIP armazenado) |
-// | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | **migrada sob flag** (só ZIP armazenado) |
+// | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências + workspace + auditoria | **migrada sob lease** |
 // | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
 // | 28 | `POST /agents/:role/task` | sessão | IA + histórico + `app_tasks` | **migrada sob flag** (runtime + lease `agents`) |
 // | 29 | `POST /agents/:role/stream` | sessão | IA + SSE | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP` + lease `agents`) |
