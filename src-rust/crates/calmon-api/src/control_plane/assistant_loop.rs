@@ -799,6 +799,7 @@ mod tests {
         assert!(specs
             .iter()
             .any(|spec| spec.name == "studio_navigation_list"));
+        assert!(specs.iter().any(|spec| spec.name == "web_search"));
         assert!(specs.iter().all(|spec| !spec.name.is_empty()));
     }
 
