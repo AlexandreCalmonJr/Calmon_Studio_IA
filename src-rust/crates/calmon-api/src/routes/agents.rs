@@ -845,7 +845,7 @@ async fn save_agent_reference(
     let hash: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     let action = if was_created { "agent_reference.created" } else { "agent_reference.updated" };
     let detail = audit_detail(action, &role, serde_json::json!({
-        "path": reference_path, "sha256": hash, "bytes": content.len()
+        "path": reference_path.clone(), "sha256": hash, "bytes": content.len()
     }));
     let owner_for_write = actor.clone();
     let role_for_write = role.clone();
@@ -1715,8 +1715,7 @@ async fn get_agent_package(
     Ok(Json(view))
 }
 
-// 19. Atualiza as seções do pacote numa transação SQLite, preservando
-// referências existentes. A sincronização de arquivos externos não é simulada.
+// 19. Atualiza SQLite, espelho do workspace e auditoria sob o lease agents.
 async fn save_agent_package(
     State(state): State<AppState>,
     Path(role): Path<String>,
