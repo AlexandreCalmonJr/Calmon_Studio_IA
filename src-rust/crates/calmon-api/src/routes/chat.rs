@@ -2910,7 +2910,7 @@ async fn run_chat_stream_task(
                     .now_ms(state.gateway.clock().now_ms());
                 crate::control_plane::artifact_engine::generate_structured_artifact(
                     &artifact_client,
-                    &model,
+                    &effective_model,
                     artifact_input,
                 )
                 .await
