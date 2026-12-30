@@ -271,6 +271,30 @@ fn has_verified_text_generation(
         })
 }
 
+fn has_explicit_capability_verdict(
+    evidence: &Value,
+    key_id: &str,
+    model: &str,
+    capability: &str,
+    verdict: &str,
+) -> bool {
+    evidence
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|entry| {
+            entry.get("key_id").and_then(Value::as_str) == Some(key_id)
+                && entry.get("model").and_then(Value::as_str)
+                    .map(|candidate| candidate.eq_ignore_ascii_case(model))
+                    .unwrap_or(false)
+                && entry.get("evidence")
+                    .and_then(|value| value.get("capabilities"))
+                    .and_then(|value| value.get(capability))
+                    .and_then(Value::as_str) == Some(verdict)
+        })
+}
+
 /// Seleciona somente entre modelos habilitados ou anunciados pela conexão.
 /// Evidência confirmada de geração de texto desempata antes da heurística nominal.
 fn automatic_model_for_agent(
@@ -290,6 +314,11 @@ fn automatic_model_for_agent(
     candidates.retain(|model| {
         !model.trim().is_empty()
             && (allow_paid || model.to_ascii_lowercase().ends_with(":free"))
+            // O loop de chat usa ferramentas; não roteia automaticamente para
+            // um modelo cuja conexão já comprovou que não aceita function calling.
+            && !has_explicit_capability_verdict(
+                capability_evidence, &record.key_id, model, "tools", "unsupported",
+            )
     });
     candidates.sort_by(|left, right| {
         has_verified_text_generation(capability_evidence, &record.key_id, right)
@@ -299,7 +328,11 @@ fn automatic_model_for_agent(
             .then_with(|| left.cmp(right))
     });
     candidates.into_iter().next().unwrap_or_else(|| {
-        if allow_paid || record.default_model.to_ascii_lowercase().ends_with(":free") {
+        if (allow_paid || record.default_model.to_ascii_lowercase().ends_with(":free"))
+            && !has_explicit_capability_verdict(
+                capability_evidence, &record.key_id, &record.default_model, "tools", "unsupported",
+            )
+        {
             record.default_model.clone()
         } else {
             String::new()
@@ -388,6 +421,7 @@ pub(crate) async fn resolve_chat_runtime(
             } else {
                 automatic_model_score(&model, agent_role)
                     + if has_verified_text_generation(&capability_evidence, &record.key_id, &model) { 100 } else { 0 }
+                    + if has_explicit_capability_verdict(&capability_evidence, &record.key_id, &model, "tools", "supported") { 25 } else { 0 }
                     + if listed { 2 } else { 0 }
                     + if record.is_default { 1 } else { 0 }
             };
