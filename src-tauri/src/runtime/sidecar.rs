@@ -54,6 +54,10 @@ pub const EXPRESS_INTERNAL_URL_ENV: &str = "CALMON_EXPRESS_INTERNAL_URL";
 /// Nome do externalBin do Axum (ao lado do `calmon-node`).
 pub const AXUM_BINARY_NAME: &str = "calmon-api";
 
+/// Opt-in para iniciar o Axum diretamente, sem procurar ou iniciar Node.
+pub const NATIVE_RUST_RUNTIME_ENV: &str = "CALMON_NATIVE_RUST_RUNTIME";
+
+
 const SECRETS_FILE_NAME: &str = "runtime-secrets.json";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 const AXUM_LOG_FILE_NAME: &str = "axum.log";
@@ -401,6 +405,27 @@ pub fn resolve_axum_binary_from(
     Err(SidecarError::AxumNotFound { tried })
 }
 
+/// Resolve o binário Axum para o modo nativo, sem exigir Node ou server.mjs.
+pub fn resolve_native_axum_binary_from(
+    resource_dir: &Path,
+    exe_dir: Option<&Path>,
+) -> Result<PathBuf, SidecarError> {
+    let mut tried = Vec::new();
+    for dir in exe_dir.into_iter().chain(std::iter::once(resource_dir)) {
+        if let Some(found) = first_existing(dir, AXUM_BINARY_NAME, &mut tried) {
+            return Ok(simplify_windows_path(found));
+        }
+    }
+    Err(SidecarError::AxumNotFound { tried })
+}
+
+pub fn resolve_native_axum_binary(resource_dir: &Path) -> Result<PathBuf, SidecarError> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    resolve_native_axum_binary_from(resource_dir, exe_dir.as_deref())
+}
+
 /// Log do Axum ao lado do log do Node (`sidecar.log` → `axum.log`).
 pub fn axum_log_path(node_log: &Path) -> PathBuf {
     node_log.with_file_name(AXUM_LOG_FILE_NAME)
@@ -466,6 +491,15 @@ pub struct SidecarOptions {
     pub node_binary: PathBuf,
     pub server_script: PathBuf,
     pub env: SidecarEnv,
+    pub log_path: PathBuf,
+}
+
+/// Opções para iniciar somente o backend Rust no desktop.
+pub struct NativeBackendOptions {
+    pub axum_binary: PathBuf,
+    pub port: u16,
+    pub data_dir: PathBuf,
+    pub resource_dir: PathBuf,
     pub log_path: PathBuf,
 }
 
@@ -665,6 +699,70 @@ fn spawn_managed(
         child,
         log_path,
     })
+}
+
+/// Inicia somente o backend Axum. Este caminho é opt-in e não ativa
+/// automaticamente escritores SQLite; a autonomia funcional é uma etapa separada.
+pub async fn start_native_backend(
+    options: NativeBackendOptions,
+) -> Result<SidecarRuntime, SidecarError> {
+    let endpoint = format!("http://127.0.0.1:{}", options.port);
+    let mut env_pairs = vec![
+        (AXUM_PORT_ENV.to_owned(), options.port.to_string()),
+        ("CALMON_AXUM_FRONTDOOR".to_owned(), "0".to_owned()),
+        ("CALMON_RUST_WRITES".to_owned(), String::new()),
+        ("SQLITE_DATA_DIR".to_owned(), options.data_dir.to_string_lossy().into_owned()),
+        ("CALMON_APP_ROOT".to_owned(), options.data_dir.to_string_lossy().into_owned()),
+        (
+            "PYTHON_WORKER_DATA_DIR".to_owned(),
+            options.data_dir.join(".calmon-brain").join("python-worker").to_string_lossy().into_owned(),
+        ),
+        (
+            "CALMON_PYTHON_WORKER_ROOT".to_owned(),
+            options.resource_dir.join("services").join("python-worker").to_string_lossy().into_owned(),
+        ),
+    ];
+
+    let bundled_python = bundled_python_home(&options.resource_dir);
+    let python_runtime = resolve(
+        std::env::var(PYTHON_HOME_ENV).ok().as_deref(),
+        std::env::var(PYTHON_BIN_ENV).ok().as_deref(),
+        bundled_python.as_deref(),
+    );
+    if let Some(binary) = python_runtime.binary.as_ref() {
+        env_pairs.push((
+            "CALMON_PYTHON_BIN".to_owned(),
+            binary.to_string_lossy().into_owned(),
+        ));
+    }
+    env_pairs.extend(python_runtime.env_pairs());
+
+    let child = spawn_managed(
+        &options.axum_binary,
+        &[],
+        env_pairs,
+        options.log_path.clone(),
+        "Rust/Axum",
+    )?;
+    let mut runtime = SidecarRuntime {
+        node: None,
+        axum: Some(child),
+        endpoint: endpoint.clone(),
+        log_path: options.log_path.clone(),
+    };
+
+    match wait_for_readiness(&endpoint, READY_TIMEOUT_TOTAL).await {
+        Ok(()) => {
+            log::info!("Backend Rust nativo pronto em {endpoint}.");
+            Ok(runtime)
+        }
+        Err(err) => {
+            runtime.shutdown_blocking(SHUTDOWN_GRACE);
+            Err(SidecarError::Readiness(format!(
+                "backend Rust nativo não respondeu em {endpoint}: {err}"
+            )))
+        }
+    }
 }
 
 /// Inicia o backend e aguarda readiness na porta pública.
