@@ -793,6 +793,35 @@ mod tests {
     }
 
     #[test]
+    fn allowlist_do_agente_filtra_catalogo_para_web_search() {
+        let policy = crate::control_plane::agent_tool_policy::AgentToolPolicy {
+            agent_role: "research_analyst".to_owned(),
+            agent_name: "Research Analyst".to_owned(),
+            allowed_tools: vec!["web_search".to_owned()],
+            read_only: true,
+            autonomy: AutonomyLevel::ReadOnly,
+            user_role: ActorRole::Admin,
+        };
+        let declarations = tool_specs(CapabilityRegistry::embedded(), &[]);
+        let allowed = declarations
+            .into_iter()
+            .filter(|spec| {
+                let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
+                    crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
+                    spec.name.clone(),
+                    crate::control_plane::types::RiskLevel::Read,
+                );
+                crate::control_plane::agent_tool_policy::is_tool_in_allowed_list(
+                    &policy.allowed_tools,
+                    &request,
+                )
+            })
+            .map(|spec| spec.name)
+            .collect::<Vec<_>>();
+        assert_eq!(allowed, vec!["web_search"]);
+    }
+
+    #[test]
     fn declaracoes_do_registro_viram_tool_specs() {
         let specs = tool_specs(CapabilityRegistry::embedded(), &[]);
         assert_eq!(specs.len(), 82 - 3);
