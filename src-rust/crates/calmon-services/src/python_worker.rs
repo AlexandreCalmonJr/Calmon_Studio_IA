@@ -63,9 +63,14 @@ impl PythonWorkerConfig {
                     .filter(|value| !value.trim().is_empty())
             })
             .unwrap_or_else(|| DEFAULT_PYTHON_WORKER_URL.to_owned());
+        let app_root = std::env::var("CALMON_APP_ROOT")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| Path::new(".").to_path_buf());
         Self {
             base_url: normalize_worker_url(&raw),
-            token: read_worker_token(Path::new(".")),
+            token: read_worker_token(&app_root),
         }
     }
 }
