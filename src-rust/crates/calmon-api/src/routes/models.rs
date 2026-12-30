@@ -253,7 +253,8 @@ pub(crate) async fn resolve_chat_runtime(
     state: &AppState,
     owner_user_id: &str,
     requested_model: Option<&str>,
-) -> Option<AssistantRuntime> {
+    agent_role: Option<&str>,
+) -> Option<std::sync::Arc<AssistantRuntime>> {
     let requested = requested_model.map(str::trim).filter(|model| !model.is_empty());
     // Ollama expõe a API OpenAI-compatible em /v1. Tags locais como qwen3:4b
     // não devem passar pelo cofre nem exigir credencial de nuvem.
