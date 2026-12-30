@@ -249,7 +249,7 @@ fn automatic_model_for_agent(
     candidates.into_iter().next().unwrap_or_else(|| record.default_model.clone())
 }
 
-/// Resolve o runtime de chat a partir da credencial padrão do cofre do usuário.
+/// Resolve o runtime de chat entre as conexões ativas do cofre do usuário.
 pub(crate) async fn resolve_chat_runtime(
     state: &AppState,
     owner_user_id: &str,
