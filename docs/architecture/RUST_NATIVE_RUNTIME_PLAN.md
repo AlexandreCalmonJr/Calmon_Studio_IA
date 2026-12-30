@@ -619,3 +619,16 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Não há seleção arbitrária de player nem passagem de texto do usuário ao processo.
 - A instalação do pacote `playerctl` é requisito opcional do sistema Linux; sem ele, o recurso degrada com mensagem clara.
 - Teste unitário escrito para o mapeamento fechado dos três comandos. Não foram executados builds, testes ou validação em runtime nesta etapa.
+
+
+### Etapa C.29 — fundação segura da Fase 1 (30/12/2026)
+
+- Os 21 writers nativos foram reconciliados entre launcher, parser de domínios e `AppState::from_env`; o coordenador compartilhado serializa as operações Rust por diretório de dados.
+- `DomainWriter::with_lease_domain` agora propaga falhas de liberação do lease em vez de ignorá-las.
+- Auth passou a falhar fechado em erros de persistência: conta/sessão em transação; troca e reset de senha com revogação transacional; desativação de usuário com revogação; logout e hidratação sem best-effort silencioso.
+- Registro pessoal cria conta e sessão atomicamente. Os snapshots auxiliares de perfil/progresso são gravados depois do commit principal.
+- O token de bootstrap automático foi desabilitado no gerenciador request-scoped; o endpoint aceita token explícito de ambiente. Primeiro uso local segue por `/auth/local`.
+- O desbloqueio PIN/senha persiste lockout após cinco falhas por 15 minutos no snapshot SQLite, sobrevivendo ao reinício do processo.
+- O processo Python Worker recebe ambiente limpo e allowlist operacional, incluindo diretório de dados e token interno; segredos de Vault, sessão e API keys não são herdados.
+- Nenhuma execução de build, teste, formatação ou Clippy foi feita. Testes de rollback transacional, lockout persistente e filtragem de ambiente foram adicionados, mas aguardam execução autorizada.
+- Biometria/face permanece caminho legado sem verificação criptográfica WebAuthn completa; não é uma capacidade segura homologada do frontend oficial.
