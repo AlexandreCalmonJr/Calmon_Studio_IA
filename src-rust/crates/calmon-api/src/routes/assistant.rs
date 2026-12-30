@@ -2404,9 +2404,16 @@ pub(crate) async fn run_assistant_command(
         "O provedor não retornou uma resposta válida (falha, timeout ou resposta vazia).".to_owned()
     })?;
 
+    state.assistant_metrics.record_inference(
+        &result.model_used,
+        result.latency_ms as f64,
+        true,
+        result.fallback_occurred,
+    );
     let llm = serde_json::json!({
         "provider": result.provider,
         "model": result.model_used,
+        "fallbackOccurred": result.fallback_occurred,
         "latencyMs": result.latency_ms,
         "toolsEnabled": result.tools_enabled,
         "toolsUnavailableReason": result.tools_unavailable_reason,
