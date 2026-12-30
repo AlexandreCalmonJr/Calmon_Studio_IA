@@ -198,7 +198,7 @@ export function ProviderKeysPanel() {
 
         <Card
           title="Chaves configuradas"
-          description="O teste faz chamadas sintéticas de texto, streaming, tools, JSON Schema e visão; pode consumir uma pequena parte da cota do provedor."
+          description="Provedores LLM recebem probes sintéticos de texto, streaming, tools, JSON Schema e visão. Provedores de busca executam uma consulta real ao testar e podem consumir créditos."
           actions={<Badge tone="neutral">{keys.length}</Badge>}
         >
           {loading ? (
