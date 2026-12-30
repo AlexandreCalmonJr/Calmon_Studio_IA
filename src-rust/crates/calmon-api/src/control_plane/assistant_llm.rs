@@ -234,6 +234,9 @@ pub struct GenerateAssistantReplyInput<'a> {
     pub cancel: Option<CancelToken>,
     /// Desliga o tool-calling sem remover o gateway (`enableTools !== false`).
     pub enable_tools: bool,
+    /// Política fechada de ferramentas/autonomia do agente ativo; ausente mantém
+    /// o comportamento genérico dos chamadores que não executam um agente nomeado.
+    pub agent_tool_policy: Option<&'a crate::control_plane::agent_tool_policy::AgentToolPolicy>,
     /// Flag `ASSISTANT_EXTERNAL_TOOLS` (tools de provedor externo).
     pub external_tools_enabled: bool,
     /// Se o provedor planejado suporta ferramentas.
@@ -266,6 +269,7 @@ impl<'a> GenerateAssistantReplyInput<'a> {
             timeout_ms: None,
             cancel: None,
             enable_tools: true,
+            agent_tool_policy: None,
             external_tools_enabled: false,
             provider_tool_capable: true,
             provider_label: None,
@@ -336,7 +340,26 @@ pub async fn generate_assistant_reply(
         tools_requested && input.provider_tool_capable && input.external_tools_enabled;
     let tool_specs = if tools_allowed {
         match &input.gateway {
-            Some(gateway) => tool_specs(gateway.registry(), &[]),
+            Some(gateway) => {
+                let declarations = tool_specs(gateway.registry(), &[]);
+                match input.agent_tool_policy {
+                    Some(policy) => declarations
+                        .into_iter()
+                        .filter(|spec| {
+                            let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
+                                crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
+                                spec.name.clone(),
+                                crate::control_plane::types::RiskLevel::Read,
+                            );
+                            crate::control_plane::agent_tool_policy::is_tool_in_allowed_list(
+                                &policy.allowed_tools,
+                                &request,
+                            )
+                        })
+                        .collect(),
+                    None => declarations,
+                }
+            }
             None => Vec::new(),
         }
     } else {
@@ -456,6 +479,7 @@ pub async fn generate_assistant_reply(
             .as_ref()
             .map(|gateway| GatewayExecutor::new(gateway.clone(), input.ctx.clone())),
         gateway: gateway.clone(),
+        agent_tool_policy: input.agent_tool_policy.cloned(),
         on_tool_step: input.on_tool_step.clone(),
     };
 
@@ -530,6 +554,7 @@ pub async fn generate_assistant_reply(
 struct AssistantToolExecutor {
     inner: Option<GatewayExecutor>,
     gateway: Option<Arc<ToolGateway>>,
+    agent_tool_policy: Option<crate::control_plane::agent_tool_policy::AgentToolPolicy>,
     on_tool_step: Option<ToolStepCallback>,
 }
 
@@ -538,8 +563,36 @@ impl ToolExecutor for AssistantToolExecutor {
         let inner = self.inner.clone();
         let gateway = self.gateway.clone();
         let callback = self.on_tool_step.clone();
+        let policy = self.agent_tool_policy.clone();
         let tool = call.name.clone();
         async move {
+            if let Some(policy) = policy.as_ref() {
+                let arguments = serde_json::from_str::<Value>(&call.arguments)
+                    .ok()
+                    .and_then(|value| value.as_object().cloned())
+                    .unwrap_or_default();
+                let risk = crate::control_plane::agent_tool_policy::classify_native_tool_risk(
+                    &tool,
+                    &arguments,
+                );
+                let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
+                    crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
+                    tool.clone(),
+                    risk,
+                );
+                let decision = crate::control_plane::agent_tool_policy::evaluate_agent_tool_access(
+                    Some(policy),
+                    &request,
+                );
+                if let crate::control_plane::agent_tool_policy::ToolAccessDecision::Denied { code, reason } = decision {
+                    return ToolOutcome::failure(serde_json::json!({
+                        "status": "denied",
+                        "error": code.as_str(),
+                        "reason": reason,
+                        "tool": tool,
+                    }).to_string());
+                }
+            }
             if let Some(callback) = &callback {
                 callback(ToolStepEvent {
                     tool: tool.clone(),
