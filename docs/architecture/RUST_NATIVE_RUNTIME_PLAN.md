@@ -208,3 +208,16 @@ O commit `e507e696376562eaef34efbbfc11fc19701d1249` removeu `server.ts` e a árv
 A cadeia histórica de migrações foi recuperada somente como fonte de compatibilidade do commit pai `a2a423342112d2df6fa2636143ef8e2092f04cca`; nenhum código Node foi restaurado ao runtime. As migrações SQL v1–v5 foram portadas sem alteração para `src-rust/crates/calmon-storage/src/schema_v1_v5.rs`. O checksum das migrações SQL simples foi ajustado para o envelope `calmon-migrations-v1` usado pelo registro histórico.
 
 **Ainda pendente:** portar as operações condicionais v6–v10, o reconhecimento de schema por versão, a baseline por migração, o backup verificável e a integração controlada no startup Rust. Nenhuma migração foi executada e nenhum banco real foi aberto para escrita. O writer `auth` permanece desabilitado.
+
+
+### Etapa B.1 — WebSocket nativo no modo standalone
+
+O modo Rust standalone não deve depender do frontdoor para possuir o canal WebSocket. Foi corrigido:
+
+- `CALMON_RUST_WS=1` agora habilita o hub nativo independentemente de `CALMON_AXUM_FRONTDOOR`.
+- `build_app` registra `/ws` no modo standalone quando a flag está ligada.
+- Sem SQLite para validar uma credencial, o modo standalone responde `503 storage_unavailable`; não tenta encaminhar a conexão a outro backend.
+- Com a flag desligada, `/ws` continua não registrado no standalone.
+- Foram adicionados dois testes de roteamento: endpoint nativo registrado (401 sem credencial) e endpoint ausente quando desabilitado (404).
+
+Os testes foram escritos, mas não executados. O handshake autenticado, mensagens Live, reconexão e ciclo de vida ainda fazem parte da validação final.
