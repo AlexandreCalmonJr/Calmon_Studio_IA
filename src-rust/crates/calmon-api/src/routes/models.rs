@@ -1697,6 +1697,7 @@ fn credential_from_record(
     })
 }
 /// Credencial de busca resolvida do cofre, limitada ao usuário autenticado.
+#[derive(Clone)]
 pub(crate) struct WebSearchCredential {
     pub key_id: String,
     pub provider: String,
