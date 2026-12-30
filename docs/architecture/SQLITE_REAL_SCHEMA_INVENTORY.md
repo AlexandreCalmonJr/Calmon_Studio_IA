@@ -82,6 +82,8 @@ O runner TypeScript histórico pode registrar várias versões como `baseline` n
 
 O fluxo Rust deve ser adaptado para importar/reconhecer um ledger histórico completo ou registrar uma baseline composta compatível com a semântica real. Não presumir que todo banco existente terá somente uma linha de baseline.
 
+Há outra diferença: o runner TypeScript grava no checksum da linha `baseline` o checksum da própria migração (SHA-256); o helper Rust atual grava um fingerprint de schema no formato `fnv1a64:`. A validação Rust que exige o prefixo `fnv1a64:` não reconhece uma baseline criada pelo runner TypeScript. Bancos parcialmente migrados pelo fluxo histórico precisam de um caminho de adoção explícito, que valide cada versão e seu checksum original.
+
 ## 4. Bancos de workspace — state.db
 
 Cada workspace possui diretório próprio:
@@ -141,7 +143,7 @@ A função `backup_verified` em `recovery.rs`:
 
 ### Limites que precisam ser resolvidos
 
-- `backup_verified` recebe uma conexão aberta pelo chamador. Como executa `wal_checkpoint(FULL)`, não pode ser tratado como uma operação sobre uma conexão estritamente read-only. O chamador precisa fornecer conexão com capacidade de checkpoint e posse exclusiva/lease do escritor. O comentário de `Cargo.toml` que descreve a origem como “sempre read-only” não corresponde ao contrato real.
+- `backup_verified` recebe uma conexão aberta pelo chamador. Como executa `wal_checkpoint(FULL)`, não pode ser tratado como uma operação sobre uma conexão estritamente read-only. O chamador precisa fornecer conexão com capacidade de checkpoint e posse exclusiva/lease do escritor. O comentário de `Cargo.toml` que descrevia a origem como “sempre read-only” foi corrigido na branch.
 - O fingerprint usa FNV-1a 64, adequado para detectar divergência acidental, não para provar autenticidade contra adulteração.
 - A leitura de linhas não normaliza a ordem para tabelas `WITHOUT ROWID`; o próprio código documenta essa limitação.
 - O backup cobre um arquivo SQLite, não empacota automaticamente workspaces, Markdown, Chroma, artefatos, mídia ou segredos.
@@ -175,7 +177,15 @@ Isso é mais seguro que o fluxo histórico TypeScript, cujo `quarantineFiles` te
 7. Definir backup/restauração por domínio para workspaces, Python RAG, Chroma e arquivos associados.
 8. Só depois integrar migrações ao startup, inicialmente em modo explícito e com writers de domínio ainda desativados.
 
-## 9. Estado desta etapa
+## 9. Correções estáticas realizadas durante o inventário
+
+1. O runner genérico `run_migrations` estava validando a tabela v13 específica do produto. Isso tornava o runner genérico incompatível com migrações independentes. A validação foi movida para `run_product_migrations`, onde pertence.
+2. O ledger TypeScript histórico declara `applied_at TEXT NOT NULL` sem valor default. As inserções Rust omitiam essa coluna e falhariam ao acrescentar migrações a esse ledger. As inserções Rust agora informam `applied_at` explicitamente; foi adicionado teste para o formato legado do ledger.
+3. O comentário do `Cargo.toml` foi corrigido para documentar que `backup_verified` exige conexão com capacidade de checkpoint WAL e lease exclusivo.
+
+Essas correções foram verificadas estaticamente por leitura do diff/arquivo. Os testes adicionados não foram executados.
+
+## 10. Estado desta etapa
 
 - Inventário estático dos caminhos e responsabilidades: concluído.
 - Banco real do usuário: não acessado.
