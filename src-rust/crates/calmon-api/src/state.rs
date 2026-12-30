@@ -70,6 +70,7 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
                 }
                 let requested_provider = input.get("provider")
                     .and_then(serde_json::Value::as_str).map(str::to_owned);
+                let requested_provider_for_lookup = requested_provider.clone();
                 let owner = capability.tool.user_id.clone();
                 let key = calmon_storage::vault_key_from_env()
                     .map_err(|_| "Cofre sem segredo mestre configurado.".to_owned())?;
@@ -86,7 +87,7 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
                         if meta.protocol != "web_search" {
                             continue;
                         }
-                        if requested_provider.as_deref().is_some_and(|wanted| wanted != record.provider) {
+                        if requested_provider_for_lookup.as_deref().is_some_and(|wanted| wanted != record.provider) {
                             continue;
                         }
                         let Ok(api_key) = calmon_storage::decrypt_provider_secret(&record.encrypted_api_key, &key) else {
