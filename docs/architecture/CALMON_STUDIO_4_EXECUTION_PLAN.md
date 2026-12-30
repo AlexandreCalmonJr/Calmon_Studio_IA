@@ -100,3 +100,37 @@ Somente após autorização explícita:
 ## Execução imediata
 
 Começar pela Fase 0. Não implementar outra funcionalidade isolada antes de fechar a matriz de paridade e os bloqueadores. O inventário será atualizado a cada fase concluída.
+
+## Fase 0 — primeira conferência estática (2026-12-30)
+
+**Estado:** em andamento; ainda não é inventário completo endpoint por endpoint.
+
+### Baseline Git
+- Comparação com `main`: branch divergente, 721 commits à frente e 1 atrás.
+- HEAD após criação deste plano: `8ec48205b1a50be2dd568e579bf17f7247aa6e03`.
+- Base comum: `e507e696376562eaef34efbbfc11fc19701d1249`.
+- Nenhum merge, rebase ou alteração na `main`.
+
+### Evidências confirmadas no código
+1. `routes/mod.rs` declara 33 módulos; `build_app` monta 33 routers. Isso é cobertura estrutural, não paridade de 33 domínios.
+2. Os módulos `assistant_command_handler.rs`, `assistant_intents.rs` e `assistant_media_command.rs` ainda contêm handlers de resposta estática e `router()` vazio. Não contam como rotas implementadas. O caminho funcional do Assistant está concentrado em `routes/assistant.rs`; evitar duplicar esses executores.
+3. `ontology_router.rs` e `personal_channels_router.rs` também precisam ser conferidos contra chamadas reais do frontend antes de receber prioridade ou implementação.
+4. `routes/assistant.rs` contém o dispatcher compartilhado, timers, lembretes/listas e a ponte de ações desktop. A auditoria antiga `ASSISTANT_NATIVE_PARITY_AUDIT.md` ainda descreve uma situação anterior em alguns pontos; deve ser atualizada contra o código atual, não seguida literalmente.
+5. O launcher `start_native_backend` configura os 21 domínios em `CALMON_RUST_WRITES`, habilita `CALMON_SQLITE_AUTO_MIGRATE=1`, WebSocket nativo e injeta `JWT_SECRET`/ `KEYVAULT_MASTER_KEY`. O texto do inventário que afirma que writers ficam vazios e que os segredos não são injetados está desatualizado. Isso confirma configuração, não prova schema seguro nem runtime funcional.
+6. `main.rs` executa o migrador antes de abrir o SQLite read-only e iniciar o supervisor Python. É necessário conferir o que o relatório de migração cobre, quais writers abrem conexões separadas e as pré-condições de cada domínio antes de considerar as escritas seguras.
+7. O modo nativo Rust existe como caminho opt-in; entretanto `tauri.conf.json` ainda empacota `calmon-node` e `resources/server.mjs`. A retirada do Node do pacote continua pendente.
+8. O script de preparação só instala Python standalone 3.12 para Windows x64; nos demais targets cria placeholder e depende de runtime Python fornecido pelo ambiente. Linux ainda não tem empacotamento autossuficiente do Worker.
+9. O inventário antigo lista `python_artifacts_router.rs` como stub 200; o arquivo atual foi alterado e agora possui proxy autenticado para o Worker. A classificação antiga precisa ser corrigida por comparação com o contrato real.
+10. O arquivo `src-tauri/src/commands/media.rs` contém o mapeamento MPRIS via `playerctl` para Linux e teclas nativas no Windows. Isso permanece sem homologação em runtime.
+
+### Bloqueios prioritários já confirmados
+- **P0:** fechar a matriz real de endpoints frontend ↔ Axum, incluindo métodos, rotas condicionais, routers vazios e respostas estáticas.
+- **P1:** revisar a segurança da ativação dos 21 writers: migrações cobertas, schema, lease, owner, rollback e recuperação. Não alterar bancos reais.
+- **P1:** fechar bootstrap/auth local e verificar a origem/proteção/rotação dos segredos injetados no modo nativo.
+- **P2:** atualizar a matriz Maestro/Assistant com os executores que já foram adicionados e os intents ainda sem executor.
+- **P3:** resolver o empacotamento Python Linux e retirar Node/server.mjs do bundle somente depois da paridade.
+
+### Próxima ação dentro da Fase 0
+Extrair os endpoints realmente consumidos por `frontend-server` e cruzá-los com as rotas registradas em Axum. Para cada divergência, registrar o arquivo consumidor, método/caminho, handler, condição de disponibilidade e status. Nenhuma implementação de funcionalidade nova antes desse cruzamento.
+
+**Validação:** somente leitura estática. Não houve build, teste, formatação, Clippy, execução de migrações ou acesso a bancos reais.
