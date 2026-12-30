@@ -78,6 +78,11 @@ pub fn build_app(state: AppState) -> Router {
                 state.clone(),
                 frontdoor::proxy::dispatch,
             ))
+    } else if state.native_ws {
+        // Runtime Rust standalone: sem proxy/frontdoor, mas com WebSocket
+        // nativo disponível quando explicitamente habilitado.
+        app.route("/ws", any(frontdoor::ws::proxy_ws))
+            .fallback(error::not_found)
     } else {
         app.fallback(error::not_found)
     };
