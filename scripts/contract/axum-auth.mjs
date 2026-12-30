@@ -10,7 +10,6 @@
  *   GET  /api/v1/user/profile          (requireAuth; perfil via header)
  *   GET  /api/v1/learning/progress     (requireAuth; progresso via header)
  *   GET  /api/v1/auth/local-security   (pública + loopback; snapshot SQLite)
- *   POST /api/v1/auth/firebase-session (501 estático, sem estado)
  *   POST /api/v1/mobile/pair           (requireAuth; token efêmero, sem banco)
  * Migradas sob `CALMON_RUST_WRITES=auth` (o contrato mantém a flag desligada no
  * Axum para não mutar o SQLite compartilhado; o comportamento autenticado é
@@ -607,22 +606,6 @@ async function main() {
     log('PASS headers internos: inválido → 400 · ausente → 503 (Axum)');
 
     // --- Rotas migradas sem escritor (não passam pelo lease) ---
-    {
-      // POST /auth/firebase-session: 501 estático, idêntico ao Express. O proxy
-      // trata 501 como indisponível e cai no Express (mesmo corpo); a prova
-      // útil é Express × Axum direto.
-      const off = await fetchJson(expressOffBase, '/api/v1/auth/firebase-session', {
-        method: 'POST',
-      });
-      const axum = await fetchJson(axumBase, '/api/v1/auth/firebase-session', {
-        method: 'POST',
-      });
-      expectStatus(off, 501, 'Express sem proxy POST /auth/firebase-session');
-      expectStatus(axum, 501, 'Axum POST /auth/firebase-session');
-      assert.deepEqual(axum.json, off.json, 'firebase-session divergente (Axum × Express)');
-      log('PASS POST /auth/firebase-session 501 estático × 2 backends');
-    }
-
     {
       // GET /auth/local-security: pública em loopback; sem estado configurado
       // os três backends devolvem o default.
