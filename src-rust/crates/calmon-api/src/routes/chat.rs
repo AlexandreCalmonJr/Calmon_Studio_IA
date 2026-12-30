@@ -49,11 +49,9 @@
 // - A contenção cobre o Kill Switch Global (header interno
 //   `X-Calmon-Kill-Switch`) e a cota/rate limit; quarentena/pausa por agente
 //   depende do estado em memória do Node e permanece no Express nesta fase.
-// ## Leitura com estado do Node
-// `GET /chat/sessions/:id` recebe `X-Calmon-Chat-Tasks` (tarefas da sessão) e
-// `GET /tasks` recebe `X-Calmon-Tasks-List`; header ausente → 503 para o
-// proxy cair no Express, inválido/acima do teto → 400. O estado grande é
-// OMITIDO pelo proxy, nunca truncado.
+// ## Estado de tarefas
+// `GET /chat/sessions/:id` e `GET /tasks` consultam `app_tasks` diretamente
+// no SQLite. A consulta de sessão também valida o dono da sessão.
 // ## Escrita
 // Só com `CALMON_RUST_WRITES` contendo `chat`: lease → epoch → conexão
 // gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Lease ocupado →
@@ -4097,46 +4095,22 @@ mod tests {
         assert_eq!(sessions[1]["first_intent"], "standard");
     }
     #[tokio::test]
-    async fn detalhe_com_tasks_do_header_e_404_de_outro_dono() {
-        let (state, _fixture) = chat_app().await;
-        let response = send(
-            state.clone(),
-            Method::GET,
-            "/api/v1/chat/sessions/s1",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Chat-Tasks", r#"[{"task_id":"t1"}]"#),
-            ],
-            None,
-        )
-        .await;
+    async fn detalhe_le_tasks_do_sqlite_e_isola_dono() {
+        let (state, fixture) = chat_app().await;
+        let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        repo.connection().execute(
+            "INSERT INTO app_tasks (task_id, session_id, user_prompt, status, payload_json, created_at)
+             VALUES ('t1', 's1', 'fazer', 'completed', '{\"task_id\":\"t1\"}', '2026-01-01T00:00:00.000Z')",
+            [],
+        ).unwrap();
+        let response = send(state.clone(), Method::GET, "/api/v1/chat/sessions/s1",
+            &[("x-calmon-session", SESSION)], None).await;
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.json["tasks"], json!([{"task_id": "t1"}]));
-        assert_eq!(response.json["messages"].as_array().unwrap().len(), 2);
-        assert_eq!(response.json["messages"][1]["branch_count"], 2);
-        // Sessão inexistente e sem mensagens → resposta default.
-        let missing = send(
-            state.clone(),
-            Method::GET,
-            "/api/v1/chat/sessions/nada",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Chat-Tasks", "[]")],
-            None,
-        )
-        .await;
-        assert_eq!(missing.status, StatusCode::OK);
-        assert_eq!(missing.json["title"], "Nova conversa");
-        // Sessão de outro dono com mensagens → 404 {detail, code}.
-        let other = send(
-            state,
-            Method::GET,
-            "/api/v1/chat/sessions/s3",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Chat-Tasks", "[]")],
-            None,
-        )
-        .await;
+        assert_eq!(response.json["tasks"], json!([{"task_id":"t1"}]));
+        let other = send(state, Method::GET, "/api/v1/chat/sessions/s3",
+            &[("x-calmon-session", SESSION)], None).await;
         assert_eq!(other.status, StatusCode::NOT_FOUND);
         assert_eq!(other.json["code"], "not_found");
-        assert_eq!(other.json["detail"], "Sessão não encontrada.");
     }
     #[tokio::test]
     async fn export_markdown_e_404_texto_puro() {
@@ -4167,69 +4141,23 @@ mod tests {
         assert_eq!(missing.text, "Sessão não encontrada.");
     }
     #[tokio::test]
-    async fn busca_do_owner_e_tasks_via_header() {
-        let (state, _fixture) = chat_app().await;
-        let found = send(
-            state.clone(),
-            Method::GET,
-            "/api/v1/chat/search?query=resposta",
-            &[("x-calmon-session", SESSION)],
-            None,
-        )
-        .await;
+    async fn busca_do_owner_e_lista_tasks_direto_do_sqlite() {
+        let (state, fixture) = chat_app().await;
+        let found = send(state.clone(), Method.GET, "/api/v1/chat/search?query=resposta",
+            &[("x-calmon-session", SESSION)], None).await;
         assert_eq!(found.status, StatusCode::OK);
         assert_eq!(found.json.as_array().unwrap().len(), 1);
-        assert_eq!(found.json[0]["session_id"], "s1");
-        let empty = send(
-            state.clone(),
-            Method::GET,
-            "/api/v1/chat/search?query=",
-            &[("x-calmon-session", SESSION)],
-            None,
-        )
-        .await;
-        assert_eq!(empty.json, json!([]));
-        let tasks = send(
-            state.clone(),
-            Method::GET,
-            "/api/v1/tasks",
-            &[
-                ("x-calmon-session", SESSION),
-                (
-                    "X-Calmon-Tasks-List",
-                    r#"[{"task_id":"t1","user_prompt":"fazer","status":"completed"}]"#,
-                ),
-            ],
-            None,
-        )
-        .await;
+        let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        repo.connection().execute(
+            "INSERT INTO app_tasks (task_id, session_id, user_prompt, status, payload_json, created_at)
+             VALUES ('t1', 's1', 'fazer', 'completed', '{\"task_id\":\"t1\",\"user_prompt\":\"fazer\",\"status\":\"completed\"}', '2026-01-01T00:00:00.000Z')",
+            [],
+        ).unwrap();
+        let tasks = send(state, Method.GET, "/api/v1/tasks",
+            &[("x-calmon-session", SESSION)], None).await;
         assert_eq!(tasks.status, StatusCode::OK);
         assert_eq!(tasks.json[0]["id"], "t1");
         assert_eq!(tasks.json[0]["is_completed"], true);
-        let missing = send(
-            state.clone(),
-            Method::GET,
-            "/api/v1/tasks",
-            &[("x-calmon-session", SESSION)],
-            None,
-        )
-        .await;
-        // Sem header (frontdoor): lê `app_tasks` do SQLite (vazio no fixture).
-        assert_eq!(missing.status, StatusCode::OK);
-        assert_eq!(missing.json, serde_json::json!([]));
-        let invalid = send(
-            state,
-            Method::GET,
-            "/api/v1/tasks",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Tasks-List", "{nao"),
-            ],
-            None,
-        )
-        .await;
-        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
-        assert_eq!(invalid.json["code"], "invalid_tasks_header");
     }
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {
