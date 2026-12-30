@@ -100,6 +100,8 @@ pub use knowledge::{
     SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
 pub use migrations::{baseline_existing_schema, run_migrations, run_product_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
+#[cfg(any(test, feature = "writer"))]
+pub use migrations::baseline_product_schema_after_backup;
 pub use product_migrations_v6_v12::{AddedColumn, GuardedIndex, ProductMigration, Retention, PRODUCT_SCHEMA_MIGRATIONS_V6_V12};
 pub use maestro::{
     build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
