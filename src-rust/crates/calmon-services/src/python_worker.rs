@@ -13,7 +13,8 @@
 //! - Métricas em memória do cliente Node não são portadas.
 
 use std::path::Path;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -108,6 +109,62 @@ pub fn read_worker_token(app_root: &Path) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Métricas agregadas das chamadas HTTP feitas por este cliente Rust.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PythonWorkerMetrics {
+    pub calls: u64,
+    pub failures: u64,
+    pub avg_latency_ms: f64,
+    pub max_latency_ms: f64,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct PythonWorkerMetricsState {
+    calls: u64,
+    failures: u64,
+    total_latency_ms: f64,
+    max_latency_ms: f64,
+    last_error: Option<String>,
+}
+
+static PYTHON_WORKER_METRICS: OnceLock<Mutex<PythonWorkerMetricsState>> = OnceLock::new();
+
+/// Snapshot sem dados sensíveis; nunca inclui URL, token, payload ou resposta.
+pub fn python_worker_metrics_snapshot() -> PythonWorkerMetrics {
+    let state = PYTHON_WORKER_METRICS
+        .get_or_init(|| Mutex::new(PythonWorkerMetricsState::default()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    PythonWorkerMetrics {
+        calls: state.calls,
+        failures: state.failures,
+        avg_latency_ms: if state.calls > 0 {
+            state.total_latency_ms / state.calls as f64
+        } else {
+            0.0
+        },
+        max_latency_ms: state.max_latency_ms,
+        last_error: state.last_error.clone(),
+    }
+}
+
+fn record_python_worker_call(elapsed: Duration, succeeded: bool) {
+    let mut state = PYTHON_WORKER_METRICS
+        .get_or_init(|| Mutex::new(PythonWorkerMetricsState::default()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    state.calls = state.calls.saturating_add(1);
+    if !succeeded {
+        state.failures = state.failures.saturating_add(1);
+        state.last_error = Some("Falha de transporte, HTTP ou JSON no Worker Python.".to_owned());
+    }
+    let elapsed_ms = elapsed.as_secs_f64() * 1_000.0;
+    state.total_latency_ms += elapsed_ms;
+    state.max_latency_ms = state.max_latency_ms.max(elapsed_ms);
+}
+
 /// Chama uma rota do worker e devolve o JSON, ou `None` em qualquer falha.
 pub async fn call_worker_route(
     config: &PythonWorkerConfig,
@@ -132,6 +189,19 @@ pub async fn call_worker_json<T: DeserializeOwned>(
 }
 
 async fn call_worker_raw(
+    config: &PythonWorkerConfig,
+    path: &str,
+    method: &str,
+    body: Option<&Value>,
+    timeout_ms: Option<u64>,
+) -> Option<Value> {
+    let started = Instant::now();
+    let result = call_worker_raw_inner(config, path, method, body, timeout_ms).await;
+    record_python_worker_call(started.elapsed(), result.is_some());
+    result
+}
+
+async fn call_worker_raw_inner(
     config: &PythonWorkerConfig,
     path: &str,
     method: &str,
