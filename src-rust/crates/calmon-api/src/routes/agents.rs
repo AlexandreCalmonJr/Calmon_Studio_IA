@@ -1672,18 +1672,26 @@ async fn restore_agent_package(
         let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
         Ok((core, references))
     }).await?;
-    let customized = existing_core.get("customized_at").and_then(Value::as_str).is_some();
+    let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
+    let customized_sections: Vec<String> = sections.iter().filter(|section| {
+        match section.as_str() {
+            "soul" => current("soul_markdown") != blueprint.soul,
+            "memory" => current("memory_markdown") != blueprint.memory,
+            "skill" => current("skill_markdown") != blueprint.skill,
+            _ => false,
+        }
+    }).cloned().collect();
     let force = body.get("force").and_then(Value::as_bool) == Some(true);
-    if customized && !force {
+    if !customized_sections.is_empty() && !force {
         return Err(AgentsError::body(StatusCode::CONFLICT, serde_json::json!({
             "detail": "O pacote possui alterações locais. Confirme force para sobrescrever as seções selecionadas.",
-            "customized_sections": sections
+            "customized_sections": customized_sections
         })));
     }
-    let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
-    let soul = if sections.iter().any(|section| section == "soul") { blueprint.soul } else { current("soul_markdown") };
-    let memory = if sections.iter().any(|section| section == "memory") { blueprint.memory } else { current("memory_markdown") };
-    let skill = if sections.iter().any(|section| section == "skill") { blueprint.skill } else { current("skill_markdown") };
+    let soul = if sections.iter().any(|section| section == "soul") { blueprint.soul.clone() } else { current("soul_markdown") };
+    let memory = if sections.iter().any(|section| section == "memory") { blueprint.memory.clone() } else { current("memory_markdown") };
+    let skill = if sections.iter().any(|section| section == "skill") { blueprint.skill.clone() } else { current("skill_markdown") };
+    let customized_after_restore = soul != blueprint.soul || memory != blueprint.memory || skill != blueprint.skill;
     let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
     let workspace_dir = agent_package_workspace_dir(&state, &session.username, &role)?;
     let detail = audit_detail("agent_package.restored", &role, serde_json::json!({
@@ -1697,12 +1705,11 @@ async fn restore_agent_package(
     let owner_for_write = session.username.clone();
     let actor = session.username.clone();
     let role_for_write = role.clone();
-    let all_sections_restored = sections.len() == 3;
     let (saved_core, saved_references) = run_write_agents(&state, move |repo| {
         let core = repo.import_agent_package_synced(
             &owner_for_write, &role_for_write, &soul, &memory, &skill, &references,
             &workspace_dir,
-            Some((&role_for_write, AGENT_BLUEPRINT_VERSION, !all_sections_restored)),
+            Some((&role_for_write, AGENT_BLUEPRINT_VERSION, customized_after_restore)),
             &actor, "agent_package.restored", &detail
         ).map_err(storage_error)?;
         let refs = repo.list_references(&owner_for_write, &role_for_write).map_err(storage_error)?;
