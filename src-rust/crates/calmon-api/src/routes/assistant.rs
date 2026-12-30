@@ -2987,7 +2987,7 @@ mod tests {
         )
         .await;
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert!(response.body.contains("escritor SQLite"));
+        assert!(response.body.contains("bloqueado"));
     }
 
     #[tokio::test]
