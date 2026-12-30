@@ -320,7 +320,7 @@ pub(crate) async fn serve_native(state: AppState, mut req: Request<Body>) -> Res
             config: worker_config(&state),
         }),
     );
-    if state.assistant_loop.is_some() {
+    if state.assistant_loop.is_some() || state.storage.is_some() {
         live = live.with_assistant(Arc::new(AxumLiveAssistant {
             state: state.clone(),
         }));
