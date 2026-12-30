@@ -1304,3 +1304,18 @@ Não aplicar baseline automática a qualquer banco existente. A baseline precisa
 4. Testes, compilação, formatação e Clippy continuam reservados para a validação final.
 
 **Limites desta auditoria:** inspeção estática; nenhuma execução de teste, build ou contrato; nenhuma alteração em banco real.
+
+## 23. Acesso read-only aos workspaces — primeira fatia
+
+Foram adicionadas APIs de armazenamento que permitem abrir um workspace existente sem inicialização ou mutação:
+
+- `WorkspaceMemoryStore::open_read_only` abre somente `state.db` existente com `SQLITE_OPEN_READ_ONLY` e `PRAGMA query_only=ON`.
+- Não cria diretórios, banco, tabelas ou arquivos Markdown.
+- `WorkspaceRegistry::get_workspace_store_read_only` valida slug e proprietário antes de abrir o banco do perfil.
+- `get_active_workspace_store_read_only` resolve o perfil ativo e mantém o isolamento por proprietário.
+
+**Limite atual:** os handlers de `brain.rs` ainda usam o caminho antigo `run_workspace_registry`, que exige `brain_writer`. Portanto, esta fatia prepara a camada de storage, mas ainda não remove o 503 das rotas de leitura. A integração dos handlers é a próxima etapa.
+
+**Segurança:** workspace ausente ou `state.db` ausente retorna erro; não há criação automática nem fallback para outro perfil. Nenhum banco real foi aberto ou alterado.
+
+**Validação:** alterações revisadas estaticamente; sem compilação, `cargo fmt`, `cargo test` ou `cargo clippy`, conforme a ordem definida para a etapa final.
