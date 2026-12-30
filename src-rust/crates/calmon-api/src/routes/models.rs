@@ -186,6 +186,19 @@ pub const HARDWARE_PROFILE_NAMESPACE: &str = "hardware_profile";
 const AGENTS_LIST_NAMESPACE: &str = "agents_list";
 // URL local padrão do Ollama (`normalizeOllamaProfileUrl`).
 const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
+/// Política conservadora de custo: uma conexão marcada como padrão é uma
+/// escolha explícita do usuário. Outras conexões só entram no automático se
+/// o modelo declarar explicitamente o sufixo gratuito do OpenRouter, ou se o
+/// usuário habilitar CALMON_ALLOW_PAID_AUTO_ROUTING=1.
+fn auto_cloud_candidate_allowed(record: &EncryptedVaultRecord, model: &str) -> bool {
+    if record.is_default || model.to_ascii_lowercase().ends_with(":free") {
+        return true;
+    }
+    std::env::var("CALMON_ALLOW_PAID_AUTO_ROUTING")
+        .map(|value| matches!(value.trim(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+}
+
 /// Pontuação heurística por função. Não representa benchmark nem certifica
 /// capacidades do modelo; apenas ordena modelos já habilitados/detectados.
 fn automatic_model_score(model: &str, agent_role: Option<&str>) -> i32 {
@@ -310,6 +323,9 @@ pub(crate) async fn resolve_chat_runtime(
                 .map(str::to_owned)
                 .unwrap_or_else(|| automatic_model_for_agent(record, agent_role));
             if model.trim().is_empty() {
+                return None;
+            }
+            if explicit.is_none() && !auto_cloud_candidate_allowed(record, &model) {
                 return None;
             }
             let listed = record.enabled_models.iter().chain(record.detected_models.iter())
@@ -4299,6 +4315,29 @@ fn to_fixed_1(value: f64) -> String {
 }
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn auto_cloud_cost_policy_requires_explicit_default_or_free_model() {
+        let mut record = EncryptedVaultRecord {
+            key_id: "key".to_owned(),
+            owner_user_id: "owner".to_owned(),
+            provider: "openrouter".to_owned(),
+            label: "OpenRouter".to_owned(),
+            encrypted_api_key: "cipher".to_owned(),
+            masked_key: "masked".to_owned(),
+            base_url: "https://openrouter.ai/api/v1".to_owned(),
+            default_model: "vendor/model".to_owned(),
+            detected_models: Vec::new(),
+            enabled_models: Vec::new(),
+            is_active: true,
+            is_default: false,
+        };
+        assert!(!auto_cloud_candidate_allowed(&record, "vendor/model"));
+        assert!(auto_cloud_candidate_allowed(&record, "vendor/model:free"));
+        record.is_default = true;
+        assert!(auto_cloud_candidate_allowed(&record, "vendor/model"));
+    }
+
     use axum::body::Body;
     use axum::http::{header, HeaderMap, Method, Request, StatusCode};
     use http_body_util::BodyExt;
