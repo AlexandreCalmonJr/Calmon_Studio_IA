@@ -914,7 +914,7 @@ async fn profiles(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let mut seen = std::collections::HashSet::new();
     let mut cards = Vec::new();
     for user in users {
-        if !user.is_active || user.username.starts_with("fb_") {
+        if !user.is_active {
             continue;
         }
         let profile = profiles.get(&user.username);
@@ -2154,7 +2154,8 @@ mod tests {
             {"username": "admin", "display_name": "Administrador", "role": "admin", "is_active": true, "created_at": "2026-01-01T00:00:00.000Z"},
             {"username": "ana", "display_name": "Ana", "role": "admin", "is_active": true, "created_at": "2026-01-02T00:00:00.000Z"},
             {"username": "beto", "display_name": "Beto", "role": "developer", "is_active": false, "created_at": "2026-01-03T00:00:00.000Z"},
-            {"username": "carla", "display_name": "Carla", "role": "developer", "is_active": true, "created_at": "2026-01-04T00:00:00.000Z"}
+            {"username": "carla", "display_name": "Carla", "role": "developer", "is_active": true, "created_at": "2026-01-04T00:00:00.000Z"},
+            {"username": "fb_local", "display_name": "FB Local", "role": "developer", "is_active": true, "created_at": "2026-01-05T00:00:00.000Z"}
         ])
         .to_string()
     }
@@ -2162,7 +2163,8 @@ mod tests {
         json!([
             ["admin", {"displayName": "Administrador", "assistantName": "Calmon IA", "experienceMode": "engineering", "avatarIcon": "J"}],
             ["ana", {"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple", "avatarIcon": ""}],
-            ["beto", {"displayName": "Beto", "assistantName": "Beto IA", "experienceMode": "simple", "avatarIcon": "B"}]
+            ["beto", {"displayName": "Beto", "assistantName": "Beto IA", "experienceMode": "simple", "avatarIcon": "B"}],
+            ["fb_local", {"displayName": "FB Local", "assistantName": "Local IA", "experienceMode": "simple", "avatarIcon": "F"}]
         ])
         .to_string()
     }
@@ -2300,7 +2302,7 @@ mod tests {
         assert_eq!(reply.json["detail"], "Não autenticado.");
     }
     #[tokio::test]
-    async fn auth_profiles_filtra_inativos_sem_perfil_e_deduplica() {
+    async fn auth_profiles_filtra_inativos_e_deduplica() {
         let (state, _fixture) = app().await;
         let users = users_header().to_string();
         let profiles = profiles_header();
@@ -2318,7 +2320,8 @@ mod tests {
             reply.json,
             json!({"profiles": [
                 {"username": "admin", "display_name": "Administrador", "assistant_name": "Calmon IA", "experience_mode": "engineering", "role": "admin", "avatar_icon": "J"},
-                {"username": "ana", "display_name": "Ana", "assistant_name": "Ana IA", "experience_mode": "simple", "role": "admin", "avatar_icon": "A"}
+                {"username": "ana", "display_name": "Ana", "assistant_name": "Ana IA", "experience_mode": "simple", "role": "admin", "avatar_icon": "A"},
+                {"username": "fb_local", "display_name": "FB Local", "assistant_name": "Local IA", "experience_mode": "simple", "role": "developer", "avatar_icon": "F"}
             ]})
         );
     }
