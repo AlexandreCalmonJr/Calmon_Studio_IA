@@ -10,21 +10,21 @@
 // | 6 | `POST /auth/local` | rate limit + loopback | emite sessão; snapshot `local_security` | **migrada sob flag** (`auth`) |
 // | 7 | `GET /auth/profiles` | pública | `auth_users` + snapshot `user_profiles` (SQLite) | **migrada** |
 // | 8 | `POST /auth/register-personal` | rate limit registro | cria conta (scrypt) + `user_profiles`/`learning_progress` + sessão | **migrada sob flag** (`auth`) |
-// | 10 | `POST /auth/logout` | lê a sessão | apaga sessão + `Set-Cookie` | **migrada sob flag** (`auth`) |
-// | 11 | `POST /auth/change-password` | `requireAuth` | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
-// | 12 | `GET /auth/users` | `requireAuth` + admin | `auth_users` (SQLite) | **migrada** |
-// | 13 | `POST /auth/users` | `requireAuth` + admin | cria conta (scrypt) + persiste | **migrada sob flag** (`auth`) |
-// | 14 | `PUT /auth/users/:username/password` | `requireAuth` + admin | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
-// | 15 | `PATCH /auth/users/:username/status` | `requireAuth` + admin | `auth_users.is_active` + persiste | **migrada sob flag** (`auth`) |
-// | 16 | `POST /mobile/pair` | `requireAuth` | gera token de dispositivo (sem banco) | **migrada** |
-// | 17 | `GET /auth/local-security` | pública + loopback | `app_state_snapshots['local_security']` | **migrada** |
-// | 18 | `GET /auth/local-security/challenge` | pública + loopback | desafio em memória do processo | **migrada sob flag** (`auth`) |
-// | 19 | `POST /auth/local-security/setup` | `requireAuth` + admin | hash do PIN em `local_security` | **migrada sob flag** (`auth`) |
-// | 20 | `POST /auth/local-security/unlock` | rate limit + loopback | `verifyPassword`/challenge + emite sessão | **migrada sob flag** (`auth`) |
-// | 21 | `GET /user/profile` | `requireAuth` | snapshot `user_profiles` (SQLite) | **migrada** |
-// | 22 | `POST /user/profile` | `requireAuth` | `user_profiles` + `auth_users.display_name` | **migrada sob flag** (`auth`) |
-// | 23 | `GET /learning/progress` | `requireAuth` | snapshot `learning_progress` (SQLite) | **migrada** |
-// | 24 | `POST /learning/progress` | `requireAuth` | `learning_progress` | **migrada sob flag** (`auth`) |
+// | 9 | `POST /auth/logout` | lê a sessão | apaga sessão + `Set-Cookie` | **migrada sob flag** (`auth`) |
+// | 10 | `POST /auth/change-password` | `requireAuth` | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
+// | 11 | `GET /auth/users` | `requireAuth` + admin | `auth_users` (SQLite) | **migrada** |
+// | 12 | `POST /auth/users` | `requireAuth` + admin | cria conta (scrypt) + persiste | **migrada sob flag** (`auth`) |
+// | 13 | `PUT /auth/users/:username/password` | `requireAuth` + admin | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
+// | 14 | `PATCH /auth/users/:username/status` | `requireAuth` + admin | `auth_users.is_active` + persiste | **migrada sob flag** (`auth`) |
+// | 15 | `POST /mobile/pair` | `requireAuth` | gera token de dispositivo (sem banco) | **migrada** |
+// | 16 | `GET /auth/local-security` | pública + loopback | `app_state_snapshots['local_security']` | **migrada** |
+// | 17 | `GET /auth/local-security/challenge` | pública + loopback | desafio em memória do processo | **migrada sob flag** (`auth`) |
+// | 18 | `POST /auth/local-security/setup` | `requireAuth` + admin | hash do PIN em `local_security` | **migrada sob flag** (`auth`) |
+// | 19 | `POST /auth/local-security/unlock` | rate limit + loopback | `verifyPassword`/challenge + emite sessão | **migrada sob flag** (`auth`) |
+// | 20 | `GET /user/profile` | `requireAuth` | snapshot `user_profiles` (SQLite) | **migrada** |
+// | 21 | `POST /user/profile` | `requireAuth` | `user_profiles` + `auth_users.display_name` | **migrada sob flag** (`auth`) |
+// | 22 | `GET /learning/progress` | `requireAuth` | snapshot `learning_progress` (SQLite) | **migrada** |
+// | 23 | `POST /learning/progress` | `requireAuth` | `learning_progress` | **migrada sob flag** (`auth`) |
 // ## Escrita sob flag (`CALMON_RUST_WRITES=auth`)
 // As rotas marcadas **sob flag** só são registradas quando `AppState.auth_writer`
 // existe; cada uma executa inteiramente sob o lease do domínio `auth`
