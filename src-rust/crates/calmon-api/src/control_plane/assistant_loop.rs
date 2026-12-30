@@ -334,6 +334,8 @@ pub enum AssistantEvent {
         steps: usize,
         text: String,
         tool_calls: Vec<ToolCallSummary>,
+        model_used: String,
+        fallback_occurred: bool,
     },
     /// Falha terminal do loop ou do provedor.
     Error { error: String },
@@ -546,6 +548,8 @@ pub async fn run_assistant_turn(
             steps: result.steps,
             text: result.text.clone(),
             tool_calls,
+            model_used: result.model_used.clone(),
+            fallback_occurred: result.fallback_occurred,
         });
     }
 
