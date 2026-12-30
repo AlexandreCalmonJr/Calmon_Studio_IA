@@ -145,10 +145,14 @@ export function KnowledgePage() {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
     try {
-      await deleteKnowledgeDocument(deleteTarget.name);
+      const result = await deleteKnowledgeDocument(deleteTarget.name);
       setDeleteTarget(null);
       await load();
-      setNotice(`Documento "${deleteTarget.name}" removido.`);
+      setNotice(
+        result.rag_deleted
+          ? `Documento "${deleteTarget.name}" removido dos índices Rust e Python.`
+          : `Documento "${deleteTarget.name}" removido do índice Rust. O Worker Python estava indisponível; a limpeza vetorial ficou pendente.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao remover o documento.');
     } finally {
