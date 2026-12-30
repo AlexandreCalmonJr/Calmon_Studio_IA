@@ -181,14 +181,17 @@ pub(crate) fn migrate_workspace_databases(
             crate::backup_verified(&conn, &backup_path)?;
         }
 
-        conn.execute_batch(WORKSPACE_SQLITE_DDL)?;
-        if !workspace_schema_is_complete(&conn)? {
+        conn.execute_batch(WORKSPACE_SQLITE_PRAGMAS)?;
+        let tx = conn.transaction()?;
+        tx.execute_batch(WORKSPACE_SQLITE_DDL)?;
+        if !workspace_schema_is_complete(&tx)? {
             return Err(crate::StorageError::InvalidPath(format!(
                 "Workspace {} não corresponde ao schema v1 após migração; backup preservado.",
                 db_path.display()
             )));
         }
-        conn.pragma_update(None, "user_version", 1)?;
+        tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
         migrated.push(db_path);
     }
     Ok(migrated)
@@ -234,7 +237,7 @@ fn workspace_schema_is_complete(db: &Connection) -> Result<bool, rusqlite::Error
     Ok(true)
 }
 
-pub const WORKSPACE_SQLITE_DDL: &str = r#"
+pub const WORKSPACE_SQLITE_PRAGMAS: &str = r#"
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 PRAGMA synchronous = NORMAL;
@@ -244,7 +247,10 @@ PRAGMA temp_store = MEMORY;
 PRAGMA mmap_size = 268435456;
 PRAGMA journal_size_limit = 67108864;
 PRAGMA wal_autocheckpoint = 1000;
+"#;
 
+/// DDL transacional das tabelas, FTS5 e índices do workspace.
+pub const WORKSPACE_SQLITE_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS memory_entries (
   id TEXT PRIMARY KEY,
   workspace_slug TEXT NOT NULL,
@@ -299,6 +305,7 @@ CREATE TABLE IF NOT EXISTS memory_embeddings (
 
 CREATE INDEX IF NOT EXISTS idx_memory_entries_scope ON memory_entries(workspace_slug, scope, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memory_chunks_source ON memory_chunks(workspace_slug, source_type, source_ref);
+
 "#;
 
 // ---------------------------------------------------------------------------
@@ -871,7 +878,7 @@ impl WorkspaceMemoryStore {
         let database_existed = db_path.is_file();
         ensure_file_exists(&db_path)?;
 
-        let conn = crate::write_support::open_writable(&db_path)?;
+        let mut conn = crate::write_support::open_writable(&db_path)?;
         let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if database_existed && schema_version != 1 {
             return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
@@ -881,10 +888,13 @@ impl WorkspaceMemoryStore {
                 ),
             )));
         }
-        conn.execute_batch(WORKSPACE_SQLITE_DDL)?;
+        conn.execute_batch(WORKSPACE_SQLITE_PRAGMAS)?;
+        let tx = conn.transaction()?;
+        tx.execute_batch(WORKSPACE_SQLITE_DDL)?;
         if !database_existed {
-            conn.pragma_update(None, "user_version", 1)?;
+            tx.pragma_update(None, "user_version", 1)?;
         }
+        tx.commit()?;
 
         let store = Self {
             slug,
