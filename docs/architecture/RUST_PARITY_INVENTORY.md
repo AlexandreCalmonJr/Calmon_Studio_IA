@@ -1270,3 +1270,37 @@ Não aplicar baseline automática a qualquer banco existente. A baseline precisa
 - O contrato de integração foi atualizado para comparar Express/Axum sem os headers antigos. O teste ainda não foi executado.
 - Os testes foram escritos/ajustados, mas não executados; não houve compilação, formatação ou Clippy.
 - Nenhuma gravação foi habilitada e nenhum banco real foi alterado.
+
+## 23. Auditoria detalhada 15 — Assistant/Brain e autonomia standalone
+
+**Escopo:** leitura estática dos handlers de `assistant.rs`, `brain.rs`, `workspace_registry.rs` e `workspace_memory.rs`. Nenhuma rota ou banco foi alterado.
+
+### 23.1 Assistant — lacunas funcionais do loop
+
+- `POST /assistant/command` e `POST /assistant/command/stream` só são registrados quando `AppState::assistant_loop` existe.
+- O loop Rust carrega o catálogo SQLite por `load_turn_snapshots`, monta contexto por owner e executa ferramentas via `ToolGateway`; streaming já emite token/tool/final/error.
+- O pipeline ainda não reproduz o fluxo determinístico completo do Assistant legado: comandos próprios do Studio, intenções pessoais, disambiguation, cards e parte do controle/aprovação. O próprio comentário de `run_assistant_command` registra que o caminho atual segue direto ao LLM.
+- `live_assistant_reply` ainda tenta consultar a intenção pelo upstream do frontdoor quando este existe. No runtime nativo standalone não há upstream; nesse caso usa o loop Rust, mas perde as intenções determinísticas que ainda não foram portadas.
+- `GET /assistant/metrics` usa métricas do processo Rust, não uma projeção persistida; isso é adequado para métricas operacionais locais, mas não representa histórico durável.
+- As leituras de sessões, governança, memórias, auditoria, backups, fila offline, notificações e automações já usam o repositório SQLite. As escritas continuam protegidas pelos leases `assistant`/`security`.
+
+**Próxima implementação Assistant:** inventariar as intenções realmente chamadas pelo frontend e portar por capacidade para o Control Plane Rust, reaproveitando `AssistantRuntime`, `ToolGateway` e o serviço de aprovação. Não criar um segundo executor paralelo nem manter chamada ao Express como requisito do modo standalone.
+
+### 23.2 Brain — bloqueio de leitura de workspaces sem writer
+
+- `BrainRepository::read_only` já permite consultar o banco principal sem habilitar escrita.
+- Entretanto, `run_workspace_registry` exige `brain_writer` e abre `WorkspaceRegistry::open` (conexão gravável). Assim, `GET /brain/workspaces`, `GET /brain/schema`, `GET /brain/info` e as leituras de memória do workspace que usam esse helper ficam indisponíveis (503) no launcher nativo atual, que mantém `CALMON_RUST_WRITES` vazio.
+- A causa estrutural está em `WorkspaceMemoryStore::open`: cria diretório/arquivo e executa DDL antes de abrir o banco. Esse caminho não pode ser usado como leitura pura.
+- `WorkspaceRegistry::list_workspaces` e `get_active_workspace` já são consultas sem mutação, mas `get_active_workspace_store` depende da abertura gravável do store.
+- Não se deve habilitar o writer apenas para recuperar essas leituras: isso ampliaria a superfície de escrita antes da integração e validação das migrações.
+
+**Próxima implementação Brain:** criar abertura estritamente read-only para stores de workspace existentes (sem `create_dir_all`, criação de arquivo, DDL, seed ou migração), adicionar caminho de leitura no registry e separar os handlers GET dos handlers de mutação. Se o workspace/arquivo não existir, devolver estado ausente/degradado compatível, sem criar nada durante GET.
+
+### 23.3 Limites e ordem
+
+1. Primeiro, implementar e cobrir estaticamente a leitura read-only de workspace e seus metadados.
+2. Depois, revisar as rotas Assistant determinísticas consumidas pelo frontend e portar as capacidades ausentes.
+3. Manter os writers desligados; não ativar migrações nem alterar bancos reais.
+4. Testes, compilação, formatação e Clippy continuam reservados para a validação final.
+
+**Limites desta auditoria:** inspeção estática; nenhuma execução de teste, build ou contrato; nenhuma alteração em banco real.
