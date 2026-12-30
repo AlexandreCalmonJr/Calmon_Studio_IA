@@ -58,7 +58,7 @@ pub const AXUM_BINARY_NAME: &str = "calmon-api";
 pub const NATIVE_RUST_RUNTIME_ENV: &str = "CALMON_NATIVE_RUST_RUNTIME";
 
 
-const SECRETS_FILE_NAME: &str = "runtime-secrets.json";
+const LEGACY_SECRETS_FILE_NAME: &str = "runtime-secrets.json";
 const SECRET_STORE_TARGET: &str = "com.calmonstudio.hub.runtime-secrets.v1";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 const AXUM_LOG_FILE_NAME: &str = "axum.log";
@@ -132,7 +132,7 @@ fn load_or_create_secrets_with(
     app_data_dir: &Path,
     store: &dyn RuntimeSecretStore,
 ) -> Result<RuntimeSecrets, SidecarError> {
-    let legacy_path = app_data_dir.join(SECRETS_FILE_NAME);
+    let legacy_path = app_data_dir.join(LEGACY_SECRETS_FILE_NAME);
 
     if let Some(serialized) = store.read()? {
         let secrets = parse_runtime_secrets(&serialized, "cofre do sistema")?;
@@ -1247,14 +1247,14 @@ mod tests {
         let first = load_or_create_secrets_with(&dir, &store).unwrap();
         let second = load_or_create_secrets_with(&dir, &store).unwrap();
         assert_eq!(first, second);
-        assert!(!dir.join(SECRETS_FILE_NAME).exists());
+        assert!(!dir.join(LEGACY_SECRETS_FILE_NAME).exists());
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
     fn legacy_runtime_secrets_are_migrated_and_removed_after_verification() {
         let dir = temp_dir("secrets-migration");
-        let path = dir.join(SECRETS_FILE_NAME);
+        let path = dir.join(LEGACY_SECRETS_FILE_NAME);
         let legacy = RuntimeSecrets {
             jwt_secret: "j".repeat(64),
             keyvault_master_key: "k".repeat(64),
@@ -1273,7 +1273,7 @@ mod tests {
     #[test]
     fn malformed_legacy_runtime_secrets_are_preserved_and_rejected() {
         let dir = temp_dir("secrets-corrupt");
-        let path = dir.join(SECRETS_FILE_NAME);
+        let path = dir.join(LEGACY_SECRETS_FILE_NAME);
         let original = b"{not-json";
         fs::write(&path, original).unwrap();
         let store = MemorySecretStore::default();
@@ -1287,7 +1287,7 @@ mod tests {
     #[test]
     fn mismatched_legacy_and_os_secrets_fail_without_deleting_either() {
         let dir = temp_dir("secrets-mismatch");
-        let path = dir.join(SECRETS_FILE_NAME);
+        let path = dir.join(LEGACY_SECRETS_FILE_NAME);
         let legacy = RuntimeSecrets {
             jwt_secret: "j".repeat(64),
             keyvault_master_key: "k".repeat(64),
@@ -1497,7 +1497,7 @@ mod tests {
         assert_eq!(first.jwt_secret.len(), 64);
         assert_ne!(first.jwt_secret, first.keyvault_master_key);
 
-        let raw = fs::read_to_string(dir.join(SECRETS_FILE_NAME)).unwrap();
+        let raw = fs::read_to_string(dir.join(LEGACY_SECRETS_FILE_NAME)).unwrap();
         assert!(raw.contains("jwtSecret"));
         fs::remove_dir_all(dir).unwrap();
     }
