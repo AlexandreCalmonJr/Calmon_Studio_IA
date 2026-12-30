@@ -98,7 +98,7 @@ pub use knowledge::{
     EMBEDDING_DIMS, KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES,
     SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
-pub use migrations::{baseline_existing_schema, run_migrations, Migration, MigrationReport};
+pub use migrations::{baseline_existing_schema, run_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
 pub use maestro::{
     build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
     js_to_fixed, maestro_playbooks, match_semantic_cache, normalize_cache_text, semantic_cache_id,
