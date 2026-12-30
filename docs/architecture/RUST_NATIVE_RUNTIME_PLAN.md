@@ -175,7 +175,7 @@ A primeira fatia da Etapa A foi adicionada à branch:
 - O Tauri inicia somente o processo Axum, injeta porta loopback, diretórios de dados e recursos Python, e aguarda `/readyz`.
 - O processo é guardado pelo mesmo ciclo de vida gerenciado e encerrado quando o desktop fecha.
 - O caminho antigo continua sendo o padrão; o modo nativo não foi ativado por default.
-- O modo nativo força `CALMON_RUST_WRITES` vazio neste estágio. A abertura de SQLite continua sujeita às capacidades atuais do Axum, sem habilitar escrita geral.
+- **Nota histórica supersedida em 30/12/2026:** o launcher nativo atual configura os 21 domínios reconhecidos em `CALMON_RUST_WRITES`. A habilitação foi seguida por revisão estática do fluxo de auth e do isolamento do Worker; ainda não representa homologação de todos os domínios.
 - O empacotamento ainda inclui Node e `server.mjs`; esta fatia evita iniciá-los, mas ainda não os remove do instalador.
 
 **Não validado:** compilação, testes Rust, inicialização real e resolução do binário em Windows/Linux. Esses itens permanecem na validação final.
@@ -291,7 +291,7 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - O daemon verifica prazos persistidos a cada segundo, marca a entrega de forma transacional/idempotente e publica `assistant_notification` pelo WebSocket nativo.
 - O `frontend-server` recebeu cliente de API, painel de timers no AI Studio e atualização do Centro de Notificações por eventos em tempo real. O cliente WebSocket agora usa a origem do backend configurada pelo Tauri.
 - O `frontend-antigo` não faz parte da implementação; a alteração acidental feita nele foi revertida.
-- **Gate de segurança:** o runtime nativo ainda força `CALMON_RUST_WRITES` vazio. Portanto, criação/cancelamento permanecem bloqueados com HTTP 503 até a integração e validação segura do writer/migrações. Não habilitar o writer geral nesta etapa.
+- **Nota histórica supersedida em 30/12/2026:** o launcher nativo já habilita os 21 writers; as operações continuam condicionadas à aquisição do lease, schema válido, transações e tratamento de erros. A Fase 1 revisa a fundação de auth/persistência; os demais domínios seguem com critérios de paridade e homologação próprios.
 - As notificações aparecem no painel e no Centro de Notificações do app; notificação nativa do Windows/Linux ainda não foi implementada.
 - Testes de storage e rotas foram adicionados, mas não executados. Sem build, fmt ou clippy.
 
