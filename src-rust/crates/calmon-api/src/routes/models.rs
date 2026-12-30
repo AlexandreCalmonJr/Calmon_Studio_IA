@@ -1719,8 +1719,11 @@ pub(crate) async fn web_search_credentials(
 ) -> Result<Vec<WebSearchCredential>, ApiError> {
     let path = storage_path(state)?;
     let owner = owner_user_id.to_owned();
-    let key = vault_key()?;
+    let key = vault_key().ok();
     tokio::task::spawn_blocking(move || {
+        let Some(key) = key else {
+            return Ok(Vec::new());
+        };
         let repo = ModelsRepository::read_only(path).map_err(storage_error)?;
         let records = repo
             .list_active_encrypted_provider_vault_records(&owner)
