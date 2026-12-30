@@ -99,7 +99,10 @@ pub use migrations::baseline_existing_schema;
 #[cfg(any(test, feature = "writer"))]
 pub use migrations::run_product_migrations;
 #[cfg(feature = "writer")]
-pub use migrations::{migrate_product_database_with_backup, ProductMigrationExecution};
+pub use migrations::{
+    migrate_product_database_at_path, migrate_product_database_with_backup,
+    ProductMigrationExecution,
+};
 #[cfg(any(test, feature = "writer"))]
 pub use migrations::baseline_product_schema_after_backup;
 pub use product_migrations_v6_v12::{
