@@ -540,9 +540,18 @@ pub async fn probe_provider_streaming_support(
             let received_chunk = tokio::time::timeout(
                 Duration::from_millis(timeout),
                 async {
+                    let mut buffered = Vec::new();
                     loop {
                         match response.chunk().await {
-                            Ok(Some(chunk)) if !chunk.is_empty() => return Ok(true),
+                            Ok(Some(chunk)) if !chunk.is_empty() => {
+                                buffered.extend_from_slice(&chunk);
+                                if buffered.windows(5).any(|window| window == b"data:") {
+                                    return Ok::<bool, reqwest::Error>(true);
+                                }
+                                if buffered.len() >= 8 * 1024 {
+                                    return Ok(false);
+                                }
+                            }
                             Ok(Some(_)) => continue,
                             Ok(None) => return Ok(false),
                             Err(error) => return Err(error),
