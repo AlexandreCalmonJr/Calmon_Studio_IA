@@ -129,6 +129,7 @@ pub fn run_migrations(
 /// Executa a cadeia completa do produto (v1-v12) em uma única transação.
 /// Bancos existentes sem ledger são recusados: exigem inventário, backup e
 /// baseline explícitos. Esta função não é chamada automaticamente no startup.
+#[cfg(any(test, feature = "writer"))]
 pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<MigrationReport, StorageError> {
     use crate::product_migrations_v6_v12::PRODUCT_SCHEMA_MIGRATIONS_V6_V12;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -180,9 +181,6 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
             }
         }
     }
-    if count == 0 && (user_version != 0 || user_tables != 0) {
-        return Err(StorageError::InvalidPath("Ledger vazio em banco que já contém schema; baseline explícito obrigatório.".into()));
-    }
     let mut report = MigrationReport::default();
     for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
         if migration.version <= current { continue; }
@@ -212,6 +210,7 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
 }
 
 /// Registra schema existente sem executar DDL/DML. Exige decisão explícita.
+#[cfg(any(test, feature = "writer"))]
 pub fn baseline_existing_schema(
     conn: &mut Connection,
     version: i64,
@@ -231,6 +230,14 @@ pub fn baseline_existing_schema(
         |row| row.get(0),
     )?;
     let current: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let user_tables: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+        [],
+        |row| row.get(0),
+    )?;
+    if user_tables == 0 {
+        return Err(StorageError::InvalidPath("Baseline recusado: banco sem tabelas de produto.".into()));
+    }
 
     if current != 0 && current != version {
         return Err(StorageError::InvalidPath(format!(
