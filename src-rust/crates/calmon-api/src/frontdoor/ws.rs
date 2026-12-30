@@ -12,7 +12,7 @@
 //! - `CALMON_RUST_WS=1`: o Axum valida o handshake, autentica (cookie
 //!   `calmon_session`, `X-calmon-Session` ou `Authorization: Bearer`, nessa
 //!   precedência), responde 101 e atende a conexão localmente. A rota `/ws`
-//!   continua registrada só com o frontdoor ligado (`lib.rs`).
+//!   é registrada também no runtime standalone quando a flag está ligada.
 //! - Sem a flag: túnel TCP cru para o Express, exatamente como antes (o `ws`
 //!   do Node negocia compressão, subprotocolos e trata as mensagens).
 //!
@@ -251,7 +251,7 @@ impl LiveAssistant for AxumLiveAssistant {
     }
 }
 
-/// Diretório de dados do Node (`SQLITE_DATA_DIR`): pai do `brain.db`, com o
+/// Diretório de dados (`SQLITE_DATA_DIR`): pai do `brain.db`, com o
 /// mesmo fallback das rotas quando o storage não está configurado.
 fn data_dir(state: &AppState) -> PathBuf {
     if let Some(storage) = state.storage.as_deref() {
@@ -278,9 +278,18 @@ pub(crate) async fn serve_native(state: AppState, mut req: Request<Body>) -> Res
         WsAuth::Authorized(session) => session,
         WsAuth::Rejected(response) => return response,
         WsAuth::Fallback => {
-            tracing::debug!(
-                "ws: storage local ausente com credencial; upgrade segue para o Express"
-            );
+            if state.frontdoor.is_none() {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    axum::Json(json!({
+                        "detail": "SQLite indisponível para autenticar o WebSocket.",
+                        "code": "storage_unavailable",
+                        "runtime": "rust",
+                    })),
+                )
+                    .into_response();
+            }
+            tracing::debug!("ws: storage local ausente; upgrade segue pelo túnel configurado");
             return proxy_tunnel(state, req).await;
         }
     };
