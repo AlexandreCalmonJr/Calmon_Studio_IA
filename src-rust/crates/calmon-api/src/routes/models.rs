@@ -1043,7 +1043,7 @@ async fn create_vault_key(
     let provider = normalize_provider_id(&body_string(&body, "provider")).ok_or_else(|| {
         ModelsError::Detail(
             StatusCode::BAD_REQUEST,
-            "Provedor inválido. Use anthropic, openai, deepseek, groq, openrouter, xai ou custom (Gemini é gerenciado no servidor).".to_owned(),
+            "Provedor inválido. Escolha um provedor cadastrado ou use custom para endpoint OpenAI-compatible.".to_owned(),
         )
     })?;
     let meta = external_provider(provider).expect("provedor normalizado tem metadados");
