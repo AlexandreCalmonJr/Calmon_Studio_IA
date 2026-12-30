@@ -832,3 +832,64 @@ A divergência documental foi reconciliada por inspeção estática:
 - Não foram executados builds, testes, `cargo fmt`, `cargo clippy`, probes de provedores, inicialização desktop, comandos remotos, migrações em bancos reais ou testes de instalação.
 - Nenhuma alteração funcional foi realizada durante o fechamento.
 - A próxima etapa autorizada pelo plano é a Fase 1, começando pela reconciliação dos writers e pela fundação de autenticação/persistência.
+
+
+## Fase 1 — Fundação segura: autenticação, sessão, cofre e persistência (30/12/2026)
+
+<badge>
+
+### Implementação concluída nesta etapa
+
+**Autenticação e sessão**
+- O gerenciador de autenticação continua request-scoped no Axum, hidratado do SQLite sob o lease `auth`; não depende de Maps persistentes em memória do processo.
+- A criação de sessão agora persiste conta e sessão na mesma transação. Se a gravação falhar, a rota não devolve token nem cookies de sessão.
+- Logout só limpa a sessão em memória/devolve cookies após a exclusão durável; falha SQLite é propagada.
+- Troca de senha e revogação das demais sessões passaram a ocorrer na mesma transação.
+- Redefinição administrativa de senha e revogação de sessões também são transacionais.
+- Desativar uma conta persiste o estado e revoga suas sessões na mesma transação.
+- Hidratação e persistência de contas deixaram de ignorar erros de escrita; o fluxo falha fechado em vez de responder sucesso com estado apenas em memória.
+- Hash de senha permanece compatível com Node: scrypt N=16384, r=8, p=1, saída de 64 bytes e salt aleatório de 16 bytes.
+- Sessões continuam com TTL de 24 horas, cookie de sessão HttpOnly e cookie CSRF separado; operações de escrita passam pelos guards de sessão, CSRF/Origin e troca de senha.
+
+**Primeiro uso e segurança local**
+- O primeiro uso local permanece no caminho loopback `POST /auth/local`, utilizado pelo frontend oficial.
+- O token de bootstrap gerado automaticamente foi desabilitado no gerenciador request-scoped, pois era efêmero por requisição e não existia canal seguro de entrega. `POST /auth/bootstrap/exchange` aceita apenas `calmon_BOOTSTRAP_TOKEN` configurado explicitamente.
+- PIN/senha local permanece armazenado como salt + hash scrypt; nenhum PIN é gravado em claro.
+- O desbloqueio local agora persiste contador de falhas e bloqueio no snapshot SQLite: cinco falhas geram bloqueio de 15 minutos, mantido após reiniciar o processo. A janela de rate limit em memória permanece como camada adicional.
+- Configurar, trocar ou desativar a segurança local zera o bloqueio persistido; desbloqueio bem-sucedido também o limpa.
+
+**Cofre e segredos de runtime**
+- O runtime Tauri mantém `JWT_SECRET` e `KEYVAULT_MASTER_KEY` no cofre nativo do sistema: Windows Credential Manager e Linux Secret Service (`secret-tool`).
+- A migração do arquivo legado `runtime-secrets.json` só remove o arquivo após gravação e verificação do valor no cofre; divergência ou falha preserva os dados e interrompe o startup.
+- A derivação de chave do Vault e a cifra AES-GCM permanecem no backend Rust; listagens expõem metadados mascarados, não o segredo cifrado.
+- O Python Worker agora inicia com ambiente limpo e recebe somente uma allowlist de variáveis operacionais, `PYTHON_WORKER_DATA_DIR` e `INTERNAL_WORKER_TOKEN`. Não herda `JWT_SECRET`, `KEYVAULT_MASTER_KEY` nem variáveis de API keys do processo Axum.
+
+**Writers e SQLite**
+- Os 21 nomes configurados pelo launcher foram comparados com `KNOWN_WRITE_DOMAINS` e com a montagem em `AppState::from_env`; todos possuem correspondência estática.
+- Os 21 writers compartilham um único `WriterCoordinator` por diretório de dados. Isso serializa escritas Rust entre domínios; conexão gravável é aberta somente após adquirir lease e encerrada antes da liberação.
+- O caminho `DomainWriter::with_lease_domain` deixou de ignorar falhas de liberação do lease; a falha agora é propagada como erro de escrita.
+- Bootstrap SQLite permanece antes do Axum: banco principal com migrações de produto até v13, workspaces `state.db` em schema v1, Python `brain_rag.db` em schema v1 e ChromaDB sob gestão da biblioteca.
+- Backup verificado, fingerprint, checks de integridade, transações e proteção contra schema futuro permanecem como pré-condições. Nenhuma migração foi executada em banco real nesta etapa.
+
+### Limites que permanecem explícitos
+
+1. **Homologação não executada:** não foram executados `cargo check`, `cargo test`, testes Python/TypeScript, builds, `cargo fmt` ou Clippy. As alterações e testes adicionados foram revisados estaticamente; a validação de execução continua pendente de autorização.
+2. **Biometria legada:** o caminho `biometric/face` ainda compara identificador e challenge, sem validação criptográfica WebAuthn completa. O frontend oficial atual oferece PIN/senha, não biometria. Não considerar esse caminho uma autenticação biométrica segura; permanece identificado como legado/bloqueado para uso de produção.
+3. **Rate limit geral de login:** o rate limiter por IP continua em memória; o bloqueio persistente foi acrescentado especificamente ao desbloqueio PIN/senha local. A proteção contra tentativas de password-login ainda precisa de validação e decisão própria.
+4. **Cofre Linux:** depende de Secret Service disponível e desbloqueado; se indisponível, o runtime falha fechado em vez de gravar segredos em arquivo simples.
+5. **Writers de outros domínios:** a configuração e o encadeamento foram reconciliados, mas cada domínio ainda depende de sua própria revisão funcional e homologação nas fases correspondentes. A habilitação não significa que todas as telas/ações já tenham paridade.
+
+### Critério de saída da Fase 1
+
+- [x] Reconciliação estática dos 21 writers e da divergência documental.
+- [x] Erros de persistência de autenticação não são mais ignorados nos fluxos críticos.
+- [x] Sessão/conta e alterações de credenciais/revogação usam transações.
+- [x] Bloqueio de PIN/senha local persiste no SQLite.
+- [x] Bootstrap efêmero request-scoped foi removido; primeiro uso local e token de ambiente têm caminhos explícitos.
+- [x] Segredos de runtime usam armazenamento nativo do sistema e não são herdados pelo Worker Python.
+- [x] Liberação do lease falha fechada.
+- [ ] Execução de testes/build e homologação Windows/Linux — reservada para etapa autorizada de validação.
+
+**Status:** IMPLEMENTAÇÃO DA FASE 1 CONCLUÍDA POR REVISÃO ESTÁTICA. A homologação de execução permanece pendente; isso não será apresentado como teste aprovado.
+
+**Próxima fase:** Fase 2 — Maestro, Assistant, IA Studio e Live, com foco na remoção das pontes Express e na continuidade do fluxo sem estado transitório.
