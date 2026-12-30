@@ -756,3 +756,75 @@ Decisão de arquitetura reafirmada: **Node não deve ser requisito de execução
 - **Critério de aceite:** instalação limpa Windows e Linux funciona sem Node instalado e sem processo Node iniciado; todas as telas/ações exigidas funcionam pelo Axum; Python Worker é iniciado e supervisionado pelo Rust; nenhuma chamada depende de Express, headers transitórios ou mapas em memória do Node.
 
 Nenhum arquivo funcional foi alterado. Esta seção registra a decisão e as evidências para execução na Fase 6, após o fechamento da matriz. Nenhum build, teste ou inicialização real foi executado.
+
+
+## Encerramento da Fase 0 — inventário e baseline (2026-12-30)
+
+**Status: CONCLUÍDA COMO AUDITORIA ESTÁTICA.** O inventário temático, os riscos transversais, as dependências residuais do Node e o backlog para as fases seguintes estão registrados. Este encerramento não declara paridade funcional nem homologação do runtime: essas são entregas das fases de execução e validação.
+
+### Baseline Git preservada
+
+- Repositório: `AlexandreCalmonJr/Calmon_Studio_IA`.
+- Branch de trabalho: `fix/sqlite-quarantine-preserve-original`.
+- HEAD no fechamento: `c738697543b8985226f86a7b89d87f44ad550757`.
+- Comparação com `main`: branch divergente, 735 commits à frente e 1 atrás segundo GitHub; base comum `e507e696376562eaef34efbbfc11fc19701d1249`.
+- Nenhum merge, rebase, commit ou push na `main`. A diferença de 1 commit atrás deve ser reconciliada somente por decisão explícita, nunca automaticamente durante as próximas fases.
+- Frontend oficial: somente `frontend-server`. `frontend-antigo` não é fonte de paridade nem alvo de implementação.
+
+### Matriz consolidada de paridade por domínio
+
+| Domínio | Situação do runtime Rust | Bloqueio/ação que passa às fases seguintes |
+|---|---|---|
+| Autenticação e sessão | PARCIAL | Confirmar bootstrap, master key, sessão/CSRF, persistência e writers; Fase 1. |
+| SQLite e persistência | ESTRUTURA MIGRADA, NÃO HOMOLOGADA | Fixtures, backup/rollback, concorrência, WAL e Windows/Linux; Fase 1/7. |
+| Chat, Assistant e Brain | PARCIAL | Remover pontes Express residuais, completar intents/contexto e validar contratos; Fases 2–3. |
+| WebSocket e eventos | PARCIAL | Validar handshake, sessão, reconexão, eventos e modo standalone; Fases 2/7. |
+| Agentes e Control Plane | PARCIAL | Persistência/reconciliação de estado, grants, aprovações, undo e efeitos reais; Fases 3/7. |
+| Knowledge e RAG | PARCIAL | Resolver divergência entre busca SQL e RAG híbrido; verificar risco de substituição global de documentos; Fases 3–4. |
+| Cofre, modelos e provedores | PARCIAL | Revisar escritores, cotas, estado transitório, OAuth/segredos e fallback; Fases 1–2. |
+| Integrações externas | PARCIAL/LEGADO | Migrar OAuth, tokens, GitHub/Figma e estado para Rust; Fase 5. |
+| Workspace, arquivos e IDE | PARCIAL | Confirmar contratos, writers, filesystem, worker e comportamento multiplataforma; Fases 3–5. |
+| Notebooks | BACKEND PARCIAL; UI OFICIAL NÃO COMPROVADA | Cruzar telas/ações do frontend oficial e fechar integração; Fase 5. |
+| Git | PARCIAL | Histórico observado; operações completas não comprovadas no frontend oficial; Fase 5. |
+| MCP | PARCIAL | Resolver reload ausente, TLS HTTPS e ciclo de vida stdio; Fases 3–5. |
+| Segurança e Sentinel | PARCIAL | CVE/Sentinel scans e playbooks ausentes/adiados; revisar PIN/estado e gates; Fase 5. |
+| Workflows e Office | PARCIAL | Remover estado transitório recebido por headers Express e persistir execuções/eventos; Fase 5. |
+| Studios e apresentações | PARCIAL | Fechar contratos por tela; PNG binário e Media Studio têm lacunas registradas; Fase 5. |
+| Python Worker | PARCIAL/DEPENDÊNCIA INTENCIONAL | Fechar bootstrap, health, timeouts, empacotamento e disponibilidade Windows/Linux; Fase 4/7. |
+| Voz e Live | PARCIAL/NÃO HOMOLOGADO | Validar engines, captura, streaming, turnos, barge-in e fallback; Fases 2/4/7. |
+| Controle remoto | BACKEND PARCIAL; UI OFICIAL NÃO COMPROVADA | Confirmar integração e autorização antes de expor ações do host; Fase 5/7. |
+| System e diagnóstico | PARCIAL | Fechar contratos, métricas reais, MCP reload e update-check; Fase 5. |
+| Runtime desktop/empacotamento | MODO RUST NATIVO IMPLEMENTADO, NÃO PADRÃO/NÃO HOMOLOGADO | Tornar Rust o caminho padrão, retirar Node/server.mjs do pacote e validar instalação limpa; Fase 6/7. |
+
+### Divergência documental crítica a resolver na Fase 1
+
+Foi encontrada uma divergência entre documentação e código sobre writers no runtime nativo:
+- `src-tauri/src/runtime/sidecar.rs`, em `start_native_backend`, injeta explicitamente uma lista de 21 domínios em `CALMON_RUST_WRITES`.
+- `docs/architecture/RUST_PARITY_INVENTORY.md` registra, na seção do Assistant Timer, que o modo nativo mantém `CALMON_RUST_WRITES` vazio e que as escritas retornam 503.
+- O código fonte é a evidência primária para a configuração atual do launcher, mas isso não prova que cada writer foi inicializado corretamente ou que cada operação é segura. A documentação de inventário pode estar desatualizada.
+- A Fase 1 deve reconciliar essa divergência, rastrear cada writer desde a configuração do launcher até a construção de `AppState` e cada handler, e atualizar os documentos. Até lá, não presumir que as escritas estão liberadas nem que estão bloqueadas em todos os caminhos.
+
+### Decisão definitiva sobre Node
+
+- Node **não fará parte do runtime nem do instalador final**.
+- Node pode continuar apenas em ferramentas de desenvolvimento/build do React/Vite, enquanto necessário.
+- Rust/Axum será o único backend principal e iniciará/supervisionará o Python Worker.
+- A retirada de Node é execução da Fase 6, não motivo para adiar a Fase 1. A Fase 1 começa corrigindo autenticação, persistência e a divergência dos writers no caminho Rust nativo.
+- Não migrar o frontend para Rust; manter frontend estático gerado pelo Vite.
+
+### Backlog ordenado aprovado para execução
+
+1. **Fase 1 — fundação segura:** autenticação, bootstrap, master key/Vault, sessão/CSRF, persistência, reconciliação dos writers e proteção SQLite. Resolver primeiro a divergência documental dos 21 writers.
+2. **Fase 2 — Assistant, Maestro, IA Studio e Live:** unificar intents, pipeline, contexto, eventos e execução sem pontes Express.
+3. **Fase 3 — Brain, Knowledge, agentes e Workspace:** persistência, RAG, memória, agentes, MCP e projetos sem estado transitório.
+4. **Fase 4 — Python Worker:** contratos, supervisão, health, timeouts, limites, engines e empacotamento multiplataforma.
+5. **Fase 5 — paridade dos demais módulos:** integrações/OAuth, segurança/Sentinel, Notebooks/Git, Workflows/Office/Studios, voz, controle remoto e System.
+6. **Fase 6 — runtime Rust-only:** Rust como inicialização padrão; remover Node e `server.mjs` do runtime/instalador; manter Node somente em build-time, se necessário.
+7. **Fase 7 — homologação:** builds, testes e validação Windows/Linux, somente mediante autorização expressa do usuário.
+
+### Limites e autorização
+
+- Esta Fase 0 foi encerrada por inspeção estática do código e documentação na branch isolada.
+- Não foram executados builds, testes, `cargo fmt`, `cargo clippy`, probes de provedores, inicialização desktop, comandos remotos, migrações em bancos reais ou testes de instalação.
+- Nenhuma alteração funcional foi realizada durante o fechamento.
+- A próxima etapa autorizada pelo plano é a Fase 1, começando pela reconciliação dos writers e pela fundação de autenticação/persistência.
