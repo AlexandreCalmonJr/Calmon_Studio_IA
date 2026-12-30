@@ -6,8 +6,10 @@
 //! recria banco é compilado apenas em teste ou com a feature `test-writable`
 //! (mesma regra do [`crate::test_support`]).
 //!
-//! Política de quarentena (equivalente à do Node em
-//! `server/brain/sqliteBrainSchema.ts:116-186`):
+//! Política de quarentena, alinhada ao fluxo normal documentado do Node em
+//! `server/brain/sqliteBrainSchema.ts:116-186`. Em falha de diretório ou rename,
+//! Rust aborta e preserva o original; a paridade desse caminho de erro no Node
+//! ainda precisa ser confirmada diretamente no código-fonte:
 //! 1. abre e roda `quick_check`; corrupção (`SQLITE_CORRUPT`/`SQLITE_NOTADB`,
 //!    "malformed", "not a database");
 //! 2. se existem `-wal`/`-shm`, move-os para `backups/` como
