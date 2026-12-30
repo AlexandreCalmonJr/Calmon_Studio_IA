@@ -385,6 +385,7 @@ async fn failover_usa_alternativa_antes_de_tokens_e_preserva_modelo() {
     assert_eq!(result.text, "resposta do backup");
     assert_eq!(result.model_used, "backup-model");
     assert!(result.fallback_occurred);
+    assert_eq!(result.fallback_index, Some(0));
     assert_eq!(executor.calls().len(), 1);
     let captured = fake.captured();
     assert_eq!(captured.len(), 2);
