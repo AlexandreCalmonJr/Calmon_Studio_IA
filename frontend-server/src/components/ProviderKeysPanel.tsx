@@ -187,6 +187,9 @@ export function ProviderKeysPanel() {
           <p className="m-0 mt-1 text-[12.5px] text-[#7A756C]">
             Cofre criptografado no backend. A chave é salva mascarada e nunca volta em texto.
           </p>
+          <p className="m-0 mt-1 text-[11px] text-[#7A756C]">
+            Pesquisa web: Brave, Tavily e Exa. Se nenhuma chave estiver configurada, os agentes podem usar o acesso gratuito keyless do Tavily, sujeito a limites.
+          </p>
         </div>
 
         {error ? (
