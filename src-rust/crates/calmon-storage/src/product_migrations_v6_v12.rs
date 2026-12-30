@@ -47,6 +47,7 @@ struct ChecksumPayload<'a> {
     version: i64,
     name: &'static str,
     sql: &'a [&'static str],
+    #[serde(rename = "guardedSql")]
     guarded_sql: &'a [GuardedIndex],
     add_columns: &'a [AddedColumn],
     retention: Option<Retention>,
@@ -86,10 +87,15 @@ impl ProductMigration {
                 Ok(table_exists(db, rule.table)? && has_columns(db, rule.table, &[rule.column])?)
             }
             8..=11 => {
-                for item in self.added_columns {
-                    if table_exists(db, item.table)? && !has_columns(db, item.table, &[item.column])? {
-                        return Ok(false);
-                    }
+                let required: &[(&str, &[&str])] = match self.version {
+                    8 => &[("provider_vault_keys", &["detected_models_json", "enabled_models_json"])],
+                    9 => &[("chat_sessions", &["pinned", "folder_id", "project_id", "settings_json"]), ("chat_messages", &["parent_message_id", "branch_index", "is_active_branch", "attachments_json", "telemetry_json", "citations_json"])],
+                    10 => &[("agent_cores", &["skill_markdown", "blueprint_id", "blueprint_version", "package_hash", "customized_at"]), ("agent_references", &["origin"]), ("skills", &["slug", "version", "when_to_use", "keywords_json", "body_markdown", "content_hash", "blueprint_version"])],
+                    11 => &[("agent_conversation_history", &["owner_user_id"]), ("agent_workspaces", &["owner_user_id"])],
+                    _ => &[],
+                };
+                for (table, columns) in required {
+                    if !has_columns(db, table, columns)? { return Ok(false); }
                 }
                 Ok(true)
             }
