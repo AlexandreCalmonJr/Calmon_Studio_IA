@@ -101,7 +101,7 @@ function authWrite<T>(request: Promise<T>): Promise<T> {
   return request.catch((reason: unknown) => {
     if ((reason as ApiError | null)?.status === 404) {
       throw new Error(
-        'As rotas de escrita da autenticação Rust ainda não estão habilitadas neste runtime. O domínio auth permanece protegido até a homologação do escritor SQLite.'
+        'A rota de autenticação solicitada não está disponível nesta versão do backend Rust. Verifique a versão do aplicativo e os logs locais.'
       );
     }
     throw reason;
