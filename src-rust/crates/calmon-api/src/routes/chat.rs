@@ -439,30 +439,43 @@ async fn get_session(
     Path(session_id): Path<String>,
 ) -> Result<Json<Value>, ChatError> {
     let owner = session.username;
-    let detail = {
+    let (detail, has_messages, tasks) = run_read(&state, {
         let session_id = session_id.clone();
         let owner = owner.clone();
-        run_read(&state, move |repo| repo.get_chat_session_for_user(&session_id, &owner)).await?
-    };
+        move |repo| {
+            let detail = repo.get_chat_session_for_user(&session_id, &owner)?;
+            match detail {
+                Some(detail) => {
+                    let tasks = repo.list_task_payloads_for_session(&session_id, &owner, 100)?;
+                    Ok((Some(detail), false, tasks))
+                }
+                None => {
+                    let has_messages = repo.has_relational_messages(&session_id)?;
+                    Ok((None, has_messages, Vec::new()))
+                }
+            }
+        }
+    }).await?;
+
     let Some(detail) = detail else {
-        let has_messages = run_read(&state, {
-            let session_id = session_id.clone();
-            move |repo| repo.has_relational_messages(&session_id)
-        }).await?;
         if has_messages {
-            return Err(ChatError::Detail { status: StatusCode::NOT_FOUND, detail: "Sessão não encontrada.".to_owned() });
+            return Err(ChatError::Detail {
+                status: StatusCode::NOT_FOUND,
+                detail: "Sessão não encontrada.".to_owned(),
+            });
         }
         return Ok(Json(serde_json::json!({
-            "session_id": session_id, "title": "Nova conversa", "pinned": false,
-            "folder_id": null, "studio_project_id": null, "settings": {},
-            "tasks": [], "messages": [],
+            "session_id": session_id,
+            "title": "Nova conversa",
+            "pinned": false,
+            "folder_id": null,
+            "studio_project_id": null,
+            "settings": {},
+            "tasks": [],
+            "messages": [],
         })));
     };
-    let tasks = run_read(&state, {
-        let session_id = session_id.clone();
-        let owner = owner.clone();
-        move |repo| repo.list_task_payloads_for_session(&session_id, &owner, 100)
-    }).await?;
+
     let mut out = Map::new();
     out.insert("session_id".to_owned(), Value::String(detail.record.session_id));
     out.insert("title".to_owned(), Value::String(detail.record.title));
