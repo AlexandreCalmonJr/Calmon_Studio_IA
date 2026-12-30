@@ -85,3 +85,16 @@ A rota `POST /assistant/command` e seu caminho SSE agora chamam `generate_assist
 - O gateway continua sendo o único executor de capacidades.
 
 **Limites restantes:** a ponte de intenções Express em `live_assistant_reply` permanece temporariamente; não foi removida nesta mudança. O contexto durável de sessão ainda não é passado como `memory_summary` separado; as memórias e instruções do turno continuam vindo do `build_turn_context`. Não houve build/teste/format/clippy.
+
+
+### Despacho determinístico local — primeira fatia
+
+A rota do Assistant agora consulta `route_maestro_command` antes de preparar o runtime do provedor. Quando a ação é `alexa_calculo` e `evaluate_quick_math_or_conversion` consegue resolver a expressão, responde diretamente pelo motor Rust, sem LLM, catálogo de agentes, rede ou gateway.
+
+- Abrange percentuais, raiz quadrada, conversões suportadas e expressões aritméticas simples já cobertas pelo motor.
+- A resposta mantém o envelope de comando (`route`, `cascadeTier`, `orchestration`, `reply`, `llm`) e usa `cascadeTier=local_fast`.
+- No SSE, envia o resultado como evento `token` e mantém o evento `final` produzido pela rota.
+- Se o motor não reconhecer ou não conseguir resolver a expressão, o fluxo segue para o pipeline LLM; não inventa resultado.
+- Timer ainda não é iniciado: a classificação `alexa_timer` não foi tratada como execução real porque falta um serviço persistente de timers/notificações.
+- Volume, abertura de aplicativos e ações do SO também continuam fora deste despacho; exigem integração nativa, autorização e confirmação.
+- Testes de unidade foram adicionados, mas não executados. Sem build/fmt/clippy.
