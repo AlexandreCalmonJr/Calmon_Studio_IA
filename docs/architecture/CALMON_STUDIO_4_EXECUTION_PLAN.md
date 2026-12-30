@@ -592,3 +592,141 @@ Classificação:
 6. Testar ciclo completo: cadastrar, descobrir, aprovar, invocar, revogar, excluir, recarregar, reiniciar aplicativo e falhas/timeout/SSRF.
 
 Não implementar nesta rodada. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
+
+
+### Fase 0 — Cofre, modelos, provedores, Workspace, segurança, produtividade, voz e sistema (2026-12-30)
+
+Escopo: fechamento conjunto dos quatro blocos finais do inventário. Fontes verificadas na branch oficial: contratos de `frontend-server`, componentes ativos e routers Axum de models, security, workspace, notebooks, workflows, voice, remote_control e system. Revisão estática; não foram executados builds, testes, probes externos, comandos no host ou operações em bancos reais.
+
+#### Bloco 1 — Cofre, modelos e provedores
+
+**Cobertura encontrada**
+- A UI oficial possui inventário de modelos locais/online, hardware, recomendações, Hugging Face, instalação de modelos, comparação de modelos e painel de chaves.
+- `ProviderKeysPanel` oferece cadastro, listagem mascarada, teste, seleção da chave padrão, remoção e evidências de capacidades por modelo.
+- Catálogo de provedores inclui OpenAI, Anthropic, Groq, OpenRouter, DeepSeek, NVIDIA, Gemini, Cloudflare, Cohere, SambaNova, Hetzner experimental, Mistral, xAI, Brave, Tavily, Exa e endpoint customizado OpenAI-compatible.
+- `models.rs` contém rotas Rust para inventário, detecção, arena, configuração híbrida, cofre e testes/capacidades. As chaves são cifradas no Vault Rust; metadados são lidos de `provider_vault_keys`, sem ler a coluna cifrada na listagem. A implementação documenta paridade criptográfica com o legado.
+- Escritas do cofre, seleção padrão, exclusão, configuração híbrida e perfil de hardware dependem de `models_writer` / `CALMON_RUST_WRITES=models`. Os testes de conexão e evidências são executados pelo processo Rust via cliente HTTP.
+- Há política conservadora de roteamento automático para provedores pagos; conexão marcada como padrão representa escolha explícita. Candidatos pagos adicionais dependem de configuração explícita.
+
+**Limitações e divergências**
+1. O inventário de modelos, hardware, recomendações e parte da configuração híbrida ainda consome estado transitório encaminhado pelo proxy em headers internos. Header ausente resulta em 503/fallback para Express; portanto, não é paridade autônoma no modo Rust standalone.
+2. Detecção real de hardware e probe do Ollama continuam parcialmente dependentes do estado/proxy legado; o Worker Python fornece o scan complementar, não substitui todas as fontes de estado.
+3. Hugging Face search, download/instalação SSE e provisionamento do modelo Calmon IA continuam adiados/dependentes de rede e/ou do legado. A rota de busca externa e o fluxo de instalação não devem ser considerados concluídos só porque a UI existe.
+4. Cotas diárias e rate limiting por tokens continuam em memória do Node; o contrato Rust retorna cotas zeradas e não reproduz o controle de uso legado.
+5. O balanceamento entre várias chaves/modelos e parte da resolução de configuração ainda não reproduz todo o estado dinâmico do Node. O fallback entre provedores não está homologado e precisa respeitar tokens já emitidos e efeitos de tools.
+6. Os probes de capacidade podem consumir chamadas/cota do provedor. A UI deixa claro que o teste de busca faz uma consulta; é necessário preservar essa semântica e registrar o custo/efeito.
+
+**Classificação**
+- Cofre cifrado, metadados, teste e evidência de capacidades: PARCIALMENTE MIGRADOS; escritas condicionadas ao writer e sem homologação.
+- Inventário e roteamento de modelos: PARCIAL / DEPENDENTE DE ESTADO TRANSITÓRIO DO EXPRESS.
+- Hugging Face search/download, provisionamento e cotas: PARCIAL ou ADIADO.
+- Provedores e pesquisa web: integração estrutural presente, mas sem failover automático homologado.
+
+#### Bloco 2 — Workspace, arquivos, notebooks e Git
+
+**Cobertura encontrada**
+- O frontend oficial possui serviços para projetos, arquivos, preview, abertura de diretório, escrita, exportação ZIP, sandbox e histórico Git por projeto.
+- `workspace.rs` registra leitura de projetos, memória, preview, arquivo, abertura de raiz, IDE propose, símbolos, análise de arquitetura, abrir código e workspace IDE. Escritas de importação, apply/restore de checkpoints, rollback e dockerize dependem de `workspace_writer`.
+- A leitura e escrita de arquivos aplicam validação de caminho e proteções para impedir traversal/segredos; o workspace usa SQLite e arquivos físicos com escopo de projeto.
+- `notebooks.rs` contém CRUD de pastas, fontes, entregáveis e consulta; as escritas dependem de `notebooks_writer`, com lease e repositório SQLite.
+- O serviço Git do frontend oficial consome `GET /workspace/projects/:id/git-history`; a UI apresenta o histórico como fonte desse endpoint.
+
+**Limitações e divergências**
+1. Não foi encontrado módulo/serviço de Notebooks no conjunto de libs do frontend oficial `frontend-server/src/lib`, embora o router Rust exponha o domínio. A presença do backend não comprova que a tela oficial ofereça o fluxo completo de notebooks.
+2. O contrato de Git observado na UI oficial está limitado à consulta de histórico. Não foi identificado, neste bloco, um serviço oficial completo para init/clone/branch/commit/push/pull; não importar funcionalidades existentes apenas em `frontend-antigo`.
+3. O endpoint de histórico Git está sob `/workspace/projects/:id/git-history`; precisa ser confirmado no runtime standalone e no launcher, inclusive dependência de executável Git, permissões e diretórios Windows/Linux.
+4. Algumas operações Workspace/IDE ainda chamam o Python Worker para análise especializada. Isso é compatível com a arquitetura pretendida apenas quando Rust continua sendo a porta de entrada, controla sessão/autorização e valida limites.
+5. Operações de escrita podem responder 503 quando o writer/lease não está disponível. O frontend precisa diferenciar indisponibilidade de erro de validação e não indicar sucesso antecipado.
+
+**Classificação**
+- Workspace leitura/arquivos/preview: PARCIALMENTE MIGRADO; depende de storage, filesystem e validação em runtime.
+- Escritas Workspace/IDE: PARCIAL / CONDICIONADAS AO WRITER.
+- Notebooks: BACKEND PARCIALMENTE MIGRADO; integração da UI oficial não comprovada.
+- Git: PARCIAL; histórico documentado na UI, operações completas não comprovadas.
+
+#### Bloco 3 — Segurança avançada, Workflows, Studios e Office
+
+**Segurança**
+- A UI oficial expõe Cyber Shield, isolamento de rede, estado Sentinel, cofre local, configuração de segurança local e sessão. A matriz de permissões possui contratos Rust.
+- `security.rs` registra leitura de status, templates, red-team, matriz de permissões e Sentinel. Escritas de isolamento, aplicação de política, matriz e cofre dependem de `security_writer` e dos gates de papel/sessão.
+- Permanecem adiados no router Rust standalone: scan de CVEs por projeto, Sentinel scan e execução de playbooks de incidentes. Esses fluxos dependem de disco/cwd do legado, mutação de estado e/ou eventos WebSocket.
+- O lockout do PIN da Sentinela e parte do estado de tentativas são mantidos em memória por instância; precisam ser considerados em reinício e concorrência.
+
+Classificação: status/leituras de segurança PARCIAIS; escritas PARCIAIS/CONDICIONADAS AO WRITER; CVE scan e Sentinel scan/playbooks AUSENTES OU ADIADOS NO AXUM STANDALONE.
+
+**Workflows e Office**
+- O frontend oficial possui contratos para CRUD, geração determinística de fluxo, execução, cancelamento e estado/mesa redonda do Office.
+- `workflows.rs` registra leitura de workflows/Office e artefatos; CRUD, geração e execução dependem de `workflows_writer`. Execução e mesa redonda usam runtime OpenAI-compatible; o estado transitório do Office e das execuções ainda é recebido do Express por headers.
+- A geração atual do Flow Architect é parser determinístico, não uma garantia de geração por IA. A execução dos nós usa runtime de IA, com eventos de progresso pela ponte Axum → Express.
+- `OfficePage` consome o estado e inicia mesa redonda; o estado atual do escritório ainda depende de projeção do processo legado.
+
+Classificação: Workflows PARCIAL / DEPENDENTE DE WRITER E ESTADO TRANSITÓRIO; Office PARCIAL / DEPENDENTE DE HEADERS DO EXPRESS; artefatos possuem rota própria e não devem ser confundidos com Media Studio.
+
+**Studios e Office**
+- A cobertura de Studios permanece distribuída entre `studios.rs`, `studio_extensions.rs`, `presentations.rs`, `python_artifacts_router.rs` e `workflows.rs`. Não existe um único router que represente todos os Studios.
+- Apresentações têm rotas próprias de CRUD/exportação, mas exportação PNG binária ainda retorna 501 conforme auditoria anterior.
+- Python Artifacts é proxy autenticado para o Worker e cobre tipos específicos de artefatos; não substitui a galeria/geração de assets do Media Studio, cujas rotas ausentes já foram registradas em seção anterior.
+- A paridade de cada tela precisa ser verificada pelo endpoint e pelo efeito real, não pela existência de menu/rota genérica.
+
+Classificação: Studios PARCIAIS, com cobertura por domínio; Media Studio continua com lacunas de geração/galeria já documentadas; Office PARCIAL.
+
+#### Bloco 4 — Voz, controle remoto, sistema e diagnóstico
+
+**Voz**
+- O frontend oficial possui Voice Audio Studio e contratos para engines, modelos locais, TTS, TTS por frases, transcrição, perfis e histórico de transcrições.
+- `voice.rs` registra rotas de catálogo/estado, TTS e transcrição; persistência de perfis/transcrições e operações de companion/push/dispositivos dependem de `voice_writer`.
+- TTS/STT delegam capacidades ao Python Worker/sidecar. A disponibilidade real depende de motores/modelos instalados e configurados (ex.: Faster-Whisper, Kokoro/Piper); a rota existir não garante motor disponível.
+- As rotas de companion, push e dispositivos incluem contratos para pareamento/heartbeat, mas várias escritas só existem com writer habilitado.
+- O WebSocket de Live e o fluxo de captura/turnos foram auditados anteriormente: não há homologação de microfone, streaming, interrupção de fala, latência ou comportamento offline.
+
+Classificação: Voz PARCIAL / DEPENDENTE DO PYTHON WORKER E DO WRITER; Live não homologado.
+
+**Controle remoto**
+- `remote_control.rs` registra ações remotas (Wake-on-LAN, mídia, input, slides, screen peek, ring, bateria e ações do sistema), com operações adicionais de notificação/upload/status.
+- O router só é montado quando `remote_control_writer` existe e aplica autenticação, CSRF/Origin, password-change guard e gate administrativo.
+- Não foi identificado no frontend oficial um conjunto de serviços/componentes equivalente que comprove uso de todas essas rotas. Não usar telas/serviços de `frontend-antigo` como prova de paridade.
+- Ações de host exigem validação por plataforma, allowlist, permissões, limites e confirmação; não foram executadas nesta auditoria.
+
+Classificação: BACKEND PARCIALMENTE DISPONÍVEL SOB WRITER; integração com frontend oficial NÃO COMPROVADA; homologação Windows/Linux AUSENTE.
+
+**Sistema e diagnóstico**
+- O frontend oficial consome health, sidecar, onboarding, métricas, recursos, diagnósticos de infraestrutura, Worker Python, filas, telemetria de providers, MCP, webhooks, auditoria, aprovações e update-check.
+- `system.rs` registra leituras de status/recursos/métricas, logs, discovery, webhooks, hardware profile, approvals e audit; operações de escrita e controle de sidecar/kill switch/backup/decisões são condicionadas a writers e gates de papel.
+- Algumas respostas de diagnóstico ainda refletem serviços externos ou estados de processo (Worker, filas, sandbox, banco); métricas SQLite de leitura permanecem sem valor medido quando não há instrumentação.
+- `POST /mcp/reload` chamado pelo frontend segue AUSENTE, conforme bloco MCP anterior.
+- Webhooks são um domínio próprio do router System, não substituem OAuth de integrações.
+- Update-check e health existem, mas atualização automática/instalação do aplicativo não foi comprovada neste inventário.
+
+Classificação: Sistema/diagnóstico PARCIAL; escritas condicionadas a writers/roles; MCP reload AUSENTE; atualização automática NÃO COMPROVADA.
+
+#### Dependências residuais e critério para remover Node
+
+O inventário confirma que ainda há dependências funcionais do processo Express, mesmo com muitos routers Rust implementados:
+1. Headers internos transportam estado transitório para modelos/hardware, segurança, Workflows e Office.
+2. OAuth, parte do catálogo de integrações, tokens e fluxos GitHub/Figma permanecem no legado, conforme seção de Integrações.
+3. Cotas de provedores e algumas fontes de estado ainda vivem em memória Node.
+4. WebSocket/eventos ainda podem depender da ponte Axum → Express, conforme domínio.
+5. O script de empacotamento ainda inclui runtime Node/server.mjs, conforme auditoria anterior.
+
+Portanto, remover Node agora seria prematuro. A remoção só pode ocorrer após migrar estado transitório para repositórios Rust, concluir os endpoints usados pelo frontend oficial, substituir a ponte de eventos quando necessário, comprovar o modo standalone e validar o empacotamento nativo Windows/Linux. Node pode permanecer apenas como ferramenta de build do frontend, não como runtime de backend.
+
+#### Backlog consolidado para as fases seguintes
+
+Prioridade bloqueadora:
+1. Fase 1: confirmar bootstrap de autenticação, writers ativos, vault master key, sessão/CSRF e persistência; revisar especialmente os 21 domínios de escrita habilitados no launcher.
+2. Migrar estado transitório dos domínios models, security, workflows e Office para repositórios Rust; remover dependência de headers do Express.
+3. Resolver dependências do Vault/provedores, cotas, OAuth e segredos sem expor chaves; implementar política de fallback segura e auditável.
+4. Fechar lacunas de segurança (CVE scan, Sentinel scan/playbooks) e provar autorização/efeitos reais.
+5. Fechar paridade de Workspace/IDE/Notebooks/Git com o frontend oficial, incluindo filesystem, Git executável e worker.
+6. Fechar Workflows/Office/Studios e persistência de execuções/eventos sem estado transitório do Express.
+7. Homologar Voz/Live e Worker Python, e decidir/implementar a integração oficial do controle remoto.
+8. Fechar System/diagnóstico, webhooks e update-check; implementar ou remover contratos sem rota, incluindo MCP reload.
+9. Só então realizar Fase 6: retirar Node/server.mjs do runtime e empacotamento, mantendo Node apenas no build frontend se ainda necessário.
+10. Fase 7: homologação final Windows/Linux, após autorização expressa para builds e testes.
+
+#### Estado desta auditoria
+
+- Os quatro blocos finais foram inspecionados em conjunto, com revisão estática dos contratos frontend oficiais e routers Rust.
+- A matriz de rotas ainda precisa ser reconciliada endpoint a endpoint com todas as chamadas ativas do frontend oficial; este registro fecha o inventário temático, mas não declara paridade funcional.
+- Nenhum código funcional foi alterado. Foi atualizada somente esta documentação na branch isolada.
+- Nenhum build, teste, formatação, Clippy, probe de provedor, comando remoto, migração ou acesso a banco real foi executado.
