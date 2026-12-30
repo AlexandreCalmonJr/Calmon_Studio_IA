@@ -585,7 +585,9 @@ export function VoiceAudioStudioPage() {
                     ? 'Faster-Whisper instalado · modelo não validado'
                     : localStatus.stt_faster_whisper === 'nao_instalado'
                       ? 'Faster-Whisper não instalado'
-                      : 'Worker Python indisponível'}
+                      : localStatus.stt_faster_whisper === 'status_desconhecido'
+                        ? 'Status do Whisper desconhecido'
+                        : 'Worker Python indisponível'}
             </p>
             <p className="m-0 mt-0.5 text-[10.5px] text-[#8C877E]">
               Whisper: {localStatus.stt_model ?? 'base'} • Kokoro: {localStatus.kokoro_local ?? 'n/d'} • Piper: {localStatus.piper_local ?? 'n/d'}
