@@ -1785,6 +1785,9 @@ fn resolve_provider_credential(
     cookie_env: Option<&Value>,
     key: &[u8; 32],
 ) -> Option<ResolvedCredential> {
+    if !external_provider(provider).is_some_and(|meta| meta.protocol == "openai_compatible") {
+        return None;
+    }
     if let Some(record) = db_record.filter(|record| record.is_active) {
         if let Some(credential) = credential_from_record(provider, record, key) {
             return Some(credential);
@@ -1811,8 +1814,10 @@ fn resolve_default_credential(
 ) -> Option<ResolvedCredential> {
     if let Some(record) = default_db {
         if let Some(provider) = normalize_provider_id(&record.provider) {
-            if let Some(credential) = credential_from_record(provider, record, key) {
-                return Some(credential);
+            if external_provider(provider).is_some_and(|meta| meta.protocol == "openai_compatible") {
+                if let Some(credential) = credential_from_record(provider, record, key) {
+                    return Some(credential);
+                }
             }
         }
     }
@@ -1821,7 +1826,11 @@ fn resolve_default_credential(
         .and_then(Value::as_object)
     {
         for entry in entries.values() {
-            if entry.get("isDefault").map(js_truthy).unwrap_or(false) {
+            if entry.get("isDefault").map(js_truthy).unwrap_or(false)
+                && entry.get("provider").and_then(Value::as_str)
+                    .and_then(external_provider)
+                    .is_some_and(|meta| meta.protocol == "openai_compatible")
+            {
                 if let Some(credential) = credential_from_cookie(entry, None) {
                     return Some(credential);
                 }
@@ -1829,6 +1838,7 @@ fn resolve_default_credential(
         }
     }
     EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
+        external_provider(provider).filter(|meta| meta.protocol == "openai_compatible")?;
         get_env_provider_credential(provider).map(|env| ResolvedCredential {
             provider: (*provider).to_owned(),
             api_key: env.api_key,
@@ -3644,6 +3654,7 @@ fn arena_model(body: &Value, field: &str, default: &str) -> String {
 // Credencial de ambiente: a do provedor inferido do modelo ou a primeira.
 fn resolve_env_credential(requested: &str) -> Option<ResolvedCredential> {
     let from = |provider: &str| {
+        external_provider(provider).filter(|meta| meta.protocol == "openai_compatible")?;
         get_env_provider_credential(provider).map(|env| ResolvedCredential {
             provider: provider.to_owned(),
             api_key: env.api_key,
@@ -3715,7 +3726,9 @@ async fn resolve_arena_credentials(
                 // Node: aqui vale a primeira chave na ordem do cofre
                 // (`is_default DESC, updated_at DESC`).
                 let chosen = records.iter().find(|record| {
-                    normalize_provider_id(&record.provider).is_some()
+                    normalize_provider_id(&record.provider)
+                        .and_then(external_provider)
+                        .is_some_and(|meta| meta.protocol == "openai_compatible")
                         && (record.default_model.to_lowercase() == clean
                             || record
                                 .enabled_models
