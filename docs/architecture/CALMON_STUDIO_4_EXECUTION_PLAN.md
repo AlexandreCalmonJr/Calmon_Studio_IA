@@ -213,3 +213,40 @@ Inspecionar `routes/mod.rs` e a montagem de `build_app`, todos os routers restan
 Não implementar ainda Ontology, canais pessoais, galeria/geração de mídia ou OAuth. Primeiro concluir a matriz completa e determinar quais capacidades fazem parte do produto ativo e quais podem ser formalmente retiradas/adiadas. Não criar endpoints vazios apenas para obter status HTTP 200.
 
 **Validação:** inspeção estática dos arquivos no branch; sem build, testes, migrações ou banco real.
+
+
+### Fase 0 — autenticação, segurança, agentes e dependências do frontend (2026-12-30)
+
+#### Autenticação e perfil
+- Frontend `api.ts` usa `/auth/password-login`, `/auth/me`, `/auth/mode`, `/auth/local`, `/auth/local-security/unlock`, `/auth/logout` e `/auth/change-password`.
+- `auth.rs` registra essas rotas, mas login/logout/bootstrap/local/challenge/unlock e operações de escrita só são registradas quando `state.auth_writer.is_some()`.
+- `GET /auth/me` permanece fora do middleware de sessão, conforme contrato documentado; demais rotas protegidas aplicam sessão, CSRF/Origin e bloqueio de senha pendente.
+- Perfil `GET/POST /user/profile` e progresso `GET/POST /learning/progress` estão registrados; operações POST só existem com o escritor auth ativo.
+- **Risco de paridade/configuração:** em standalone, se o launcher não configurar o escritor `auth`, as operações de autenticação e gravação podem não existir no Axum. Confirmar no bootstrap do launcher antes de considerar a fase de auth coberta.
+
+#### Segurança e Sentinel
+- Rotas de leitura `cyber-shield-status`, `policy-templates`, `red-team/:project_id`, `permissions-matrix` e `sentinel` estão registradas.
+- Escritas `network-isolation`, atualização da matriz, `sentinel/vault` e `apply-policy` só são registradas quando `security_writer` está ativo; exigem admin ou admin/developer conforme a rota.
+- Frontend consultado usa as rotas correspondentes para matriz, isolamento e cofre. O contrato de status e permissões tem correspondência direta.
+- A enumeração de rotas no frontend não deve ser confundida com recursos Sentinel avançados: scan CVE, scan Sentinel e playbooks de incidente aparecem em testes/contratos legados do router, mas não estão registrados no router Rust atual inspecionado. Precisam ser cruzados com telas e chamadas ativas antes de classificar como requisito ausente.
+
+#### Integrações
+- Rust registra leitura de integrações e histórico GitHub.
+- Escritas de connector/context sets dependem de `integrations_writer`.
+- OAuth, inspeção/importação de GitHub e sincronização Figma não têm rotas Rust registradas no router atual; comentários internos indicam estado legado/adiado e dependência de estado em memória ou rede.
+- `frontend-server/src/lib/integrations.ts` refere-se a webhooks em `/system/webhooks*`, não ao router de integrações; essas rotas pertencem ao domínio system e devem ser avaliadas separadamente.
+
+#### Agentes
+- `agentEditor.ts` usa CRUD, configurações, agent-routes, referências, versões, rollback, memórias, pacotes, skills e playground.
+- `agents.rs` registra os endpoints principais correspondentes, incluindo pacote/import/export, referências e playground.
+- A cobertura de cada operação continua condicionada aos writers e flags específicos; conferir a inicialização do estado antes de classificar como paridade operacional.
+
+#### Dependências diretas do frontend
+- `weather.ts` chama diretamente a API pública Open-Meteo com coordenadas fixas de Coimbra (40.15, -8.2); não passa pelo helper autenticado nem pelo backend Rust. É uma dependência externa explícita do frontend, não uma rota Rust ausente. Confirmar se a localização fixa é intencional no produto single-user.
+- `live.ts` usa `/ws`; `lib.rs` registra o endpoint via proxy quando o frontdoor existe e também no caminho standalone. O comportamento real depende de `CALMON_RUST_WS`/configuração do estado e ainda não foi exercitado.
+- O helper `apiFetch` centraliza chamadas HTTP e sessão; exceções como Open-Meteo e URL de WebSocket são explícitas.
+
+#### Classificação e ação
+- A presença de rotas estáticas não comprova que o launcher habilita os respectivos writers. Na próxima etapa do inventário, cruzar cada `*_writer` e feature flag com o bootstrap Tauri/standalone.
+- Não alterar ainda a arquitetura nem remover fallback. Fase 0 deve fechar matriz de rota + método + middleware + writer/flag + consumidor + dependência de processo.
+- Nenhum build/teste, formatação, Clippy, migração ou acesso a banco real foi executado.
