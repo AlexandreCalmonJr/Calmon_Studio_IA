@@ -84,6 +84,173 @@ pub const MAX_REFERENCES_PER_AGENT: i64 = 20;
 /// Limite de mensagens de `listAgentHistoryMessages`.
 pub const AGENT_HISTORY_LIMIT: i64 = 200;
 
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+struct AgentPackageDirectoryStage {
+    target: std::path::PathBuf,
+    stage: std::path::PathBuf,
+    backup: std::path::PathBuf,
+    had_target: bool,
+    activated: bool,
+}
+
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+impl AgentPackageDirectoryStage {
+    fn activate(&mut self) -> Result<(), StorageError> {
+        if self.had_target {
+            std::fs::rename(&self.target, &self.backup)
+                .map_err(|source| agent_fs_error(&self.target, source))?;
+        }
+        if let Err(source) = std::fs::rename(&self.stage, &self.target) {
+            if self.had_target {
+                let _ = std::fs::rename(&self.backup, &self.target);
+            }
+            return Err(agent_fs_error(&self.target, source));
+        }
+        self.activated = true;
+        Ok(())
+    }
+
+    fn rollback(&self) -> Result<(), StorageError> {
+        if self.activated {
+            if self.target.exists() {
+                std::fs::remove_dir_all(&self.target)
+                    .map_err(|source| agent_fs_error(&self.target, source))?;
+            }
+            if self.had_target {
+                std::fs::rename(&self.backup, &self.target)
+                    .map_err(|source| agent_fs_error(&self.backup, source))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finalize(&self) -> Result<(), StorageError> {
+        if self.had_target && self.backup.exists() {
+            std::fs::remove_dir_all(&self.backup)
+                .map_err(|source| agent_fs_error(&self.backup, source))?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn agent_fs_error(path: &Path, source: std::io::Error) -> StorageError {
+    StorageError::Io { path: path.to_path_buf(), source }
+}
+
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn stage_agent_package_directory(
+    target: &Path,
+    role: &str,
+    soul: &str,
+    memory: &str,
+    skill: &str,
+    old_reference_paths: &[String],
+    references: &[AgentReference],
+) -> Result<AgentPackageDirectoryStage, StorageError> {
+    use std::io::Write;
+    let role = normalize_agent_role_slug(role);
+    let owner_dir = target.parent().ok_or_else(|| StorageError::InvalidData("Diretório pai do pacote inválido.".to_owned()))?;
+    std::fs::create_dir_all(owner_dir).map_err(|source| agent_fs_error(owner_dir, source))?;
+    let owner_meta = std::fs::symlink_metadata(owner_dir).map_err(|source| agent_fs_error(owner_dir, source))?;
+    if owner_meta.file_type().is_symlink() || !owner_meta.is_dir() {
+        return Err(StorageError::InvalidData("Diretório do proprietário inválido.".to_owned()));
+    }
+    let had_target = match std::fs::symlink_metadata(target) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() =>
+            return Err(StorageError::InvalidData("Diretório do pacote contém link ou tipo de arquivo não permitido.".to_owned())),
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(source) => return Err(agent_fs_error(target, source)),
+    };
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos()).unwrap_or(0);
+    let stage_path = owner_dir.join(format!(".agent_{role}-stage-{nonce:x}"));
+    let backup_path = owner_dir.join(format!(".agent_{role}-backup-{nonce:x}"));
+    std::fs::create_dir(&stage_path).map_err(|source| agent_fs_error(&stage_path, source))?;
+    if had_target {
+        if let Err(error) = copy_agent_directory(target, &stage_path) {
+            let _ = std::fs::remove_dir_all(&stage_path);
+            return Err(error);
+        }
+    }
+    let write = |relative: &str, content: &str| -> Result<(), StorageError> {
+        let path = stage_path.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|source| agent_fs_error(parent, source))?;
+        }
+        let mut file = std::fs::File::create(&path).map_err(|source| agent_fs_error(&path, source))?;
+        file.write_all(content.as_bytes()).map_err(|source| agent_fs_error(&path, source))?;
+        file.sync_all().map_err(|source| agent_fs_error(&path, source))?;
+        Ok(())
+    };
+    let result = (|| {
+        write("SOUL.md", soul)?;
+        write("MEMORY.md", memory)?;
+        write("SKILL.md", skill)?;
+        let new_paths: std::collections::HashSet<String> = references.iter().map(|item| item.path.clone()).collect();
+        for old_path in old_reference_paths {
+            let Some(normalized) = normalize_reference_path(old_path) else { continue; };
+            if !new_paths.contains(&normalized) {
+                let stale = stage_path.join(&normalized);
+                match std::fs::symlink_metadata(&stale) {
+                    Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() =>
+                        return Err(StorageError::InvalidData("Referência no workspace contém link ou arquivo inválido.".to_owned())),
+                    Ok(_) => std::fs::remove_file(&stale).map_err(|source| agent_fs_error(&stale, source))?,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                    Err(source) => return Err(agent_fs_error(&stale, source)),
+                }
+            }
+        }
+        for reference in references {
+            let path = normalize_reference_path(&reference.path)
+                .ok_or_else(|| StorageError::InvalidData("Caminho de referência inválido no pacote.".to_owned()))?;
+            write(&path, &reference.content_markdown)?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = std::fs::remove_dir_all(&stage_path);
+        return Err(error);
+    }
+    Ok(AgentPackageDirectoryStage {
+        target: target.to_path_buf(), stage: stage_path, backup: backup_path,
+        had_target, activated: false
+    })
+}
+
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn copy_agent_directory(source: &Path, target: &Path) -> Result<(), StorageError> {
+    for entry in std::fs::read_dir(source).map_err(|source_error| agent_fs_error(source, source_error))? {
+        let entry = entry.map_err(|source_error| agent_fs_error(source, source_error))?;
+        let source_path = entry.path();
+        let target_path = target.join(entry.file_name());
+        let kind = entry.file_type().map_err(|source_error| agent_fs_error(&source_path, source_error))?;
+        if kind.is_symlink() {
+            return Err(StorageError::InvalidData("O workspace do agente contém link simbólico; sincronização bloqueada.".to_owned()));
+        }
+        if kind.is_dir() {
+            std::fs::create_dir(&target_path).map_err(|source_error| agent_fs_error(&target_path, source_error))?;
+            copy_agent_directory(&source_path, &target_path)?;
+        } else if kind.is_file() {
+            std::fs::copy(&source_path, &target_path).map_err(|source_error| agent_fs_error(&target_path, source_error))?;
+        } else {
+            return Err(StorageError::InvalidData("O workspace do agente contém arquivo especial não permitido.".to_owned()));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn agent_audit_id(owner: &str, role: &str, action: &str, detail: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_millis()).unwrap_or(0);
+    let seed = format!("{now}:{owner}:{role}:{action}:{detail}:{}", std::process::id());
+    let digest = Sha256::digest(seed.as_bytes());
+    format!("aud_{now:x}_{}", digest[..8].iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+}
+
 /// `normalizeOwnerUserId`: trim e admin local como dono do legado.
 pub fn normalize_owner_user_id(value: &str) -> String {
     let clean = value.trim();
@@ -992,8 +1159,24 @@ impl AgentsRepository {
         let owner = normalize_owner_user_id(owner_user_id);
         let role = normalize_agent_role_slug(agent_role);
         let tx = ImmediateTx::begin(&self.conn)?;
+        let result = self.import_agent_package_inner(
+            &owner, &role, soul_markdown, memory_markdown, skill_markdown, references
+        )?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    fn import_agent_package_inner(
+        &self,
+        owner: &str,
+        role: &str,
+        soul_markdown: &str,
+        memory_markdown: &str,
+        skill_markdown: &str,
+        references: &[Value],
+    ) -> Result<Value, StorageError> {
         let now = self.now_iso()?;
-        let existing = self.get_agent_core(&owner, &role)?;
+        let existing = self.get_agent_core(owner, role)?;
         let package_hash =
             compute_agent_package_hash(soul_markdown, memory_markdown, skill_markdown);
 
@@ -1006,7 +1189,7 @@ impl AgentsRepository {
                 params![
                     owner,
                     role,
-                    derive_agent_workspace_slug(&role),
+                    derive_agent_workspace_slug(role),
                     soul_markdown,
                     memory_markdown,
                     skill_markdown,
@@ -1046,9 +1229,67 @@ impl AgentsRepository {
             )?;
         }
 
-        self.replace_agent_references(&owner, &role, references, &now)?;
-        tx.commit()?;
-        self.get_agent_core(&owner, &role)
+        self.replace_agent_references(owner, role, references, &now)?;
+        self.get_agent_core(owner, role)
+    }
+
+    /// Atualiza SQLite, espelho Markdown e auditoria numa operação compensável.
+    #[cfg(any(test, feature = "test-writable", feature = "writer"))]
+    pub fn import_agent_package_synced(
+        &self,
+        owner_user_id: &str,
+        agent_role: &str,
+        soul_markdown: &str,
+        memory_markdown: &str,
+        skill_markdown: &str,
+        references: &[Value],
+        workspace_dir: &Path,
+        blueprint: Option<(&str, i64, bool)>,
+        actor: &str,
+        audit_action: &str,
+        audit_detail: &str,
+    ) -> Result<Value, StorageError> {
+        let owner = js_slice(&normalize_owner_user_id(owner_user_id), 64);
+        let role = normalize_agent_role_slug(agent_role);
+        let previous_references = self.list_references(&owner, &role)?;
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let core = self.import_agent_package_inner(
+            &owner, &role, soul_markdown, memory_markdown, skill_markdown, references
+        )?;
+        if let Some((blueprint_id, version, customized)) = blueprint {
+            let now = self.now_iso()?;
+            self.conn.execute(
+                "UPDATE agent_cores SET blueprint_id = ?1, blueprint_version = ?2, package_hash = ?3, customized_at = ?4, updated_at = ?5 WHERE owner_user_id = ?6 AND agent_role = ?7",
+                params![
+                    blueprint_id, version,
+                    compute_agent_package_hash(soul_markdown, memory_markdown, skill_markdown),
+                    if customized { Some(now.clone()) } else { None },
+                    now, owner, role
+                ],
+            )?;
+        }
+        let current_references = self.list_references(&owner, &role)?;
+        let old_paths: Vec<String> = previous_references.iter().map(|item| item.path.clone()).collect();
+        let stage = stage_agent_package_directory(
+            workspace_dir, &role, soul_markdown, memory_markdown, skill_markdown,
+            &old_paths, &current_references
+        )?;
+        let audit_id = agent_audit_id(&owner, &role, audit_action, audit_detail);
+        self.conn.execute(
+            "INSERT INTO audit_logs (id, action, actor, resource, detail, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![audit_id, audit_action, if actor.is_empty() { "system" } else { actor },
+                format!("agents/{role}"), audit_detail, self.now_iso()?],
+        )?;
+        let mut stage = stage;
+        if let Err(error) = stage.activate() {
+            return Err(error);
+        }
+        if let Err(error) = tx.commit() {
+            stage.rollback()?;
+            return Err(error);
+        }
+        stage.finalize()?;
+        self.get_agent_core(&owner, &role).map(|value| if value.is_null() { core } else { value })
     }
 
     /// Substitui as referências do dono+papel pelas importadas (UPSERT do Node).
