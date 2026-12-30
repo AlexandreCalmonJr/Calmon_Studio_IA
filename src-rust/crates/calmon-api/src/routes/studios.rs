@@ -3765,6 +3765,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
+        fallback_clients: Vec::new(),
             },
         ));
         let response = send(
@@ -4812,6 +4813,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
+        fallback_clients: Vec::new(),
             },
         ));
         let response = send(
