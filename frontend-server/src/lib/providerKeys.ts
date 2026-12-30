@@ -75,6 +75,7 @@ export interface ModelCapabilityEvidence {
   evidence?: {
     capabilities?: Record<string, 'supported' | 'unsupported' | 'unknown' | null>;
     probe?: { kind?: string; status_code?: number; latency_ms?: number };
+    probes?: Record<string, { kind?: string; status_code?: number; latency_ms?: number } | null>;
     checked_at?: string;
     evidence_source?: string;
   };
