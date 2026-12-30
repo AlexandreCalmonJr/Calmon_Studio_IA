@@ -577,6 +577,46 @@ async fn volume_clamp(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, As
 async fn lock_command() -> Json<Value> {
     Json(build_lock_workstation_command())
 }
+fn parse_timer_duration_seconds(prompt: &str, fallback_minutes: i64) -> i64 {
+    static MINUTES: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    static SECONDS: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    let minutes_re = MINUTES.get_or_init(|| {
+        regex::Regex::new(r"(\\d{1,3})\\s*(?:min|minuto|minutos|m\\b)").ok()
+    });
+    let seconds_re = SECONDS.get_or_init(|| {
+        regex::Regex::new(r"(\\d{1,5})\\s*(?:seg|segundo|segundos|s\\b)").ok()
+    });
+    let minutes = minutes_re
+        .as_ref()
+        .and_then(|regex| regex.captures(prompt))
+        .and_then(|captures| captures.get(1))
+        .and_then(|matched| matched.as_str().parse::<i64>().ok());
+    let seconds = seconds_re
+        .as_ref()
+        .and_then(|regex| regex.captures(prompt))
+        .and_then(|captures| captures.get(1))
+        .and_then(|matched| matched.as_str().parse::<i64>().ok());
+    if minutes.is_none() && seconds.is_none() {
+        return fallback_minutes.clamp(1, 180).saturating_mul(60);
+    }
+    let total = minutes.unwrap_or(0).saturating_mul(60).saturating_add(seconds.unwrap_or(0));
+    if total == 0 && minutes.is_some() {
+        60
+    } else {
+        total.clamp(1, 10_800)
+    }
+}
+
+fn format_timer_duration(seconds: i64) -> String {
+    if seconds < 60 {
+        format!("{seconds} segundos")
+    } else if seconds % 60 == 0 {
+        format!("{} minutos", seconds / 60)
+    } else {
+        format!("{} min e {} s", seconds / 60, seconds % 60)
+    }
+}
+
 // Resolve comandos de timer pelo Maestro e grava somente no domínio assistant.
 async fn create_timer_from_prompt(
     state: &AppState,
@@ -589,6 +629,7 @@ async fn create_timer_from_prompt(
         return Ok(None);
     }
     let minutes = route.timer_minutes.unwrap_or(25).clamp(1, 180);
+    let duration_seconds = parse_timer_duration_seconds(prompt, minutes);
     if state.assistant_writer.is_none() {
         return Err(
             "O armazenamento de timers ainda está bloqueado até a validação e ativação segura do escritor SQLite."
@@ -597,10 +638,10 @@ async fn create_timer_from_prompt(
     }
     let now_ms = system_now_ms();
     let created_at = format_iso_ms(now_ms);
-    let scheduled_for = format_iso_ms(now_ms.saturating_add(minutes.saturating_mul(60_000)));
+    let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
     let owner = session.username.clone();
     let timer = run_write(state, move |repo| {
-        repo.create_timer(&owner, minutes.saturating_mul(60), &scheduled_for, &created_at)
+        repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -2037,6 +2078,7 @@ pub(crate) async fn run_assistant_command(
     let timer_route = route_maestro_command(&input.prompt);
     if timer_route.action_kind == MaestroActionKind::AlexaTimer {
         let minutes = timer_route.timer_minutes.unwrap_or(25).clamp(1, 180);
+        let duration_seconds = parse_timer_duration_seconds(&input.prompt, minutes);
         if state.assistant_writer.is_none() {
             return Err(
                 "Timer persistente indisponível: o escritor SQLite do domínio assistant ainda não foi habilitado após a validação das migrações."
@@ -2045,15 +2087,15 @@ pub(crate) async fn run_assistant_command(
         }
         let now_ms = system_now_ms();
         let created_at = format_iso_ms(now_ms);
-        let scheduled_for = format_iso_ms(now_ms.saturating_add(minutes.saturating_mul(60_000)));
+        let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
         let owner = session.username.clone();
         let timer = run_write(state, move |repo| {
-            repo.create_timer(&owner, minutes.saturating_mul(60), &scheduled_for, &created_at)
+            repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
         })
         .await
         .map_err(|error| error.to_string())?;
-        let seconds = minutes.saturating_mul(60);
-        let reply = format!("Timer de {minutes} minutos iniciado. Avisarei quando terminar.");
+        let seconds = duration_seconds;
+        let reply = format!("Timer de {} iniciado. Avisarei quando terminar.", format_timer_duration(duration_seconds));
         if let Some(sender) = stream_events.as_ref() {
             let _ = sender.send(json!({"type":"token","chunk":reply}));
         }
