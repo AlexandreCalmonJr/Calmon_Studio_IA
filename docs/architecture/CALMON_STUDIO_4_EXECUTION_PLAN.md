@@ -321,3 +321,44 @@ A revisão de `scripts/desktop/prepare-sidecar.mjs` e `src-tauri/tauri.conf.json
 4. Fechar a lista de itens que precisam ser migrados na Fase 1–5 antes de retirar `calmon-node` e `server.mjs` do bundle na Fase 6.
 
 Nenhuma alteração de código de runtime nesta rodada; apenas documentação da auditoria. Nenhum build, teste, formatação, Clippy ou acesso a banco real foi executado.
+
+
+### Fase 0 — cruzamento frontend oficial × rotas Rust (2026-12-30)
+
+Escopo desta rodada: leitura estática dos contratos ativos em `frontend-server/src/lib` e dos routers Rust correspondentes. Não foi feita execução de UI nem chamada HTTP real. Status abaixo descreve cobertura de código/rota, não homologação funcional.
+
+#### Divergências confirmadas
+
+| Área / contrato do frontend | Estado encontrado no Rust | Classificação |
+|---|---|---|
+| `ontology.ts`: `GET /ontology/status`, `POST /ontology/extract` | `ontology_router.rs` vazio; router sem handlers | **AUSENTE** |
+| `personalChannels.ts`: GET/PUT/POST `/assistant/channels/*` | `personal_channels_router.rs` vazio | **AUSENTE** |
+| `media.ts`: galeria, geração de imagem/vídeo, download e exclusão | `media.rs` expõe apenas GET spreadsheets e GET video job; teste de contrato enumera 9 rotas adiadas e espera 404 no router do domínio | **PARCIAL** |
+| `integrationsStore.ts`: OAuth status/credentials/start/callback, GitHub inspect/import/incorporate, Figma sync | `integrations.rs` documenta 12 operações adiadas das 18 enumeradas; endpoints OAuth e fluxos externos não registrados no router Rust atual | **PARCIAL** |
+| `security.ts` / playbooks: CVE scan, Sentinel scan e execução de playbook por incidente | `security.rs` enumera essas três operações como adiadas; handlers não registrados | **PARCIAL** |
+| `weather.ts` | Chamada direta do frontend para Open-Meteo com latitude/longitude fixas de Coimbra | **EXTERNO / CONFIGURAÇÃO PENDENTE** |
+| `memoryRag.ts` | Frontend usa `/knowledge/rag/query`; há também busca híbrida Python no fluxo Brain → Worker | **PARCIAL / CONTRATO A UNIFICAR** |
+
+#### Coberturas identificadas nesta amostra
+- **Knowledge:** frontend possui upload, indexação de pasta, documentos e operações RAG; Rust registra handlers correspondentes. Permanece a divergência entre `/knowledge/rag/query` e a busca híbrida Brain/Worker, além do risco já registrado de substituição global de documentos em `replace_documents`.
+- **Agent Editor:** contratos frontend incluem catálogo, configuração, rotas de modelo, referências, pacote, restore/import e playground; `agents.rs` registra os endpoints principais. Classificação **PARCIAL até confirmar writers, persistência física e fluxo completo por operação**; a existência dos handlers não prova paridade.
+- **Live Sessions:** `liveSessions.ts` usa `/control-plane/live/*`, cujas rotas REST estão registradas em `control_plane.rs`. WebSocket `/ws`, áudio, turnos e interrupção continuam sem homologação.
+- **Workflows/Office:** frontend consome `/workflows/*`; o router Rust contém as rotas do domínio. Ainda é necessário fechar contratos de execução, cancelamento e operações Office individuais.
+- **Webhooks:** `integrations.ts` consome `/system/webhooks*`; essas rotas estão em `system.rs`, com POST de configuração condicionado ao writer `brain`.
+- **Security básico:** status, templates, red-team, matriz, vault e políticas têm handlers Rust; escritas dependem do writer e autorização. Os três fluxos avançados adiados permanecem fora da paridade.
+- **Autenticação:** contratos frontend estão centralizados em `api.ts`; handlers Rust existem, mas operações de login/setup/logout e escrita dependem de `auth_writer`, habilitado pelo launcher nativo. Falta homologação de sessão, CSRF, troca de senha e recuperação após reinício.
+
+#### Dependências externas e legado
+- `weather.ts` consulta Open-Meteo diretamente e fixa Coimbra (40.15, -8.2); confirmar se o produto deve usar localização configurável, não assumir que é a localização atual do usuário.
+- O caminho nativo Tauri não inicia Node, mas o bundle ainda empacota `calmon-node` e `server.mjs` (registrado na rodada anterior).
+- A chamada direta a Open-Meteo não é dependência de Node/Express; é dependência externa do frontend.
+- Não foi encontrada evidência suficiente nesta rodada para declarar que todas as telas/ações do frontend oficial foram cruzadas. Esta matriz é um corte verificável dos domínios de maior risco e **não fecha ainda a Fase 0**.
+
+#### Ordem de fechamento do inventário
+1. Resolver contratos ausentes: Ontology e Personal Channels — decidir implementar em Rust ou remover/desativar as ações correspondentes no frontend, sem deixar chamadas quebradas.
+2. Fechar escopo de Media, OAuth/integrações externas e Sentinel avançada, separando o que é requisito real do que foi intencionalmente adiado.
+3. Unificar a busca RAG do frontend com o fluxo Rust → Python Worker e confirmar a semântica de indexação sem perda de documentos.
+4. Percorrer os módulos restantes do frontend oficial e produzir a matriz final por operação, incluindo persistência, writer, autenticação, erro e dependência.
+5. Só então declarar Fase 0 concluída e abrir Fase 1.
+
+Nenhum código de runtime foi alterado nesta rodada; apenas este documento de auditoria. Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
