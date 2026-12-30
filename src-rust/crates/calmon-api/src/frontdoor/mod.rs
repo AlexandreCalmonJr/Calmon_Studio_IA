@@ -94,7 +94,9 @@ impl UpstreamTarget {
 /// Configuração do modo frontdoor (`CALMON_AXUM_FRONTDOOR=1`).
 #[derive(Clone)]
 pub struct FrontdoorConfig {
-    pub upstream: UpstreamTarget,
+    /// `Some` no modo de compatibilidade com upstream; `None` no runtime
+    /// nativo, onde rotas ausentes não podem ser encaminhadas.
+    pub upstream: Option<UpstreamTarget>,
     /// `CALMON_FRONTDOOR_DEBUG_HEADERS=1`: acrescenta `x-calmon-frontdoor:
     /// axum|express` para os contratos provarem quem atendeu cada resposta.
     pub debug_headers: bool,
@@ -114,27 +116,47 @@ impl fmt::Debug for FrontdoorConfig {
 }
 
 impl FrontdoorConfig {
-    /// Presente só com a flag ligada E um upstream válido. Flag sozinha (sem
-    /// porta interna) é ignorada com aviso: o comportamento atual permanece.
+    /// O modo standalone não exige upstream: rotas ausentes recebem 501.
+    /// O modo frontdoor legado só é ativado com upstream válido.
     pub fn from_env() -> Option<Self> {
-        if std::env::var("CALMON_AXUM_FRONTDOOR").ok().as_deref() != Some("1") {
+        let standalone = std::env::var("CALMON_AXUM_STANDALONE")
+            .ok()
+            .as_deref()
+            == Some("1");
+        let frontdoor = std::env::var("CALMON_AXUM_FRONTDOOR")
+            .ok()
+            .as_deref()
+            == Some("1");
+        if !standalone && !frontdoor {
             return None;
         }
-        let Some(upstream) = UpstreamTarget::from_env() else {
-            tracing::warn!(
-                "CALMON_AXUM_FRONTDOOR=1 sem CALMON_EXPRESS_INTERNAL_URL/PORT válidos; frontdoor desligado"
-            );
-            return None;
+        let upstream = if standalone {
+            None
+        } else {
+            let Some(upstream) = UpstreamTarget::from_env() else {
+                tracing::warn!(
+                    "CALMON_AXUM_FRONTDOOR=1 sem CALMON_EXPRESS_INTERNAL_URL/PORT válidos; frontdoor desligado"
+                );
+                return None;
+            };
+            Some(upstream)
         };
         let debug_headers = std::env::var("CALMON_FRONTDOOR_DEBUG_HEADERS")
             .ok()
             .as_deref()
             == Some("1");
-        tracing::info!(
-            upstream = %upstream.authority(),
-            debug_headers,
-            "frontdoor Axum habilitado: Express interno como upstream"
-        );
+        if let Some(upstream) = upstream.as_ref() {
+            tracing::info!(
+                upstream = %upstream.authority(),
+                debug_headers,
+                "frontdoor Axum habilitado com upstream de compatibilidade"
+            );
+        } else {
+            tracing::info!(
+                debug_headers,
+                "Axum standalone habilitado: sem proxy ou upstream externo"
+            );
+        }
         Some(Self {
             upstream,
             debug_headers,
@@ -210,10 +232,10 @@ mod tests {
     fn frontdoor_state(port: u16) -> AppState {
         let mut state = AppState::new("4b-test");
         state.frontdoor = Some(Arc::new(FrontdoorConfig {
-            upstream: UpstreamTarget {
+            upstream: Some(UpstreamTarget {
                 host: "127.0.0.1".to_owned(),
                 port,
-            },
+            }),
             debug_headers: true,
             connect_timeout: Duration::from_secs(5),
         }));
