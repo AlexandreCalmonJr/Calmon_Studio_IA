@@ -949,7 +949,7 @@ async fn brain_info(State(state): State<AppState>) -> Result<Json<Value>, BrainR
 async fn mcp_runtime_status(state: &AppState, probe: bool) -> Result<Value, BrainRouteError> {
     let servers = read_mcp_server_rows(state).await?;
     let snapshot = BrainMcpSnapshotStore {
-        workspaces_dir: ensure_workspaces_dir(state)?,
+        workspaces_dir: workspaces_dir(state)?,
         servers: servers
             .iter()
             .filter_map(|value| serde_json::from_value::<McpServerModel>(value.clone()).ok())
