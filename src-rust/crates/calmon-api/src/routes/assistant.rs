@@ -418,6 +418,7 @@ async fn metrics(
         "prometheus".to_owned(),
         Value::String(metrics.render_prometheus()),
     );
+    out.insert("providerTelemetry".to_owned(), metrics.provider_snapshot());
     Ok(Json(Value::Object(out)))
 }
 // 5. `GET /assistant/sessions`.
