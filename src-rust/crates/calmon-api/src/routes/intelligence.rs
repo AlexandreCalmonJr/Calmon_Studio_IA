@@ -1118,12 +1118,8 @@ mod tests {
             ).unwrap();
         }
     }
-    fn roi_headers<'a>(tasks: &'a str, telemetry: &'a str) -> Vec<(&'static str, &'a str)> {
-        vec![
-            ("x-calmon-session", SESSION),
-            ("X-Calmon-Tasks-List", tasks),
-            ("X-Calmon-Telemetry-Records", telemetry),
-        ]
+    fn roi_headers(_tasks: &str, _telemetry: &str) -> Vec<(&'static str, &'static str)> {
+        vec![("x-calmon-session", SESSION)]
     }
     #[tokio::test]
     async fn roi_sem_sessao_responde_401_mesmo_com_headers() {
@@ -1162,8 +1158,9 @@ mod tests {
     }
     #[tokio::test]
     async fn roi_calcula_tokens_estimados_e_envelope_completo() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let tasks = r#"[{"is_completed":true,"status":"done"},{"is_completed":false,"status":"completed"},{"is_completed":"true","status":"pending"}]"#;
+        seed_tasks(&fixture, tasks);
         let response = request(
             state,
             "/api/v1/intelligence/productivity-roi",
@@ -1188,8 +1185,9 @@ mod tests {
     }
     #[tokio::test]
     async fn roi_usa_telemetria_local_quando_existe() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let telemetry = r#"[{"provider":"Ollama","prompt_tokens":1000,"completion_tokens":500,"cost_usd":0},{"provider":"gemini","prompt_tokens":200,"completion_tokens":100,"cost_usd":0.0123}]"#;
+        seed_namespace(&fixture, "telemetry_records", telemetry);
         let response = request(
             state,
             "/api/v1/intelligence/productivity-roi",
@@ -1208,24 +1206,16 @@ mod tests {
         assert_eq!(response.json["measured_cost_usd"], 0.0123);
     }
     #[tokio::test]
-    async fn roi_com_header_ausente_responde_503_e_invalido_400() {
+    async fn roi_le_sqlite_sem_headers_de_projecao() {
         let (state, _fixture) = authenticated_app().await;
-        let missing = request(
-            state.clone(),
-            "/api/v1/intelligence/productivity-roi",
-            &[("x-calmon-session", SESSION)],
-        )
-        .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(missing.json["code"], "service_unavailable");
-        let invalid = request(
+        let response = request(
             state,
             "/api/v1/intelligence/productivity-roi",
-            &roi_headers("{nao-e-json", "[]"),
-        )
-        .await;
-        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
-        assert_eq!(invalid.json["code"], "invalid_tasks_list_header");
+            &[("x-calmon-session", SESSION)],
+        ).await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["total_tasks_completed"], 0);
+        assert_eq!(response.json["total_inferences"], 0);
     }
     const PROJECTS: &str = r#"[{"id":"proj-a","name":"Projeto A","type":"web","mode":"managed","path":"/p","file_count":2,"files":[],"updated_at":"2026-01-02T03:04:05.000Z"}]"#;
     const IDE_FILES: &str =
