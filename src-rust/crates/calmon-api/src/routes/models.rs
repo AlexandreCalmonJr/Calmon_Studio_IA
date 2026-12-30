@@ -260,11 +260,11 @@ pub(crate) async fn resolve_chat_runtime(
     let client = OpenAiClient::builder(credential.base_url, credential.api_key)
         .build()
         .ok()?;
-    Some(AssistantRuntime {
+    Some(std::sync::Arc::new(AssistantRuntime {
         client,
         model,
         max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
-    })
+    }))
 }
 
 pub fn router(state: AppState) -> Router<AppState> {
