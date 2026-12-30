@@ -18,7 +18,7 @@ const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 10_000;
 
 function socketUrl(): string {
-  const base = /^https?:\\/\\//i.test(API_BASE) ? new URL(API_BASE) : new URL(window.location.href);
+  const base = /^https?:\/\//i.test(API_BASE) ? new URL(API_BASE) : new URL(window.location.href);
   const protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${base.host}/ws`;
 }
