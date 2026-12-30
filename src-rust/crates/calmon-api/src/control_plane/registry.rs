@@ -134,7 +134,7 @@ impl CapabilityRegistry {
     /// Nunca entra em pânico: se o manifesto embutido estiver corrompido, o
     /// erro é logado e o registro fica vazio (nenhuma ferramenta é declarada,
     /// falha fechada). Os testes do módulo garantem que o manifesto real tem
-    /// 81 capabilities, então uma quebra aparece no CI.
+    /// 82 capabilities, então uma quebra aparece no CI.
     pub fn embedded() -> &'static CapabilityRegistry {
         static EMBEDDED: OnceLock<CapabilityRegistry> = OnceLock::new();
         EMBEDDED.get_or_init(|| match CapabilityRegistry::from_manifest_json(EMBEDDED_MANIFEST) {
@@ -425,11 +425,11 @@ mod tests {
     }
 
     #[test]
-    fn manifesto_embutido_carrega_as_81_capabilities() {
+    fn manifesto_embutido_carrega_as_82_capabilities() {
         let registry = CapabilityRegistry::embedded();
-        assert_eq!(registry.len(), 81);
+        assert_eq!(registry.len(), 82);
         assert!(!registry.is_empty());
-        assert_eq!(registry.list().len(), 81);
+        assert_eq!(registry.list().len(), 82);
     }
 
     #[test]
@@ -454,7 +454,7 @@ mod tests {
         let registry = CapabilityRegistry::embedded();
         let expected: BTreeMap<String, String> =
             serde_json::from_str(TOOL_NAMES_GOLDEN).expect("golden válido");
-        assert_eq!(expected.len(), 81);
+        assert_eq!(expected.len(), 82);
         assert_eq!(registry.tool_name_map(), expected);
     }
 
@@ -489,7 +489,7 @@ mod tests {
         let registry = CapabilityRegistry::embedded();
         let expected: Vec<ToolDeclaration> =
             serde_json::from_str(TOOL_DECLARATIONS_GOLDEN).expect("golden válido");
-        assert_eq!(expected.len(), 81 - MODEL_EXCLUDED_CAPABILITIES.len());
+        assert_eq!(expected.len(), 82 - MODEL_EXCLUDED_CAPABILITIES.len());
         assert_eq!(registry.tool_declarations(&[]), expected);
     }
 
@@ -647,7 +647,7 @@ mod tests {
         let declarations = registry.tool_declarations(&["studio.navigation.list"]);
         assert_eq!(
             declarations.len(),
-            81 - MODEL_EXCLUDED_CAPABILITIES.len() - 1
+            82 - MODEL_EXCLUDED_CAPABILITIES.len() - 1
         );
         assert!(!declarations
             .iter()
@@ -657,7 +657,7 @@ mod tests {
         // Limite zero cai para o padrão de 128, como no Node.
         assert_eq!(
             registry.tool_declarations_with_limit(&[], 0).len(),
-            81 - MODEL_EXCLUDED_CAPABILITIES.len()
+            82 - MODEL_EXCLUDED_CAPABILITIES.len()
         );
     }
 
@@ -693,7 +693,7 @@ mod tests {
 
         let tool_by_capability = registry.tool_name_map();
         let inverted = invert_tool_map(&tool_by_capability);
-        assert_eq!(inverted.len(), 81);
+        assert_eq!(inverted.len(), 82);
         for (id, name) in &tool_by_capability {
             assert_eq!(inverted.get(name), Some(id));
         }
