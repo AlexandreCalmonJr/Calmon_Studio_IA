@@ -1,0 +1,154 @@
+# Plano de runtime nativo Rust — Calmon Studio 4.0
+
+**Estado:** planejamento técnico baseado no código da branch `fix/sqlite-quarantine-preserve-original`.
+**Escopo:** desktop Windows/Linux, single-user, local-first.
+**Regra:** não remover componentes nem ativar o runtime nativo por padrão até que os critérios de prontidão sejam cumpridos.
+
+## 1. Objetivo arquitetural
+
+O executável desktop Tauri deve iniciar e supervisionar o backend principal Rust (Axum) diretamente. O pacote final não deve precisar de runtime Node nem de um servidor Node/Express em execução.
+
+Python permanece como serviço especializado para IA, RAG, embeddings, inferência e tarefas de ML. Não deve ser usado como substituto do backend HTTP principal.
+
+O frontend continua sendo uma aplicação estática empacotada no Tauri. Node, se ainda necessário no ambiente de desenvolvimento, fica restrito às ferramentas de build e não é requisito de runtime da aplicação instalada.
+
+## 2. Estado encontrado no código
+
+### Inicialização desktop
+
+- `src-tauri/src/commands/backend.rs` reutiliza um endpoint já iniciado em desenvolvimento.
+- Em produção, resolve o binário Node e `server.mjs`, prepara segredos e inicia o sidecar.
+- `src-tauri/src/runtime/sidecar.rs` inicia primeiro Node/Express e, quando o frontdoor está habilitado, inicia Axum depois.
+- A readiness pública é verificada em `/readyz`.
+- `src-tauri/src/state.rs` mantém um handle de runtime que atualmente guarda os processos Node e Axum.
+- `src-tauri/tauri.conf.json` empacota `calmon-node`, `calmon-api` e `server.mjs`.
+
+### Backend Axum
+
+- `src-rust/crates/calmon-api/src/main.rs` já pode iniciar um listener loopback e montar o roteador Axum.
+- O estado é construído por `AppState::from_env()`.
+- `ReadOnlyDb::connect_from_env()` abre o SQLite em modo somente leitura.
+- Os escritores de domínio são habilitados por configuração e dependem de coordenação/lease.
+- `FrontdoorConfig::from_env()` só é criado com upstream interno configurado.
+- Quando o frontdoor está ativo, rotas não migradas e algumas respostas 503 são encaminhadas ao upstream. Sem frontdoor, o fallback atual responde 404.
+- O worker Python possui supervisor no processo Axum, mas a resolução do runtime e do diretório do worker ainda recebe variáveis e caminhos que hoje são montados no fluxo desktop antigo.
+
+### Consequência
+
+Iniciar somente `calmon-api` hoje não garante paridade funcional. O processo consegue servir rotas Rust já implementadas, mas:
+1. não dispõe de fallback para rotas ainda não migradas;
+2. não possui um caminho geral de escrita SQLite independente para todos os domínios;
+3. ainda há funcionalidades cujo estado/execução depende do processo legado;
+4. o empacotamento Tauri ainda exige artefatos Node.
+
+## 3. Topologia de destino
+
+```text
+CalmonStudio.exe / CalmonStudio (Tauri)
+  ├── WebView + frontend estático
+  └── Backend Rust (calmon-api / Axum)
+        ├── API local loopback
+        ├── autenticação e sessão locais
+        ├── serviços e domínios Rust
+        ├── SQLite (leitura + escrita coordenada)
+        ├── arquivos locais / filesystem
+        └── Supervisor Python
+              ├── IA / RAG
+              ├── embeddings / busca semântica
+              └── inferência / ML
+```
+
+Não haverá proxy obrigatório para um servidor Node. Rotas ainda não migradas devem ser identificadas explicitamente e não podem falhar silenciosamente.
+
+## 4. Plano de execução
+
+### Etapa A — Contrato de runtime independente
+
+1. Definir configuração explícita de runtime Rust nativo, separada do modo de compatibilidade.
+2. Tornar o estado Tauri capaz de guardar e encerrar um único processo backend, sem pressupor dois processos.
+3. Preparar resolução multiplataforma do binário `calmon-api` ao lado do executável Tauri.
+4. Garantir que o backend receba diretório de dados, porta loopback, diretório de recursos Python e caminhos de logs por variáveis explícitas.
+5. Manter o fluxo atual inalterado até o modo nativo estar pronto.
+
+**Critério de saída:** o Tauri consegue resolver, iniciar, observar readiness e encerrar o backend Rust sem procurar o executável Node nem o bundle `server.mjs`.
+
+### Etapa B — API sem upstream
+
+1. Introduzir um modo Axum sem upstream obrigatório.
+2. Fazer o roteador servir localmente todos os domínios já migrados.
+3. Responder com erro explícito e observável para rotas ainda não implementadas, sem tentar proxy.
+4. Não mascarar 401/403/400 com fallback.
+5. Preservar streaming, WebSocket, CORS e contratos de erro.
+
+**Critério de saída:** o backend inicia sem endereço de upstream e nenhuma requisição tenta conectar a um servidor externo local legado.
+
+### Etapa C — Persistência e coordenação
+
+1. Inventariar o schema real de cada base e suas migrações históricas.
+2. Definir baseline explícito por banco; não inferir versão apenas por nome de arquivo.
+3. Integrar o ledger de migrações somente depois de validar inventário e backup.
+4. Expandir os escritores Rust por domínio, sob lease único e verificável.
+5. Eliminar projeções de estado recebidas por headers internos onde o Rust deve ser a fonte de verdade.
+6. Preservar bancos de workspace, RAG e Chroma com seus limites de responsabilidade.
+
+**Critério de saída:** cada domínio tem proprietário de leitura/escrita documentado, e não há dois escritores concorrentes para o mesmo banco.
+
+### Etapa D — Paridade funcional
+
+Para cada rota e serviço:
+- identificar contrato HTTP e comportamento atual;
+- apontar implementação Rust existente ou pendente;
+- registrar dependências de filesystem, banco, processo, stream e Python;
+- implementar o equivalente;
+- definir comportamento de erro e autorização;
+- atualizar matriz de cobertura.
+
+**Critério de saída:** todas as funcionalidades desktop exigidas estão atendidas pelo backend Rust ou explicitamente removidas por decisão do produto. Não pode haver fallback oculto.
+
+### Etapa E — Empacotamento e retirada do runtime antigo
+
+1. Remover `calmon-node` e `server.mjs` de `externalBin/resources` apenas quando a matriz de paridade estiver aprovada.
+2. Manter Python e seus recursos empacotados de forma independente.
+3. Garantir builds Windows e Linux.
+4. Confirmar que a instalação limpa funciona sem Node instalado no computador final.
+5. Atualizar scripts de build e documentação para separar ferramentas de desenvolvimento dos requisitos de runtime.
+
+**Critério de saída:** pacote desktop executa o frontend, backend Rust e serviços Python sem instalar ou iniciar Node.
+
+## 5. Riscos que bloqueiam a remoção imediata
+
+| Risco | Evidência no código | Tratamento |
+|---|---|---|
+| Rotas ainda dependentes de upstream | fallback do frontdoor | concluir matriz de paridade |
+| SQLite principal somente leitura no boot Axum | `ReadOnlyDb::connect_from_env()` | planejar escritor coordenado |
+| Estado legado injetado no Axum | headers internos e projeções de estado | migrar propriedade do estado |
+| Python ainda configurado pelo runtime atual | montagem de paths no sidecar | contrato de paths independente |
+| Empacotamento ainda exige Node | `tauri.conf.json` e `prepare-sidecar.mjs` | remover após paridade |
+| Compatibilidade dev/prod misturada | `is_dev_mode()` e `initialize_backend()` | separar claramente build tools e runtime |
+
+## 6. Segurança de dados e limites
+
+- Não executar migrações automaticamente em bancos existentes sem inventário, backup verificado e baseline.
+- Não alterar nem abrir bancos reais em modo de escrita durante esta fase de arquitetura.
+- Não remover dados, tabelas, arquivos ou rotas como atalho para reduzir dependências.
+- Não habilitar todos os escritores Rust de uma só vez.
+- Não alterar a branch principal nem fazer merge automático.
+- Manter o backend preso a loopback e evitar exposição de portas na rede local sem requisito explícito.
+
+## 7. Validação final (adiada)
+
+A execução local dos testes Rust fica para a etapa final, conforme decisão de trabalho. Antes da liberação, executar:
+- `cargo fmt --check`;
+- `cargo test` por crate e workspace;
+- `cargo clippy`;
+- testes de inicialização e encerramento Tauri;
+- testes de readiness, falha de spawn e encerramento de processo;
+- testes de persistência, rollback, concorrência e integridade SQLite;
+- smoke tests dos módulos desktop em Windows e Linux;
+- verificação do pacote instalado em máquina sem Node.
+
+Até essa etapa, mudanças de código não devem ser descritas como compiladas ou testadas.
+
+## 8. Próxima implementação recomendada
+
+Começar pela Etapa A sem remover o caminho atual: criar um contrato de runtime backend genérico no Tauri e adaptar o ciclo de vida para representar o processo Rust nativo. A mudança deve ser isolada, manter o modo atual disponível e só depois permitir habilitar o runtime nativo em uma etapa posterior.
