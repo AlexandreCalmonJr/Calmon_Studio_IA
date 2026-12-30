@@ -219,9 +219,8 @@ pub struct AppState {
     /// Axum (`CALMON_RUST_WS=1`): registro, broadcast e entrega por alvo.
     /// Substituível nos testes por `with_realtime_hub`.
     pub realtime: Arc<RealtimeHub>,
-    /// `CALMON_RUST_WS=1`: o Axum atende `/ws` e é o dono dos clientes WS.
-    /// Quando ligado, os eventos das rotas Rust vão direto ao [`RealtimeHub`]
-    /// em vez da ponte HTTP para o Express.
+    /// `CALMON_RUST_WS=1`: o Axum atende `/ws` e é o dono dos clientes WS,
+    /// inclusive no runtime standalone sem frontdoor.
     pub native_ws: bool,
     /// Token do endpoint interno `POST /internal/realtime/broadcast` servido
     /// pelo Axum quando ele é dono dos clientes WS (o Express reencaminha os
@@ -308,7 +307,7 @@ impl AppState {
     }
 
     /// Há um destino para eventos em tempo real: hub local (servidor WS
-    /// nativo) ou ponte HTTP para o Express.
+    /// nativo) ou ponte HTTP configurada.
     pub fn realtime_available(&self) -> bool {
         self.native_ws || self.event_bridge.is_some()
     }
@@ -543,10 +542,9 @@ impl AppState {
             .unwrap_or_else(|| "3.9.0".to_owned());
         let mut state = Self::new(app_version);
         state.frontdoor = FrontdoorConfig::from_env().map(Arc::new);
-        // A rota `/ws` nativa só existe no frontdoor: fora dele o Express
-        // continua dono dos clientes e a ponte Axum → Express é o destino.
-        state.native_ws = state.frontdoor.is_some()
-            && native_ws_flag(std::env::var("CALMON_RUST_WS").ok().as_deref());
+        // O WebSocket nativo é independente do frontdoor: no runtime standalone
+        // o próprio Axum também precisa registrar e atender `/ws`.
+        state.native_ws = native_ws_flag(std::env::var("CALMON_RUST_WS").ok().as_deref());
         state.internal_event_token = std::env::var("CALMON_INTERNAL_EVENT_TOKEN")
             .ok()
             .and_then(|raw| InternalToken::new(raw.trim()));
