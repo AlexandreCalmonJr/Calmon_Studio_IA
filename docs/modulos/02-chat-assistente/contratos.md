@@ -30,3 +30,12 @@
 ## Aberto
 
 - O `axum-chat.mjs` ainda trata rotas migradas como adiadas — precisa ser atualizado para valer como contrato.
+
+
+## Atualização — contratos Rust nativos (30/12/2026)
+
+- O caminho Live textual compartilha o executor de `POST /assistant/command`; não existe mais fallback HTTP para `/api/v1/assistant/intent` no Express.
+- IA Studio e Live usam o dispatcher determinístico comum antes da inferência.
+- O SSE do Assistant mantém eventos de token/ferramenta; o Live encaminha a desambiguação Maestro.
+- Os scripts de contrato existentes ainda não foram executados nesta etapa. Sua existência não prova equivalência.
+- Persistência de approvals/undo/audit, envelope Live completo, runtime local air-gapped, conectores específicos e ACK desktop seguem pendentes; status global do módulo permanece PARCIAL.
