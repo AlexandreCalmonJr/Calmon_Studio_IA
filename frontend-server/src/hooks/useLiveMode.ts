@@ -351,6 +351,27 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
   /** Navegação e aprovações pedidas na resposta do assistente. */
   const applyReplyExtras = useCallback(
     (reply: LiveReply) => {
+      const orchestration = reply.orchestration;
+      if (orchestration?.agents?.length) {
+        const specialists = orchestration.agents
+          .map((agent) => agent.name || agent.role || agent.handle)
+          .filter(Boolean);
+        if (specialists.length) {
+          appendLog(
+            `Maestro · modo ${orchestration.mode || 'single'} · especialistas: ${specialists.join(', ')}.`
+          );
+        }
+      }
+      const failedSpecialists = orchestration?.agent_outputs?.filter(
+        (agent) => agent.fallback_occurred
+      ) || [];
+      if (failedSpecialists.length) {
+        appendLog(
+          `Especialistas indisponíveis: ${failedSpecialists
+            .map((agent) => agent.agent_name || agent.agent_role || 'agente')
+            .join(', ')}.`
+        );
+      }
       const action = reply.action;
       if (action?.type === 'navigate' && action.tab) {
         appendLog(`Ação do assistente: abrir ${action.tab}.`);
