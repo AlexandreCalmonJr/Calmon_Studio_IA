@@ -26,6 +26,7 @@ mod notebooks;
 mod packs;
 mod path;
 mod presentations;
+mod product_migrations_v6_v12;
 mod query;
 mod recovery;
 mod security;
@@ -99,6 +100,7 @@ pub use knowledge::{
     SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
 pub use migrations::{baseline_existing_schema, run_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
+pub use product_migrations_v6_v12::{AddedColumn, GuardedIndex, ProductMigration, Retention, PRODUCT_SCHEMA_MIGRATIONS_V6_V12};
 pub use maestro::{
     build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
     js_to_fixed, maestro_playbooks, match_semantic_cache, normalize_cache_text, semantic_cache_id,
