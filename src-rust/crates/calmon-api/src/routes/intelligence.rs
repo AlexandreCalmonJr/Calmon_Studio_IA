@@ -1025,7 +1025,7 @@ mod tests {
     use axum::http::{header, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    use crate::auth::test_support::{fixture, Fixture};
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const NON_ADMIN_SESSION: &str = "sess-carla";
@@ -1060,9 +1060,63 @@ mod tests {
         }
     }
     async fn authenticated_app() -> (AppState, Fixture) {
-        let fixture = fixture().await;
+        let builder = FixtureBuilder::new().await;
+        sqlx::query(
+            "CREATE TABLE app_state_snapshots (
+                namespace TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"
+        ).execute(builder.pool()).await.unwrap();
+        sqlx::query(
+            "CREATE TABLE app_tasks (
+                task_id TEXT PRIMARY KEY,
+                session_id TEXT,
+                user_prompt TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'completed',
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"
+        ).execute(builder.pool()).await.unwrap();
+        let fixture = builder.finish().await;
+        seed_namespace(&fixture, "workspace_projects", PROJECTS);
+        seed_namespace(&fixture, "ide_files", IDE_FILES);
+        seed_namespace(&fixture, "telemetry_records", "[]");
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
+    }
+
+    fn seed_namespace(fixture: &Fixture, namespace: &str, payload: &str) {
+        let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        repo.connection().execute(
+            "INSERT OR REPLACE INTO app_state_snapshots (namespace, payload_json, updated_at)
+             VALUES (?1, ?2, '2026-01-01T00:00:00.000Z')",
+            (namespace, payload),
+        ).unwrap();
+    }
+
+    fn seed_tasks(fixture: &Fixture, payload: &str) {
+        let tasks: Vec<Value> = serde_json::from_str(payload).unwrap();
+        let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        repo.connection().execute("DELETE FROM app_tasks", []).unwrap();
+        for (index, task) in tasks.iter().enumerate() {
+            let task_id = task.get("task_id").or_else(|| task.get("id"))
+                .and_then(Value::as_str).map(str::to_owned)
+                .unwrap_or_else(|| format!("roi-task-{index}"));
+            let prompt = task.get("user_prompt").or_else(|| task.get("prompt"))
+                .and_then(Value::as_str).unwrap_or_default();
+            let status = task.get("status").and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| if task.get("is_completed") == Some(&Value::Bool(true)) {
+                    "completed".to_owned()
+                } else { "pending".to_owned() });
+            let created_at = format!("2026-01-01T00:00:{index:02}.000Z");
+            repo.connection().execute(
+                "INSERT INTO app_tasks (task_id, session_id, user_prompt, status, payload_json, created_at)
+                 VALUES (?1, NULL, ?2, ?3, ?4, ?5)",
+                rusqlite::params![task_id, prompt, status, serde_json::to_string(task).unwrap(), created_at],
+            ).unwrap();
+        }
     }
     fn roi_headers<'a>(tasks: &'a str, telemetry: &'a str) -> Vec<(&'static str, &'a str)> {
         vec![
