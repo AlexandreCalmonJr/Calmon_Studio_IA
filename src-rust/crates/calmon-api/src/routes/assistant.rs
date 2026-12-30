@@ -1791,8 +1791,12 @@ pub(crate) async fn run_assistant_command(
     input: &AssistantCommandInput,
     mut stream_events: Option<mpsc::UnboundedSender<Value>>,
 ) -> Result<AssistantCommandOutcome, String> {
+    use crate::control_plane::assistant_llm::{
+        generate_assistant_reply, AssistantPrivacyMode, GenerateAssistantReplyInput,
+        ToolStepEvent, ToolStepPhase,
+    };
     use crate::control_plane::assistant_loop::{
-        run_assistant_turn, AssistantEvent, AssistantLoopOptions,
+        AssistantRuntime, OrchestrationAgent, OrchestrationSummary,
     };
     use crate::control_plane::orchestration::{
         is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
@@ -1801,10 +1805,23 @@ pub(crate) async fn run_assistant_command(
     use crate::control_plane::turn_context::{
         build_turn_context, BuildTurnContextInput, HistoryMessage,
     };
-    let runtime = state
+
+    let configured_runtime = state
         .assistant_loop
-        .clone()
+        .as_deref()
         .ok_or_else(|| "Runtime do assistente não configurado.".to_owned())?;
+    let owner = session.username.clone();
+    let governance = run_read(state, move |repo| repo.get_governance(&owner))
+        .await
+        .map_err(|error| error.to_string())?;
+    let privacy_mode = governance
+        .get("privacyMode")
+        .and_then(Value::as_str)
+        .unwrap_or("hybrid_redacted");
+    if AssistantPrivacyMode::from_label(Some(privacy_mode)) == AssistantPrivacyMode::AirGapped {
+        return Err("O modo air_gapped bloqueia chamadas ao provedor externo; o caminho determinístico local ainda não está integrado.".to_owned());
+    }
+
     let path = state
         .storage
         .as_deref()
@@ -1848,6 +1865,17 @@ pub(crate) async fn run_assistant_command(
         "steps": &plan.steps,
         "deliverable": plan.deliverable.map(|kind| kind.as_str()),
     });
+    let orchestration_summary = OrchestrationSummary {
+        mode: plan.mode.as_str().to_owned(),
+        invoked_agents: plan.invoked_agents.iter().map(|agent| OrchestrationAgent {
+            role: agent.role.clone(),
+            name: agent.name.clone(),
+            proper_name: agent.proper_name.clone(),
+            handle: agent.handle.clone(),
+        }).collect(),
+        steps: plan.steps.clone(),
+        summary: plan.summary.clone(),
+    };
     let history_value = input.history.clone().unwrap_or(Value::Array(Vec::new()));
     let history_messages: Vec<HistoryMessage> = history_value
         .as_array()
@@ -1884,8 +1912,13 @@ pub(crate) async fn run_assistant_command(
     });
     let model = crate::control_plane::assistant_loop::runtime_model_for(
         &turn.runtime.resolved_model.requested_model,
-        &runtime.model,
+        &configured_runtime.model,
     );
+    let runtime = AssistantRuntime {
+        client: configured_runtime.client.clone(),
+        model: model.clone(),
+        max_steps: configured_runtime.max_steps,
+    };
     let ctx = crate::routes::control_plane::tool_context(
         state.gateway.as_ref(),
         session,
@@ -1893,117 +1926,69 @@ pub(crate) async fn run_assistant_command(
         input.session_id.clone(),
         None,
     );
-    let (event_sender, mut event_receiver) = mpsc::unbounded_channel::<AssistantEvent>();
-    let client = runtime.client.clone();
-    let gateway = state.gateway.clone();
-    let prompt = input.prompt.clone();
-    let history: Vec<ChatMessage> = turn
-        .runtime
-        .history
-        .iter()
-        .map(|item| ChatMessage::new(item.role.as_str(), item.content.as_str()))
-        .collect();
-    let loop_model = model.clone();
+    let history = Value::Array(turn.runtime.history.iter().map(|item| {
+        serde_json::json!({"role": item.role, "content": item.content})
+    }).collect());
     let system_extra = turn.runtime.system_instruction.clone();
-    let max_steps = runtime.max_steps;
-    let started = Instant::now();
-    let handle = tokio::spawn(async move {
-        let options = AssistantLoopOptions {
-            model: Some(loop_model),
-            max_steps,
-            system_extra: if system_extra.is_empty() {
-                None
-            } else {
-                Some(system_extra)
-            },
-            ..AssistantLoopOptions::default()
-        };
-        run_assistant_turn(
-            &client,
-            gateway,
-            ctx,
-            &prompt,
-            &history,
-            &options,
-            Some(event_sender),
-        )
-        .await
-    });
-    let mut accumulated = String::new();
-    while let Some(event) = event_receiver.recv().await {
-        match event {
-            AssistantEvent::Token { chunk } => {
-                if chunk.is_empty() {
-                    continue;
-                }
-                state.assistant_metrics.record_tokens(1);
-                accumulated.push_str(&chunk);
-                if let Some(events) = &mut stream_events {
-                    let _ = events.send(serde_json::json!({ "type": "token", "chunk": chunk }));
-                }
-            }
-            AssistantEvent::ToolStart { tool } => {
-                state.assistant_metrics.record_tool_call(&tool);
-                if let Some(events) = &mut stream_events {
-                    let _ = events.send(serde_json::json!({
-                        "type": "tool",
-                        "tool": &tool,
-                        "phase": "start",
-                        "summary": format!("Executando ferramenta · {tool}"),
-                    }));
-                }
-            }
-            AssistantEvent::ToolOutput {
-                tool,
-                status,
-                is_error,
-                ..
-            } => {
-                if is_error {
-                    state
-                        .assistant_metrics
-                        .record_error(&format!("tool:{tool}"));
-                }
-                if let Some(events) = &mut stream_events {
-                    let _ = events.send(serde_json::json!({
-                        "type": "tool",
-                        "tool": &tool,
-                        "phase": "done",
-                        "summary": format!("Ferramenta {tool}: {status}"),
-                    }));
-                }
-            }
-            AssistantEvent::ApprovalRequired { approval } => {
-                state
-                    .assistant_metrics
-                    .record_tool_call(&approval.capability_id);
-                if let Some(events) = &mut stream_events {
-                    let _ = events.send(serde_json::json!({
-                        "type": "tool",
-                        "tool": &approval.capability_id,
-                        "phase": "done",
-                        "summary": format!("Aprovação necessária para {}", approval.capability_id),
-                    }));
-                }
-            }
-            AssistantEvent::Done { .. } => {}
-            AssistantEvent::Error { error } => {
-                state.assistant_metrics.record_error("assistant_loop");
-                tracing::warn!(error = %error, "erro no loop do assistente");
-            }
+    let metrics = state.assistant_metrics.clone();
+    let token_sender = stream_events.clone();
+    let on_token = std::sync::Arc::new(move |chunk: &str| {
+        metrics.record_tokens(1);
+        if let Some(sender) = &token_sender {
+            let _ = sender.send(serde_json::json!({"type":"token","chunk":chunk}));
         }
-    }
-    let result = match handle.await {
-        Ok(Ok(result)) => result,
-        Ok(Err(error)) => return Err(error.to_string()),
-        Err(error) => return Err(error.to_string()),
-    };
-    let reply = if accumulated.is_empty() {
-        result.text
-    } else {
-        accumulated
-    };
-    let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+    });
+    let metrics = state.assistant_metrics.clone();
+    let tool_sender = stream_events.clone();
+    let on_tool_step = std::sync::Arc::new(move |event: ToolStepEvent| {
+        match event.phase {
+            ToolStepPhase::Start => metrics.record_tool_call(&event.tool),
+            ToolStepPhase::Done => {}
+        }
+        if let Some(sender) = &tool_sender {
+            let phase = match event.phase {
+                ToolStepPhase::Start => "start",
+                ToolStepPhase::Done => "done",
+            };
+            let _ = sender.send(serde_json::json!({
+                "type":"tool",
+                "tool":event.tool,
+                "phase":phase,
+                "summary":event.summary,
+            }));
+        }
+    });
+    let result = generate_assistant_reply(GenerateAssistantReplyInput {
+        runtime: Some(&runtime),
+        gateway: Some(state.gateway.clone()),
+        ctx,
+        prompt: &input.prompt,
+        history: Some(&history),
+        turn_context: None,
+        assistant_name: Some(&assistant_name),
+        specialist_label_pt: plan.invoked_agents.first().map(|agent| agent.name.as_str()),
+        orchestration: Some(&orchestration_summary),
+        memory_summary: None,
+        system_prompt_extra: Some(&system_extra),
+        privacy_mode: Some(privacy_mode),
+        timeout_ms: None,
+        cancel: None,
+        enable_tools: true,
+        external_tools_enabled: true,
+        provider_tool_capable: true,
+        provider_label: Some("openai_compatible"),
+        on_token: Some(on_token),
+        on_tool_step: Some(on_tool_step),
+    }).await.ok_or_else(|| "O provedor não retornou uma resposta válida (falha, timeout ou resposta vazia).".to_owned())?;
+
+    let llm = serde_json::json!({
+        "provider": result.provider,
+        "model": result.model_used,
+        "latencyMs": result.latency_ms,
+        "toolsEnabled": result.tools_enabled,
+        "toolsUnavailableReason": result.tools_unavailable_reason,
+        "toolCalls": result.tool_calls,
+    });
     let route = crate::control_plane::maestro_engine::route_maestro_command(&input.prompt);
     let cascade_tier = serde_json::to_value(
         crate::control_plane::maestro_engine::select_cascade_tier(&input.prompt),
@@ -2015,12 +2000,8 @@ pub(crate) async fn run_assistant_command(
         route: serde_json::to_value(route).unwrap_or(Value::Null),
         cascade_tier,
         orchestration,
-        reply,
-        llm: serde_json::json!({
-            "provider": "openai_compatible",
-            "model": model,
-            "latencyMs": latency_ms,
-        }),
+        reply: result.text,
+        llm,
     })
 }
 // Executa um turno de `live.text` no núcleo do comando do assistente.
