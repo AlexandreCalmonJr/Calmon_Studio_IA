@@ -258,3 +258,7 @@ As rotas `GET /brain/workspaces`, `GET /brain/memory/markdown` e `GET /brain/mem
 ### Etapa B.6 — Brain schema/info read-only
 
 `GET /brain/schema` e `GET /brain/info` agora consultam o workspace com conexão SQLite read-only e não exigem `brain_writer`. A leitura não inicializa workspaces. Os testes correspondentes foram ajustados; permanecem pendentes de execução na validação final.
+ 
+### Etapa B.7 — Health e diagnósticos sem escrita
+
+A auditoria confirmou que `GET /brain/health` e `GET /brain/infra/diagnostics` já usam leituras SQLite sem writer. Foi removido da rota de diagnóstico o `create_dir_all` indireto do diretório de workspaces; a rota apenas calcula o caminho. A sondagem MCP permanece opcional. Testes e builds continuam reservados para a validação final.
