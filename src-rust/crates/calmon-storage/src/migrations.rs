@@ -34,9 +34,14 @@ pub fn run_migrations(conn: &mut Connection, migrations: &[Migration]) -> Result
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let count: i64 = tx.query_row("SELECT COUNT(*) FROM calmon_schema_migrations", [], |r| r.get(0))?;
     let user_version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if count == 0 && user_version > 0 {
+    let user_tables: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'calmon_schema_migrations'",
+        [],
+        |row| row.get(0),
+    )?;
+    if count == 0 && (user_version > 0 || user_tables > 0) {
         return Err(StorageError::InvalidPath(format!(
-            "Banco versionado (user_version={user_version}) sem baseline; inventarie e registre baseline explicitamente."
+            "Banco existente (user_version={user_version}, tabelas={user_tables}) sem baseline; inventarie e registre baseline explicitamente."
         )));
     }
     let mut current: i64 = tx.query_row("SELECT COALESCE(MAX(version),0) FROM calmon_schema_migrations", [], |r| r.get(0))?;
