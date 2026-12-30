@@ -586,7 +586,7 @@ impl ModelsRepository {
             .conn
             .prepare_cached(LIST_ACTIVE_ENCRYPTED_PROVIDER_VAULT_RECORDS_SQL)?;
         let rows = statement.query_map(params![owner_user_id], encrypted_from_row)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(StorageError::from)
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// `nowIso()`: `new Date().toISOString()` com milissegundos, pelo SQLite.
