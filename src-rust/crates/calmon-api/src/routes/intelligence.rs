@@ -1234,10 +1234,11 @@ mod tests {
     }
     #[tokio::test]
     async fn tech_debt_le_arquivos_do_disco_pelo_cwd_do_node() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let (_dir, cwd, file) = temp_workspace();
         let projects =
             format!(r#"[{{"id":"proj-a","name":"Projeto A","files":["{file}","nao-existe.ts"]}}]"#);
+        seed_namespace(&fixture, "workspace_projects", &projects);
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/proj-a",
@@ -1260,10 +1261,11 @@ mod tests {
     }
     #[tokio::test]
     async fn tech_debt_cai_para_ide_files_quando_o_disco_nao_tem_arquivos() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let (_dir, cwd, _file) = temp_workspace();
         let projects =
             r#"[{"id":"proj-b","name":"B","files":["nao-existe-a.ts","nao-existe-b.ts"]}]"#;
+        seed_namespace(&fixture, "workspace_projects", projects);
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/proj-b",
@@ -1283,10 +1285,11 @@ mod tests {
     }
     #[tokio::test]
     async fn tech_debt_respeita_o_path_guard_do_express() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let (_dir, cwd, _file) = temp_workspace();
         for escape in ["../fora.ts", ".git/config", "C:/Windows/win.ini"] {
             let projects = format!(r#"[{{"id":"p","files":["{escape}"]}}]"#);
+            seed_namespace(&fixture, "workspace_projects", &projects);
             let response = request(
                 state.clone(),
                 "/api/v1/intelligence/tech-debt/p",
@@ -1323,22 +1326,23 @@ mod tests {
         assert!(response.json.get("detail").is_none());
     }
     #[tokio::test]
-    async fn tech_debt_com_projetos_ausentes_responde_503() {
-        let (state, _fixture) = authenticated_app().await;
+    async fn tech_debt_sem_projeto_persistido_responde_404() {
+        let (state, fixture) = authenticated_app().await;
+        seed_namespace(&fixture, "workspace_projects", "[]");
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/proj-a",
             &[("x-calmon-session", SESSION)],
-        )
-        .await;
-        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(response.json["code"], "service_unavailable");
+        ).await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+        assert_eq!(response.json["error"]["code"], "project_not_found");
     }
     #[tokio::test]
     async fn executive_report_monta_markdown_completo_para_admin() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let (_dir, cwd, _file) = temp_workspace();
         let tasks = r#"[{"is_completed":true}]"#;
+        seed_tasks(&fixture, tasks);
         let response = request(
             state,
             "/api/v1/intelligence/executive-report?project_id=proj-a",
