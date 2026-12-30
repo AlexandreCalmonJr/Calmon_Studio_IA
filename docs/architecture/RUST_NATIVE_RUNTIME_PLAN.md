@@ -331,7 +331,7 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 
 **Contratos ainda sem paridade confirmada:**
 
-- `GET /system/metrics`: o frontend ainda chama essa rota, mas o router Rust a declara como adiada e não a registra. Não foi criada resposta fictícia; precisa de implementação nativa de uptime, métricas do Worker e métricas de rota/SQLite ou ajuste explícito da interface.
+- `GET /system/metrics`: implementado na Etapa C.5 com uptime do processo Axum, agregação local por padrão de rota (contagem, 4xx/5xx, latência média/máxima e último status) e estado do sidecar quando o supervisor Rust está injetado. Métricas do cliente HTTP do Worker, fila interna do Worker e benchmark p95 SQLite continuam `null` até existir fonte nativa real; o frontend agora representa esses campos como indisponíveis, sem exibir zeros fictícios.
 - Editor avançado de agentes: os handlers de configuração, referências e pacote estão implementados. A sincronização física e a auditoria foram concluídas na Etapa C.4 abaixo.
 - `POST /agents/:role/package/restore` foi implementado na Etapa C.4 usando os diretórios reais de `agent-blueprints/`; não há conteúdo de blueprint inventado.
 - `POST /tasks/purge` permanece fora do router; não há consumidor ativo correspondente no módulo atual do frontend.
@@ -363,3 +363,15 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - A camada de storage também valida limite de 20 referências, 256 KB por referência, 4 MB no total e caminhos normalizados; updates não convertem referências existentes de origem blueprint para user.
 - Adicionado teste de storage para staging, preservação de arquivos não gerenciados e rollback do espelho. Testes/build/fmt/clippy não foram executados nesta etapa.
 - Limitação operacional: SQLite e filesystem não oferecem uma transação distribuída contra queda abrupta do processo/energia. A operação compensa falhas detectadas em runtime; a reconciliação após crash e validação em Windows/Linux permanecem parte da homologação, sem declarar atomicidade distribuída.
+
+
+### Etapa C.5 — métricas nativas do runtime Axum (2026-12-30)
+
+- Registrado GET /api/v1/system/metrics sob a mesma cadeia de sessão, CSRF/Origin e troca de senha das demais leituras de sistema.
+- O relógio de uptime é inicializado no bootstrap do router Axum.
+- Um middleware no router mede requisições /api/v1 por padrão de rota, agregando total, respostas 4xx/5xx, latência média, latência máxima e último status HTTP. O endpoint de métricas não mede a própria chamada.
+- O estado do Python sidecar é incluído quando existe supervisor nativo injetado; sem supervisor, o campo permanece null.
+- python_worker_metrics, python_worker_queue e sqlite_read_latency permanecem null. Não foram reaproveitados contadores do processo Node, nem confundida a fila serial de sessões do Axum com a fila interna do Worker Python.
+- O contrato TypeScript do frontend-server passou a aceitar python_worker_metrics null; a interface identifica o runtime Axum e apresenta campos não medidos como indisponíveis.
+- Não houve alteração em frontend-antigo.
+- Revisão estática apenas. Build, testes Rust/TypeScript, fmt e clippy não foram executados. O painel deve ser homologado pelo usuário no runtime nativo e no modo compatibilidade.
