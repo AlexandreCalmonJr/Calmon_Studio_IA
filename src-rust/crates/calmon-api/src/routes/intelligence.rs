@@ -1239,7 +1239,7 @@ mod tests {
     fn raiz_de_scan_prioriza_caminho_absoluto_persistido_e_existente() {
         let root = tempfile::tempdir().unwrap();
         let project = serde_json::json!({"path": root.path().to_string_lossy()});
-        assert_eq!(super::project_scan_root(&project), root.path());
+        assert_eq!(super::project_scan_root(&project).as_path(), root.path());
     }
 
     #[test]
