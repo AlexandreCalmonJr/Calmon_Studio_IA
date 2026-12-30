@@ -239,7 +239,7 @@ export function ProviderKeysPanel() {
                         ? 'Testar busca (1 consulta)'
                         : 'Testar conexão + capacidades'}
                     </Button>
-                    {!key.is_default ? (
+                    {!key.is_default && !['brave', 'tavily', 'exa'].includes(key.provider) ? (
                       <Button
                         variant="ghost"
                         size="sm"
