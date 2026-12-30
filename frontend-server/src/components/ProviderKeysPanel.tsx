@@ -291,6 +291,11 @@ export function ProviderKeysPanel() {
                             <p className="m-0 mt-1 text-[10px] text-[#7A756C]">
                               {item.evidence?.probe?.kind || 'Probe'} · HTTP {item.evidence?.probe?.status_code ?? '—'} · {item.evidence?.probe?.latency_ms ?? '—'} ms
                             </p>
+                            {item.evidence?.probes?.streaming ? (
+                              <p className="m-0 mt-1 text-[10px] text-[#7A756C]">
+                                Streaming SSE · HTTP {item.evidence.probes.streaming.status_code ?? '—'} · {item.evidence.probes.streaming.latency_ms ?? '—'} ms
+                              </p>
+                            ) : null}
                           </div>
                         ))
                       )}
