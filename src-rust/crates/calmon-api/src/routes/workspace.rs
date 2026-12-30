@@ -136,18 +136,23 @@ pub fn router(state: AppState) -> Router<AppState> {
     Router::new().merge(routes)
 }
 // ------------------------------------------------------------------ leituras
-async fn list_projects(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let raw = state_header(
-        &headers,
-        WORKSPACE_PROJECTS_HEADER,
-        MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
-        "invalid_workspace_projects_header",
-    )?;
-    Ok(Json(Value::Array(parse_array(
-        raw,
-        WORKSPACE_PROJECTS_HEADER,
-        "invalid_workspace_projects_header",
-    )?)))
+async fn list_projects(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let projects = match headers.get(WORKSPACE_PROJECTS_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                WORKSPACE_PROJECTS_HEADER,
+                MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
+                "invalid_workspace_projects_header",
+            )?;
+            parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?
+        }
+        None => load_workspace_projects_from_storage(&state).await?,
+    };
+    Ok(Json(Value::Array(projects)))
 }
 async fn project_memory(
     Path(id): Path<String>,
@@ -359,13 +364,20 @@ async fn project_file(
             "Acesso a segredos e bancos de dados é bloqueado nesta rota.",
         ));
     }
-    let files_raw = state_header(
-        &headers,
-        IDE_FILES_HEADER,
-        MAX_IDE_FILES_HEADER_BYTES,
-        "invalid_ide_files_header",
-    )?;
-    let files = parse_array(files_raw, IDE_FILES_HEADER, "invalid_ide_files_header")?;
+    // No runtime nativo, o mapa transitório do Express não existe: a leitura
+    // segue diretamente para o filesystem do projeto após validar o caminho.
+    let files = match headers.get(IDE_FILES_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                IDE_FILES_HEADER,
+                MAX_IDE_FILES_HEADER_BYTES,
+                "invalid_ide_files_header",
+            )?;
+            parse_array(raw, IDE_FILES_HEADER, "invalid_ide_files_header")?
+        }
+        None => Vec::new(),
+    };
     if let Some(file) = files
         .iter()
         .find(|file| matches!(file.get("path"), Some(Value::String(path)) if path == &file_path))
@@ -382,17 +394,18 @@ async fn project_file(
         body.insert("source".to_owned(), Value::String("ide_store".to_owned()));
         return Ok(Json(Value::Object(body)));
     }
-    let projects_raw = state_header(
-        &headers,
-        WORKSPACE_PROJECTS_HEADER,
-        MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
-        "invalid_workspace_projects_header",
-    )?;
-    let projects = parse_array(
-        projects_raw,
-        WORKSPACE_PROJECTS_HEADER,
-        "invalid_workspace_projects_header",
-    )?;
+    let projects = match headers.get(WORKSPACE_PROJECTS_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                WORKSPACE_PROJECTS_HEADER,
+                MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
+                "invalid_workspace_projects_header",
+            )?;
+            parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?
+        }
+        None => load_workspace_projects_from_storage(&state).await?,
+    };
     let project_path = projects
         .iter()
         .find(|project| {
