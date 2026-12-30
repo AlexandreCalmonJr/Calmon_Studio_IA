@@ -2773,6 +2773,17 @@ async fn run_chat_stream_task(
             return;
         }
     };
+    let effective_model = if result.model_used.trim().is_empty() {
+        model.clone()
+    } else {
+        result.model_used.clone()
+    };
+    state.assistant_metrics.record_inference(
+        &effective_model,
+        run_started.elapsed().as_secs_f64() * 1_000.0,
+        true,
+        result.fallback_occurred,
+    );
     budget.consume_tokens(((js_len(&result.text) as f64) / 4.0).ceil() as i64);
     flush_budget_warnings(
         &mut budget,
@@ -2806,8 +2817,8 @@ async fn run_chat_stream_task(
                 "objective": objective,
                 "summary": js_slice(&result.text, 360),
                 "requested_model": &requested_model,
-                "model_used": &model,
-                "fallback_occurred": false,
+                "model_used": &effective_model,
+                "fallback_occurred": result.fallback_occurred,
                 "skills_used": &skills_names,
             }),
         );
