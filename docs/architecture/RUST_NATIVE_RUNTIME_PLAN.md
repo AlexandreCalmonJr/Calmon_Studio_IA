@@ -251,4 +251,7 @@ As três rotas do domínio Intelligence passaram a obter dados de negócio diret
 - O offset do relatório é consultado diretamente no SO: `localtime_r` em Unix e `GetTimeZoneInformation` no Windows.
 - O contrato de integração foi ajustado para comparar as rotas sem headers de estado. Os projetos de contrato apontam para a raiz do repositório, para que o teste de varredura use a mesma pasta nos dois runtimes.
 
-**Resultado estático:** as rotas Intelligence não dependem mais de headers internos de estado ou de metadados do processo. Ainda falta executar a validação de compilação/contrato na etapa final. Nenhuma escrita ou migração foi ativada.
+**Resultado estático:** as rotas Intelligence não dependem mais de headers internos de estado ou de metadados do processo. Ainda falta executar a validação de compilação/contrato na etapa final. Nenhuma escrita ou migração foi ativada. 
+### Etapa B.5 — leituras Brain sem writer
+
+As rotas `GET /brain/workspaces`, `GET /brain/memory/markdown` e `GET /brain/memory/entries` foram conectadas à abertura SQLite read-only. O acesso verifica o dono do workspace e exige que o `state.db` já exista; não cria diretórios, schema ou Markdown. As mutações permanecem protegidas pelo writer. Validação Rust continua reservada à etapa final.
