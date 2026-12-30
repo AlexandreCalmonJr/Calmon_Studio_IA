@@ -134,7 +134,7 @@ pub use presentations::{
     SLIDE_LAYOUTS,
 };
 pub use query::{validate_read_query, Param};
-#[cfg(any(test, feature = "test-writable"))]
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
 pub use recovery::{backup_verified, open_with_quarantine, open_writable, QuarantineOutcome};
 pub use recovery::{
     fingerprint, inspect_integrity, verify_backup, BackupReport, DatabaseFingerprint,
