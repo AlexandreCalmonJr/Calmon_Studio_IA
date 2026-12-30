@@ -166,16 +166,16 @@ A quarentena Rust está restrita a testes/feature `test-writable`:
 
 Isso é mais seguro que o fluxo histórico TypeScript, cujo `quarantineFiles` tentava remover o arquivo original se o rename falhasse. A quarentena não deve ser habilitada em produção sem um procedimento de recuperação aprovado e backup/restauração testados.
 
-## 8. Próximas ações obrigatórias
+## 8. Validação final obrigatória
 
-1. Obter inventário de um banco temporário representativo, nunca de um banco pessoal em escrita: `user_version`, ledger, tabelas, colunas, índices, triggers, FTS e `quick_check`.
-2. Produzir fixtures de schema para os cenários: banco novo, legado v5, ledger histórico v12, banco parcialmente migrado e schema desconhecido.
-3. Definir compatibilidade entre `user_version` histórico e `calmon_schema_migrations`.
-4. Adaptar baseline Rust para o formato de ledger histórico, incluindo múltiplas linhas baseline e linhas applied.
-5. Validar checksums v1–v12 byte a byte contra fixtures geradas pelo registro histórico.
-6. Corrigir/documentar o contrato de conexão gravável + lease de `backup_verified`.
-7. Definir backup/restauração por domínio para workspaces, Python RAG, Chroma e arquivos associados.
-8. Só depois integrar migrações ao startup, inicialmente em modo explícito e com writers de domínio ainda desativados.
+1. Executar fixtures para banco novo, legado v5, ledger histórico v12, baseline múltipla, banco parcialmente migrado, schema incompleto e versão futura.
+2. Comparar checksums SHA-256 v1–v12 byte a byte com o registro TypeScript histórico.
+3. Validar backup, checkpoint WAL, rollback, falha de lease e preservação dos dados em cenários concorrentes.
+4. Executar `cargo fmt --check`, `cargo test --workspace` e `cargo clippy --workspace --all-targets`.
+5. Executar testes Python do RAG e validar backup/restauração do `brain_rag.db`.
+6. Testar inicialização e migração em Windows e Linux com cópias isoladas dos bancos.
+7. Documentar procedimento de backup/restauração do Chroma com o worker parado.
+8. Só depois liberar o runtime nativo para uso real; os writers de domínio continuam desligados até paridade funcional.
 
 ## 9. Correções estáticas realizadas durante o inventário
 
@@ -217,10 +217,11 @@ Essas correções foram verificadas estaticamente por leitura do diff/arquivo. O
 
 ## 11. Estado desta etapa
 
-- Inventário estático dos caminhos e responsabilidades: concluído.
+- Implementação estrutural dos migradores: concluída estaticamente para brain.db v1–v13, workspaces v1 e Python RAG v1.
+- Bootstrap Rust integrado ao startup Tauri nativo; o launcher define `CALMON_SQLITE_AUTO_MIGRATE=1`.
 - Banco real do usuário: não acessado.
-- Migrações aplicadas: nenhuma.
-- Backup real criado: nenhum.
-- Runtime continua read-only; writers continuam desativados.
-- Testes, build, `cargo fmt` e `cargo clippy`: não executados, conforme a sequência acordada.
-- Bloqueios principais: reconciliação `user_version`/ledger, baseline histórica múltipla, confirmação de checksums e contrato de backup sob lease.
+- Migrações executadas nesta sessão: nenhuma.
+- Backup real do usuário criado nesta sessão: nenhum.
+- Runtime Axum continua read-only depois do bootstrap; writers de domínio continuam desativados.
+- Testes, build, `cargo fmt` e `cargo clippy`: ainda não executados.
+- Bloqueio restante: validação final dos checksums, testes de integridade/rollback/concorrência e smoke tests Windows/Linux. Não considerar liberado antes dessa validação.
