@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    // O Electron, o Tauri e o sidecar Express compartilham este artefato.
+    // O Tauri e o runtime Rust compartilham este artefato.
     outDir: '../dist',
     emptyOutDir: true,
   },
@@ -15,13 +15,13 @@ export default defineConfig({
     proxy: {
       // Mesma origem em dev: cookie de sessão e CSRF funcionam como no app.
       '/api': {
-        target: 'http://127.0.0.1:3000',
+        target: 'http://127.0.0.1:4310',
         changeOrigin: false,
       },
-      // WebSocket do Modo Live (`/ws`): o upgrade carrega o cookie de sessão.
+      // WebSocket nativo Axum (`/ws`): o upgrade carrega a sessão do usuário.
       // `changeOrigin: false` mantém Host/Origin do Vite, aceitos pelo backend.
       '/ws': {
-        target: 'ws://127.0.0.1:3000',
+        target: 'ws://127.0.0.1:4310',
         ws: true,
         changeOrigin: false,
       },
