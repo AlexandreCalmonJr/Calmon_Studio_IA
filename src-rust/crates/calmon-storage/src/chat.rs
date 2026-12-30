@@ -1732,6 +1732,14 @@ mod tests {
                     citations_json TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL
                  );
+                 CREATE TABLE app_tasks (
+                    task_id TEXT PRIMARY KEY,
+                    session_id TEXT,
+                    user_prompt TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'completed',
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                 );
                  CREATE VIRTUAL TABLE chat_messages_fts USING fts5(
                     session_id UNINDEXED, content, content='chat_messages', content_rowid='rowid', tokenize='unicode61'
                  );
@@ -1760,6 +1768,23 @@ mod tests {
                     ('m4', 's3', 'user', 'do beto', NULL, 1, '2026-01-02T00:00:01.000Z');"
             ))
             .unwrap();
+    }
+
+    #[test]
+    fn tarefas_persistidas_sao_filtradas_por_sessao_e_dono() {
+        let (_dir, repo) = seeded();
+        seed_rows(&repo);
+        repo.connection().execute_batch(
+            "INSERT INTO app_tasks (task_id, session_id, user_prompt, status, payload_json, created_at) VALUES
+             ('t1', 's1', 'tarefa da Ana', 'completed', '{\"id\":\"t1\",\"status\":\"completed\"}', '2026-01-01T00:00:00.000Z'),
+             ('t2', 's3', 'tarefa do Beto', 'pending', '{\"id\":\"t2\",\"status\":\"pending\"}', '2026-01-02T00:00:00.000Z')"
+        ).unwrap();
+
+        assert_eq!(repo.list_task_payloads(250).unwrap().len(), 2);
+        let ana = repo.list_task_payloads_for_session("s1", "ana", 50).unwrap();
+        assert_eq!(ana.len(), 1);
+        assert_eq!(ana[0]["id"], "t1");
+        assert!(repo.list_task_payloads_for_session("s3", "ana", 50).unwrap().is_empty());
     }
 
     #[test]
