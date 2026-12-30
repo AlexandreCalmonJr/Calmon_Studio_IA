@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from app.vector_store import (
+    RAG_SQLITE_SCHEMA_VERSION,
+    _backup_rag_sqlite_before_migration,
+    _prepare_rag_sqlite_schema,
+)
+
+
+def _create_complete_rag_schema(path) -> None:
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE openclaw_rag_documents (
+                id VARCHAR(64) PRIMARY KEY,
+                workspace_slug VARCHAR(64) NOT NULL,
+                source_ref VARCHAR(255) NOT NULL,
+                heading VARCHAR(255) NOT NULL,
+                content TEXT NOT NULL,
+                content_hash VARCHAR(64) NOT NULL,
+                token_estimate INTEGER NOT NULL,
+                created_at DATETIME NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO openclaw_rag_documents VALUES "
+            "('doc-1','default','MEMORY.md','Memória','conteúdo','hash',2,'2026-12-30')"
+        )
+
+
+def test_backup_rag_sqlite_preserves_rows_and_integrity(tmp_path) -> None:
+    db_path = tmp_path / "brain_rag.db"
+    _create_complete_rag_schema(db_path)
+
+    backup = _backup_rag_sqlite_before_migration(db_path)
+
+    with sqlite3.connect(backup) as connection:
+        assert connection.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+        assert connection.execute(
+            "SELECT content FROM openclaw_rag_documents WHERE id='doc-1'"
+        ).fetchone()[0] == "conteúdo"
+
+
+def test_existing_complete_rag_schema_is_backed_up_before_adoption(tmp_path) -> None:
+    db_path = tmp_path / "brain_rag.db"
+    _create_complete_rag_schema(db_path)
+
+    _prepare_rag_sqlite_schema(db_path)
+
+    backups = list((tmp_path / "backups" / "python-rag").glob("*.db"))
+    assert len(backups) == 1
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+
+
+def test_unknown_future_rag_schema_is_rejected_without_changes(tmp_path) -> None:
+    db_path = tmp_path / "brain_rag.db"
+    _create_complete_rag_schema(db_path)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION + 1}")
+
+    with pytest.raises(RuntimeError, match="mais novo"):
+        _prepare_rag_sqlite_schema(db_path)
+
+    assert not (tmp_path / "backups" / "python-rag").exists()
+
+
+def test_partial_existing_rag_table_is_rejected(tmp_path) -> None:
+    db_path = tmp_path / "brain_rag.db"
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("CREATE TABLE openclaw_rag_documents (id TEXT PRIMARY KEY)")
+
+    with pytest.raises(RuntimeError, match="estrutura parcial"):
+        _prepare_rag_sqlite_schema(db_path)
+
+    assert not (tmp_path / "backups" / "python-rag").exists()
