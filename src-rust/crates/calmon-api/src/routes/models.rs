@@ -341,7 +341,11 @@ pub(crate) async fn resolve_chat_runtime(
     let (records, capability_evidence) = tokio::task::spawn_blocking(move || {
         let repo = ModelsRepository::read_only(path).ok()?;
         let records = repo.list_active_encrypted_provider_vault_records(&owner).ok()?;
-        let evidence = repo.list_provider_model_capability_evidence(&owner).ok()?;
+        // Evidência é consultiva: registro ausente/corrompido nunca pode
+        // indisponibilizar credenciais válidas nem bloquear o chat.
+        let evidence = repo
+            .list_provider_model_capability_evidence(&owner)
+            .unwrap_or_else(|_| serde_json::json!({ "schema_version": 1, "models": [] }));
         Some((records, evidence))
     })
     .await
