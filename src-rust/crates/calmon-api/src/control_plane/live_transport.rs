@@ -1207,12 +1207,24 @@ impl LiveTransport {
                 // inclui o proprietário para impedir colisões entre usuários.
                 {
                     let mut shared = lock(&self.shared);
-                    let history = shared.histories.entry(history_key).or_default();
+                    let history = shared.histories.entry(history_key.clone()).or_default();
                     history.push(json!({ "role": "user", "content": prompt.clone() }));
                     history.push(json!({ "role": "assistant", "content": reply.reply.clone() }));
                     if history.len() > 50 {
                         let excess = history.len() - 50;
                         history.drain(0..excess);
+                    }
+                    // Limite global de sessões com contexto volátil para evitar
+                    // crescimento sem limite em instalações desktop de longa duração.
+                    if shared.histories.len() > 256 {
+                        if let Some(stale_key) = shared
+                            .histories
+                            .keys()
+                            .find(|key| *key != &history_key)
+                            .cloned()
+                        {
+                            shared.histories.remove(&stale_key);
+                        }
                     }
                 }
                 let navigation = resolve_voice_navigation_action(&prompt);
