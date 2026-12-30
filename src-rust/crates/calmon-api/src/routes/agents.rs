@@ -801,20 +801,70 @@ async fn save_agent_reference(
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let content = body.get("content_markdown").and_then(Value::as_str)
         .ok_or_else(|| AgentsError::detail(StatusCode::BAD_REQUEST, "content_markdown é obrigatório."))?.to_owned();
-    if content.len() > calmon_storage::MAX_REFERENCE_BYTES as usize {
+    if content.len() > MAX_REFERENCE_BYTES as usize {
         return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Referência excede o limite de 256 KB."));
     }
-    let title = body.get("title").and_then(Value::as_str).unwrap_or("").to_owned();
-    let when_to_load = body.get("when_to_load").and_then(Value::as_str).unwrap_or("").to_owned();
-    let owner = session.username;
-    let saved = run_write_agents(&state, move |repo| {
-        repo.upsert_agent_reference(&owner, &role, &reference_path, title, when_to_load, content)
-            .map_err(|error| match error {
-                StorageError::InvalidData(message) => AgentsError::detail(StatusCode::BAD_REQUEST, message),
-                other => storage_error(other),
-            })
+    let title = body.get("title").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    let when_to_load = body.get("when_to_load").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    if title.chars().count() > 200 || when_to_load.chars().count() > 500 {
+        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Título ou instrução de carregamento excede o limite."));
+    }
+    let owner = session.username.clone();
+    let actor = session.username.clone();
+    let role_for_read = role.clone();
+    let (core, existing) = run_read(&state, move |repo| {
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
+        let refs = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        Ok((core, refs))
     }).await?;
-    Ok(Json(saved.summary_json()))
+    if core.is_null() {
+        return Err(AgentsError::detail(StatusCode::NOT_FOUND, "Núcleo do especialista não encontrado."));
+    }
+    let was_created = !existing.iter().any(|reference| reference.path == reference_path);
+    let mut references: Vec<Value> = existing.iter().map(|reference| reference.full_json()).collect();
+    let new_reference = serde_json::json!({
+        "path": reference_path,
+        "title": title,
+        "when_to_load": when_to_load,
+        "content_markdown": content
+    });
+    if let Some(item) = references.iter_mut().find(|item| item.get("path").and_then(Value::as_str) == Some(reference_path.as_str())) {
+        *item = new_reference;
+    } else {
+        references.push(new_reference);
+    }
+    if references.len() > MAX_PACKAGE_REFERENCES {
+        return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Limite de 20 referências por agente atingido."));
+    }
+    let total_bytes: usize = references.iter().map(|item| item.get("content_markdown").and_then(Value::as_str).unwrap_or("").len()).sum();
+    if total_bytes > MAX_PACKAGE_REFERENCES_BYTES {
+        return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Referências excedem o limite total de 4 MB."));
+    }
+    let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
+    let digest = Sha256::digest(content.as_bytes());
+    let hash: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let action = if was_created { "agent_reference.created" } else { "agent_reference.updated" };
+    let detail = audit_detail(action, &role, serde_json::json!({
+        "path": reference_path, "sha256": hash, "bytes": content.len()
+    }));
+    let owner_for_write = actor.clone();
+    let role_for_write = role.clone();
+    let path_for_read = reference_path.clone();
+    let (saved_core, saved_reference) = run_write_agents(&state, move |repo| {
+        let core = repo.import_agent_package_synced(
+            &owner_for_write, &role_for_write,
+            core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
+            core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
+            core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
+            &references, &workspace_dir, None, &actor, action, &detail
+        ).map_err(storage_error)?;
+        let reference = repo.get_reference(&owner_for_write, &role_for_write, &path_for_read)
+            .map_err(storage_error)?
+            .ok_or_else(|| AgentsError::detail(StatusCode::INTERNAL_SERVER_ERROR, "Referência salva não pôde ser relida."))?;
+        Ok((core, reference))
+    }).await?;
+    let _ = saved_core;
+    Ok(Json(saved_reference.summary_json()))
 }
 
 // 24. Remove somente a referência do usuário autenticado.
@@ -825,13 +875,41 @@ async fn delete_agent_reference(
 ) -> Result<Json<Value>, AgentsError> {
     let role = read_package_role(&role)?;
     let reference_path = read_reference_path(&reference_path)?;
-    let owner = session.username;
-    let response_path = reference_path.clone();
-    let deleted = run_write_agents(&state, move |repo| {
-        repo.delete_agent_reference(&owner, &role, &reference_path)
-            .map_err(storage_error)
+    let owner = session.username.clone();
+    let actor = session.username.clone();
+    let role_for_read = role.clone();
+    let (core, existing) = run_read(&state, move |repo| {
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
+        let refs = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        Ok((core, refs))
     }).await?;
-    Ok(Json(json!({ "deleted": deleted, "path": response_path })))
+    if core.is_null() {
+        return Err(AgentsError::detail(StatusCode::NOT_FOUND, "Núcleo do especialista não encontrado."));
+    }
+    let mut references: Vec<Value> = existing.iter().map(|reference| reference.full_json()).collect();
+    let before = references.len();
+    references.retain(|item| item.get("path").and_then(Value::as_str) != Some(reference_path.as_str()));
+    if references.len() == before {
+        return Ok(Json(serde_json::json!({ "deleted": false, "path": reference_path })));
+    }
+    let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
+    let detail = audit_detail("agent_reference.deleted", &role, serde_json::json!({
+        "path": reference_path
+    }));
+    let owner_for_write = actor.clone();
+    let role_for_write = role.clone();
+    let response_path = reference_path.clone();
+    run_write_agents(&state, move |repo| {
+        repo.import_agent_package_synced(
+            &owner_for_write, &role_for_write,
+            core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
+            core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
+            core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
+            &references, &workspace_dir, None, &actor, "agent_reference.deleted", &detail
+        ).map_err(storage_error)?;
+        Ok(())
+    }).await?;
+    Ok(Json(serde_json::json!({ "deleted": true, "path": response_path })))
 }
 
 // 25. `GET /agents/:role/package/export` — ZIP armazenado com o núcleo, as
