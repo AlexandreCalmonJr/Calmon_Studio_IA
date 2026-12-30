@@ -10,7 +10,7 @@
 //!
 //! - O token é lido do ambiente/arquivo no momento da chamada; o supervisor do
 //!   sidecar (que cria o arquivo) continua no Node.
-//! - Métricas em memória do cliente Node não são portadas.
+//! - Métricas do cliente HTTP são agregadas em memória pelo cliente Rust.
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
