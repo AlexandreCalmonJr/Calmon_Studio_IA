@@ -609,3 +609,13 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Pedidos de catálogo/streaming, como “tocar música X”, não são convertidos em tecla de mídia. Permanecem no fluxo do assistente até existir integração real com o serviço.
 - A implementação nativa atual de teclas de mídia retorna indisponível fora do Windows; Linux requer backend de mídia próprio (por exemplo, MPRIS) antes de declarar paridade.
 - Os testes de roteamento foram ampliados para pausa, próxima faixa e faixa anterior. Não foram executados builds, testes ou validação em runtime nesta etapa.
+
+### Etapa C.28 — MPRIS no Linux via playerctl (2026-12-30)
+
+- O comando Tauri `media_key` mantém o mesmo enum fechado (`next`, `prev`, `play_pause`) e agora seleciona implementação por plataforma.
+- Windows continua usando as teclas de mídia Win32 via script PowerShell fixo.
+- Linux chama `playerctl` sem shell e com argumentos constantes: `next`, `previous` e `play-pause`. O playerctl comunica-se com players compatíveis via MPRIS/DBus.
+- A chamada tem timeout de 3 segundos; ausência do binário, player MPRIS indisponível, erro DBus ou timeout retorna `ok: false` e motivo explícito.
+- Não há seleção arbitrária de player nem passagem de texto do usuário ao processo.
+- A instalação do pacote `playerctl` é requisito opcional do sistema Linux; sem ele, o recurso degrada com mensagem clara.
+- Teste unitário escrito para o mapeamento fechado dos três comandos. Não foram executados builds, testes ou validação em runtime nesta etapa.
