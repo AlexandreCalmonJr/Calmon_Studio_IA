@@ -291,11 +291,18 @@ export function ProviderKeysPanel() {
                             <p className="m-0 mt-1 text-[10px] text-[#7A756C]">
                               {item.evidence?.probe?.kind || 'Probe'} · HTTP {item.evidence?.probe?.status_code ?? '—'} · {item.evidence?.probe?.latency_ms ?? '—'} ms
                             </p>
-                            {item.evidence?.probes?.streaming ? (
-                              <p className="m-0 mt-1 text-[10px] text-[#7A756C]">
-                                Streaming SSE · HTTP {item.evidence.probes.streaming.status_code ?? '—'} · {item.evidence.probes.streaming.latency_ms ?? '—'} ms
+                            {Object.entries(item.evidence?.probes || {}).map(([probeName, probe]) => probe ? (
+                              <p key={probeName} className="m-0 mt-1 text-[10px] text-[#7A756C]">
+                                {({
+                                  streaming: 'Streaming SSE',
+                                  tools: 'Function calling',
+                                  structured_output: 'JSON Schema',
+                                  vision: 'Visão',
+                                  audio: 'Áudio',
+                                } as Record<string, string>)[probeName] || probeName}
+                                {' · '}HTTP {probe.status_code ?? '—'} · {probe.latency_ms ?? '—'} ms
                               </p>
-                            ) : null}
+                            ) : null)}
                           </div>
                         ))
                       )}
