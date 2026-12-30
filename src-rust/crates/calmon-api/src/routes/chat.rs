@@ -1377,7 +1377,7 @@ async fn resume_run(
                     max_steps: 1,
                     exclude,
                     system_extra: Some(system),
-                    fallback_clients: runtime.fallback_clients.clone(),
+                    fallback_clients,
                     ..AssistantLoopOptions::default()
                 };
                 match run_assistant_turn(
@@ -2633,7 +2633,9 @@ async fn run_chat_stream_task(
     );
     let (assistant_sender, mut assistant_receiver) = mpsc::unbounded_channel::<AssistantEvent>();
     let client = runtime.client.clone();
-    let artifact_client = runtime.client.clone();
+    let artifact_primary_client = runtime.client.clone();
+    let fallback_clients = runtime.fallback_clients.clone();
+    let artifact_fallback_clients = fallback_clients.clone();
     let max_steps = runtime.max_steps;
     let gateway = state.gateway.clone();
     let loop_prompt = prompt_with_attachments.clone();
@@ -2829,6 +2831,15 @@ async fn run_chat_stream_task(
             }),
         );
     }
+    let artifact_client = if result.fallback_occurred {
+        artifact_fallback_clients
+            .iter()
+            .find(|(_, candidate_model)| candidate_model == &effective_model)
+            .map(|(candidate_client, _)| candidate_client.clone())
+            .unwrap_or_else(|| artifact_primary_client.clone())
+    } else {
+        artifact_primary_client
+    };
     let latency_ms = (run_started.elapsed().as_millis() as i64).max(1);
     let prompt_chars = js_len(&prompt) + js_len(&turn.runtime.system_instruction) + history_chars;
     let telemetry = estimate_inference_telemetry(InferenceTelemetryInput {
