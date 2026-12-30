@@ -28,13 +28,13 @@
 // `ideFiles` e para `metadata` é idêntico ao Express.
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::OnceLock;
-use axum::extract::{Path, RawQuery, Request};
+use axum::extract::{Path, RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use calmon_storage::{js_slice, js_string, js_to_fixed, js_truthy, json_number};
+use calmon_storage::{js_slice, js_string, js_to_fixed, js_truthy, json_number, AgentsRepository, ChatRepository, WorkspaceRepository};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use crate::auth::{
@@ -176,37 +176,23 @@ impl IntoResponse for IntelligenceError {
 }
 // ------------------------------------------------------------------ handlers
 // Espelha `GET /intelligence/productivity-roi` (`requireAuth` + admin).
-async fn productivity_roi(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let tasks = parse_array_header(
-        &headers,
-        TASKS_LIST_HEADER,
-        MAX_TASKS_LIST_HEADER_BYTES,
-        "invalid_tasks_list_header",
-    )?;
-    let telemetry = parse_array_header(
-        &headers,
-        TELEMETRY_HEADER,
-        MAX_TELEMETRY_HEADER_BYTES,
-        "invalid_telemetry_records_header",
-    )?;
+async fn productivity_roi(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let (tasks, telemetry) = load_roi_inputs(&state).await?;
     Ok(Json(build_roi(&tasks, &telemetry)))
 }
 // Espelha `GET /intelligence/tech-debt/:projectId`.
 async fn tech_debt(
+    State(state): State<AppState>,
     Path(project_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, IntelligenceError> {
-    let projects = parse_array_header(
-        &headers,
-        WORKSPACE_PROJECTS_HEADER,
-        MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
-        "invalid_workspace_projects_header",
-    )?;
+    let (projects, ide_files) = load_workspace_inputs(&state).await?;
+
     let project = find_project(&projects, &project_id).ok_or(IntelligenceError::Fail {
         code: "project_not_found",
         message: "Projeto não encontrado para análise de dívida técnica.",
     })?;
-    let (ide_files, cwd) = read_scan_inputs(&headers)?;
+    let cwd = read_scan_cwd(&headers)?;
     let debt = build_tech_debt(project, &ide_files, &cwd);
     Ok(Json(json!({
         "project_id": js_or_string(project.get("id"), &Value::Null),
@@ -228,34 +214,20 @@ async fn tech_debt(
 }
 // Espelha `GET /intelligence/executive-report` (`requireAuth` + papel).
 async fn executive_report(
+    State(state): State<AppState>,
     headers: HeaderMap,
     session: axum::Extension<SessionUser>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<Value>, IntelligenceError> {
-    let projects = parse_array_header(
-        &headers,
-        WORKSPACE_PROJECTS_HEADER,
-        MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
-        "invalid_workspace_projects_header",
-    )?;
+    let (projects, ide_files) = load_workspace_inputs(&state).await?;
+    let (tasks, telemetry) = load_roi_inputs(&state).await?;
+
     let requested = query_project_id(query.as_deref());
     let project = find_project(&projects, &requested).ok_or(IntelligenceError::Fail {
         code: "project_not_found",
         message: "Projeto não encontrado para o relatório executivo.",
     })?;
-    let (ide_files, cwd) = read_scan_inputs(&headers)?;
-    let tasks = parse_array_header(
-        &headers,
-        TASKS_LIST_HEADER,
-        MAX_TASKS_LIST_HEADER_BYTES,
-        "invalid_tasks_list_header",
-    )?;
-    let telemetry = parse_array_header(
-        &headers,
-        TELEMETRY_HEADER,
-        MAX_TELEMETRY_HEADER_BYTES,
-        "invalid_telemetry_records_header",
-    )?;
+    let cwd = read_scan_cwd(&headers)?;
     let offset = offset_header(&headers)?;
     let debt = build_tech_debt(project, &ide_files, &cwd);
     let markdown = build_executive_markdown(
@@ -280,95 +252,65 @@ async fn executive_report(
     body.insert("generated_at".to_owned(), Value::String(now_iso()));
     Ok(Json(Value::Object(body)))
 }
+// ------------------------------------------------------------------ SQLite
+const TELEMETRY_RECORDS_NAMESPACE: &str = "telemetry_records";
+
+async fn load_workspace_inputs(state: &AppState) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
+    let path = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para intelligence.")
+    })?.path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let repo = WorkspaceRepository::read_only(path)?;
+        Ok::<_, calmon_storage::StorageError>((repo.load_projects()?, repo.load_ide_files()?))
+    })
+    .await
+    .map_err(|error| ApiError::internal(format!("Leitura do workspace falhou: {error}")))?
+    .map_err(|error| ApiError::internal(format!("Falha ao ler o workspace do SQLite: {error}")))
+}
+
+async fn load_roi_inputs(state: &AppState) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
+    let path = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para intelligence.")
+    })?.path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let chat = ChatRepository::read_only(path.clone())?;
+        let tasks = chat.list_task_payloads(1_000)?;
+        let agents = AgentsRepository::read_only(path)?;
+        let telemetry = agents
+            .load_namespace::<Vec<Value>>(TELEMETRY_RECORDS_NAMESPACE)?
+            .unwrap_or_default();
+        Ok::<_, calmon_storage::StorageError>((tasks, telemetry))
+    })
+    .await
+    .map_err(|error| ApiError::internal(format!("Leitura de produtividade falhou: {error}")))?
+    .map_err(|error| ApiError::internal(format!("Falha ao ler tarefas/telemetria do SQLite: {error}")))
+}
 // ------------------------------------------------------------------ headers
-// Header interno obrigatório: ausente → 503; não ASCII ou acima do teto → 400.
-fn state_header<'a>(
-    headers: &'a HeaderMap,
-    name: &str,
-    max_bytes: usize,
-    invalid_code: &'static str,
-) -> Result<&'a str, ApiError> {
-    let value = headers.get(name).ok_or_else(|| {
-        ApiError::service_unavailable(format!(
-            "Estado indisponível: header interno {name} ausente. O Node é a fonte da verdade nesta fase."
-        ))
-    })?;
-    let raw = value.to_str().map_err(|_| {
-        ApiError::bad_request(invalid_code, format!("Header {name} inválido (não ASCII)."))
-    })?;
+// Metadados do processo/ambiente; estado de negócio vem do SQLite.
+fn state_header<'a>(headers: &'a HeaderMap, name: &str, max_bytes: usize, invalid_code: &'static str) -> Result<&'a str, ApiError> {
+    let value = headers.get(name).ok_or_else(|| ApiError::service_unavailable(format!("Metadado de runtime ausente: {name}.")))?;
+    let raw = value.to_str().map_err(|_| ApiError::bad_request(invalid_code, format!("Header {name} inválido (não ASCII).")))?;
     if raw.len() > max_bytes {
-        return Err(ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} excede {max_bytes} bytes."),
-        ));
+        return Err(ApiError::bad_request(invalid_code, format!("Header {name} excede {max_bytes} bytes.")));
     }
     Ok(raw)
 }
-fn parse_array_header(
-    headers: &HeaderMap,
-    name: &str,
-    max_bytes: usize,
-    invalid_code: &'static str,
-) -> Result<Vec<Value>, ApiError> {
-    let raw = state_header(headers, name, max_bytes, invalid_code)?;
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::Array(items)) => Ok(items),
-        _ => Err(ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} deve ser um array JSON."),
-        )),
-    }
-}
-fn parse_json_string_header(
-    headers: &HeaderMap,
-    name: &str,
-    max_bytes: usize,
-    invalid_code: &'static str,
-) -> Result<String, ApiError> {
+fn parse_json_string_header(headers: &HeaderMap, name: &str, max_bytes: usize, invalid_code: &'static str) -> Result<String, ApiError> {
     let raw = state_header(headers, name, max_bytes, invalid_code)?;
     match serde_json::from_str::<Value>(raw) {
         Ok(Value::String(value)) => Ok(value),
-        _ => Err(ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} deve ser uma string JSON."),
-        )),
+        _ => Err(ApiError::bad_request(invalid_code, format!("Header {name} deve ser uma string JSON."))),
     }
 }
-// Lê `ideFiles` (janela usada pela rota) e o `cwd` do processo Node.
-fn read_scan_inputs(headers: &HeaderMap) -> Result<(Vec<Value>, String), ApiError> {
-    let ide_files = parse_array_header(
-        headers,
-        IDE_FILES_HEADER,
-        MAX_IDE_FILES_HEADER_BYTES,
-        "invalid_ide_files_header",
-    )?;
-    let cwd = parse_json_string_header(
-        headers,
-        PROCESS_CWD_HEADER,
-        MAX_PROCESS_CWD_HEADER_BYTES,
-        "invalid_process_cwd_header",
-    )?;
-    Ok((ide_files, cwd))
+fn read_scan_cwd(headers: &HeaderMap) -> Result<String, ApiError> {
+    parse_json_string_header(headers, PROCESS_CWD_HEADER, 1_024, "invalid_process_cwd_header")
 }
-// `new Date().getTimezoneOffset()` (minutos UTC−local) em `[-1440, 1440]`.
+// `new Date().getTimezoneOffset()` (minutos UTC−local) em [-1440, 1440].
 fn offset_header(headers: &HeaderMap) -> Result<i64, ApiError> {
-    let raw = state_header(
-        headers,
-        LOCAL_OFFSET_HEADER,
-        8,
-        "invalid_local_offset_header",
-    )?;
-    let offset: i64 = raw.parse().map_err(|_| {
-        ApiError::bad_request(
-            "invalid_local_offset_header",
-            format!("Header {LOCAL_OFFSET_HEADER} deve ser um inteiro de minutos."),
-        )
-    })?;
+    let raw = state_header(headers, LOCAL_OFFSET_HEADER, 8, "invalid_local_offset_header")?;
+    let offset: i64 = raw.parse().map_err(|_| ApiError::bad_request("invalid_local_offset_header", format!("Header {LOCAL_OFFSET_HEADER} deve ser um inteiro de minutos.")))?;
     if !(-1_440..=1_440).contains(&offset) {
-        return Err(ApiError::bad_request(
-            "invalid_local_offset_header",
-            format!("Header {LOCAL_OFFSET_HEADER} fora do intervalo [-1440, 1440]."),
-        ));
+        return Err(ApiError::bad_request("invalid_local_offset_header", format!("Header {LOCAL_OFFSET_HEADER} fora do intervalo [-1440, 1440].")));
     }
     Ok(offset)
 }
