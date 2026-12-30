@@ -235,6 +235,8 @@ pub struct AssistantLoopOptions {
     /// Imagens anexadas pelo usuário: viram partes `image_url` da mensagem
     /// final (mesmo `openAiUserContent` do `providerEngine.ts`).
     pub user_images: Vec<ImageAttachment>,
+    /// Política fechada do agente ativo; None preserva chamadores genéricos.
+    pub agent_tool_policy: Option<crate::control_plane::agent_tool_policy::AgentToolPolicy>,
     /// Alternativas pré-autorizadas, usadas somente antes do primeiro stream.
     pub fallback_clients: Vec<(OpenAiClient, String)>,
 }
@@ -373,6 +375,7 @@ pub struct AssistantTurnResult {
 struct EventExecutor {
     inner: GatewayExecutor,
     gateway: Arc<ToolGateway>,
+    agent_tool_policy: Option<crate::control_plane::agent_tool_policy::AgentToolPolicy>,
     events: Option<UnboundedSender<AssistantEvent>>,
 }
 
@@ -381,8 +384,34 @@ impl ToolExecutor for EventExecutor {
         let inner = self.inner.clone();
         let gateway = self.gateway.clone();
         let events = self.events.clone();
+        let policy = self.agent_tool_policy.clone();
         let tool = call.name.clone();
         async move {
+            if let Some(policy) = policy.as_ref() {
+                let arguments = serde_json::from_str::<Value>(&call.arguments)
+                    .ok()
+                    .and_then(|value| value.as_object().cloned())
+                    .unwrap_or_default();
+                let risk = crate::control_plane::agent_tool_policy::classify_native_tool_risk(
+                    &tool,
+                    &arguments,
+                );
+                let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
+                    crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
+                    tool.clone(),
+                    risk,
+                );
+                if let crate::control_plane::agent_tool_policy::ToolAccessDecision::Denied { code, reason } =
+                    crate::control_plane::agent_tool_policy::evaluate_agent_tool_access(Some(policy), &request)
+                {
+                    return ToolOutcome::failure(serde_json::json!({
+                        "status": "denied",
+                        "error": code.as_str(),
+                        "reason": reason,
+                        "tool": tool,
+                    }).to_string());
+                }
+            }
             if let Some(events) = &events {
                 let _ = events.send(AssistantEvent::ToolStart { tool: tool.clone() });
             }
@@ -425,19 +454,40 @@ impl ToolExecutor for EventExecutor {
 pub async fn run_assistant_turn(
     client: &OpenAiClient,
     gateway: Arc<ToolGateway>,
-    ctx: ToolContext,
+    mut ctx: ToolContext,
     prompt: &str,
     history: &[ChatMessage],
     options: &AssistantLoopOptions,
     events: Option<UnboundedSender<AssistantEvent>>,
 ) -> Result<AssistantTurnResult, ToolLoopError> {
+    if let Some(policy) = options.agent_tool_policy.as_ref() {
+        ctx.autonomy = policy.autonomy;
+        ctx.scopes = policy.gateway_scopes();
+    }
     let tools = {
         let exclude = options
             .exclude
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>();
-        tool_specs(gateway.registry(), &exclude)
+        let declarations = tool_specs(gateway.registry(), &exclude);
+        match options.agent_tool_policy.as_ref() {
+            Some(policy) => declarations
+                .into_iter()
+                .filter(|spec| {
+                    let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
+                        crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
+                        spec.name.clone(),
+                        crate::control_plane::types::RiskLevel::Read,
+                    );
+                    crate::control_plane::agent_tool_policy::is_tool_in_allowed_list(
+                        &policy.allowed_tools,
+                        &request,
+                    )
+                })
+                .collect(),
+            None => declarations,
+        }
     };
     let tools_enabled = !tools.is_empty();
     let system_instruction = build_system_instruction(AssistantInstructionInput {
@@ -523,6 +573,7 @@ pub async fn run_assistant_turn(
     let executor = EventExecutor {
         inner: GatewayExecutor::new(gateway.clone(), ctx),
         gateway: gateway.clone(),
+        agent_tool_policy: options.agent_tool_policy.clone(),
         events: events.clone(),
     };
 
