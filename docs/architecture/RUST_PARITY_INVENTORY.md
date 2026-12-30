@@ -1391,3 +1391,14 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - O Python Worker inicia com ambiente limpo e allowlist de variáveis operacionais; `JWT_SECRET`, `KEYVAULT_MASTER_KEY` e API keys não são herdados. `PYTHON_WORKER_DATA_DIR` e `INTERNAL_WORKER_TOKEN` são explicitamente fornecidos.
 - Biometria/face legada ainda não implementa verificação criptográfica WebAuthn; não considerar essa rota autenticação biométrica segura. O frontend oficial atual oferece PIN/senha.
 - Não houve builds/testes/fmt/Clippy ou execução em Windows/Linux. Os testes de rollback transacional, isolamento de ambiente, lockout PIN/password-login e snapshot local corrompido foram adicionados/ajustados, mas não executados.
+
+
+### Atualização da Fase 2 — pipeline Assistant/Live (30/12/2026)
+
+- IA Studio e Live agora usam o mesmo pipeline de comando Rust.
+- A ponte Express `/api/v1/assistant/intent` foi removida de `live_assistant_reply`; o Live chama diretamente `run_assistant_command`.
+- O dispatcher local existente cobre cálculo/conversão, timer, lembretes/listas, volume, abertura de aplicativos por allowlist e controles básicos de mídia.
+- O resultado de desambiguação do Maestro é propagado no envelope Live.
+- O pipeline principal continua aplicando política de privacidade, contexto multiagente, HybridRouter e ToolGateway.
+- **Pendências:** persistência/recuperação de aprovações, undo e auditoria; execução de IA local no modo air-gapped; envelope Live completo; conectores de domínio ausentes; confirmação ACK/erro de ações desktop.
+- A Fase 2 permanece **PARCIAL** até o fechamento ou reclassificação autorizada desses itens. Não houve build/teste/format/Clippy ou execução de banco real.
