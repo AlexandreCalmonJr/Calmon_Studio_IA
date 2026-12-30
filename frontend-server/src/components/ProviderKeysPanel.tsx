@@ -99,7 +99,16 @@ export function ProviderKeysPanel() {
       const detail = detected.length > 0
         ? ` Modelos encontrados: ${detected.slice(0, 8).join(', ')}${detected.length > 8 ? '…' : ''}.`
         : '';
-      setFeedback({ tone: 'success', message: `Conexão validada. Probes de texto, streaming, tools, JSON Schema e visão registrados; confira os resultados abaixo.${detail}` });
+      const capabilityProbe = result.capability_probe as
+        | { model?: string; capabilities?: Record<string, unknown> }
+        | null
+        | undefined;
+      const evaluatedCapabilities = Object.values(capabilityProbe?.capabilities || {})
+        .filter((value) => value !== null).length;
+      const probeDetail = capabilityProbe
+        ? ` ${evaluatedCapabilities} capacidades avaliadas para ${capabilityProbe.model || 'o modelo padrão'}; confira o resultado abaixo.`
+        : ' Nenhum modelo padrão configurado para executar os probes.';
+      setFeedback({ tone: 'success', message: `Conexão validada.${probeDetail}${detail}` });
       setCapabilities((current) => {
         const next = { ...current };
         delete next[keyId];
