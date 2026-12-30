@@ -472,3 +472,92 @@ O limite máximo de mensagem configurado é 100 MiB. É um teto alto para um des
 **Decisão:** não ligar WebSocket automaticamente nesta etapa. Manter a flag desligada até fechar autenticação, backpressure, revogação de sessão e matriz de mensagens. Não há necessidade de remover o hub; ele é uma base útil, mas ainda não uma prova de paridade operacional.
 
 **Limites desta entrega:** leitura estática de `frontdoor/ws.rs`, `ws_protocol.rs`, `control_plane/realtime.rs`, `event_bridge.rs`, `state.rs` e `lib.rs`; sem cliente WebSocket real, sem teste de carga, sem teste de reconexão, sem compilação e sem execução de comandos no host.
+
+
+## 13. Auditoria detalhada 5 — agentes e Control Plane
+
+**Resultado:** a camada de agentes e o Control Plane possuem código Rust significativo, mas ainda dependem de projeções de estado e têm persistência incompleta. O gateway central executa capacidades com política, aprovação, undo e auditoria, porém seus principais ledgers permanecem em memória; não existe writer dedicado `control-plane` no runtime atual.
+
+### 13.1 Agentes — catálogo, configuração, memória e histórico
+
+**Persistência observada no banco principal**
+
+- `app_state_snapshots` com namespaces `agents_list`, `skills_list`, `agent_versions`, `agent_routes` e `agent_memories`.
+- `agent_references`, `agent_cores` e tabelas de histórico/execução, conforme operações específicas.
+- `agent_conversation_history` para histórico consultável por dono.
+- Os registros de execução durável ficam em `agent_runs`, `agent_run_steps`, `run_artifacts` e `sandbox_sessions`, via `DurableRunsRepository`.
+
+**Rotas e disponibilidade**
+
+| Grupo | Dependência observada | Situação no modo nativo atual |
+|---|---|---|
+| Catálogo `GET /agents`, detalhe e versões | Headers internos `X-Calmon-Agents-List`, `X-Calmon-Agent-Versions` | Não independente; sem projeções internas, leitura pode retornar 503 |
+| Rotas por agente | Header `X-Calmon-Agent-Routes` nas leituras; snapshot para persistência | Leitura depende de projeção; mutações dependem writer `agents` |
+| Memórias de agentes | Header `X-Calmon-Agent-Memories` e namespace `agent_memories` | Leitura ainda depende de projeção; mutações dependem writer `agents` |
+| Histórico | `agent_conversation_history` por dono | Leitura SQLite disponível com sessão/storage |
+| Referências | `agent_references` | Leituras SQLite disponíveis; escrita avulsa continua adiada por envolver arquivos e auditoria |
+| Pacotes/núcleos | `agent_cores`, `agent_references`, arquivos do workspace, blueprint e semeadura | Parte das rotas continua adiada por efeitos combinados em banco e filesystem |
+| CRUD de agentes e skills | Snapshots `agents_list`, `skills_list`, `agent_versions` | Mutação registrada sob writer `agents`; indisponível no launcher nativo atual |
+| Playground, task e stream | `AssistantRuntime` + histórico + writer `agents` para parte dos fluxos | Dependem do loop de IA; stream/task também dependem do writer |
+
+**Bloqueios**
+
+1. Cinco headers internos mantêm a projeção de estado legado: agentes, versões, rotas, memórias e configuração híbrida. O standalone precisa carregar esses dados diretamente de SQLite e remover o contrato de header.
+2. O domínio mistura snapshots JSON com tabelas relacionais e arquivos do workspace. Isso não é necessariamente incorreto, mas precisa de modelo de dados e transações explícitos para evitar atualização parcial.
+3. CRUD e rollback alteram mais de um namespace; import de pacote altera núcleos/referências; escrita de referência também altera arquivos e auditoria. O lease de um domínio não torna automaticamente essas operações atômicas entre SQLite e filesystem.
+4. A semeadura/provisão de agentes não pode acontecer implicitamente em GET sem política de migração e recuperação. O próprio inventário de rotas adia endpoints que semeiam ou criam arquivos.
+5. Playground/stream dependem do mesmo loop OpenAI-compatible descrito na auditoria de chat; não há paridade completa de seleção multi-provedor nem de todas as ferramentas.
+
+### 13.2 Control Plane — gateway e execução de capacidades
+
+**Base existente**
+
+- Manifesto de capacidades embutido por `include_str!` em `control_plane_manifest.json`; carregado uma vez em `CapabilityRegistry`.
+- `ToolGateway` centraliza validação de schema, política, kill switch, aprovação humana, execução, undo, auditoria e métricas.
+- `GatewayExecutor` é o caminho usado pelo loop de ferramentas; o modelo não chama handlers diretamente.
+- `control_plane/domains` registra domínios de navegação, sistema, contexto, memória, Live, proatividade, agentes, criativo, design, conhecimento, mídia, QA, app builder, backend e workflows.
+- As rotas REST de capabilities, comandos, aprovações, undo, contexto, memória, proatividade, autonomia e MCP estão registradas no Axum; streaming do assistente é condicional ao loop de IA.
+
+**Persistência real do gateway**
+
+O código de `ToolGateway::new` inicializa em memória:
+- `ApprovalStore` — aprovações;
+- `UndoLedger` — histórico de reversão;
+- `AuditLog` — auditoria;
+- buffer de métricas (limite 2.000);
+- kill switch;
+- overrides de autonomia.
+
+O próprio módulo documenta esses estados como memória do processo. Existe a interface `set_audit_sink`, mas a construção padrão em `state.rs` não liga um sink SQLite; a busca no código da branch encontrou apenas a definição do método. O comentário de arquitetura da rota ainda descreve persistência de aprovações/auditoria/resumos/métricas como trabalho futuro sob lease.
+
+**Writers e domínios**
+
+- Não existe domínio `control-plane` em `KNOWN_WRITE_DOMAINS` nem campo `control_plane_writer` em `AppState`.
+- `DomainWriters` injeta apenas `studios` e `workflows` para os domínios de capacidades, enquanto `AgentsDomainState` recebe writer próprio.
+- Alguns handlers de capacidades fazem operações persistentes por esses writers; a maioria dos estados de navegação, contexto, memória de sessão, Live, proatividade, criativo, design, conhecimento, mídia e QA vive em memória.
+- Isso significa que “rota migrada” não implica “estado durável” nem recuperação após reinício.
+
+### 13.3 Riscos de execução e segurança
+
+1. **Aprovações voláteis:** aprovação pendente desaparece ao reiniciar. Uma ação que aguardava confirmação humana não pode ser retomada com segurança sem persistir estado, hash da entrada, dono, capacidade, expiração e decisão.
+2. **Undo volátil:** o ledger de reversão desaparece ao reiniciar; não prometer undo após encerramento do app.
+3. **Auditoria volátil:** registros e métricas do gateway podem ser perdidos. A trilha de auditoria precisa ser durável para operações sensíveis do desktop.
+4. **Kill switch volátil:** o estado volta ao default no boot. Definir se deve iniciar sempre desligado por segurança ou recuperar o estado persistido; nunca herdar um estado ambíguo.
+5. **Autonomia volátil:** overrides podem desaparecer e alterar o nível de autorização efetivo após reinício; persistir e validar por usuário/capability antes de liberar ações.
+6. **Domínios mistos:** efeitos em arquivos, SO, banco e rede exigem idempotência e compensação; transação SQLite sozinha não reverte efeitos externos.
+7. **Manifesto gerado:** o JSON embutido permite execução sem runtime legado, mas o processo de geração e a validação de capabilities devem se tornar parte explícita do build Rust-first, com revisão de risco e permissões.
+8. **Single-user:** mesmo sem multiusuário, cada ação precisa de owner/session local, autorização por papel, aprovação para operações de risco e auditoria persistente; single-user não equivale a execução irrestrita.
+
+### 13.4 Decisões necessárias antes de habilitar o Control Plane nativo
+
+- Persistir aprovações, decisões, undo, auditoria, métricas selecionadas, overrides de autonomia e kill switch em tabelas próprias.
+- Definir schema e migrações auditáveis antes de ativar qualquer writer; manter histórico e capacidade de recuperação.
+- Adotar uma transação/serviço de execução que registre intenção antes do efeito externo e resultado depois, com idempotency key e estado recuperável.
+- Separar capacidades puras, capacidades SQLite e capacidades de filesystem/SO/rede; cada grupo precisa de política, timeout, autorização e estratégia de rollback.
+- Eliminar headers internos como fonte de verdade de catálogo/estado dos agentes; ler e gravar diretamente pelos repositórios Rust.
+- Ligar o manifesto de capabilities a uma revisão estática de risco, permissões e schemas; nenhuma capacidade pode elevar a própria autonomia.
+- Definir comportamento de boot para aprovações pendentes, undo incompleto, runs interrompidos, kill switch e jobs em execução.
+
+**Decisão:** não habilitar o Control Plane como executor autônomo padrão ainda. O gateway é uma boa base de execução, mas primeiro precisa de persistência durável e recuperação segura. Não habilitar writers nem alterar handlers nesta auditoria.
+
+**Limites desta entrega:** leitura estática dos routers de agentes/Control Plane, repositórios, gateway, registry, executor, estado e registro de domínios; sem invocar capabilities reais, sem execução de ferramentas no host, sem teste de aprovação/undo após reinício, sem compilação e sem acesso a banco real.
