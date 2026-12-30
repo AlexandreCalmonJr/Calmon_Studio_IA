@@ -29,10 +29,24 @@ export const fetchKnowledgeDocuments = (): Promise<KnowledgeDocument[]> =>
   apiJson<KnowledgeDocument[]>('/knowledge/documents');
 
 /** Remove um documento indexado (`DELETE /knowledge/documents/:name`). */
-export const deleteKnowledgeDocument = (name: string): Promise<{ deleted: boolean }> =>
-  apiJson<{ deleted: boolean }>(`/knowledge/documents/${encodeURIComponent(name)}`, {
-    method: 'DELETE',
-  });
+export const deleteKnowledgeDocument = async (
+  name: string
+): Promise<{ deleted: boolean; rag_deleted: boolean }> => {
+  const result = await apiJson<{ deleted: boolean }>(
+    `/knowledge/documents/${encodeURIComponent(name)}`,
+    { method: 'DELETE' }
+  );
+  try {
+    await apiJson('/knowledge/rag/delete', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+    return { ...result, rag_deleted: true };
+  } catch {
+    // O índice documental Rust já foi removido; o worker pode estar offline.
+    return { ...result, rag_deleted: false };
+  }
+};
 
 export interface IndexFolderResponse {
   status?: string;
