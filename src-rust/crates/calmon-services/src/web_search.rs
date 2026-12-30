@@ -52,7 +52,10 @@ fn valid_result_url(raw: &str) -> bool {
 
 fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchItem> {
     let source_items = match provider {
-        "brave" => body.pointer("/web/results").and_then(Value::as_array),
+        "brave" => body
+            .pointer("/web/results")
+            .or_else(|| body.get("results"))
+            .and_then(Value::as_array),
         "tavily" | "exa" => body.get("results").and_then(Value::as_array),
         _ => None,
     };
@@ -127,7 +130,12 @@ pub async fn search(
     let base = base_url.trim_end_matches('/');
     let response = match provider {
         "brave" => {
-            let url = format!("{base}/res/v1/web/search");
+            let endpoint = if input.topic.as_deref() == Some("news") {
+                "news/search"
+            } else {
+                "web/search"
+            };
+            let url = format!("{base}/res/v1/{endpoint}");
             let mut request = client
                 .get(url)
                 .header("X-Subscription-Token", api_key)
@@ -149,16 +157,23 @@ pub async fn search(
             } else {
                 request.bearer_auth(api_key)
             };
+            let mut payload = json!({
+                "query": query,
+                "search_depth": "basic",
+                "topic": topic,
+                "max_results": max,
+                "include_answer": false,
+                "include_raw_content": false,
+                "safe_search": true
+            });
+            if let Some(country) = input.country.as_deref() {
+                payload["country"] = json!(country);
+            }
+            if let Some(language) = input.language.as_deref() {
+                payload["language"] = json!(language);
+            }
             request
-                .json(&json!({
-                    "query": query,
-                    "search_depth": "basic",
-                    "topic": topic,
-                    "max_results": max,
-                    "include_answer": false,
-                    "include_raw_content": false,
-                    "safe_search": true
-                }))
+                .json(&payload)
                 .send()
                 .await
         }
