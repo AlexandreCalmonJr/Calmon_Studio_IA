@@ -79,5 +79,6 @@
   "metrics.read": "metrics_read",
   "cost.read": "cost_read",
   "trace.read": "trace_read",
-  "regression.read": "regression_read"
+  "regression.read": "regression_read",
+  "web.search": "web_search"
 }
