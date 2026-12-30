@@ -2479,7 +2479,6 @@ async fn run_chat_stream_task(
                 .collect::<Vec<_>>()
                 .join("\n")
         ));
-        let all_tools: Vec<String> = state.gateway.registry().ids().map(str::to_owned).collect();
         for spec in &secondary_specs {
             if !budget.enter_delegation() {
                 break;
@@ -2497,12 +2496,6 @@ async fn run_chat_stream_task(
                 "type": "status",
                 "message": format!("Maestro delegando para {display} ({spec_task})..."),
             }));
-            let spec_system = format!(
-                "Você é {display} ({}, @{}) contribuindo em colaboração multiagente ({orchestration_mode}). Entregue um parecer técnico conciso (máx. 6 linhas) sob sua ótica de especialista.",
-                spec.name,
-                spec.handle.clone().unwrap_or_default(),
-            );
-            let spec_prompt = format!("{prompt}\n\nParecer solicitado: {spec_task}");
             let spec_ctx = tool_context(
                 state.gateway.as_ref(),
                 &session,
@@ -2510,33 +2503,23 @@ async fn run_chat_stream_task(
                 Some(session_id.clone()),
                 None,
             );
-            let spec_options = AssistantLoopOptions {
-                model: Some(model.clone()),
-                max_steps: 1,
-                exclude: all_tools.clone(),
-                system_extra: Some(spec_system),
-                ..AssistantLoopOptions::default()
-            };
-            let spec_client = runtime.client.clone();
-            let spec_gateway = state.gateway.clone();
-            let spec_history: Vec<ChatMessage> = Vec::new();
-            match run_assistant_turn(
-                &spec_client,
-                spec_gateway,
+            match crate::control_plane::assistant_loop::run_secondary_agent_consultation(
+                &runtime.client,
+                state.gateway.clone(),
                 spec_ctx,
-                &spec_prompt,
-                &spec_history,
-                &spec_options,
-                None,
+                &prompt,
+                &model,
+                spec,
+                orchestration_mode,
             )
             .await
             {
-                Ok(spec_turn) => {
+                Ok(summary) => {
                     agent_outputs.push(serde_json::json!({
                         "agent_role": &spec.role,
                         "agent_name": &display,
                         "objective": &spec_task,
-                        "summary": &spec_turn.text,
+                        "summary": &summary,
                         "requested_model": &model,
                         "model_used": &model,
                         "fallback_occurred": false,
@@ -2545,7 +2528,7 @@ async fn run_chat_stream_task(
                     multi_agent_notes.push(format!(
                         "Parecer real de {display} ({} · modelo {model}):\n{}",
                         spec.name,
-                        js_slice(&spec_turn.text, 750)
+                        js_slice(&summary, 750)
                     ));
                 }
                 Err(error) => {
