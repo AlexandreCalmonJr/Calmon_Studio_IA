@@ -96,6 +96,18 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Explica quando o runtime Rust está em modo somente leitura para autenticação. */
+function authWrite<T>(request: Promise<T>): Promise<T> {
+  return request.catch((reason: unknown) => {
+    if ((reason as ApiError | null)?.status === 404) {
+      throw new Error(
+        'As rotas de escrita da autenticação Rust ainda não estão habilitadas neste runtime. O domínio auth permanece protegido até a homologação do escritor SQLite.'
+      );
+    }
+    throw reason;
+  });
+}
+
 export interface Principal {
   user_id?: string;
   username?: string;
@@ -107,10 +119,12 @@ export interface Principal {
 }
 
 export function login(username: string, password: string): Promise<Principal> {
-  return apiJson<Principal & { session_token?: string }>('/auth/password-login', {
-    method: 'POST',
-    body: JSON.stringify({ username, password }),
-  }).then((principal) => {
+  return authWrite(
+    apiJson<Principal & { session_token?: string }>('/auth/password-login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    })
+  ).then((principal) => {
     saveSessionToken(principal.session_token);
     return principal;
   });
@@ -132,20 +146,22 @@ export function fetchAuthMode(): Promise<AuthModeInfo> {
 
 /** Entrada local-first em 1 clique (loopback, sem segurança local ativa). */
 export function localLogin(): Promise<Principal> {
-  return apiJson<Principal & { session_token?: string }>('/auth/local', { method: 'POST' }).then(
-    (principal) => {
-      saveSessionToken(principal.session_token);
-      return principal;
-    }
-  );
+  return authWrite(
+    apiJson<Principal & { session_token?: string }>('/auth/local', { method: 'POST' })
+  ).then((principal) => {
+    saveSessionToken(principal.session_token);
+    return principal;
+  });
 }
 
 /** Desbloqueio quando a segurança local está ativa (senha/PIN como fallback). */
 export function unlockLocalSecurity(password: string): Promise<Principal> {
-  return apiJson<Principal & { session_token?: string }>('/auth/local-security/unlock', {
-    method: 'POST',
-    body: JSON.stringify({ password }),
-  }).then((principal) => {
+  return authWrite(
+    apiJson<Principal & { session_token?: string }>('/auth/local-security/unlock', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    })
+  ).then((principal) => {
     saveSessionToken(principal.session_token);
     return principal;
   });
