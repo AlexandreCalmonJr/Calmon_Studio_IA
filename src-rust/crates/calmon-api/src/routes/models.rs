@@ -248,18 +248,31 @@ fn automatic_model_for_agent(
     record: &EncryptedVaultRecord,
     agent_role: Option<&str>,
 ) -> String {
+    let allow_paid = record.is_default
+        || std::env::var("CALMON_ALLOW_PAID_AUTO_ROUTING")
+            .map(|value| matches!(value.trim(), "1" | "true" | "yes"))
+            .unwrap_or(false);
     let mut candidates = if record.enabled_models.is_empty() {
         record.detected_models.clone()
     } else {
         record.enabled_models.clone()
     };
-    candidates.retain(|model| !model.trim().is_empty());
+    candidates.retain(|model| {
+        !model.trim().is_empty()
+            && (allow_paid || model.to_ascii_lowercase().ends_with(":free"))
+    });
     candidates.sort_by(|left, right| {
         automatic_model_score(right, agent_role)
             .cmp(&automatic_model_score(left, agent_role))
             .then_with(|| left.cmp(right))
     });
-    candidates.into_iter().next().unwrap_or_else(|| record.default_model.clone())
+    candidates.into_iter().next().unwrap_or_else(|| {
+        if allow_paid || record.default_model.to_ascii_lowercase().ends_with(":free") {
+            record.default_model.clone()
+        } else {
+            String::new()
+        }
+    })
 }
 
 /// Resolve o runtime de chat entre as conexões ativas do cofre do usuário.
