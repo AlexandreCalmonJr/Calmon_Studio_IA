@@ -112,7 +112,8 @@
 //   status. A configuração por ambiente do supervisor está documentada em
 //   `control_plane/python_supervisor.rs`.
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -163,6 +164,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     // Rotas com sessão e sem papel exigido (o papel é checado depois).
     let mut session_routes = Router::new()
         .route("/api/v1/system/sidecar", get(sidecar))
+        .route("/api/v1/system/metrics", get(system_metrics))
         .route("/api/v1/system/onboarding", get(onboarding))
         .route("/api/v1/system/server-logs/stream", get(server_logs_stream))
         .route("/api/v1/system/discovery", get(discovery))
@@ -1127,6 +1129,105 @@ async fn update_check(
     Json(calmon_contracts::UpdateCheckResponse::stable(
         state.app_version,
     ))
+}
+// Métricas do processo Axum. Contadores por rota são locais ao processo e
+// protegidos por Mutex; a rota de métricas não mede a si própria.
+#[derive(Debug, Clone, Default)]
+struct RouteMetricAccumulator {
+    count: u64,
+    errors: u64,
+    total_latency_ms: f64,
+    max_latency_ms: f64,
+    last_status: u16,
+}
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RouteMetricSnapshot {
+    route: String,
+    count: u64,
+    errors: u64,
+    avg_latency_ms: f64,
+    max_latency_ms: f64,
+    last_status: u16,
+}
+static RUNTIME_STARTED: OnceLock<Instant> = OnceLock::new();
+static ROUTE_METRICS: OnceLock<Mutex<BTreeMap<String, RouteMetricAccumulator>>> = OnceLock::new();
+
+/// Inicializa o relógio no bootstrap, antes de a primeira requisição chegar.
+pub fn initialize_runtime_metrics() {
+    RUNTIME_STARTED.get_or_init(Instant::now);
+}
+
+/// Middleware aplicado ao router completo. Usa o padrão de rota do Axum
+/// (não o path com IDs) e contabiliza respostas HTTP, incluindo 4xx/5xx.
+pub async fn collect_route_metrics(request: Request, next: Next) -> Response {
+    let route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|matched| matched.as_str().to_owned())
+        .unwrap_or_else(|| request.uri().path().to_owned());
+    if !route.starts_with("/api/v1/") || route == "/api/v1/system/metrics" {
+        return next.run(request).await;
+    }
+
+    let started = Instant::now();
+    let response = next.run(request).await;
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1_000.0;
+    let status = response.status().as_u16();
+    let metrics = ROUTE_METRICS.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut metrics = metrics.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entry = metrics.entry(route).or_default();
+    entry.count = entry.count.saturating_add(1);
+    if status >= 400 {
+        entry.errors = entry.errors.saturating_add(1);
+    }
+    entry.total_latency_ms += elapsed_ms;
+    entry.max_latency_ms = entry.max_latency_ms.max(elapsed_ms);
+    entry.last_status = status;
+    response
+}
+
+/// GET /system/metrics: publica apenas medições efetivamente disponíveis
+/// neste processo. Métricas ainda pertencentes ao Worker/SQLite retornam null.
+async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
+    let uptime_seconds = RUNTIME_STARTED
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_secs_f64();
+    let mut route_metrics = ROUTE_METRICS
+        .get_or_init(|| Mutex::new(BTreeMap::new()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .map(|(route, metric)| RouteMetricSnapshot {
+            route: route.clone(),
+            count: metric.count,
+            errors: metric.errors,
+            avg_latency_ms: if metric.count > 0 {
+                metric.total_latency_ms / metric.count as f64
+            } else {
+                0.0
+            },
+            max_latency_ms: metric.max_latency_ms,
+            last_status: metric.last_status,
+        })
+        .collect::<Vec<_>>();
+    route_metrics.sort_by(|left, right| {
+        right.count.cmp(&left.count).then_with(|| left.route.cmp(&right.route))
+    });
+
+    let python_sidecar = state
+        .python_supervisor
+        .as_ref()
+        .map(|supervisor| sidecar_status_response(supervisor.status()));
+    Json(json!({
+        "uptime_seconds": uptime_seconds,
+        "python_sidecar": python_sidecar,
+        "python_worker_metrics": null,
+        "python_worker_queue": null,
+        "route_metrics": route_metrics,
+        "sqlite_read_latency": null,
+    }))
 }
 // `GET /system/health`.
 async fn health(headers: HeaderMap) -> Result<Json<calmon_contracts::HealthResponse>, ApiError> {
