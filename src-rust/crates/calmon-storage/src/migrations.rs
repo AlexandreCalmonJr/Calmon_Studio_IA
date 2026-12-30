@@ -24,8 +24,16 @@ pub struct Migration {
 }
 
 impl Migration {
+    /// Mantém compatibilidade com o checksum publicado pelo registro legado
+    /// `calmon-migrations-v1` para migrações SQL simples (v1-v5).
     fn checksum(&self) -> String {
-        Sha256::digest(self.sql.as_bytes())
+        let name = serde_json::to_string(self.name).expect("nome de migração serializável");
+        let sql = serde_json::to_string(&[self.sql]).expect("SQL de migração serializável");
+        let payload = format!(
+            "{{\"format\":\"calmon-migrations-v1\",\"version\":{},\"name\":{},\"sql\":{},\"guardedSql\":[],\"addColumns\":[],\"retention\":null}}",
+            self.version, name, sql
+        );
+        Sha256::digest(payload.as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect()
