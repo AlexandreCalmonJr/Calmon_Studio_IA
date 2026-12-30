@@ -4,7 +4,7 @@
 // |---|---|---|---|---|
 // | 1 | `GET /system/health` | pública | kill-switch via header | **migrada** |
 // | 2 | `GET /system/health/details` | sessão | auto-relato do processo Node: `BOOT_TIME`, `process.version`, métricas em memória do cliente do worker e `route_metrics` (só `platform`/`arch` e os headers de flags têm equivalente) | adiada (estado do processo Node) |
-// | 3 | `GET /system/metrics` | sessão | o mesmo auto-relato + fila do worker (HTTP) e benchmark de leitura do SQLite | adiada (estado do processo Node; fila e benchmark isolados não fecham a rota) |
+// | 3 | `GET /system/metrics` | sessão | uptime Axum, agregados HTTP por rota e estado do supervisor Python; métricas do cliente/queue Worker e p95 SQLite indisponíveis (`null`) | **migrada parcialmente** |
 // | 4 | `GET /system/sidecar` | sessão | supervisor Rust quando injetado; senão estado via header | **migrada** |
 // | 5 | `POST /system/sidecar/start` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
 // | 6 | `POST /system/sidecar/stop` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
@@ -47,12 +47,12 @@
 // | **5** Modelos & Voz (hardware) | `system/hardware-profile`, `system/apply-hardware-optimizations`, `hardware/performance-mode` GET/POST | testes deste arquivo |
 // | Núcleo (base, dono não decidido) | `system/resources` | teste deste arquivo |
 // ## Fronteira declarada
-// As 6 rotas restantes são auto-relatos do processo Node e continuam lá:
-// - `health/details` e `metrics`: `BOOT_TIME`, `process.version`, as métricas
-//   em memória do cliente HTTP do worker e o `route_metrics` do Express não
-//   têm fonte no processo Axum. `platform`/`arch` (`platform.rs`), a fila do
-//   worker (cliente HTTP portado) e o benchmark de leitura do SQLite são
-//   portáveis isoladamente, mas nenhum deles fecha o corpo da rota.
+// Rotas que ainda dependem do processo Node ou de fontes não portadas:
+// - `health/details`: `BOOT_TIME`, `process.version` e métricas em memória do
+//   cliente HTTP do Worker não têm fonte equivalente completa no Axum.
+// - `metrics`: uptime e route_metrics agora são nativos; os contadores do
+//   cliente HTTP/queue do Worker e o benchmark p95 SQLite continuam null até
+//   existir instrumentação nativa específica.
 // - `server-logs` e `server-logs/clear`: `serverState.serverLogs` é um buffer
 //   em memória mutado por todas as rotas do Express; o Axum não o possui (o
 //   `stream` migrado só faz keepalive).
