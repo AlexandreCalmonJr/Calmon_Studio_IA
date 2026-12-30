@@ -799,12 +799,12 @@ async fn save_agent_reference(
     let reference_path = read_reference_path(&reference_path)?;
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let content = body.get("content_markdown").and_then(Value::as_str)
-        .ok_or_else(|| AgentsError::detail(StatusCode::BAD_REQUEST, "content_markdown é obrigatório."))?;
+        .ok_or_else(|| AgentsError::detail(StatusCode::BAD_REQUEST, "content_markdown é obrigatório."))?.to_owned();
     if content.len() > calmon_storage::MAX_REFERENCE_BYTES as usize {
         return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Referência excede o limite de 256 KB."));
     }
-    let title = body.get("title").and_then(Value::as_str).unwrap_or("");
-    let when_to_load = body.get("when_to_load").and_then(Value::as_str).unwrap_or("");
+    let title = body.get("title").and_then(Value::as_str).unwrap_or("").to_owned();
+    let when_to_load = body.get("when_to_load").and_then(Value::as_str).unwrap_or("").to_owned();
     let owner = session.username;
     let saved = run_write_agents(&state, move |repo| {
         repo.upsert_agent_reference(&owner, &role, &reference_path, title, when_to_load, content)
@@ -1410,6 +1410,7 @@ async fn get_agent_package(
         Ok((core, references))
     }).await?;
     let reference_values: Vec<Value> = references.iter().map(|reference| reference.full_json()).collect();
+    let reference_count = reference_values.len();
     let agent = json!({ "role": role, "proper_name": core.get("proper_name").cloned().unwrap_or(Value::Null), "name": core.get("name").cloned().unwrap_or(Value::Null) });
     Ok(Json(json!({
         "agent": agent,
@@ -1417,7 +1418,7 @@ async fn get_agent_package(
         "memory_markdown": core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
         "skill_markdown": core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
         "references": reference_values,
-        "readiness": { "has_core": !core.is_null(), "reference_count": reference_values.len() },
+        "readiness": { "has_core": !core.is_null(), "reference_count": reference_count },
         "blueprint": Value::Null
     })))
 }
@@ -1441,7 +1442,7 @@ async fn save_agent_package(
             }
         }
     }
-    let owner = session.username;
+    let owner = session.username.clone();
     let role_for_read = role.clone();
     let (existing_core, existing_references) = run_read(&state, move |repo| {
         let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
@@ -1453,7 +1454,7 @@ async fn save_agent_package(
     let memory = body.get("memory_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("memory_markdown"));
     let skill = body.get("skill_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("skill_markdown"));
     let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
-    let owner_for_write = session.username;
+    let owner_for_write = session.username.clone();
     let role_for_write = role.clone();
     let saved_core = run_write_agents(&state, move |repo| {
         repo.import_agent_package(&owner_for_write, &role_for_write, &soul, &memory, &skill, &references)
