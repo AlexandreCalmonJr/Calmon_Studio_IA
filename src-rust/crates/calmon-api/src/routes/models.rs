@@ -207,10 +207,16 @@ pub(crate) async fn resolve_chat_runtime(
 
     let credential = record
         .as_ref()
-        .and_then(|record| normalize_provider_id(&record.provider)
-            .and_then(|provider| credential_from_record(provider, record, &key)))
+        .and_then(|record| {
+            let provider = normalize_provider_id(&record.provider)?;
+            external_provider(provider)
+                .filter(|meta| meta.protocol == "openai_compatible")?;
+            credential_from_record(provider, record, &key)
+        })
         .or_else(|| {
             EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
+                external_provider(provider)
+                    .filter(|meta| meta.protocol == "openai_compatible")?;
                 get_env_provider_credential(provider).map(|credential| ResolvedCredential {
                     provider: (*provider).to_owned(),
                     api_key: credential.api_key,
