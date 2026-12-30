@@ -1684,6 +1684,38 @@ impl AuthSessionManager {
         Ok(user)
     }
 
+    /// Registro inicial usado pelo endpoint: conta e sessão são gravadas
+    /// juntas, antes de a resposta de autenticação ser emitida.
+    pub async fn register_personal_user_with_session(
+        &self,
+        username: &str,
+        display_name: &str,
+        password: &str,
+        is_https: bool,
+    ) -> Result<(UserAccount, CreatedSession), AuthSessionError> {
+        if self.user(username).is_some() {
+            return Err(AuthSessionError::UserExists(username.to_owned()));
+        }
+        let user = make_account(
+            username,
+            display_name,
+            password,
+            Role::Developer,
+            false,
+            self.clock.as_ref(),
+        )?;
+        let created = self.create_session_record(&user, is_https);
+        if let Some(store) = &self.store {
+            let now_iso = self.clock.now_iso();
+            store.upsert_auth_user_and_session(&user, &created.session, &now_iso).await?;
+        }
+        {
+            let mut users = lock(&self.users);
+            upsert_user(&mut users, user.clone());
+        }
+        Ok((user, created))
+    }
+
     // ---------------- contas admin ----------------
 
     fn require_admin(principal: &SessionUser, action: AdminAction) -> Result<(), AuthSessionError> {
