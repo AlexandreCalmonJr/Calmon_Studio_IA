@@ -746,7 +746,7 @@ fn product_has_columns(
     expected: &[&str],
 ) -> Result<bool, rusqlite::Error> {
     if !product_table_exists(db, table)? { return Ok(false); }
-    let sql = format!("PRAGMA table_info(\\\"{}\\\")", table.replace('"', "\\\"\\\""));
+    let sql = format!("PRAGMA table_info(\"{}\")", table.replace('"', "\"\""));
     let mut statement = db.prepare(&sql)?;
     let names = statement.query_map([], |row| row.get::<_, String>(1))?
         .collect::<Result<std::collections::HashSet<_>, _>>()?;
