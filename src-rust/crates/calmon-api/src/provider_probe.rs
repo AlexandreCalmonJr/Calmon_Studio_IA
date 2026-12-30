@@ -1516,7 +1516,7 @@ mod tests {
                     "tool_calls": [{
                         "function": {
                             "name": "calmon_probe_echo",
-                            "arguments": "{\\"probe_value\\":\\"CALMON_TOOL_PROBE_OK\\"}"
+                            "arguments": json!({ "probe_value": "CALMON_TOOL_PROBE_OK" }).to_string()
                         }
                     }]
                 }
@@ -1537,7 +1537,7 @@ mod tests {
         let structured_response = json!({
             "choices": [{
                 "message": {
-                    "content": "{\\"probe\\":\\"CALMON_JSON_PROBE_OK\\"}"
+                    "content": json!({ "probe": "CALMON_JSON_PROBE_OK" }).to_string()
                 }
             }]
         });
@@ -1563,7 +1563,7 @@ mod tests {
         }), false));
         let structured = ModelCapabilityProbe::StructuredOutput;
         assert!(!structured.response_valid(&json!({
-            "choices": [{ "message": { "content": "{\\"probe\\":\\"valor_errado\\"}" } }]
+            "choices": [{ "message": { "content": json!({ "probe": "valor_errado" }).to_string() } }]
         }), false));
         let vision = ModelCapabilityProbe::Vision;
         assert!(!vision.response_valid(&json!({
