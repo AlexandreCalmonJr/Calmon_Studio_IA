@@ -124,6 +124,7 @@ export interface WebSearchResponse {
   provider: string;
   query: string;
   results: WebSearchResultItem[];
+  notice?: string;
 }
 
 export const searchWeb = (input: {
