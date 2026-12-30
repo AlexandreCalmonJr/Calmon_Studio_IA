@@ -73,7 +73,7 @@ pub fn build_app(state: AppState) -> Router {
         app.route(event_bridge::INTERNAL_EVENT_PATH, internal_events)
             .route("/ws", any(frontdoor::ws::proxy_ws))
             .fallback(frontdoor::proxy::fallback)
-            .method_not_allowed_fallback(frontdoor::proxy::fallback)
+            .method_not_allowed_fallback(frontdoor::proxy::method_not_allowed)
             .layer(middleware::from_fn_with_state(
                 state.clone(),
                 frontdoor::proxy::dispatch,
