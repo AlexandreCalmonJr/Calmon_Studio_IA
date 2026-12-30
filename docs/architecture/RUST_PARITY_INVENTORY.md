@@ -679,3 +679,104 @@ Sem esses headers, as leituras podem responder 503, mesmo com os snapshots dispo
 7. Manter snapshots e arquivos atuais; nenhuma tabela, documento, artefato ou diretório deve ser removido nesta fase.
 
 **Limites desta entrega:** leitura estática dos routers/repositórios e do storage de artefatos; sem upload/download real, sem extração de documentos, sem filesystem de usuário, sem comparação de ranking com corpus real, sem compilação e sem acesso a banco real.
+
+
+## 15. Auditoria detalhada 7 — models, integrações e segurança
+
+**Resultado:** o cofre de provedores já tem criptografia Rust AES-256-GCM e repositório de escrita, mas o modelo de segredo mestre ainda depende de configuração de processo. Modelos e integrações continuam com projeções por headers e estado em memória; OAuth e parte das integrações externas não foram portados. Segurança possui repositórios de snapshots, mas várias leituras ainda dependem do estado recebido internamente.
+
+### 15.1 Models, provedores e cofre
+
+**Persistência confirmada**
+
+- `provider_vault_keys`: credenciais cifradas, provedor, rótulo, chave mascarada, base URL, modelo default, modelos detectados/habilitados, estado ativo/default e último teste.
+- `app_state_snapshots['hardware_profile']`: perfil de hardware persistido por `PUT /models/hardware`.
+- O repositório `ModelsRepository` faz leituras de metadados sem selecionar a coluna `encrypted_api_key` na listagem pública.
+- `VaultRepository` oferece operações para ler registro cifrado, inserir, atualizar, marcar default, apagar e gravar resultado de teste sob writer `models`.
+
+**Criptografia observada**
+
+- AES-256-GCM com IV aleatório de 12 bytes e tag de 16 bytes.
+- Envelope versionado `v1:<iv>:<tag>:<ciphertext>`.
+- Cookie HttpOnly selado em base64url, com validação do dono.
+- A derivação da chave usa `KEYVAULT_MASTER_KEY` ou `JWT_SECRET`, prefixo de domínio e SHA-256.
+- O Rust falha fechado quando não há segredo mestre válido; não usa seed efêmero silencioso.
+
+**Bloqueios**
+
+1. O segredo mestre ainda é variável de ambiente/processo. Para um desktop local-first, definir provisionamento no primeiro uso e armazenamento protegido por SO (DPAPI no Windows, Keychain no macOS se aplicável, Secret Service/libsecret no Linux), com política de backup/recuperação e sem gravar chave mestra em arquivo de configuração aberto.
+2. Não depender de `JWT_SECRET` como chave mestre permanente do cofre. Separar finalidade, rotação e ciclo de vida dos segredos.
+3. `GET /models/hybrid-config`, recomendações, Hugging Face e parte do hardware dependem de headers internos; precisam de estado local persistente ou probes Rust/Python.
+4. Cotas diárias e telemetria de tokens ainda saem zeradas ou dependem de estado em memória. A camada de provedores precisa de usage ledger durável.
+5. Arena usa runtime OpenAI-compatible; não prova suporte uniforme a todos os provedores configurados.
+6. Hugging Face search/install e provisionamento de modelo ainda dependem de rede/download/SSE e não estão fechados no runtime standalone.
+7. Testes/probes podem gravar status do cofre; sem writer `models`, o resultado pode não persistir. O launcher atual mantém writer desligado.
+
+### 15.2 Integrações e OAuth
+
+**Persistência confirmada**
+
+- `app_state_snapshots` para `integration_connectors` e `context_sets`.
+- `IntegrationsRepository` porta atualização de conector, criação/edição de context set e exclusão, sob writer `integrations`.
+
+**Estado ainda não independente**
+
+- `GET /integrations` usa `X-Calmon-Integration-Connectors` e `X-Calmon-Context-Sets`.
+- `GET /github/history` depende de `X-Calmon-GitHub-Inspections`.
+- Conectividade Hugging Face usa header de estado.
+- `integrationSecrets`, `githubInspectionStore`, `oauthClientCredentials` e `oauthStates` são mapas em memória no caminho atual.
+- OAuth GitHub/Google (start/callback e credenciais) permanece adiado; inspeção GitHub/Figma e import de skills exigem rede externa e mutações multi-domínio.
+
+**Decisões**
+
+1. Guardar tokens OAuth e segredos de integração no cofre criptografado, com escopo por provedor/conta e consentimento explícito.
+2. Persistir estado de OAuth com `state` aleatório, TTL, PKCE quando aplicável, redirect URI validada e uso único; não manter `oauthStates` só em memória.
+3. Implementar conectores por adaptadores Rust com timeout, cancelamento, allowlist de hosts, validação SSRF, redirecionamentos limitados e política de retry.
+4. Remover headers internos como fonte de verdade; ler conectores/context sets do SQLite e segredos do cofre.
+5. Operações GitHub/Figma que alteram agentes, skills e knowledge precisam de transação/compensação multi-domínio e auditoria, não uma sequência parcial de snapshots.
+
+### 15.3 Security e Sentinel
+
+**Persistência confirmada**
+
+- `app_state_snapshots['security_flags']`
+- `app_state_snapshots['permissions_matrix']`
+- `app_state_snapshots['sentinel_incidents']`
+- `audit_logs` para algumas ações de segurança.
+- `SecurityRepository` porta isolamento de rede, aplicação de política e alteração da matriz de permissões sob writer `security`.
+
+**Dependências de estado**
+
+As leituras de status, matriz, Sentinela e permissões ainda podem exigir:
+- `X-Calmon-Network-Isolated`
+- `X-Calmon-Kill-Switch`
+- `X-Calmon-Pending-Approvals`
+- `X-Calmon-Vault-Locked`
+- `X-Calmon-PII-Shield`
+- `X-Calmon-Ide-Files-Count`
+- `X-Calmon-Permissions-Matrix`
+- `X-Calmon-Quarantined-Agents`
+- `X-Calmon-Sentinel-Incidents`
+- `X-Calmon-Security-Flags`
+
+**Bloqueios**
+
+1. A matriz de permissões e flags persistidas coexistem com estado volátil de quarentena, incidentes, aprovações e kill switch; definir fonte canônica e recuperação.
+2. `POST /security/sentinel/scan` e playbooks de incidente continuam adiados por mutação de estado e eventos realtime.
+3. O lockout do cofre Sentinel (5 falhas/15 min) é memória por processo; precisa de persistência ou de política explícita para sobreviver a restart e não ser contornável reiniciando o app.
+4. A operação de PIN do assistente usa writer `security`, enquanto outras configurações de segurança usam o mesmo domínio; manter limites e auditoria claros.
+5. `POST /security/scan-cves/:projectId` depende de `package.json` resolvido a partir do cwd atual; substituir por caminho de projeto confinado e validado.
+6. O cofre Sentinel usa PIN/hash e lockout, mas a proteção de chaves de provedores é outra fronteira criptográfica; não reutilizar segredo, salt ou derivação entre esses domínios.
+
+### 15.4 Segurança de segredos no desktop
+
+- Não registrar tokens, chaves API, cookies selados, PINs, prompts sensíveis ou conteúdo de payloads em logs.
+- Usar armazenamento seguro do sistema operacional para a chave mestra; arquivos locais devem guardar apenas ciphertext e metadados.
+- Definir rotação e migração de chave mestra com backup verificável, versão de envelope e procedimento de recuperação.
+- Manter isolamento por provedor/conta, permissões por capability e owner local; evitar que um agente leia segredo de outro contexto.
+- Não enviar chaves ao frontend em texto claro; o backend deve executar probes e chamadas de provedor quando possível.
+- O segredo mestre não pode ser gerado novamente silenciosamente se já existem ciphertexts: perda de chave deve produzir estado recuperável por backup ou erro explícito, nunca sobrescrever dados cifrados.
+
+**Decisão:** não ativar writers de models/integrations/security em conjunto. Primeiro fechar o provisionamento do segredo mestre, persistência de estado, remoção de headers e auditoria. O cofre criptográfico é uma boa base, mas não representa por si só um cofre desktop completo.
+
+**Limites desta entrega:** leitura estática dos routers, repositórios, cofre e criptografia; sem chamadas reais a provedores/OAuth, sem provisionamento de segredo mestre, sem teste DPAPI/Keychain/libsecret, sem alteração de credenciais, sem compilação e sem acesso a banco real.
