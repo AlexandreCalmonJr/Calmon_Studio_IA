@@ -127,6 +127,7 @@ interface PythonRagQueryResponse {
   hits?: Array<{
     source_ref?: string;
     heading?: string;
+    category?: string;
     snippet?: string;
     score?: number;
   }>;
@@ -142,7 +143,7 @@ export const searchKnowledgeIndex = async (
   });
   return (response.hits ?? []).map((hit) => ({
     doc_name: hit.source_ref || 'Documento',
-    category: hit.heading || 'RAG Python',
+    category: hit.category || hit.heading || 'geral',
     score: typeof hit.score === 'number' ? hit.score : 0,
     snippet: hit.snippet || '',
   }));
