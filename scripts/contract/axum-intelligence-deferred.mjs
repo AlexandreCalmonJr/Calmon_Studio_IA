@@ -280,13 +280,6 @@ async function developerSession(baseUrl, adminToken, username) {
   return login.json.session_token;
 }
 
-/** Header HTTP só aceita ASCII: escapa o resto como \uXXXX (JSON continua válido). */
-function headerSafeJson(value) {
-  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
-    `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
-  );
-}
-
 const ISO_TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g;
 const PT_BR_TIMESTAMP = /\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}/g;
 
