@@ -10,7 +10,6 @@
 // | 6 | `POST /auth/local` | rate limit + loopback | emite sessão; snapshot `local_security` | **migrada sob flag** (`auth`) |
 // | 7 | `GET /auth/profiles` | pública | `users`/`userProfiles` (memória) | **migrada** |
 // | 8 | `POST /auth/register-personal` | rate limit registro | cria conta (scrypt) + `user_profiles`/`learning_progress` + sessão | **migrada sob flag** (`auth`) |
-// | 9 | `POST /auth/firebase-session` | pública | 501 estático (verificação Firebase) | **migrada** |
 // | 10 | `POST /auth/logout` | lê a sessão | apaga sessão + `Set-Cookie` | **migrada sob flag** (`auth`) |
 // | 11 | `POST /auth/change-password` | `requireAuth` | scrypt + invalida sessões | **migrada sob flag** (`auth`) |
 // | 12 | `GET /auth/users` | `requireAuth` + admin | `users` (memória) | **migrada** |
@@ -53,8 +52,8 @@
 // memória do `serverState`, já que `AppState` não é editável nesta tarefa), de
 // uso único e com validade de 5 minutos; não são persistidos no SQLite.
 // ## Fronteira
-// As 24 rotas declaradas existem no Axum: 9 sem escritor (leituras, `firebase-session`
-// estático e `mobile/pair`) e 15 sob `CALMON_RUST_WRITES=auth` (login/bootstrap/
+// As 23 rotas declaradas existem no Axum: 8 sem escritor (leituras e `mobile/pair`)
+// e 15 sob `CALMON_RUST_WRITES=auth` (login/bootstrap/
 // registro/logout/troca de senha, segurança local e as escritas de perfil e
 // progresso). O token de bootstrap
 // gerado no boot do Node (`console.log` em `authSessionManager.ts`) também
@@ -132,9 +131,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/auth/mode", get(mode))
         .route("/api/v1/auth/profiles", get(profiles))
         // Leitura do snapshot durável: não precisa do lease nem do escritor.
-        .route("/api/v1/auth/local-security", get(local_security_status))
-        // 501 estático: não depende de estado, banco nem credencial.
-        .route("/api/v1/auth/firebase-session", post(firebase_session));
+        .route("/api/v1/auth/local-security", get(local_security_status));
     if writes_enabled {
         public_routes = public_routes
             .route("/api/v1/auth/password-login", post(password_login))
@@ -1222,17 +1219,6 @@ async fn save_learning_progress(
     .await
 }
 // ------------------------------------------------------------------ escritas
-// 9. `POST /auth/firebase-session`: 501 estático, sem estado.
-async fn firebase_session() -> AuthResponse {
-    AuthResponse {
-        status: StatusCode::NOT_IMPLEMENTED,
-        body: json!({
-            "detail": "Autenticação Firebase desabilitada: verificação server-side de ID token (firebase-admin verifyIdToken) não está configurada.",
-            "code": "firebase_auth_disabled",
-        }),
-        cookies: Vec::new(),
-    }
-}
 // 429 dos handlers de login com a mensagem e o envelope do Express.
 fn rate_limited(detail: String) -> AuthRouteError {
     plain_error(StatusCode::TOO_MANY_REQUESTS, detail)
@@ -2168,7 +2154,7 @@ mod tests {
             {"username": "admin", "display_name": "Administrador", "role": "admin", "is_active": true, "created_at": "2026-01-01T00:00:00.000Z"},
             {"username": "ana", "display_name": "Ana", "role": "admin", "is_active": true, "created_at": "2026-01-02T00:00:00.000Z"},
             {"username": "beto", "display_name": "Beto", "role": "developer", "is_active": false, "created_at": "2026-01-03T00:00:00.000Z"},
-            {"username": "fb_google", "display_name": "Firebase", "role": "developer", "is_active": true, "created_at": "2026-01-04T00:00:00.000Z"}
+            {"username": "carla", "display_name": "Carla", "role": "developer", "is_active": true, "created_at": "2026-01-04T00:00:00.000Z"}
         ])
         .to_string()
     }
@@ -2314,7 +2300,7 @@ mod tests {
         assert_eq!(reply.json["detail"], "Não autenticado.");
     }
     #[tokio::test]
-    async fn auth_profiles_filtra_inativos_e_firebase_e_deduplica() {
+    async fn auth_profiles_filtra_inativos_sem_perfil_e_deduplica() {
         let (state, _fixture) = app().await;
         let users = users_header().to_string();
         let profiles = profiles_header();
@@ -2987,26 +2973,6 @@ mod tests {
         )
         .await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND);
-    }
-    #[tokio::test]
-    async fn firebase_session_responde_501_estatico() {
-        let (state, _fixture) = app().await;
-        let reply = send_full(
-            state,
-            Method::POST,
-            "/api/v1/auth/firebase-session",
-            &[],
-            None,
-        )
-        .await;
-        assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(
-            reply.json,
-            json!({
-                "detail": "Autenticação Firebase desabilitada: verificação server-side de ID token (firebase-admin verifyIdToken) não está configurada.",
-                "code": "firebase_auth_disabled",
-            })
-        );
     }
     #[tokio::test]
     async fn login_local_cria_sessao_do_admin_em_loopback() {
