@@ -2373,6 +2373,12 @@ async fn test_hybrid_config(
         return Ok(Json(ollama_probe_payload(&probe)));
     }
     if let Some(provider_id) = normalize_provider_id(&provider_name) {
+        if external_provider(provider_id).is_some_and(|meta| meta.protocol == "web_search") {
+            return Ok(Json(serde_json::json!({
+                "success": false,
+                "error": "Use POST /api/v1/web-search/test/:key_id para validar credenciais de pesquisa."
+            })));
+        }
         let key = vault_key()?;
         let owner = session.username.clone();
         let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
@@ -2749,6 +2755,12 @@ async fn test_session_provider_key(
             "Provedor externo não suportado.".to_owned(),
         )
     })?;
+    if external_provider(provider_id).is_some_and(|meta| meta.protocol == "web_search") {
+        return Ok(Json(serde_json::json!({
+            "success": false,
+            "error": "Use POST /api/v1/web-search/test/:key_id para validar credenciais de pesquisa."
+        })).into_response());
+    }
     let raw_key = js_trim(&body_string(&body, "api_key")).to_owned();
     let base_url = js_trim(&body_string(&body, "base_url")).to_owned();
     let key = vault_key()?;
