@@ -75,7 +75,6 @@ export function AssistantTimersPanel() {
     setError(null);
     try {
       await createAssistantTimer(seconds);
-      await refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível iniciar o timer.');
     } finally {
@@ -88,7 +87,6 @@ export function AssistantTimersPanel() {
     setError(null);
     try {
       await cancelAssistantTimer(id);
-      await refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível cancelar o timer.');
     } finally {
