@@ -836,8 +836,6 @@ A divergência documental foi reconciliada por inspeção estática:
 
 ## Fase 1 — Fundação segura: autenticação, sessão, cofre e persistência (30/12/2026)
 
-**Status:**
-
 ### Implementação concluída nesta etapa
 
 **Autenticação e sessão**
