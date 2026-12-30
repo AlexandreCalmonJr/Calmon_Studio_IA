@@ -120,6 +120,13 @@ pub fn run_migrations(
         report.applied_versions.push(current);
     }
 
+    // Também valida schemas registrados como baseline v13. O ledger sozinho
+    // não prova que a tabela e a restrição UNIQUE realmente existem.
+    if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
+        return Err(StorageError::InvalidPath(
+            "Schema assistant_intent_notifications incompatível com v13; transação revertida.".into(),
+        ));
+    }
     verify_ledger(&tx)?;
     tx.pragma_update(None, "user_version", current)?;
     tx.commit()?;
@@ -150,6 +157,12 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
     let count: i64 = tx.query_row("SELECT COUNT(*) FROM calmon_schema_migrations", [], |row| row.get(0))?;
     if count == 0 && (user_version != 0 || user_tables != 0) {
         return Err(StorageError::InvalidPath("Ledger vazio em banco que já contém schema; baseline explícito obrigatório.".into()));
+    }
+    if current > PRODUCT_SCHEMA_MIGRATION_V13.version {
+        return Err(StorageError::InvalidPath(format!(
+            "Versão SQLite {current} é mais nova que a versão suportada pelo runtime ({}).",
+            PRODUCT_SCHEMA_MIGRATION_V13.version
+        )));
     }
     if count > 0 && current < 12 {
         let (mode, baseline_fingerprint): (String, String) = tx.query_row(
@@ -475,6 +488,31 @@ mod tests {
             )
             .unwrap();
         assert_eq!(columns, 12);
+    }
+
+    #[test]
+    fn product_v13_baseline_refuses_incomplete_notifications_schema() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE legacy_placeholder(id INTEGER); CREATE TABLE assistant_intent_notifications(id TEXT PRIMARY KEY);",
+        )
+        .unwrap();
+        baseline_existing_schema(&mut db, 13, "audited-v13", "fnv1a64:audited").unwrap();
+
+        assert!(super::run_product_migrations(&mut db, 1_800_000_000_000)
+            .unwrap_err()
+            .to_string()
+            .contains("assistant_intent_notifications"));
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 13);
+        let columns: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(columns, 1);
     }
 
     #[test]
