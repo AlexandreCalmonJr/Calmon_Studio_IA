@@ -304,19 +304,23 @@ class OpenClawVectorStore:
         self._engine = create_engine(db_url, future=True, pool_pre_ping=True)
         Base.metadata.create_all(self._engine)
         if db_url.startswith("sqlite"):
-            with self._engine.begin() as conn:
-                conn.execute(text("PRAGMA journal_mode=WAL;"))
-                conn.execute(text("PRAGMA busy_timeout=5000;"))
-                conn.execute(text(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION};"))
-            if sqlite_path is not None:
-                import sqlite3
+            import sqlite3
 
+            if sqlite_path is not None:
                 verify = sqlite3.connect(str(sqlite_path), timeout=5.0)
                 try:
+                    verify.execute("PRAGMA busy_timeout=5000")
+                    verify.execute("PRAGMA journal_mode=WAL")
+                    verify.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
+                    verify.commit()
                     if not _verify_rag_sqlite_schema(verify):
                         raise RuntimeError("RAG SQLite não corresponde ao schema v1 após inicialização")
                 finally:
                     verify.close()
+            else:
+                with self._engine.connect() as conn:
+                    conn.execute(text(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION};"))
+                    conn.commit()
         self._session_factory = sessionmaker(bind=self._engine, expire_on_commit=False)
 
     def _init_chroma(self) -> None:
