@@ -387,6 +387,17 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - O p95 de leitura SQLite permanece `null`: ainda não há instrumentação de leituras que permita calcular essa distribuição sem inventar uma estimativa.
 - Não foram executados builds, testes, fmt ou clippy nesta etapa.
 
+### Etapa C.8 — orquestração multiagente compartilhada entre Chat e Live (2026-12-30)
+
+- Criado `run_secondary_agent_consultation` em `control_plane/assistant_loop.rs`: um único executor para consultas aos agentes secundários, com modelo selecionado, contexto de segurança do usuário, limite de um passo e ferramentas desabilitadas nos pareceres.
+- `POST /chat/stream` do IA Studio passou a usar esse executor compartilhado, preservando orçamento de delegação, status SSE e registro dos pareceres.
+- `run_assistant_command`, usado por `POST /assistant/command` e pelo `live.text`, agora executa os mesmos especialistas selecionados pelo plano multiagente antes da síntese principal.
+- Os pareceres são adicionados ao contexto da resposta principal e registrados em `orchestration.agent_outputs`; o Modo Live também devolve esse plano no evento `live.reply`.
+- O frontend Live registra quais especialistas foram selecionados e quais falharam; não declara indisponível como se tivesse sido executado.
+- A seleção continua orientada ao pedido e ao catálogo carregado do SQLite; não dispara todos os agentes em toda mensagem. O agente principal continua sendo o único com ferramentas de execução, sujeitas às políticas e aprovações do Control Plane.
+- A unificação cobre o caminho nativo Rust/OpenAI-compatible. Intenções determinísticas e conectores ainda não portados continuam fora desta etapa; não equivale à paridade completa de todos os intents do Maestro.
+- Não foram executados builds, testes, fmt ou clippy nesta etapa.
+
 ### Etapa C.7 — arquivos do Workspace no runtime standalone (2026-12-30)
 
 - `GET /workspace/projects` agora usa o snapshot SQLite `workspace_projects` quando o header transitório do Express não existe.
