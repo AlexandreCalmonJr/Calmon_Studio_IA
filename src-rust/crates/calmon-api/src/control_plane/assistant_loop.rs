@@ -981,6 +981,7 @@ mod tests {
 /// comportamento de delegação, modelo, contexto de segurança e limite de 1 passo.
 pub async fn run_secondary_agent_consultation(
     client: &OpenAiClient,
+    fallback_clients: &[(OpenAiClient, String)],
     gateway: Arc<ToolGateway>,
     ctx: ToolContext,
     prompt: &str,
@@ -1010,6 +1011,7 @@ pub async fn run_secondary_agent_consultation(
         max_steps: 1,
         exclude: excluded_tools,
         system_extra: Some(system_extra),
+        fallback_clients: fallback_clients.to_vec(),
         ..AssistantLoopOptions::default()
     };
     let history: Vec<ChatMessage> = Vec::new();
