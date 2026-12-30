@@ -1252,4 +1252,22 @@ Não aplicar baseline automática a qualquer banco existente. A baseline precisa
 - Os testes foram escritos, mas não executados; não houve compilação.
 - A listagem global mantém o contrato legado de até 250 tarefas, pois `app_tasks` não possui coluna própria de owner. O detalhe de sessão é escopado pelo dono da sessão.
 - `DELETE /tasks/:id` e `POST /tasks/purge` continuam adiados; a exclusão/purga exige definir a semântica de estado e contagem sem a antiga lista em memória.
-- O domínio `intelligence` ainda consome projeções de tarefas e telemetria por headers; será auditado separadamente antes de retirar esses headers.
+- O domínio `intelligence` também foi atualizado para ler tarefas, telemetria, projetos e arquivos IDE diretamente do SQLite; permanecem apenas metadados de runtime (diretório-base e offset local).
+
+
+## 22. Auditoria detalhada 14 — Intelligence sem projeções de estado
+
+**Implementação estática adicionada na branch:**
+
+- `GET /intelligence/productivity-roi` consulta tarefas em `app_tasks` e telemetria em `app_state_snapshots['telemetry_records']`.
+- `GET /intelligence/tech-debt/:projectId` consulta `workspace_projects` e `ide_files` pelos repositórios SQLite.
+- `GET /intelligence/executive-report` usa as mesmas fontes persistidas; tarefas e telemetria globais só são carregadas para sessão admin.
+- Removido o consumo dos headers `X-Calmon-Tasks-List`, `X-Calmon-Telemetry-Records`, `X-Calmon-Workspace-Projects` e `X-Calmon-Ide-Files`.
+- Testes foram adaptados para semear tabelas/snapshots temporários e provar que as rotas funcionam sem os headers de projeção.
+
+**Limites ainda abertos:**
+
+- `X-Calmon-Process-Cwd` continua sendo usado como diretório-base da varredura de arquivos; `X-Calmon-Local-Offset-Minutes` continua sendo usado para formatar datas do relatório. Esses dois valores são metadados do processo, não estado de negócio, mas ainda precisam de uma fonte nativa no Tauri para o standalone.
+- A semântica de resolução de arquivos continua preservando o `process.cwd()` histórico. Não foi trocada para `project.path` sem confirmar o contrato original.
+- Os testes foram escritos, mas não executados; não houve compilação, formatação ou Clippy.
+- Nenhuma gravação foi habilitada e nenhum banco real foi alterado.
