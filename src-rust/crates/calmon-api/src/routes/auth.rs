@@ -6,7 +6,7 @@
 // | 2 | `GET /auth/me` | lê a sessão (sem `requireAuth`) | `auth_sessions`/`auth_users` + `permissionsForRole` | **migrada** |
 // | 3 | `POST /auth/password-login` | rate limit login | scrypt `verifyPassword` + emite sessão | **migrada sob flag** (`auth`, lease) |
 // | 4 | `POST /auth/login` | rate limit login | token de admin (`calmon_ADMIN_TOKEN`) + emite sessão | **migrada sob flag** (`auth`) |
-// | 5 | `POST /auth/bootstrap/exchange` | rate limit bootstrap | token inicial de env + emite sessão | **migrada sob flag** (`auth`; token gerado no boot não é compartilhado) |
+// | 5 | `POST /auth/bootstrap/exchange` | rate limit bootstrap | token explícito de ambiente + emite sessão | **migrada sob flag** (`auth`; token automático desabilitado no gerenciador por requisição) |
 // | 6 | `POST /auth/local` | rate limit + loopback | emite sessão; snapshot `local_security` | **migrada sob flag** (`auth`) |
 // | 7 | `GET /auth/profiles` | pública | `auth_users` + snapshot `user_profiles` (SQLite) | **migrada** |
 // | 8 | `POST /auth/register-personal` | rate limit registro | cria conta (scrypt) + `user_profiles`/`learning_progress` + sessão | **migrada sob flag** (`auth`) |
