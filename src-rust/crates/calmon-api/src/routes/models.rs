@@ -161,7 +161,9 @@ use crate::control_plane::assistant_loop::AssistantRuntime;
 use crate::error::ApiError;
 use crate::provider_probe::{
     fetch_ollama_local_models, now_iso as probe_now_iso, probe_client,
-    probe_provider_model_support, probe_provider_streaming_support, test_external_provider_connection, test_gemini_server_connection,
+    probe_provider_model_support, probe_provider_streaming_support, probe_provider_tools_support,
+    probe_provider_structured_output_support, probe_provider_vision_support,
+    test_external_provider_connection, test_gemini_server_connection,
     url_host,
     OllamaLocalModel, OllamaProbe as OllamaTagsProbe, ProviderTestResult, GEMINI_BASE_URL,
 };
@@ -3051,6 +3053,21 @@ async fn test_vault_key(
         } else {
             None
         };
+        let tools_probe = if probe.verdict == "supported" {
+            Some(probe_provider_tools_support(
+                &client, &provider, &plain_key, Some(&base_url), &default_model, Some(5_000),
+            ).await)
+        } else { None };
+        let structured_probe = if probe.verdict == "supported" {
+            Some(probe_provider_structured_output_support(
+                &client, &provider, &plain_key, Some(&base_url), &default_model, Some(5_000),
+            ).await)
+        } else { None };
+        let vision_probe = if probe.verdict == "supported" {
+            Some(probe_provider_vision_support(
+                &client, &provider, &plain_key, Some(&base_url), &default_model, Some(5_000),
+            ).await)
+        } else { None };
         let meta = external_provider(&provider);
         Some((
             default_model.clone(),
@@ -3059,9 +3076,9 @@ async fn test_vault_key(
                 "capabilities": {
                     "text_generation": probe.verdict,
                     "streaming": streaming_probe.as_ref().map(|value| value.verdict),
-                    "tools": null,
-                    "structured_output": null,
-                    "vision": null,
+                    "tools": tools_probe.as_ref().map(|value| value.verdict),
+                    "structured_output": structured_probe.as_ref().map(|value| value.verdict),
+                    "vision": vision_probe.as_ref().map(|value| value.verdict),
                     "audio": null
                 },
                 "probe": {
@@ -3072,6 +3089,21 @@ async fn test_vault_key(
                 "probes": {
                     "streaming": streaming_probe.as_ref().map(|value| serde_json::json!({
                         "kind": "sse_first_chunk",
+                        "status_code": value.status_code,
+                        "latency_ms": value.latency_ms
+                    })),
+                    "tools": tools_probe.as_ref().map(|value| serde_json::json!({
+                        "kind": "forced_function_call",
+                        "status_code": value.status_code,
+                        "latency_ms": value.latency_ms
+                    })),
+                    "structured_output": structured_probe.as_ref().map(|value| serde_json::json!({
+                        "kind": "strict_json_schema",
+                        "status_code": value.status_code,
+                        "latency_ms": value.latency_ms
+                    })),
+                    "vision": vision_probe.as_ref().map(|value| serde_json::json!({
+                        "kind": "inline_synthetic_png",
                         "status_code": value.status_code,
                         "latency_ms": value.latency_ms
                     }))
