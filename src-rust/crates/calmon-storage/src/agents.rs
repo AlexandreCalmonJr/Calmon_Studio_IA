@@ -1156,11 +1156,9 @@ impl AgentsRepository {
 
     /// `POST /agents/:role/package/import`: núcleo + referências numa transação.
     ///
-    /// Reproduz o efeito em SQLite do Node (`upsertAgentCore` seguido da
-    /// substituição das referências): SOUL/MEMORY/SKILL, `customized_at`,
-    /// `package_hash` e as referências importadas (as ausentes são apagadas).
-    /// A sincronização dos arquivos do workspace e o `audit_logs` do
-    /// `agentPackagesRepo` do Node não acontecem aqui.
+    /// Primitiva SQLite de baixo nível para fixtures e operações internas.
+    /// O router HTTP deve usar `import_agent_package_synced`, que acrescenta
+    /// espelho do workspace e auditoria na mesma operação compensável.
     #[cfg(any(test, feature = "test-writable", feature = "writer"))]
     pub fn import_agent_package(
         &self,
