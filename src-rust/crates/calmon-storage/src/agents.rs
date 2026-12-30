@@ -1789,6 +1789,39 @@ mod tests {
     }
 
     #[test]
+    fn sincronizacao_de_pacote_preserva_arquivos_desconhecidos_e_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner_dir = dir.path().join("workspaces/u_0123456789ab");
+        let target = owner_dir.join("agent_tutor");
+        std::fs::create_dir_all(target.join("references")).unwrap();
+        std::fs::write(target.join("SOUL.md"), "soul antigo").unwrap();
+        std::fs::write(target.join("references/a.md"), "referência antiga").unwrap();
+        std::fs::write(target.join("nota-local.txt"), "preservar").unwrap();
+        let reference = AgentReference {
+            path: "references/b.md".to_owned(),
+            title: "B".to_owned(),
+            when_to_load: "quando".to_owned(),
+            size_bytes: 8,
+            content_hash: "sha256:test".to_owned(),
+            updated_at: "2026-01-01T00:00:00.000Z".to_owned(),
+            content_markdown: "conteúdo B".to_owned(),
+        };
+        let mut stage = stage_agent_package_directory(
+            &target, "tutor", "soul novo", "memory novo", "skill novo",
+            &["references/a.md".to_owned()], &[reference]
+        ).unwrap();
+        stage.activate().unwrap();
+        assert_eq!(std::fs::read_to_string(target.join("SOUL.md")).unwrap(), "soul novo");
+        assert_eq!(std::fs::read_to_string(target.join("references/b.md")).unwrap(), "conteúdo B");
+        assert!(!target.join("references/a.md").exists());
+        assert_eq!(std::fs::read_to_string(target.join("nota-local.txt")).unwrap(), "preservar");
+        stage.rollback().unwrap();
+        assert_eq!(std::fs::read_to_string(target.join("SOUL.md")).unwrap(), "soul antigo");
+        assert_eq!(std::fs::read_to_string(target.join("references/a.md")).unwrap(), "referência antiga");
+        assert!(!target.join("references/b.md").exists());
+    }
+
+    #[test]
     fn chave_de_memoria_e_normalizacao_de_legado() {
         assert_eq!(agent_memory_key(" ana ", " tutor "), "ana\u{0}tutor");
         assert_eq!(agent_memory_key("", "tutor"), "admin\u{0}tutor");
