@@ -2142,4 +2142,53 @@ mod tests {
             vec!["a", "1", "null", "true", "x", "[object Object]"]
         );
     }
+
+    #[test]
+    fn migrates_existing_workspace_with_verified_backup_and_preserves_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspaces");
+        let workspace = root.join("default");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let db_path = workspace.join(DB_FILENAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE legacy_notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+                 INSERT INTO legacy_notes(body) VALUES('preservar');",
+            ).unwrap();
+        }
+        let backups = dir.path().join("backups");
+        let migrated = migrate_workspace_databases(&root, &backups).unwrap();
+        assert_eq!(migrated, vec![db_path.clone()]);
+        assert!(backups.join("workspaces").read_dir().unwrap().next().is_some());
+
+        let conn = Connection::open(&db_path).unwrap();
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 1);
+        let body: String = conn.query_row(
+            "SELECT body FROM legacy_notes WHERE id=1", [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(body, "preservar");
+        assert!(workspace_schema_is_complete(&conn).unwrap());
+    }
+
+    #[test]
+    fn workspace_schema_future_version_is_rejected_without_mutation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspaces");
+        let workspace = root.join("default");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let db_path = workspace.join(DB_FILENAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch("CREATE TABLE legacy_notes(id INTEGER); PRAGMA user_version=2;").unwrap();
+        }
+        let error = migrate_workspace_databases(&root, &dir.path().join("backups")).unwrap_err();
+        assert!(error.to_string().contains("mais novo"));
+        let conn = Connection::open(&db_path).unwrap();
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 2);
+        assert!(!workspace_schema_is_complete(&conn).unwrap());
+    }
+
 }
