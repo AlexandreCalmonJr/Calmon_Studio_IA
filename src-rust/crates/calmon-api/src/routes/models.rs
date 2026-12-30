@@ -3202,6 +3202,11 @@ async fn test_vault_key(
         "message": result.message,
         "latency_ms": result.latency_ms,
         "models_detected": result.models_detected,
+        "capability_probe": model_evidence.as_ref().map(|(model, evidence)| serde_json::json!({
+            "model": model,
+            "capabilities": evidence.get("capabilities"),
+            "probes": evidence.get("probes")
+        }))
     }))
     .into_response())
 }
