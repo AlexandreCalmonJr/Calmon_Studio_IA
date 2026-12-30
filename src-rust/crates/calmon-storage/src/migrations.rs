@@ -339,6 +339,10 @@ pub fn migrate_product_database_at_path(
         path: data_dir.clone(),
         source,
     })?;
+    std::fs::create_dir_all(db_parent).map_err(|source| StorageError::Io {
+        path: db_parent.to_path_buf(),
+        source,
+    })?;
 
     let coordinator = WriterCoordinator::new(&data_dir);
     let lease_deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
