@@ -341,8 +341,21 @@ pub fn migrate_product_database_at_path(
     })?;
 
     let coordinator = WriterCoordinator::new(&data_dir);
-    let lease = coordinator.acquire(WriterMode::Rust)
-        .map_err(|error| StorageError::InvalidPath(format!("Não foi possível adquirir lease SQLite: {error}")))?;
+    let lease = loop {
+        match coordinator.acquire(WriterMode::Rust) {
+            Ok(lease) => break lease,
+            Err(crate::writer_lease::LeaseError::Busy { retry_after_ms, .. })
+                if retry_after_ms > 0 =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(retry_after_ms.min(10_000)));
+            }
+            Err(error) => {
+                return Err(StorageError::InvalidPath(format!(
+                    "Não foi possível adquirir lease SQLite: {error}"
+                )));
+            }
+        }
+    };
 
     let operation = (|| {
         let mut conn = Connection::open_with_flags(
