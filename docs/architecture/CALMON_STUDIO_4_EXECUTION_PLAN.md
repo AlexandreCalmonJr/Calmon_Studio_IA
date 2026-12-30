@@ -902,7 +902,7 @@ A divergência documental foi reconciliada por inspeção estática:
 2. **Despacho determinístico compartilhado:** `dispatch_local_maestro_intent` é executado antes da inferência. Os executores locais existentes abrangem cálculo/conversão, timer, lembretes/listas, volume, abertura de aplicativos por allowlist e controles básicos de mídia.
 3. **Remoção da ponte Express no Live:** `live_assistant_reply` deixou de fazer POST para `/api/v1/assistant/intent` no upstream Express. Agora chama `run_assistant_command` diretamente, usando o mesmo pipeline do IA Studio.
 4. **Contexto multiagente:** o turno mantém catálogo, agente de sessão, memórias, context sets, projetos, skills, rotas e consultas de especialistas secundários.
-5. **Fronteira de execução:** ferramentas seguem exclusivamente pelo ToolGateway e pela política de ferramentas do agente. Ferramentas externas dependem da flag `ASSISTANT_EXTERNAL_TOOLS`; o modelo não deve declarar uma ação concluída sem retorno de execução.
+5. **Fronteira de execução:** ferramentas seguem exclusivamente pelo ToolGateway e pela política de ferramentas do agente. O tool-calling do provedor agora respeita `ASSISTANT_EXTERNAL_TOOLS` em modo fail-closed: ausente/desligada, o modelo não recebe ferramentas; ligada somente por valor explícito `1`, `true`, `yes` ou `on`. O modelo não deve declarar uma ação concluída sem retorno de execução.
 6. **Contrato Live:** a desambiguação presente na decisão Maestro agora é encaminhada no envelope do Live. O documento do transporte foi atualizado para refletir o pipeline nativo.
 
 ### Matriz de execução de intents
