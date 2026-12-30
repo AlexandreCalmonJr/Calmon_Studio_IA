@@ -72,3 +72,16 @@ O executor encaminha chamadas de ferramentas somente para capacidades declaradas
 ## Critério de conclusão do domínio Assistant
 
 O domínio só poderá ser considerado migrado quando cada intenção determinística tiver contrato e handler Rust identificados, a política de privacidade estiver aplicada em um único pipeline, as ações passarem exclusivamente pelo gateway com aprovação/undo/auditoria persistidos, e os contratos HTTP/SSE forem validados contra fixtures equivalentes ao comportamento anterior.
+
+## Atualização — unificação do pipeline de inferência
+
+A rota `POST /assistant/command` e seu caminho SSE agora chamam `generate_assistant_reply` como núcleo único de inferência, reutilizando o loop de ferramentas por baixo. O fluxo injeta nome do assistente, plano multiagente, contexto do turno, histórico, modelo resolvido e callbacks de token/ferramenta.
+
+- A preferência `privacyMode` é lida do SQLite por usuário antes da inferência.
+- `hybrid_redacted` aplica redação ao prompt, histórico e contexto extra antes do envio externo.
+- `air_gapped` falha fechado: não chama provedor externo. Ainda falta o caminho determinístico offline.
+- `ASSISTANT_EXTERNAL_TOOLS` é respeitada; ausente/desligada significa sem tool-calling externo.
+- Timeout e resumo dos resultados de ferramentas passam pelo mesmo módulo `assistant_llm`.
+- O gateway continua sendo o único executor de capacidades.
+
+**Limites restantes:** a ponte de intenções Express em `live_assistant_reply` permanece temporariamente; não foi removida nesta mudança. O contexto durável de sessão ainda não é passado como `memory_summary` separado; as memórias e instruções do turno continuam vindo do `build_turn_context`. Não houve build/teste/format/clippy.
