@@ -94,8 +94,10 @@ pub use knowledge::{
     SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
 pub use migrations::{run_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
+#[cfg(test)]
+pub use migrations::baseline_existing_schema;
 #[cfg(any(test, feature = "writer"))]
-pub use migrations::{baseline_existing_schema, run_product_migrations};
+pub use migrations::run_product_migrations;
 #[cfg(any(test, feature = "writer"))]
 pub use migrations::baseline_product_schema_after_backup;
 pub use product_migrations_v6_v12::{AddedColumn, GuardedIndex, ProductMigration, Retention, PRODUCT_SCHEMA_MIGRATIONS_V6_V12};
