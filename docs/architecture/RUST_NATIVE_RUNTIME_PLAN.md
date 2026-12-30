@@ -590,3 +590,12 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Foram adicionados testes de storage para isolamento por usuário, visibilidade de item imediato e disparo único de lembrete agendado. Os testes não foram executados.
 - Volume e abertura de aplicativos continuam na fronteira Tauri IPC. O servidor Axum não executa comandos de sistema arbitrários nem pode invocar diretamente comandos IPC da janela; a ponte UI/Tauri permanece uma etapa separada.
 - Não foram executados `cargo fmt`, `cargo check`, builds ou testes. Implementação estática, ainda não homologada.
+### Etapa C.26 — ponte segura de ações desktop Maestro → Tauri (2026-12-30)
+
+- O Dispatcher Rust reconhece intents `AlexaVolume` e `AlexaApp` e converte o pedido em payload fechado: volume `up|down|mute` ou destino de aplicativo de uma allowlist fixa (`calc.exe`, `notepad.exe`, `explorer.exe`, `code`, `spotify:`, Google). Nenhum shell, argv ou caminho livre é aceito.
+- O Axum encaminha `assistant_desktop_action` por WebSocket direcionado ao usuário autenticado. No WS nativo exige ao menos um cliente desktop conectado; no frontdoor usa a ponte realtime existente.
+- `frontend-server/src/App.tsx` recebe o evento, valida novamente os valores permitidos e chama `executeDesktopAction`; os comandos Tauri existentes continuam aplicando `ipc_guard`, allowlist e validação de enum.
+- A resposta do assistente informa que o comando foi encaminhado, não afirma que o SO concluiu a ação. O frontend registra falha IPC no console; retorno visual/acknowledgement ao chat ainda não está implementado.
+- A abertura de Calculadora, Bloco de Notas e Explorador permanece Windows-only nos comandos Tauri existentes. Spotify/Google usam opener do sistema; VS Code depende de `code` estar disponível no PATH.
+- O evento é emitido após intent explícito do usuário; não há execução arbitrária nem ferramenta aberta a prompts remotos. Não foi adicionado diálogo extra de confirmação.
+- Não foram executados builds, `cargo check`, `cargo fmt`, testes Rust, TypeScript ou runtime. Implementação estática pendente de homologação.
