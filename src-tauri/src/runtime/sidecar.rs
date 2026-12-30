@@ -1003,6 +1003,7 @@ pub async fn start_native_backend(
         ("CALMON_AXUM_STANDALONE".to_owned(), "1".to_owned()),
         ("CALMON_RUST_WS".to_owned(), "1".to_owned()),
         ("CALMON_RUST_WRITES".to_owned(), String::new()),
+        ("CALMON_SQLITE_AUTO_MIGRATE".to_owned(), "1".to_owned()),
         ("SQLITE_DATA_DIR".to_owned(), data_dir.clone()),
         ("CALMON_APP_ROOT".to_owned(), data_dir),
         ("PYTHON_WORKER_DATA_DIR".to_owned(), worker_data_dir),
