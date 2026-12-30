@@ -274,21 +274,23 @@ export function ProviderKeysPanel() {
                       {confirmRemove === key.key_id ? 'Confirmar?' : 'Remover'}
                     </Button>
                   </div>
-                  <div className="mt-2 flex w-full justify-end">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={loadingCapabilities === key.key_id}
-                      onClick={() => void toggleCapabilities(key.key_id)}
-                    >
-                      {loadingCapabilities === key.key_id
-                        ? 'Carregando…'
-                        : capabilityKey === key.key_id
-                          ? 'Ocultar capacidades'
-                          : 'Ver capacidades'}
-                    </Button>
-                  </div>
-                  {capabilityKey === key.key_id ? (
+                  {!['brave', 'tavily', 'exa'].includes(key.provider) ? (
+                    <>
+                      <div className="mt-2 flex w-full justify-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={loadingCapabilities === key.key_id}
+                          onClick={() => void toggleCapabilities(key.key_id)}
+                        >
+                          {loadingCapabilities === key.key_id
+                            ? 'Carregando…'
+                            : capabilityKey === key.key_id
+                              ? 'Ocultar capacidades'
+                              : 'Ver capacidades'}
+                        </Button>
+                      </div>
+                      {capabilityKey === key.key_id ? (
                     <div className="w-full rounded-lg border border-[#EAE6DF] bg-[#FAF9F6] px-3 py-2">
                       {(capabilities[key.key_id] || []).length === 0 ? (
                         <p className="m-0 text-[11px] text-[#7A756C]">
@@ -327,6 +329,8 @@ export function ProviderKeysPanel() {
                         ))
                       )}
                     </div>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
               ))}
