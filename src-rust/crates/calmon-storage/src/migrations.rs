@@ -167,7 +167,7 @@ pub fn run_product_migrations(
             PRODUCT_SCHEMA_MIGRATION_V13.version
         )));
     }
-    if !ledger_exists && user_tables > 0 {
+    if !ledger_exists && (user_tables > 0 || user_version > 0) {
         return Err(StorageError::InvalidPath(
             "Banco existente sem ledger: execute inventário e baseline após backup verificado.".into(),
         ));
@@ -198,9 +198,9 @@ pub fn run_product_migrations(
     }
     drop(statement);
 
-    if recorded.is_empty() && user_tables > 0 {
+    if recorded.is_empty() && (user_tables > 0 || user_version > 0) {
         return Err(StorageError::InvalidPath(
-            "Ledger vazio em banco existente: baseline após backup verificado é obrigatória.".into(),
+            "Ledger vazio em banco existente/versionado: baseline após backup verificado é obrigatória.".into(),
         ));
     }
 
