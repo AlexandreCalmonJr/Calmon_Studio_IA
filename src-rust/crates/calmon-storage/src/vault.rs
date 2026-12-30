@@ -15,6 +15,13 @@ use sha2::{Digest, Sha256};
 
 use crate::StorageError;
 
+/// Namespace opaco por usuário para evidências de capacidade; evita expor o identificador no namespace SQLite.
+pub(crate) fn provider_model_capability_namespace(owner_user_id: &str) -> String {
+    let digest = Sha256::digest(owner_user_id.as_bytes());
+    let suffix = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    format!("provider_model_capabilities_{suffix}")
+}
+
 /// `sanitizeModelList` do vaultRepo: trim, corte em 160 (UTF-16), dedupe, teto.
 pub fn sanitize_model_list(list: &[Value], max_items: usize) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
@@ -525,6 +532,91 @@ impl VaultRepository {
                 key_id,
                 owner_user_id,
             ])?;
+        Ok(())
+    }
+
+    /// Registra evidência observada de capacidade de um modelo, isolada por proprietário.
+    /// O payload contém apenas resultados de probes; nunca credenciais ou prompts do usuário.
+    pub fn record_provider_model_capability_evidence(
+        &self,
+        owner_user_id: &str,
+        key_id: &str,
+        provider: &str,
+        model: &str,
+        evidence: &Value,
+    ) -> Result<(), StorageError> {
+        let owner = crate::workflows::js_trim(owner_user_id);
+        let key_id = crate::workflows::js_trim(key_id);
+        let provider = crate::workflows::js_trim(provider);
+        let model = crate::workflows::js_trim(model);
+        if owner.is_empty() || key_id.is_empty() || provider.is_empty() || model.is_empty() {
+            return Err(StorageError::InvalidPath(
+                "Evidência de capacidade exige proprietário, conexão, provedor e modelo.".into(),
+            ));
+        }
+        let evidence_json = serde_json::to_string(evidence)?;
+        if evidence_json.len() > 16 * 1024 {
+            return Err(StorageError::InvalidPath(
+                "Evidência de capacidade excede o limite de 16 KB.".into(),
+            ));
+        }
+        let namespace = provider_model_capability_namespace(&owner);
+        let now = self.now_iso()?;
+        let tx = crate::write_support::ImmediateTx::begin(&self.conn)?;
+        let existing: Option<String> = self.conn
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+                [&namespace],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut payload = match existing {
+            Some(raw) => serde_json::from_str::<Value>(&raw).map_err(|error| {
+                StorageError::InvalidPath(format!(
+                    "Registro de capacidades persistido está inválido; gravação recusada: {error}"
+                ))
+            })?,
+            None => serde_json::json!({ "schema_version": 1, "models": [] }),
+        };
+        let models = payload
+            .get_mut("models")
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| StorageError::InvalidPath(
+                "Registro de capacidades persistido não possui a lista models esperada.".into(),
+            ))?;
+        models.retain(|entry| {
+            entry.get("key_id").and_then(Value::as_str) != Some(&key_id)
+                || entry.get("model").and_then(Value::as_str) != Some(&model)
+        });
+        models.push(serde_json::json!({
+            "key_id": key_id,
+            "provider": provider,
+            "model": model,
+            "evidence": evidence,
+            "recorded_at": now,
+        }));
+        if models.len() > 250 {
+            let excess = models.len() - 250;
+            models.drain(0..excess);
+        }
+        let serialized = serde_json::to_string(&payload)?;
+        if serialized.len() > 512 * 1024 {
+            return Err(StorageError::InvalidPath(
+                "Registro de capacidades excede o limite de 512 KB.".into(),
+            ));
+        }
+        self.conn.execute(
+            "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3) \\
+             ON CONFLICT(namespace) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at",
+            params![namespace, serialized, now],
+        )?;
+        self.append_audit_log(
+            "models.capability.evidence.recorded",
+            Some(&owner),
+            &format!("{provider}:{model}"),
+            "Evidência de capacidade registrada a partir de probe explícito de geração de texto.",
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
