@@ -161,7 +161,7 @@ impl LiveState {
             .resume_session_id
             .and_then(|id| self.get(id))
             .filter(|session| {
-                session.status != LiveStatus::Closed && session.user_id == input.user_id
+                session.status != LiveStatus::Closed && session.user_id.as_str() == input.user_id
             });
         let session = match existing {
             Some(mut session) => {
