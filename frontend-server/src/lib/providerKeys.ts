@@ -110,3 +110,31 @@ export const testWebSearchKey = (
     `/web-search/test/${encodeURIComponent(keyId)}`,
     { method: 'POST' }
   );
+
+
+export interface WebSearchResultItem {
+  title: string;
+  url: string;
+  snippet: string;
+  published_date?: string | null;
+  source?: string | null;
+}
+
+export interface WebSearchResponse {
+  provider: string;
+  query: string;
+  results: WebSearchResultItem[];
+}
+
+export const searchWeb = (input: {
+  query: string;
+  provider?: 'brave' | 'tavily' | 'exa';
+  max_results?: number;
+  topic?: 'general' | 'news';
+  country?: string;
+  language?: string;
+}): Promise<WebSearchResponse> =>
+  apiJson<WebSearchResponse>('/web-search/search', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
