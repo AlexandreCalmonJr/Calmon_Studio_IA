@@ -332,8 +332,8 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 **Contratos ainda sem paridade confirmada:**
 
 - `GET /system/metrics`: o frontend ainda chama essa rota, mas o router Rust a declara como adiada e não a registra. Não foi criada resposta fictícia; precisa de implementação nativa de uptime, métricas do Worker e métricas de rota/SQLite ou ajuste explícito da interface.
-- Editor avançado de agentes: `PUT /agents/:role/config`, `PUT/DELETE /agents/:role/references/:path` e `GET/PUT /agents/:role/package` agora têm handlers Rust. Configuração faz merge parcial e grava versão; referências são limitadas ao dono+papel, validadas e persistidas transacionalmente no SQLite; pacote lê/grava SOUL/MEMORY/SKILL e preserva as referências existentes. A sincronização de referências em arquivos externos do workspace e auditoria dedicada ainda não foi portada.
-- `POST /agents/:role/package/restore` continua pendente: não existe catálogo/blueprint nativo confiável para restaurar sem inventar conteúdo. O campo `blueprint` do pacote permanece `null`; export/import ZIP continuam suportados separadamente.
+- Editor avançado de agentes: os handlers de configuração, referências e pacote estão implementados. A sincronização física e a auditoria foram concluídas na Etapa C.4 abaixo.
+- `POST /agents/:role/package/restore` foi implementado na Etapa C.4 usando os diretórios reais de `agent-blueprints/`; não há conteúdo de blueprint inventado.
 - `POST /tasks/purge` permanece fora do router; não há consumidor ativo correspondente no módulo atual do frontend.
 
 **Validação:** alterações feitas por revisão estática e comparação de contratos. Não foram executados build, testes, fmt ou clippy. A validação runtime e os cenários de persistência continuam pendentes por decisão do usuário.
@@ -347,5 +347,19 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Implementado `PUT /agents/:role/package`: valida os limites SOUL/MEMORY/SKILL e persiste as seções numa transação SQLite, preservando as referências existentes.
 - Implementados `PUT/DELETE /agents/:role/references/:path`: referências Markdown limitadas a 256 KB, até 20 por agente, caminho normalizado, hash SHA-256 e isolamento por usuário/papel.
 - O router combina GET/PUT/DELETE no mesmo path Axum para evitar registro duplicado de rota.
-- Limitação declarada: referências são persistidas no SQLite; sincronização com arquivos físicos do workspace e auditoria dedicada ainda não foram implementadas. Restauração de blueprint não foi simulada porque não há catálogo nativo de blueprints confiável.
+- Na Etapa C.3, a sincronização física, a auditoria dedicada e a restauração ainda estavam pendentes; foram concluídas na Etapa C.4.
 - Revisão estática apenas. Não foram executados build, testes, fmt ou clippy.
+
+
+### Etapa C.4 — Blueprints, espelho do workspace e auditoria do Editor de Agentes (2026-12-30)
+
+- Confirmada a existência da biblioteca versionada agent-blueprints/ no repositório: 44 diretórios de agentes mais _TEMPLATE, com os arquivos SOUL/MEMORY/SKILL e referências Markdown já existentes.
+- Implementado o resolvedor nativo de blueprints: CALMON_AGENT_BLUEPRINTS_DIR tem precedência; em desenvolvimento procura agent-blueprints no diretório de trabalho e, no pacote desktop, ao lado do executável. O Tauri agora empacota a biblioteca e injeta o caminho no processo Axum nativo.
+- Implementado POST /agents/:role/package/restore: valida confirm, aceita apenas soul, memory e skill conforme o contrato TypeScript do frontend, aplica a versão 1 do blueprint existente e respeita force; sem force, pacote customizado retorna 409 com customized_sections.
+- O campo blueprint de GET /package agora diferencia blueprint disponível (appliedVersion: 0) de blueprint aplicado; após restauração registra blueprint_id, blueprint_version, package_hash e estado de customização no SQLite.
+- Escritas de pacote, import ZIP, restauração e criação/edição/exclusão de referências passam por import_agent_package_synced: uma transação SQLite sob lease, sincronização do espelho em workspaces/u_<sha256(owner)[0..12]>/agent_<role>/, e inserção de auditoria em audit_logs.
+- A sincronização usa diretório staging e rename no mesmo volume; preserva arquivos desconhecidos do workspace, remove somente referências antigas conhecidas que deixaram de existir no SQLite, rejeita links simbólicos e restaura o diretório anterior se a sincronização ou o commit falhar.
+- A auditoria registra agent_package.updated, agent_package.imported, agent_package.restored e agent_reference.created/updated/deleted. O detalhe contém apenas metadados (papel, seções, caminho, hash e bytes), nunca o conteúdo Markdown.
+- A camada de storage também valida limite de 20 referências, 256 KB por referência, 4 MB no total e caminhos normalizados; updates não convertem referências existentes de origem blueprint para user.
+- Adicionado teste de storage para staging, preservação de arquivos não gerenciados e rollback do espelho. Testes/build/fmt/clippy não foram executados nesta etapa.
+- Limitação operacional: SQLite e filesystem não oferecem uma transação distribuída contra queda abrupta do processo/energia. A operação compensa falhas detectadas em runtime; a reconciliação após crash e validação em Windows/Linux permanecem parte da homologação, sem declarar atomicidade distribuída.
