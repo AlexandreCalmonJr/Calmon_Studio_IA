@@ -223,6 +223,10 @@ pub(crate) async fn resolve_chat_runtime(
     let requested = requested_model.map(str::trim).filter(|model| {
         !model.is_empty()
             && !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
+            && !calmon_storage::is_gemini_model_id(model)
+            // Modelos Ollama usam tags como qwen3:4b; ainda não devem ser
+            // enviados para um endpoint remoto OpenAI-compatible.
+            && !(model.contains(':') && !model.contains('/'))
     });
     let model = requested
         .map(str::to_owned)
