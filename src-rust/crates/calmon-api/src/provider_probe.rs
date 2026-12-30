@@ -54,7 +54,10 @@ pub fn install_crypto_provider() {
 /// `ring` instalado acima).
 pub fn probe_client() -> Result<reqwest::Client, reqwest::Error> {
     install_crypto_provider();
-    reqwest::Client::builder().build()
+    reqwest::Client::builder()
+        // Não encaminhar Authorization/x-api-key para outro host por redirect.
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
 }
 
 /// `Date.now() - start` em milissegundos.
