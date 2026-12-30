@@ -21,11 +21,10 @@
 //! - A parcial do Node é disparada sem `await`; aqui ela é aguardada dentro do
 //!   tratamento do chunk (mesmos guardas de turno atual, sessão fechada e
 //!   barge-in) para o teste ser determinístico.
-//! - `live.text` chama o núcleo Rust do comando do assistente
-//!   (`run_assistant_command`): `reply` e `action` de navegação saem iguais,
-//   mas `control`/`disambiguation`/`pendingApproval`/`card` não são produzidos
-//!   pelo núcleo simplificado (documentado em `routes/assistant.rs`) e ficam
-//!   ausentes, como os `undefined` do `JSON.stringify`.
+//! - `live.text` chama o mesmo núcleo Rust de `POST /assistant/command`:
+//!   despacho determinístico, privacidade, contexto, HybridRouter e gateway.
+//!   A desambiguação do Maestro é propagada; `control`, `pendingApproval` e
+//!   `card` continuam ausentes enquanto o contrato do núcleo não os produzir.
 //! - O cookie/cofre do Node não participa: a credencial do worker vem do
 //!   [`crate::state::AppState`] e o usuário é o da sessão WS autenticada.
 //! - `turn_${crypto.randomUUID()}` é gerado a partir do [`IdSource`] injetado
