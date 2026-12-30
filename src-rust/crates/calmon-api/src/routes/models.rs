@@ -28,7 +28,7 @@
 // | 24 | `POST /models/vault/:keyId/default` | sessão | grava cofre + sela cookie | **migrada sob flag** (`models`, lease) |
 // | 25 | `POST /models/vault/:keyId/test` | sessão | decifra chave + probe HTTP + evidência do modelo padrão | **migrada** |
 // | 26 | `GET /models/vault/:keyId/capabilities` | sessão | evidências por conexão/modelo, isoladas por proprietário | **migrada** |
-// | 26 | `POST /models/calmon-ia/provision` | sessão + admin | cria modelo no Ollama (rede) | adiada (rede/download) |
+// | 27 | `POST /models/calmon-ia/provision` | sessão + admin | cria modelo no Ollama (rede) | adiada (rede/download) |
 // ## Fronteira
 // A criptografia do cofre foi portada em `calmon-storage/src/vault_crypto.rs`
 // (paridade com o Node provada por `contract:vault-crypto`). As rotas que
