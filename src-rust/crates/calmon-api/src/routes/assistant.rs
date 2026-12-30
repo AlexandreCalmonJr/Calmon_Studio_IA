@@ -586,14 +586,15 @@ fn parse_timer_duration_seconds(prompt: &str, fallback_minutes: i64) -> i64 {
     let seconds_re = SECONDS.get_or_init(|| {
         regex::Regex::new(r"(\d{1,5})\s*(?:seg|segundo|segundos|s\b)").ok()
     });
+    let normalized = prompt.to_lowercase();
     let minutes = minutes_re
         .as_ref()
-        .and_then(|regex| regex.captures(prompt))
+        .and_then(|regex| regex.captures(&normalized))
         .and_then(|captures| captures.get(1))
         .and_then(|matched| matched.as_str().parse::<i64>().ok());
     let seconds = seconds_re
         .as_ref()
-        .and_then(|regex| regex.captures(prompt))
+        .and_then(|regex| regex.captures(&normalized))
         .and_then(|captures| captures.get(1))
         .and_then(|matched| matched.as_str().parse::<i64>().ok());
     if minutes.is_none() && seconds.is_none() {
