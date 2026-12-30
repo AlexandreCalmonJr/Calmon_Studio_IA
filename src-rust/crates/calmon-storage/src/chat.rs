@@ -378,6 +378,28 @@ impl ChatRepository {
         Ok(tasks)
     }
 
+    /// Remove uma tarefa somente quando a sessão associada pertence ao usuário.
+    /// Tarefas sem sessão ou ligadas a uma sessão de outro usuário não são removidas.
+    pub fn delete_task_for_user(
+        &self,
+        task_id: &str,
+        owner_user_id: &str,
+    ) -> Result<bool, StorageError> {
+        let owner = js_slice(
+            if owner_user_id.is_empty() { LEGACY_OWNER_USER_ID } else { owner_user_id },
+            64,
+        );
+        let changed = self.conn.execute(
+            "DELETE FROM app_tasks
+             WHERE task_id = ?1
+               AND session_id IN (
+                   SELECT id FROM chat_sessions WHERE user_id = ?2
+               )",
+            rusqlite::params![js_slice(task_id, 128), owner],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Lista tarefas da sessão somente se ela pertencer ao usuário autenticado.
     pub fn list_task_payloads_for_session(
         &self,
