@@ -186,22 +186,9 @@ pub const HARDWARE_PROFILE_NAMESPACE: &str = "hardware_profile";
 const AGENTS_LIST_NAMESPACE: &str = "agents_list";
 // URL local padrão do Ollama (`normalizeOllamaProfileUrl`).
 const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
-/// Escolha automática conservadora usando apenas modelos que o usuário
-/// habilitou ou que o provedor realmente anunciou no teste de conexão.
-fn automatic_model_for_agent(
-    record: &EncryptedVaultRecord,
-    agent_role: Option<&str>,
-) -> String {
-    let mut candidates = if record.enabled_models.is_empty() {
-        record.detected_models.clone()
-    } else {
-        record.enabled_models.clone()
-    };
-    candidates.retain(|model| !model.trim().is_empty());
-    if candidates.is_empty() {
-        return record.default_model.clone();
-    }
-
+/// Pontuação heurística por função. Não representa benchmark nem certifica
+/// capacidades do modelo; apenas ordena modelos já habilitados/detectados.
+fn automatic_model_score(model: &str, agent_role: Option<&str>) -> i32 {
     let role = agent_role.unwrap_or_default().to_ascii_lowercase();
     let domain = if ["coder", "coding", "developer", "backend", "frontend", "program"]
         .iter().any(|needle| role.contains(needle)) {
@@ -218,33 +205,47 @@ fn automatic_model_for_agent(
     } else {
         "general"
     };
-
-    let score = |model: &str| {
-        let name = model.to_ascii_lowercase();
-        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
-        let mut value = 0_i32;
-        match domain {
-            "coding" => {
-                if has(&["coder", "code", "codestral", "devstral"]) { value += 12; }
-                if has(&["reason", "thinking", "deepseek-r1", "qwen3"]) { value += 3; }
-            }
-            "security" | "research" => {
-                if has(&["reason", "thinking", "pro", "opus", "sonnet", "deepseek-r1", "qwen3"]) { value += 10; }
-                if has(&["coder", "code"]) { value -= 2; }
-            }
-            "design" => {
-                if has(&["vision", "multimodal", "omni", "pro", "flash"]) { value += 9; }
-            }
-            _ => {
-                if has(&["pro", "reason", "thinking", "sonnet", "opus"]) { value += 7; }
-                if has(&["flash", "fast", "mini", "lite", "haiku"]) { value += 2; }
-            }
+    let name = model.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+    let mut value = 0_i32;
+    match domain {
+        "coding" => {
+            if has(&["coder", "code", "codestral", "devstral"]) { value += 12; }
+            if has(&["reason", "thinking", "deepseek-r1", "qwen3"]) { value += 3; }
         }
-        if has(&["preview", "experimental", "deprecated"]) { value -= 3; }
-        if has(&["free"]) { value -= 1; }
-        value
+        "security" | "research" => {
+            if has(&["reason", "thinking", "pro", "opus", "sonnet", "deepseek-r1", "qwen3"]) { value += 10; }
+            if has(&["coder", "code"]) { value -= 2; }
+        }
+        "design" => {
+            if has(&["vision", "multimodal", "omni", "pro", "flash"]) { value += 9; }
+        }
+        _ => {
+            if has(&["pro", "reason", "thinking", "sonnet", "opus"]) { value += 7; }
+            if has(&["flash", "fast", "mini", "lite", "haiku"]) { value += 2; }
+        }
+    }
+    if has(&["preview", "experimental", "deprecated"]) { value -= 3; }
+    if has(&["free"]) { value -= 1; }
+    value
+}
+
+/// Seleciona somente entre modelos habilitados ou anunciados pela conexão.
+fn automatic_model_for_agent(
+    record: &EncryptedVaultRecord,
+    agent_role: Option<&str>,
+) -> String {
+    let mut candidates = if record.enabled_models.is_empty() {
+        record.detected_models.clone()
+    } else {
+        record.enabled_models.clone()
     };
-    candidates.sort_by(|left, right| score(right).cmp(&score(left)).then_with(|| left.cmp(right)));
+    candidates.retain(|model| !model.trim().is_empty());
+    candidates.sort_by(|left, right| {
+        automatic_model_score(right, agent_role)
+            .cmp(&automatic_model_score(left, agent_role))
+            .then_with(|| left.cmp(right))
+    });
     candidates.into_iter().next().unwrap_or_else(|| record.default_model.clone())
 }
 
@@ -281,37 +282,70 @@ pub(crate) async fn resolve_chat_runtime(
 
     let owner = owner_user_id.to_owned();
     let path = state.storage.as_deref()?.path().to_path_buf();
-    let key = vault_key().ok()?;
-    let record = tokio::task::spawn_blocking(move || {
+    let key = vault_key().ok();
+    let records = tokio::task::spawn_blocking(move || {
         let repo = ModelsRepository::read_only(path).ok()?;
-        repo.get_default_encrypted_provider_vault_record(&owner)
-            .ok()
-            .flatten()
+        repo.list_active_encrypted_provider_vault_records(&owner).ok()
     })
     .await
     .ok()
-    .flatten();
+    .flatten()
+    .unwrap_or_default();
 
-    let credential = record
-        .as_ref()
-        .and_then(|record| {
+    // Um modelo explicitamente escolhido só usa uma conexão que o anunciou
+    // ou o tem como modelo padrão. Em automático, todas as conexões ativas
+    // participam da pontuação por papel; a conexão padrão desempata.
+    let explicit = requested.filter(|model| {
+        !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
+            && !calmon_storage::is_gemini_model_id(model)
+    });
+    let mut vault_candidates = records
+        .iter()
+        .filter_map(|record| {
             let provider = normalize_provider_id(&record.provider)?;
             external_provider(provider)
                 .filter(|meta| meta.protocol == "openai_compatible")?;
-            credential_from_record(provider, record, &key)
+            let credential = credential_from_record(provider, record, key.as_ref()?)?;
+            let model = explicit
+                .map(str::to_owned)
+                .unwrap_or_else(|| automatic_model_for_agent(record, agent_role));
+            if model.trim().is_empty() {
+                return None;
+            }
+            let listed = record.enabled_models.iter().chain(record.detected_models.iter())
+                .any(|candidate| candidate.eq_ignore_ascii_case(&model));
+            let default_match = record.default_model.eq_ignore_ascii_case(&model);
+            let score = if explicit.is_some() {
+                if listed { 1_000 } else if default_match { 900 } else if record.is_default { 10 } else { return None; }
+            } else {
+                automatic_model_score(&model, agent_role)
+                    + if listed { 2 } else { 0 }
+                    + if record.is_default { 1 } else { 0 }
+            };
+            Some((score, record.is_default, record.key_id.as_str(), credential, model))
         })
-        .or_else(|| {
-            EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
-                external_provider(provider)
-                    .filter(|meta| meta.protocol == "openai_compatible")?;
-                get_env_provider_credential(provider).map(|credential| ResolvedCredential {
-                    provider: (*provider).to_owned(),
-                    api_key: credential.api_key,
-                    base_url: credential.base_url,
-                    model: credential.model,
-                })
+        .collect::<Vec<_>>();
+    vault_candidates.sort_by(|left, right| {
+        right.0.cmp(&left.0)
+            .then_with(|| right.1.cmp(&left.1))
+            .then_with(|| left.2.cmp(right.2))
+    });
+    let selected = vault_candidates.into_iter().next().map(|(_, _, _, credential, model)| (credential, model));
+
+    let (credential, model) = selected.unwrap_or_else(|| {
+        let credential = EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
+            external_provider(provider)
+                .filter(|meta| meta.protocol == "openai_compatible")?;
+            get_env_provider_credential(provider).map(|credential| ResolvedCredential {
+                provider: (*provider).to_owned(),
+                api_key: credential.api_key,
+                base_url: credential.base_url,
+                model: credential.model,
             })
         })?;
+        let model = explicit.map(str::to_owned).unwrap_or_else(|| credential.model.clone());
+        Some((credential, model))
+    })?;
 
     let requested = requested.filter(|model| {
         !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
