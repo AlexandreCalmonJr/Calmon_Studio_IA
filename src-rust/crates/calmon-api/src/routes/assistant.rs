@@ -2076,6 +2076,86 @@ async fn dispatch_local_maestro_intent(
     }
 
     let route = route_maestro_command(prompt);
+    if route.action_kind == MaestroActionKind::AlexaLista {
+        let normalized = prompt.to_lowercase();
+        let is_list_item = normalized.contains("lista de compras")
+            || normalized.contains("adicionar na lista")
+            || normalized.contains("adicionar à lista");
+        let kind = if is_list_item { "list_item" } else { "reminder" };
+        let content_re = regex::Regex::new(
+            r"(?i)(?:me\\s+lembra(?:r)?\\s+de|lembre-me\\s+de|lembra-me\\s+de|anotar|adicionar\\s+(?:na|à)\\s+lista(?:\\s+de\\s+compras)?)\\s+(.+)$"
+        ).map_err(|error| error.to_string())?;
+        let body = content_re
+            .captures(prompt)
+            .and_then(|captures| captures.get(1))
+            .map(|matched| matched.as_str().trim())
+            .filter(|value| !value.is_empty())
+            .unwrap_or(prompt.trim());
+        if body.chars().count() > 2_000 {
+            return Err("O conteúdo do lembrete/lista excede 2.000 caracteres.".to_owned());
+        }
+
+        let schedule_re = regex::Regex::new(
+            r"(?i)\\b(?:em|daqui a)\\s+(\\d{1,4})\\s*(segundos?|s|minutos?|min|horas?|h)\\b"
+        ).map_err(|error| error.to_string())?;
+        let delay_seconds = schedule_re.captures(prompt).and_then(|captures| {
+            let amount = captures.get(1)?.as_str().parse::<i64>().ok()?;
+            let unit = captures.get(2)?.as_str().to_lowercase();
+            let multiplier = if unit.starts_with('h') { 3_600 }
+                else if unit.starts_with('m') { 60 }
+                else { 1 };
+            Some(amount.saturating_mul(multiplier).clamp(1, 2_592_000))
+        });
+        let now_ms = system_now_ms();
+        let created_at = format_iso_ms(now_ms);
+        let scheduled_for = delay_seconds
+            .map(|seconds| format_iso_ms(now_ms.saturating_add(seconds.saturating_mul(1_000))));
+        let owner = session.username.clone();
+        let title = if is_list_item { "Item da lista" } else { "Lembrete" };
+        let item = run_write(state, move |repo| {
+            repo.create_assistant_item(
+                &owner,
+                kind,
+                title,
+                body,
+                scheduled_for.as_deref(),
+                &created_at,
+            )
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        let reply = if is_list_item {
+            format!("Adicionei à sua lista: {body}")
+        } else if let Some(seconds) = delay_seconds {
+            format!("Lembrete agendado para daqui a {}.", format_timer_duration(seconds))
+        } else {
+            format!("Lembrete salvo: {body}")
+        };
+        if let Some(sender) = stream_events {
+            let _ = sender.send(json!({"type":"token","chunk":reply}));
+        }
+        return Ok(Some(AssistantCommandOutcome {
+            route: serde_json::to_value(route).unwrap_or(Value::Null),
+            cascade_tier: "local_fast".to_owned(),
+            orchestration: json!({
+                "mode": "single",
+                "summary": if is_list_item { "Item salvo na lista local." } else { "Lembrete salvo localmente." },
+                "agents": [],
+                "steps": ["Validar conteúdo e persistir item vinculado ao usuário no SQLite."],
+                "deliverable": item,
+            }),
+            reply,
+            llm: json!({
+                "provider": "local_deterministic",
+                "model": "assistant-reminders",
+                "latencyMs": 0,
+                "toolsEnabled": false,
+                "toolsUnavailableReason": "deterministic_local_dispatch",
+                "toolCalls": null,
+            }),
+            timer_seconds: None,
+        }));
+    }
     if route.action_kind != MaestroActionKind::AlexaTimer {
         return Ok(None);
     }
