@@ -671,8 +671,8 @@ impl AssistantRepository {
 
     // ------------------------------------------------------------- timers
 
-    /// Persiste um timer como notificação agendada; usa o esquema existente
-    /// para manter compatibilidade com bancos já inicializados.
+    /// Persiste um timer como notificação agendada. O schema é provisionado
+    /// pela migração de produto v13; o writer só pode ser liberado após aplicá-la.
     pub fn create_timer(
         &self,
         user_id: &str,
