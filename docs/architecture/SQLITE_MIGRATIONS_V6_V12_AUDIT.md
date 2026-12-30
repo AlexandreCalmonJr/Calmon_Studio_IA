@@ -75,10 +75,17 @@ Foi adicionado `run_product_migrations(conn, now_ms)` em `calmon-storage/src/mig
 - Recusa banco legado sem ledger e ledger vazio em banco que já contém tabelas.
 - **Recusa migrações pendentes em banco existente**, pois o backup verificado ainda não está integrado como pré-condição de runtime.
 
-O executor é uma API explícita; não foi ligado ao startup Tauri/Axum. Assim, nenhuma inicialização automática abre o banco para escrita. A baseline de bancos existentes continua sendo decisão explícita, não inferida apenas pelo número de versão.
+O executor e as APIs de baseline/backup são explícitos e não foram ligados ao startup Tauri/Axum. `run_product_migrations`, `backup_verified` e `baseline_product_schema_after_backup` exigem a feature `writer` (ou compilação de teste), que não é habilitada pelo runtime desktop.
+
+### Backup e baseline protegidos
+
+- `backup_verified` executa `PRAGMA wal_checkpoint(FULL)`, aborta se o checkpoint estiver ocupado, gera cópia com `VACUUM INTO`, verifica `quick_check`/`integrity_check` e compara fingerprints de dados e catálogo SQLite entre origem e cópia.
+- O manifesto guarda o fingerprint da origem. `baseline_product_schema_after_backup` revalida o arquivo do backup e confirma que origem e cópia continuam idênticas antes de registrar a baseline.
+- A versão da baseline (1–12) continua **explícita**: precisa ser escolhida após auditoria do schema real. O helper não tenta adivinhar uma versão com base em heurística incompleta.
+- A execução de migrações pendentes em banco já existente continua bloqueada até que a baseline tenha sido registrada; banco novo pode executar a cadeia transacional.
 
 ### Estado da entrega
 
-A cadeia v1–v12 está representada e possui executor transacional unificado para banco novo. A migração segura de banco existente ainda depende de integrar backup verificado e reconhecimento de baseline por schema; por isso o modo nativo permanece read-only e `auth_writer` desativado.
+A cadeia v1–v12, o executor transacional e o fluxo de backup/baseline protegido estão implementados na branch. Nenhum deles está conectado ao startup; o runtime nativo permanece read-only e `auth_writer` desativado. Nenhum banco real foi aberto para escrita.
 
 Nenhuma compilação, formatação ou suíte Rust foi executada, conforme a sequência acordada.
