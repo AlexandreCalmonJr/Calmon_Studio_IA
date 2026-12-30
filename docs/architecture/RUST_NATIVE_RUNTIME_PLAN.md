@@ -177,6 +177,18 @@ A primeira fatia da Etapa A foi adicionada à branch:
 
 **Não validado:** compilação, testes Rust, inicialização real e resolução do binário em Windows/Linux. Esses itens permanecem na validação final.
 
+### Etapa A.1 — Provisionamento estável de segredos (primeira fatia)
+
+Implementada na branch, ainda sem validação de compilação:
+
+- O caminho nativo agora carrega ou cria `runtime-secrets.json` no diretório de dados do aplicativo.
+- `JWT_SECRET` e `KEYVAULT_MASTER_KEY` são injetados explicitamente no processo Axum nativo, preservando a mesma chave usada pelo runtime anterior para cifrar credenciais já armazenadas.
+- Em Unix, o arquivo é restringido para permissão `0600`; arquivos existentes também têm as permissões corrigidas ao serem lidos.
+- A criação usa arquivo temporário, sincronização do conteúdo e publicação por hard-link sem sobrescrita concorrente.
+- Arquivo existente inválido, curto, não regular ou link simbólico causa falha fechada. O arquivo original é preservado; não há geração silenciosa de uma nova chave que tornaria credenciais existentes ilegíveis.
+- Foram adicionados testes para persistência/reuso, corrupção preservada e permissão Unix. Eles ainda não foram executados, conforme a validação Rust adiada.
+
+**Limite de segurança ainda aberto:** o JSON continua armazenado em texto claro no diretório de dados. No Windows, a proteção depende das ACLs herdadas do diretório de dados do usuário; não foi configurado DPAPI/Windows Credential Manager. No Linux, a permissão `0600` protege contra outros usuários locais, mas não substitui Secret Service/libsecret. A próxima fatia deve integrar armazenamento nativo do sistema operacional, com migração segura do arquivo legado e sem rotacionar a chave que cifra o cofre.
 ## 9. Próxima implementação recomendada
 
 A Etapa B já tem o primeiro corte de código na branch: o Axum sobe sem upstream, separa 501 (caminho não implementado) de 405 (verbo não permitido) e não tenta proxy. O próximo trabalho é construir a matriz de paridade por rota e serviço, começando pelos domínios ainda dependentes de estado em memória, autenticação/projeções internas, escrita SQLite, WebSocket e integrações Python. A retirada dos artefatos de runtime antigos e a ativação padrão continuam bloqueadas até essa matriz e os testes finais.
