@@ -2094,6 +2094,39 @@ mod tests {
         let state = AppState::new("4.3.0").with_storage(fixture.db.clone());
         (state, fixture)
     }
+    async fn app_with_snapshots(
+        snapshots: Vec<(&'static str, Value)>,
+        include_prefixed_username: bool,
+    ) -> (AppState, Fixture) {
+        let builder = FixtureBuilder::new().await;
+        if include_prefixed_username {
+            sqlx::query(
+                "INSERT INTO auth_users (username, display_name, role, is_active, must_change_password, salt, password_hash, created_at, updated_at) VALUES ('fb_local', 'FB Local', 'developer', 1, 0, 'salt', 'hash', '2026-01-02', '2026-01-02')",
+            )
+            .execute(builder.pool())
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "CREATE TABLE app_state_snapshots (namespace TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        )
+        .execute(builder.pool())
+        .await
+        .unwrap();
+        for (namespace, payload) in snapshots {
+            sqlx::query(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) VALUES (?1, ?2, '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(namespace)
+            .bind(payload.to_string())
+            .execute(builder.pool())
+            .await
+            .unwrap();
+        }
+        let fixture = builder.finish().await;
+        let state = AppState::new("4.3.0").with_storage(fixture.db.clone());
+        (state, fixture)
+    }
     /// Banco gravável com credenciais reais (scrypt) para a ana admin, uma
     /// segunda sessão dela (revogada na troca de senha) e um escritor de lease
     /// `auth` apontando para o mesmo arquivo.
@@ -2159,25 +2192,6 @@ mod tests {
             headers.push(("x-calmon-session", session));
         }
         headers
-    }
-    fn users_header() -> String {
-        json!([
-            {"username": "admin", "display_name": "Administrador", "role": "admin", "is_active": true, "created_at": "2026-01-01T00:00:00.000Z"},
-            {"username": "ana", "display_name": "Ana", "role": "admin", "is_active": true, "created_at": "2026-01-02T00:00:00.000Z"},
-            {"username": "beto", "display_name": "Beto", "role": "developer", "is_active": false, "created_at": "2026-01-03T00:00:00.000Z"},
-            {"username": "carla", "display_name": "Carla", "role": "developer", "is_active": false, "created_at": "2026-01-04T00:00:00.000Z"},
-            {"username": "fb_local", "display_name": "FB Local", "role": "developer", "is_active": true, "created_at": "2026-01-05T00:00:00.000Z"}
-        ])
-        .to_string()
-    }
-    fn profiles_header() -> String {
-        json!([
-            ["admin", {"displayName": "Administrador", "assistantName": "Calmon IA", "experienceMode": "engineering", "avatarIcon": "J"}],
-            ["ana", {"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple", "avatarIcon": ""}],
-            ["beto", {"displayName": "Beto", "assistantName": "Beto IA", "experienceMode": "simple", "avatarIcon": "B"}],
-            ["fb_local", {"displayName": "FB Local", "assistantName": "Local IA", "experienceMode": "simple", "avatarIcon": "F"}]
-        ])
-        .to_string()
     }
     #[tokio::test]
     async fn auth_mode_usa_header_de_loopback_do_proxy() {
@@ -2313,32 +2327,27 @@ mod tests {
         assert_eq!(reply.json["detail"], "Não autenticado.");
     }
     #[tokio::test]
-    async fn auth_profiles_filtra_inativos_e_deduplica() {
-        let (state, _fixture) = app().await;
-        let users = users_header().to_string();
-        let profiles = profiles_header();
-        let reply = send(
-            state,
-            "/api/v1/auth/profiles",
-            &[
-                ("X-Calmon-Auth-Users", &users),
-                ("X-Calmon-Auth-Profiles", &profiles),
-            ],
-        )
-        .await;
+    async fn auth_profiles_usa_sqlite_e_nao_filtra_prefixo_de_usuario() {
+        let profile_snapshot = json!([
+            ["ana", {"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple", "avatarIcon": ""}],
+            ["fb_local", {"displayName": "FB Local", "assistantName": "Local IA", "experienceMode": "simple", "avatarIcon": "F"}]
+        ]);
+        let (state, _fixture) = app_with_snapshots(vec![("user_profiles", profile_snapshot)], true).await;
+        let reply = send(state, "/api/v1/auth/profiles", &[]).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(
             reply.json,
             json!({"profiles": [
-                {"username": "admin", "display_name": "Administrador", "assistant_name": "Calmon IA", "experience_mode": "engineering", "role": "admin", "avatar_icon": "J"},
                 {"username": "ana", "display_name": "Ana", "assistant_name": "Ana IA", "experience_mode": "simple", "role": "admin", "avatar_icon": "A"},
+                {"username": "carla", "display_name": "carla", "assistant_name": "Calmon IA", "experience_mode": "engineering", "role": "auditor", "avatar_icon": "C"},
+                {"username": "dora", "display_name": "dora", "assistant_name": "Calmon IA", "experience_mode": "engineering", "role": "developer", "avatar_icon": "D"},
                 {"username": "fb_local", "display_name": "FB Local", "assistant_name": "Local IA", "experience_mode": "simple", "role": "developer", "avatar_icon": "F"}
             ]})
         );
     }
     #[tokio::test]
-    async fn auth_profiles_sem_estado_responde_503() {
-        let (state, _fixture) = app().await;
+    async fn auth_profiles_sem_storage_responde_503() {
+        let state = AppState::new("4.3.0");
         let reply = send(state, "/api/v1/auth/profiles", &[]).await;
         assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(reply.json["code"], "service_unavailable");
@@ -2346,14 +2355,10 @@ mod tests {
     #[tokio::test]
     async fn auth_users_exige_admin() {
         let (state, _fixture) = app().await;
-        let users = users_header().to_string();
         let reply = send(
             state,
             "/api/v1/auth/users",
-            &[
-                ("x-calmon-session", AUDITOR),
-                ("X-Calmon-Auth-Users", &users),
-            ],
+            &[("x-calmon-session", AUDITOR)],
         )
         .await;
         assert_eq!(reply.status, StatusCode::FORBIDDEN);
@@ -2363,44 +2368,23 @@ mod tests {
         );
     }
     #[tokio::test]
-    async fn auth_users_lista_o_estado_do_node() {
+    async fn auth_users_lista_o_estado_do_sqlite() {
         let (state, _fixture) = app().await;
-        let users = users_header();
-        let reply = send(
-            state,
-            "/api/v1/auth/users",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Auth-Users", &users),
-            ],
-        )
-        .await;
+        let reply = send(state, "/api/v1/auth/users", &[("x-calmon-session", SESSION)]).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(reply.json["users"].as_array().unwrap().len(), 4);
-        assert_eq!(reply.json["users"][1]["username"], "ana");
-        assert_eq!(
-            reply.json["users"][1]["created_at"],
-            "2026-01-02T00:00:00.000Z"
-        );
+        assert_eq!(reply.json["users"][0]["username"], "ana");
+        assert_eq!(reply.json["users"][1]["username"], "beto");
+        assert_eq!(reply.json["users"][1]["is_active"], false);
+        assert_eq!(reply.json["users"][0]["created_at"], "2026-01-01");
     }
     #[tokio::test]
-    async fn user_profile_ecoa_o_perfil_da_memoria() {
-        let (state, _fixture) = app().await;
-        let profile = r#"{"displayName":"Ana","assistantName":"Ana IA","experienceMode":"simple"}"#;
-        let reply = send(
-            state,
-            "/api/v1/user/profile",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-User-Profile", profile),
-            ],
-        )
-        .await;
+    async fn user_profile_le_do_snapshot_sqlite() {
+        let snapshot = json!([["ana", {"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple"}]]);
+        let (state, _fixture) = app_with_snapshots(vec![("user_profiles", snapshot)], false).await;
+        let reply = send(state, "/api/v1/user/profile", &[("x-calmon-session", SESSION)]).await;
         assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(
-            reply.json,
-            json!({"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple"})
-        );
+        assert_eq!(reply.json, json!({"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple"}));
     }
     #[tokio::test]
     async fn user_profile_sem_entrada_usa_o_default_do_express() {
@@ -2408,10 +2392,7 @@ mod tests {
         let reply = send(
             state,
             "/api/v1/user/profile",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-User-Profile", "null"),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK);
@@ -2436,10 +2417,7 @@ mod tests {
         let reply = send(
             state,
             "/api/v1/learning/progress",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Learning-Progress", "null"),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK);
@@ -2447,37 +2425,18 @@ mod tests {
         assert!(reply.json["updated_at"].as_str().unwrap().ends_with('Z'));
     }
     #[tokio::test]
-    async fn learning_progress_ecoa_a_entrada() {
-        let (state, _fixture) = app().await;
-        let entry = r#"{"completed_modules":["m1","m2"],"updated_at":"2026-01-01T00:00:00.000Z"}"#;
-        let reply = send(
-            state,
-            "/api/v1/learning/progress",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Learning-Progress", entry),
-            ],
-        )
-        .await;
+    async fn learning_progress_le_do_snapshot_sqlite() {
+        let snapshot = json!([["ana", {"completed_modules": ["m1", "m2"], "updated_at": "2026-01-01T00:00:00.000Z"}]]);
+        let (state, _fixture) = app_with_snapshots(vec![("learning_progress", snapshot)], false).await;
+        let reply = send(state, "/api/v1/learning/progress", &[("x-calmon-session", SESSION)]).await;
         assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(
-            reply.json,
-            json!({"completed_modules": ["m1", "m2"], "updated_at": "2026-01-01T00:00:00.000Z"})
-        );
+        assert_eq!(reply.json, json!({"completed_modules": ["m1", "m2"], "updated_at": "2026-01-01T00:00:00.000Z"}));
     }
     #[tokio::test]
     async fn learning_progress_nao_serve_entrada_de_outro_usuario() {
-        let (state, _fixture) = app().await;
-        let entry = r#"{"username":"carla","completed_modules":["m1"],"updated_at":"2026-01-01T00:00:00.000Z"}"#;
-        let reply = send(
-            state,
-            "/api/v1/learning/progress",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Learning-Progress", entry),
-            ],
-        )
-        .await;
+        let snapshot = json!([["ana", {"username": "carla", "completed_modules": ["m1"], "updated_at": "2026-01-01T00:00:00.000Z"}]]);
+        let (state, _fixture) = app_with_snapshots(vec![("learning_progress", snapshot)], false).await;
+        let reply = send(state, "/api/v1/learning/progress", &[("x-calmon-session", SESSION)]).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(reply.json["completed_modules"], json!([]));
     }
