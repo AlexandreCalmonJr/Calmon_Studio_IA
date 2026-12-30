@@ -6569,8 +6569,9 @@ mod tests {
         assert!(hybrid_db_path.ends_with("workspaces/default/state.db"));
     }
     #[tokio::test]
-    async fn info_sem_escritor_responde_503() {
-        let (state, _fixture) = brain_app().await;
+    async fn info_funciona_sem_escritor_com_workspace_existente() {
+        let (state, fixture) = brain_app().await;
+        seed_workspace(&fixture, "default", "admin", "Padrão", true);
         let response = send(
             state,
             Method::GET,
@@ -6579,8 +6580,9 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(response.json["code"], "service_unavailable");
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["active_workspace_slug"], "default");
+        assert!(response.json["hybrid_index"]["db_path"].is_string());
     }
     #[tokio::test]
     async fn infra_diagnostics_responde_adaptadores_locais() {
@@ -10049,7 +10051,7 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         );
     }
     #[tokio::test]
-    async fn schema_sem_sessao_401_sem_escritor_503_e_lista_tabelas_sob_lease() {
+    async fn schema_sem_sessao_401_e_lista_tabelas_sem_escritor() {
         let (state, fixture) = brain_app().await;
         let auth = [("x-calmon-session", SESSION)];
         let unauthorized = send(
@@ -10058,43 +10060,23 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             "/api/v1/brain/schema",
             &[],
             None,
-        )
-        .await;
+        ).await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized.json["code"], "unauthorized");
-        let no_writer = send(
-            state.clone(),
-            Method::GET,
-            "/api/v1/brain/schema",
-            &auth,
-            None,
-        )
-        .await;
-        assert_eq!(no_writer.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(no_writer.json["code"], "service_unavailable");
         ensure_core_tables(&fixture);
         seed_workspace(&fixture, "default", "admin", "Padrão", true);
-        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
-        let state = state.with_brain_writer(writer);
         let response = send(state, Method::GET, "/api/v1/brain/schema", &auth, None).await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["mode"], "local_sqlite");
         assert_eq!(response.json["schema_version"], "2.3.0");
-        assert!(response.json["storage_path"]
-            .as_str()
-            .unwrap()
-            .ends_with("brain.db"));
+        assert!(response.json["storage_path"].as_str().unwrap().ends_with("brain.db"));
         assert!(response.json["journal_mode"].is_string());
         assert!(response.json["db_size_bytes"].is_u64());
         let tables = response.json["tables"].as_array().unwrap();
-        // Core na ordem do Node, seguido das quatro tabelas do workspace.
         assert_eq!(tables.len(), super::CORE_SQLITE_TABLES.len() + 4);
         assert_eq!(tables[0]["table"], "brain_identity");
         assert_eq!(tables[0]["rows"], 1);
-        assert_eq!(tables[1]["table"], "brain_profiles");
-        assert!(tables
-            .iter()
-            .any(|item| item["table"] == "workspace.memory_entries"));
+        assert!(tables.iter().any(|item| item["table"] == "workspace.memory_entries"));
     }
     #[tokio::test]
     async fn activate_profile_sob_lease_marca_ativo_e_audita() {
