@@ -1875,6 +1875,7 @@ pub(crate) struct AssistantCommandOutcome {
     orchestration: Value,
     reply: String,
     llm: Value,
+    timer_seconds: Option<i64>,
 }
 fn try_local_deterministic_dispatch(
     prompt: &str,
@@ -1907,6 +1908,7 @@ fn try_local_deterministic_dispatch(
             "deliverable": null,
         }),
         reply,
+        timer_seconds: None,
         llm: serde_json::json!({
             "provider": "local_deterministic",
             "model": "maestro-engine",
@@ -1930,6 +1932,9 @@ impl AssistantCommandOutcome {
         map.insert("reply".to_owned(), Value::String(self.reply.clone()));
         map.insert("orchestration".to_owned(), self.orchestration.clone());
         map.insert("llm".to_owned(), self.llm.clone());
+        if let Some(seconds) = self.timer_seconds {
+            map.insert("timerSeconds".to_owned(), Value::from(seconds));
+        }
         map
     }
 }
@@ -1953,7 +1958,7 @@ pub(crate) async fn run_assistant_command(
     };
     use crate::control_plane::orchestration::{
         is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
-        PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
+        route_maestro_command, MaestroActionKind, PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
     };
     use crate::control_plane::turn_context::{
         build_turn_context, BuildTurnContextInput, HistoryMessage,
@@ -1961,6 +1966,54 @@ pub(crate) async fn run_assistant_command(
 
     if let Some(outcome) = try_local_deterministic_dispatch(&input.prompt, stream_events.as_ref()) {
         return Ok(outcome);
+    }
+
+    let timer_route = route_maestro_command(&input.prompt);
+    if timer_route.action_kind == MaestroActionKind::AlexaTimer {
+        let minutes = timer_route.timer_minutes.unwrap_or(25).clamp(1, 180);
+        if state.assistant_writer.is_none() {
+            return Err(
+                "Timer persistente indisponível: o escritor SQLite do domínio assistant ainda não foi habilitado após a validação das migrações."
+                    .to_owned(),
+            );
+        }
+        let now_ms = system_now_ms();
+        let created_at = format_iso_ms(now_ms);
+        let scheduled_for = format_iso_ms(now_ms.saturating_add(minutes.saturating_mul(60_000)));
+        let owner = session.username.clone();
+        let timer = run_write(state, move |repo| {
+            repo.create_timer(&owner, minutes, &scheduled_for, &created_at)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        let seconds = minutes.saturating_mul(60);
+        let reply = format!("Timer de {minutes} minutos iniciado. Avisarei quando terminar.");
+        if let Some(sender) = stream_events.as_ref() {
+            let _ = sender.send(json!({"type":"token","chunk":reply}));
+        }
+        return Ok(AssistantCommandOutcome {
+            route: serde_json::to_value(timer_route).unwrap_or(Value::Null),
+            cascade_tier: "local_fast".to_owned(),
+            orchestration: json!({
+                "mode": "single",
+                "summary": "Timer persistido localmente pelo Maestro.",
+                "agents": [],
+                "steps": ["Gravar prazo UTC no SQLite sob lease do domínio assistant."],
+                "deliverable": null,
+            }),
+            reply,
+            llm: json!({
+                "provider": "local_deterministic",
+                "model": "persistent-timer",
+                "latencyMs": 0,
+                "toolsEnabled": false,
+                "toolsUnavailableReason": "deterministic_local_dispatch",
+                "toolCalls": null,
+                "timerId": timer.get("id").cloned().unwrap_or(Value::Null),
+                "scheduledFor": timer.get("scheduled_for").cloned().unwrap_or(Value::Null),
+            }),
+            timer_seconds: Some(seconds),
+        });
     }
 
     let configured_runtime = state
@@ -2171,6 +2224,7 @@ pub(crate) async fn run_assistant_command(
         orchestration,
         reply: result.text,
         llm,
+        timer_seconds: None,
     })
 }
 // Executa um turno de `live.text` no núcleo do comando do assistente.
