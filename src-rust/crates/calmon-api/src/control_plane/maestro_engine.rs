@@ -564,7 +564,7 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
         return decision;
     }
 
-    if regex_matches!(r"\b(timer|alarme|pomodoro|cronometro)\b", norm) {
+    if regex_matches!(r"\b(timers?|temporizadores?|alarmes?|pomodoros?|cronometros?)\b", norm) {
         let mut decision = base_decision(
             MaestroSpecialistDomain::Produtividade,
             "Timer & Foco",
@@ -1502,6 +1502,8 @@ mod tests {
         assert_eq!(aula.domain, MaestroSpecialistDomain::Professor);
 
         assert_eq!(route("timer").timer_minutes, Some(25));
+        assert_eq!(route("temporizador de 3 minutos").timer_minutes, Some(3));
+        assert_eq!(route("iniciar pomodoros de 10 minutos").action_kind, MaestroActionKind::AlexaTimer);
         assert_eq!(route("timer de 500 minutos").timer_minutes, Some(180));
         assert_eq!(route("timer de 0 min").timer_minutes, Some(1));
 
