@@ -816,7 +816,7 @@ impl AssistantRepository {
         } else {
             format!(
                 "SELECT * FROM assistant_intent_notifications WHERE user_id = ?1 AND status = ?2 \
-                 AND (scheduled_for IS NULL OR scheduled_for <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) \
+                 AND (scheduled_for IS NULL OR delivered_at IS NOT NULL) \
                  ORDER BY created_at DESC LIMIT {limit}"
             )
         };
