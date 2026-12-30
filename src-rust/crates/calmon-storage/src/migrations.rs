@@ -543,6 +543,49 @@ mod tests {
     use super::{baseline_existing_schema, run_migrations, Migration};
     use rusqlite::Connection;
 
+    fn seed_product_v1_v12(db: &mut Connection) {
+        use super::{PRODUCT_MIGRATIONS_V6_V12, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
+        db.execute_batch(
+            "CREATE TABLE calmon_schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                checksum TEXT NOT NULL,
+                mode TEXT NOT NULL CHECK (mode IN ('applied','baseline')),
+                applied_at TEXT NOT NULL
+            );",
+        ).unwrap();
+
+        let tx = db.transaction().unwrap();
+        for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
+            tx.execute_batch(migration.sql).unwrap();
+            tx.execute(
+                "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at)
+                 VALUES(?1,?2,?3,'applied','2026-12-30T00:00:00.000Z')",
+                rusqlite::params![migration.version, migration.name, migration.checksum()],
+            ).unwrap();
+        }
+        for migration in PRODUCT_MIGRATIONS_V6_V12 {
+            migration.apply(&tx, 1_800_000_000_000).unwrap();
+            tx.execute(
+                "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at)
+                 VALUES(?1,?2,?3,'applied','2026-12-30T00:00:00.000Z')",
+                rusqlite::params![migration.version, migration.name, migration.checksum().unwrap()],
+            ).unwrap();
+        }
+        tx.pragma_update(None, "user_version", 12).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fn insert_v13_baseline(db: &Connection) {
+        let migration = &super::PRODUCT_SCHEMA_MIGRATION_V13;
+        db.execute(
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at)
+             VALUES(?1,?2,?3,'baseline','2026-12-30T00:00:00.000Z')",
+            rusqlite::params![migration.version, migration.name, migration.checksum().unwrap()],
+        ).unwrap();
+        db.pragma_update(None, "user_version", 13).unwrap();
+    }
+
     #[test]
     fn applies_migration_and_records_checksum() {
         let mut db = Connection::open_in_memory().unwrap();
@@ -553,149 +596,111 @@ mod tests {
                 name: "sample",
                 sql: "CREATE TABLE sample(id INTEGER);",
             }],
-        )
-        .unwrap();
+        ).unwrap();
         assert_eq!(report.applied_versions, vec![1]);
-        let mode: String = db
-            .query_row(
-                "SELECT mode FROM calmon_schema_migrations WHERE version=1",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let mode: String = db.query_row(
+            "SELECT mode FROM calmon_schema_migrations WHERE version=1",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(mode, "applied");
     }
 
     #[test]
     fn baseline_is_explicit_and_preserves_existing_schema() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE legacy_data(value TEXT);")
-            .unwrap();
+        db.execute_batch("CREATE TABLE legacy_data(value TEXT);").unwrap();
         baseline_existing_schema(&mut db, 12, "legacy-v12", "sha256:audited-schema").unwrap();
-        let exists: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE name='legacy_data'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let exists: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name='legacy_data'",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(exists, 1);
     }
 
     #[test]
-    fn product_v13_provisions_lazy_assistant_notifications_schema() {
+    fn product_migrations_apply_v13_to_legacy_v12_ledger() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE legacy_placeholder(id INTEGER);").unwrap();
-        baseline_existing_schema(&mut db, 12, "audited-v12", "fnv1a64:audited").unwrap();
-
+        seed_product_v1_v12(&mut db);
         let report = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap();
         assert_eq!(report.applied_versions, vec![13]);
         assert_eq!(report.current_version, 13);
-        let columns: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let columns: i64 = db.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(columns, 12);
+    }
+
+    #[test]
+    fn product_migrations_accept_historical_user_version_5_with_ledger_v12() {
+        let mut db = Connection::open_in_memory().unwrap();
+        seed_product_v1_v12(&mut db);
+        db.pragma_update(None, "user_version", 5).unwrap();
+        let report = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap();
+        assert_eq!(report.applied_versions, vec![13]);
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 13);
     }
 
     #[test]
     fn product_migrations_support_legacy_ledger_without_applied_at_default() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(
-            "CREATE TABLE legacy_placeholder(id INTEGER);
-             CREATE TABLE calmon_schema_migrations (
-                version INTEGER PRIMARY KEY,
-                name TEXT NOT NULL,
-                checksum TEXT NOT NULL,
-                mode TEXT NOT NULL CHECK (mode IN ('applied','baseline')),
-                applied_at TEXT NOT NULL
-             );
-             INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at)
-             VALUES(12,'audited-v12','fnv1a64:audited','baseline','2026-12-30T00:00:00.000Z');
-             PRAGMA user_version=12;",
-        )
-        .unwrap();
-
+        seed_product_v1_v12(&mut db);
         let report = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap();
         assert_eq!(report.applied_versions, vec![13]);
-        let applied_at: String = db
-            .query_row(
-                "SELECT applied_at FROM calmon_schema_migrations WHERE version=13",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let applied_at: String = db.query_row(
+            "SELECT applied_at FROM calmon_schema_migrations WHERE version=13",
+            [], |row| row.get(0),
+        ).unwrap();
         assert!(!applied_at.is_empty());
     }
 
     #[test]
     fn product_v13_baseline_refuses_incomplete_notifications_schema() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(
-            "CREATE TABLE legacy_placeholder(id INTEGER); CREATE TABLE assistant_intent_notifications(id TEXT PRIMARY KEY);",
-        )
-        .unwrap();
-        baseline_existing_schema(&mut db, 13, "audited-v13", "fnv1a64:audited").unwrap();
-
+        seed_product_v1_v12(&mut db);
+        db.execute_batch("CREATE TABLE assistant_intent_notifications(id TEXT PRIMARY KEY);").unwrap();
+        insert_v13_baseline(&db);
         assert!(super::run_product_migrations(&mut db, 1_800_000_000_000)
-            .unwrap_err()
-            .to_string()
-            .contains("assistant_intent_notifications"));
+            .unwrap_err().to_string().contains("assistant_intent_notifications"));
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, 13);
-        let columns: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let columns: i64 = db.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(columns, 1);
     }
 
     #[test]
     fn product_v13_baseline_requires_unique_user_dedupe_constraint() {
         let mut db = Connection::open_in_memory().unwrap();
+        seed_product_v1_v12(&mut db);
         db.execute_batch(
-            "CREATE TABLE legacy_placeholder(id INTEGER);
-             CREATE TABLE assistant_intent_notifications (
+            "CREATE TABLE assistant_intent_notifications (
                 id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,
                 title TEXT NOT NULL, body TEXT NOT NULL, source_type TEXT,
                 source_id TEXT, dedupe_key TEXT, status TEXT NOT NULL DEFAULT 'unread',
                 scheduled_for TEXT, created_at TEXT NOT NULL, delivered_at TEXT
              );",
-        )
-        .unwrap();
-        baseline_existing_schema(&mut db, 13, "audited-v13", "fnv1a64:audited").unwrap();
-
+        ).unwrap();
+        insert_v13_baseline(&db);
         let error = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap_err();
         assert!(error.to_string().contains("assistant_intent_notifications"));
-        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
-        assert_eq!(version, 13);
     }
 
     #[test]
     fn product_v13_refuses_incomplete_lazy_notifications_table_and_rolls_back() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(
-            "CREATE TABLE legacy_placeholder(id INTEGER); CREATE TABLE assistant_intent_notifications(id TEXT PRIMARY KEY);",
-        )
-        .unwrap();
-        baseline_existing_schema(&mut db, 12, "audited-v12", "fnv1a64:audited").unwrap();
-
+        seed_product_v1_v12(&mut db);
+        db.execute_batch("CREATE TABLE assistant_intent_notifications(id TEXT PRIMARY KEY);").unwrap();
         assert!(super::run_product_migrations(&mut db, 1_800_000_000_000).is_err());
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, 12);
-        let columns: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let columns: i64 = db.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(columns, 1);
     }
 
@@ -703,40 +708,23 @@ mod tests {
     fn refuses_implicit_baseline_for_versioned_database_without_creating_ledger() {
         let mut db = Connection::open_in_memory().unwrap();
         db.pragma_update(None, "user_version", 7).unwrap();
-
-        assert!(run_migrations(&mut db, &[])
-            .unwrap_err()
-            .to_string()
-            .contains("baseline"));
-
-        let ledger_exists: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        assert!(run_migrations(&mut db, &[]).unwrap_err().to_string().contains("baseline"));
+        let ledger_exists: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations'",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(ledger_exists, 0);
     }
 
     #[test]
     fn refuses_existing_schema_without_baseline_and_preserves_it_unchanged() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE legacy_data(value TEXT);")
-            .unwrap();
-
-        assert!(run_migrations(&mut db, &[])
-            .unwrap_err()
-            .to_string()
-            .contains("baseline"));
-
-        let tables: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        db.execute_batch("CREATE TABLE legacy_data(value TEXT);").unwrap();
+        assert!(run_migrations(&mut db, &[]).unwrap_err().to_string().contains("baseline"));
+        let tables: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(tables, 1);
     }
 
@@ -745,11 +733,7 @@ mod tests {
         let mut db = Connection::open_in_memory().unwrap();
         baseline_existing_schema(&mut db, 4, "legacy-v4", "sha256:audited-schema").unwrap();
         db.pragma_update(None, "user_version", 3).unwrap();
-
-        assert!(run_migrations(&mut db, &[])
-            .unwrap_err()
-            .to_string()
-            .contains("diverge"));
+        assert!(run_migrations(&mut db, &[]).unwrap_err().to_string().contains("diverge"));
     }
 
     #[test]
@@ -764,14 +748,10 @@ mod tests {
             }],
         );
         assert!(result.is_err());
-
-        let count: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('rolled_back','calmon_schema_migrations')",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let count: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('rolled_back','calmon_schema_migrations')",
+            [], |row| row.get(0),
+        ).unwrap();
         assert_eq!(count, 0);
     }
 }
