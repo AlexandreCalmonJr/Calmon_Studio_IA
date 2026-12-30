@@ -222,7 +222,7 @@ pub fn verify_backup(path: impl AsRef<Path>) -> Result<BackupReport, StorageErro
 ///
 /// Funciona com WAL pendente: a transação de leitura do `VACUUM INTO` enxerga
 /// os frames commitados do WAL e o arquivo gerado é autocontido (sem `-wal`).
-/// O destino precisa não existir. Só disponível em teste/`test-writable`.
+/// O destino precisa não existir. Exige `writer` no runtime ou feature de teste.
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 pub fn backup_verified(
     source: &Connection,
