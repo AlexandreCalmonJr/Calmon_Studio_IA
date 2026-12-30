@@ -276,7 +276,7 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - A resposta mantém o envelope de comando (`route`, `cascadeTier`, `orchestration`, `reply`, `llm`) e usa `cascadeTier=local_fast`.
 - No SSE, envia o resultado como evento `token` e mantém o evento `final` produzido pela rota.
 - Se o motor não reconhecer ou não conseguir resolver a expressão, o fluxo segue para o pipeline LLM; não inventa resultado.
-- Timer ainda não é iniciado: a classificação `alexa_timer` não foi tratada como execução real porque falta um serviço persistente de timers/notificações.
+- O despacho `alexa_timer` recebeu uma primeira implementação persistente, documentada na seção Assistant Timer deste plano/inventário; a escrita segue bloqueada até a validação do writer.
 - Volume, abertura de aplicativos e ações do SO também continuam fora deste despacho; exigem integração nativa, autorização e confirmação.
 - Testes de unidade foram adicionados, mas não executados. Sem build/fmt/clippy.
 
