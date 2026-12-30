@@ -968,3 +968,55 @@ mod tests {
         );
     }
 }
+
+/// Executa a consulta de um especialista secundário. Compartilhado pelo Chat
+/// do IA Studio e pelo comando usado no Modo Live, para manter o mesmo
+/// comportamento de delegação, modelo, contexto de segurança e limite de 1 passo.
+pub async fn run_secondary_agent_consultation(
+    client: &OpenAiClient,
+    gateway: Arc<ToolGateway>,
+    ctx: ToolContext,
+    prompt: &str,
+    model: &str,
+    agent: &crate::control_plane::orchestration::OrchestratorAgentRef,
+    orchestration_mode: &str,
+) -> Result<String, String> {
+    let display = agent
+        .proper_name
+        .clone()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| agent.name.clone());
+    let mission = agent
+        .mission
+        .clone()
+        .filter(|mission| !mission.is_empty())
+        .unwrap_or_else(|| agent.role.clone());
+    let system_extra = format!(
+        "Você é {display} ({}, @{}) contribuindo em colaboração multiagente ({orchestration_mode}). Entregue um parecer técnico conciso (máx. 6 linhas) sob sua ótica de especialista.",
+        agent.name,
+        agent.handle.clone().unwrap_or_default(),
+    );
+    let specialist_prompt = format!("{prompt}\n\nParecer solicitado: {mission}");
+    let excluded_tools = gateway.registry().ids().map(str::to_owned).collect();
+    let options = AssistantLoopOptions {
+        model: Some(model.to_owned()),
+        max_steps: 1,
+        exclude: excluded_tools,
+        system_extra: Some(system_extra),
+        ..AssistantLoopOptions::default()
+    };
+    let history: Vec<ChatMessage> = Vec::new();
+    run_assistant_turn(
+        client,
+        gateway,
+        ctx,
+        &specialist_prompt,
+        &history,
+        &options,
+        None,
+    )
+    .await
+    .map(|turn| turn.text)
+    .map_err(|error| error.to_string())
+}
+
