@@ -136,7 +136,7 @@ Nenhum endpoint será marcado como `PARIDADE` apenas por existir uma função/ro
 
 ## 9. Auditoria detalhada 1 — autenticação e sessão
 
-**Resultado:** o router Rust declara as 24 rotas do inventário histórico, mas o runtime nativo atual não tem paridade de autenticação completa.
+**Resultado:** após a retirada do endpoint Firebase, o router Rust declara 23 rotas. O runtime nativo ainda não tem paridade de autenticação completa.
 
 ### 9.1 Rotas e disponibilidade
 
@@ -150,7 +150,6 @@ Nenhum endpoint será marcado como `PARIDADE` apenas por existir uma função/ro
 | `POST /auth/local` | Registrada apenas com `auth_writer` | Não registrada |
 | `GET /auth/profiles` | Depende de `X-Calmon-Auth-Users` / projeção de estado | Sem projeção do processo antigo, handler retorna 503 |
 | `POST /auth/register-personal` | Registrada apenas com `auth_writer` | Não registrada |
-| `POST /auth/firebase-session` | Resposta estática 501 | Rota presente, mas funcionalidade não implementada |
 | `POST /auth/logout` | Registrada apenas com `auth_writer` | Não registrada |
 | `POST /auth/change-password` | Registrada apenas com `auth_writer` | Não registrada |
 | `GET /auth/users` | Depende de header interno com usuários | Sem projeção, retorna 503; exige sessão/admin |
@@ -175,7 +174,6 @@ A classificação é derivada dos comentários e da montagem condicional em `rou
 2. **Projeções internas ainda necessárias:** leituras de usuários, perfis e progresso esperam headers internos preenchidos no fluxo de compatibilidade. Em standalone, não há processo que forneça esses headers. O handler devolve 503, não 501, porque a rota existe e falha ao obter estado.
 3. **Bootstrap não compartilhado:** o comentário do router informa que o token gerado no boot do processo antigo não chega ao Axum. A troca só aceita o token de ambiente.
 4. **Desafio local efêmero:** o challenge de segurança local fica em memória do processo. Isso é aceitável durante a vida do processo, mas deve ser validado para uso único, expiração e reinício.
-5. **Firebase:** endpoint estático 501 não deve ser confundido com suporte real à autenticação Firebase.
 6. **Single-user não significa desprotegido:** mesmo sem tela de login obrigatória, a sessão local, CSRF, proteção de origem e operações sensíveis precisam continuar corretas.
 
 ### 9.3 Decisão recomendada
@@ -270,7 +268,7 @@ A lista descreve a capacidade de configuração, não paridade comprovada. A fla
 4. **Separação Python/Rust.** `brain_rag.db` e Chroma pertencem ao worker Python. Não os fundir ao `brain.db` nem permitir que o Rust os migre sem uma decisão arquitetural explícita.
 5. **Alinhamento de diretórios.** O launcher injeta `PYTHON_WORKER_DATA_DIR`; verificar em execução futura que o worker e o pacote Tauri resolvem o mesmo diretório persistente em Windows e Linux.
 6. **Comentários obsoletos.** `workspace_memory.rs` e `workspace_registry.rs` ainda dizem que os módulos não são reexportados, mas `lib.rs` já os exporta. Corrigir documentação em uma alteração separada.
-7. **Firebase não faz parte do produto.** `POST /auth/firebase-session` é apenas um stub 501 legado. Não implementar. Antes de remover a rota e referências de contrato, conferir o frontend ativo e os consumidores; não manter uma integração Firebase como requisito.
+7. **Firebase retirado do produto nesta branch.** A autenticação e os perfis seguem pelo fluxo local/API + SQLite; o endpoint e os consumidores legados foram removidos. A revisão de referências históricas da documentação continua separada.
 8. **Nenhuma alteração de dados.** Não executar migrações, baseline, recuperação, quarentena ou writers em bancos reais nesta etapa.
 
 ### 10.7 Próximo passo técnico
@@ -1187,28 +1185,21 @@ Até essa implementação, o modo nativo não deve ser considerado pronto para u
 - A equivalência entre o nome gerado, o nome instalado pelo bundle e os diretórios pesquisados ainda não foi verificada em artefatos instalados Windows/Linux.
 - Confirmar a resolução em pacote real antes de remover o sidecar antigo; não inferir que o nome final é igual ao nome de origem.
 
-### 20.7 Firebase — remoção do produto
+### 20.7 Firebase — retirado do produto
 
-**Decisão do produto:** Calmon Studio não utilizará Firebase (Auth, Firestore, Storage ou dependência de identidade Google/Firebase).
+**Decisão do produto:** Calmon Studio não utilizará Firebase Auth, Firestore, Storage, sincronização familiar em nuvem ou login Google/Firebase.
 
-Referências ainda encontradas:
-- dependência `firebase` no `package.json`;
-- código legado em `frontend-antigo/services/security/firebase.ts` e tipo Firebase em `AssistantIdentityContext.tsx`;
-- chunk splitting dedicado a Firebase/Firestore em `vite.config.ts`;
-- domínios `*.firebaseio.com` e `*.firebaseapp.com` na CSP de desenvolvimento e produção;
-- testes de regras Firestore em `tests/unit/firestore.rules.test.ts` e scripts de teste;
-- diretório `firebase/` com blueprint, regras e configuração de projeto;
-- stub legado `POST /auth/firebase-session` documentado na auditoria de autenticação.
+**Alterações realizadas nesta branch:**
+- Removidos o serviço `frontend-antigo/services/security/firebase.ts` e o fluxo Google/Firebase de `AuthLoginScreen`.
+- Removida a sincronização Firestore de `AssistantIdentityContext`; identidade continua local e sincronizada com a API/SQLite.
+- Removida a chamada Firebase do logout em `AuthGate`.
+- Removido o endpoint Rust `POST /auth/firebase-session`, seu handler 501 e o teste de contrato específico.
+- Removido o serviço/configuração Firebase, blueprint, regras Firestore e teste estático dessas regras.
+- Removida a dependência direta `firebase` do `package.json` e do workspace Bun; os pacotes `firebase` e `@firebase/*` foram retirados do `bun.lock`.
+- Removidos domínios Firebase da CSP e divisão de chunks dedicada ao SDK.
+- Atualizados os inventários de arquitetura, autenticação e banco para identidade local.
 
-**Plano de remoção seguro:**
-1. Confirmar que `frontend-antigo` não é importado pelo build atual `frontend-server`; migrar qualquer fluxo de identidade que ainda esteja ativo para auth local.
-2. Remover imports/types Firebase ativos e o serviço legado depois de confirmar ausência de consumidores.
-3. Remover dependência `firebase`, chunks especiais, domínios Firebase da CSP e lockfile atualizado.
-4. Retirar testes/regras/blueprints Firestore do pipeline do produto; substituir invariantes úteis por testes de isolamento local SQLite.
-5. Remover o stub `/auth/firebase-session` e referências de contrato depois de confirmar que o frontend não o chama.
-6. Atualizar documentação de arquitetura, banco, segurança e onboarding para identidade/sessão local.
-7. Não apagar arquivos de configuração ou dados privados automaticamente; fazer revisão de referências e apresentar diff antes da exclusão final.
-
+**Limites:** as alterações foram feitas na branch, mas ainda não passaram por typecheck, testes de frontend/Rust nem build. Referências em documentos de arquivo/histórico podem continuar existindo e devem ser tratadas como registros históricos, não como dependências de runtime. As invariantes úteis de isolamento devem ser cobertas pelos testes de autenticação e persistência SQLite, não por regras Firestore.
 ### 20.8 Ordem de implementação recomendada
 
 1. Serviço seguro de segredos para runtime nativo (sem JSON plaintext).
@@ -1218,7 +1209,6 @@ Referências ainda encontradas:
 5. Alterar bundle para incluir somente `calmon-api`, frontend estático e recursos Python necessários.
 6. Remover `calmon-node` e `server.mjs` de `externalBin`/resources.
 7. Separar dependências server legadas das dependências de build e atualizar lockfiles.
-8. Remover Firebase após verificação de consumidores ativos.
 9. Fazer smoke test em Windows e Linux, sem Node instalado no sistema, com banco temporário, primeiro uso, sessão, cofre, worker, shutdown e reinstalação.
 
 **Limites desta entrega:** leitura estática de `package.json`, `tauri.conf.json`, scripts de preparação, Vite e runtime Tauri; sem build Tauri, sem empacotamento, sem teste em máquina limpa, sem remoção de dependências e sem alterações de segredos/dados.
