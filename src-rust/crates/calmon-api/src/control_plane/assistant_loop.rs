@@ -810,6 +810,7 @@ mod tests {
         let executor = EventExecutor {
             inner: GatewayExecutor::new(gateway.clone(), ctx),
             gateway,
+            agent_tool_policy: None,
             events: Some(sender),
         };
         let outcome = executor
