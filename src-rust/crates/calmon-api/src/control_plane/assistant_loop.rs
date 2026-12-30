@@ -989,6 +989,14 @@ mod tests {
     }
 }
 
+/// Resultado de uma consulta secundária, incluindo a rota efetiva do modelo.
+#[derive(Debug, Clone)]
+pub struct SecondaryAgentConsultationResult {
+    pub text: String,
+    pub model_used: String,
+    pub fallback_occurred: bool,
+}
+
 /// Executa a consulta de um especialista secundário. Compartilhado pelo Chat
 /// do IA Studio e pelo comando usado no Modo Live, para manter o mesmo
 /// comportamento de delegação, modelo, contexto de segurança e limite de 1 passo.
@@ -1001,7 +1009,7 @@ pub async fn run_secondary_agent_consultation(
     model: &str,
     agent: &crate::control_plane::orchestration::OrchestratorAgentRef,
     orchestration_mode: &str,
-) -> Result<String, String> {
+) -> Result<SecondaryAgentConsultationResult, String> {
     let display = agent
         .proper_name
         .clone()
@@ -1038,7 +1046,11 @@ pub async fn run_secondary_agent_consultation(
         None,
     )
     .await
-    .map(|turn| turn.text)
+    .map(|turn| SecondaryAgentConsultationResult {
+        text: turn.text,
+        model_used: turn.model_used,
+        fallback_occurred: turn.fallback_occurred,
+    })
     .map_err(|error| error.to_string())
 }
 
