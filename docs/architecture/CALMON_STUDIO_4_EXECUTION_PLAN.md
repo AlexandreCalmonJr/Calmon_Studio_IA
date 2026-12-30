@@ -1,0 +1,102 @@
+# Plano de execução focado — Calmon Studio IA 4.0
+
+**Data:** 2026-12-30  
+**Branch:** `fix/sqlite-quarantine-preserve-original`  
+**Escopo:** desktop Windows/Linux, single-user, local-first.  
+**Arquitetura-alvo:** `frontend-server → Rust/Axum → Python Worker`; Tauri 2 como shell desktop.  
+**Regra central:** concluir a migração e a paridade do que já existe. Não ampliar escopo.
+
+## Restrições obrigatórias
+
+- Trabalhar somente nesta branch; não alterar `main`, não fazer merge/rebase.
+- Não usar `frontend-antigo` como frontend oficial.
+- Não manter Node/Express como backend ou runtime final. Node pode existir somente como ferramenta de build do frontend, se indispensável.
+- Rust é responsável por API, autenticação, coordenação, persistência, segurança, processos e integração com o SO.
+- Python Worker fica restrito a IA, RAG, embeddings, voz e processamento especializado.
+- Não usar Firebase.
+- Não executar builds, testes, `cargo fmt`, `cargo clippy` ou testes Python até autorização explícita.
+- Não executar migrações em bancos reais nem alterar dados reais.
+- Nenhuma funcionalidade será considerada concluída só pela existência de rota ou handler.
+
+## Critério único de conclusão
+
+Cada capacidade precisa ter: contrato frontend, rota Rust, autenticação/autorização, persistência correta, dependências identificadas, tratamento de erro, comportamento Windows/Linux quando aplicável e evidência de teste. Status possíveis: **PARIDADE**, **PARCIAL**, **AUSENTE**, **BLOQUEADO** ou **NÃO APLICÁVEL**. Revisão estática não será apresentada como homologação.
+
+## Ordem de execução
+
+### Fase 0 — Inventário verificável e baseline
+1. Confirmar branch, HEAD e divergência em relação à `main`.
+2. Gerar matriz de rotas por método + caminho a partir do frontend oficial e dos routers Rust.
+3. Identificar stubs, handlers vazios, respostas 501/503, rotas condicionais, dependências de upstream e contratos divergentes.
+4. Reconciliar documentação antiga com o código atual; corrigir afirmações contraditórias.
+5. Entregar backlog priorizado por bloqueio e dependência.
+
+**Saída:** inventário único, rastreável, sem contagens históricas tratadas como status atual.
+
+### Fase 1 — Autenticação, sessão e persistência segura
+1. Fechar primeiro uso/bootstrap local, login, sessão, logout, expiração e troca de senha.
+2. Verificar CSRF, origem, cookies e segredo de sessão no runtime nativo.
+3. Auditar os bancos `brain.db`, `state.db` dos workspaces, `brain_rag.db` e ChromaDB.
+4. Confirmar migrações, backup, rollback, leases e schema de cada writer.
+5. Resolver contradições entre configuração de writers do launcher, `AppState` e documentação.
+6. Manter escrita fechada quando a pré-condição de schema/lease não estiver comprovada.
+
+**Saída:** startup local seguro e matriz de persistência por domínio.
+
+### Fase 2 — Maestro, Assistant e IA Studio/Live
+1. Criar matriz `intent → classificador → executor → permissão → resultado`.
+2. Completar intents já existentes, começando pelos determinísticos locais.
+3. Unificar o caminho de execução entre IA Studio e Live.
+4. Fechar contexto, streaming, cancelamento, erros, aprovações, auditoria e recuperação.
+5. Remover dependência de intenção via Express somente após equivalência funcional.
+6. Não criar integrações novas; usar apenas capacidades já previstas no produto.
+
+**Saída:** cada intent existente com executor real ou bloqueio explícito.
+
+### Fase 3 — Brain, Knowledge, agentes e workspace
+1. Fechar leitura/escrita de memória e workspaces.
+2. Garantir que indexar uma pasta não apague documentos de outras origens.
+3. Unificar busca Knowledge/SQLite com RAG Python conforme o contrato existente.
+4. Validar pacotes/blueprints, referências físicas, versões e auditoria de agentes.
+5. Revisar permissões e ferramentas por agente.
+6. Corrigir rotas de notebooks, arquivos e artefatos que ainda dependam de estado legado.
+
+**Saída:** persistência e contexto consistentes, sem perda de dados.
+
+### Fase 4 — Python Worker e capacidades especializadas
+1. Validar ciclo de vida supervisionado, readiness, shutdown, logs e timeouts.
+2. Conferir os contratos Rust → Python para RAG, embeddings, voz e artefatos.
+3. Fechar disponibilidade e erros de Faster-Whisper, Kokoro/Piper e recursos empacotados.
+4. Garantir que o frontend não contorne Rust para chamar o Worker diretamente.
+5. Não adicionar provedores ou serviços fora do inventário existente.
+
+**Saída:** Worker integrado e previsível em Windows/Linux.
+
+### Fase 5 — Paridade dos módulos restantes
+Auditar e fechar, pela ordem de dependência: autenticação/segurança; chat; modelos/cofre; integrações; workspace/arquivos/notebooks; workflows; studios/extensões/apresentações; voice/media; remote-control; system/diagnostics. Cada rota deve ser classificada e implementada conforme o contrato existente.
+
+**Saída:** nenhuma rota relevante esquecida ou silenciosamente atendida por compatibilidade antiga.
+
+### Fase 6 — Runtime Rust-only e empacotamento
+1. Confirmar Axum como único backend iniciado pelo Tauri.
+2. Retirar `calmon-node`, `server.mjs` e dependências server Node do pacote/runtime.
+3. Manter Node apenas em build-time, se necessário.
+4. Empacotar frontend estático, `calmon-api`, Python Worker e recursos estritamente necessários.
+5. Garantir startup, shutdown, atualização e diagnóstico sem Node instalado no sistema.
+
+**Saída:** pacote desktop Rust + Python, sem runtime Node.
+
+### Fase 7 — Homologação final
+Somente após autorização explícita:
+1. `cargo fmt`, `cargo check`, testes e Clippy.
+2. Typecheck/build/testes do frontend oficial.
+3. Testes Python Worker.
+4. Fixtures de migração e persistência em bancos temporários.
+5. Testes integrados Windows e Linux.
+6. Smoke tests de instalação, primeiro uso, sessão, IA, voz, arquivos, shutdown e reinstalação.
+
+**Saída:** relatório de homologação com evidências, falhas conhecidas e critérios de liberação.
+
+## Execução imediata
+
+Começar pela Fase 0. Não implementar outra funcionalidade isolada antes de fechar a matriz de paridade e os bloqueadores. O inventário será atualizado a cada fase concluída.
