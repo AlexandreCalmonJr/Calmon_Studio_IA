@@ -571,6 +571,7 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
         .get("stt")
         .cloned()
         .unwrap_or_else(|| json!({}));
+    let stt_reported = sidecar_stt.get("installed").is_some();
     let stt_installed = sidecar_stt.get("installed").map(js_truthy).unwrap_or(false);
     let stt_loaded = sidecar_stt.get("model_loaded").map(js_truthy).unwrap_or(false);
     let stt_model = sidecar_stt
@@ -591,6 +592,8 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
             "python_sidecar": if sidecar_online { "online" } else { "nao_iniciado" },
             "stt_faster_whisper": if !sidecar_online {
                 "worker_offline"
+            } else if !stt_reported {
+                "status_desconhecido"
             } else if !stt_installed {
                 "nao_instalado"
             } else if stt_loaded {
