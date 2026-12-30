@@ -2585,7 +2585,7 @@ mod tests {
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::auth::{Role, SessionUser};
     use crate::{build_app, state::AppState};
-    use super::{live_assistant_reply, try_local_deterministic_dispatch};
+    use super::{live_assistant_reply, parse_timer_duration_seconds, try_local_deterministic_dispatch};
     #[test]
     fn maestro_resolve_calculo_sem_runtime_llm() {
         let outcome = try_local_deterministic_dispatch("quanto é 20% de 50", None)
