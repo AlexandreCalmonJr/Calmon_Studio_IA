@@ -1456,6 +1456,14 @@ mod tests {
     }
 
     #[test]
+    fn list_timers_nao_falha_quando_schema_ainda_nao_foi_provisionado() {
+        let repo = AssistantRepository {
+            conn: rusqlite::Connection::open_in_memory().unwrap(),
+        };
+        assert!(repo.list_timers("ana").unwrap().is_empty());
+    }
+
+    #[test]
     fn timers_sao_persistidos_isolados_e_disparados_uma_unica_vez() {
         let (_db, repo) = seeded();
         let timer = repo
