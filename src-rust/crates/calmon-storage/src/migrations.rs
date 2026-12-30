@@ -329,15 +329,18 @@ pub fn migrate_product_database_at_path(
     use rusqlite::OpenFlags;
     use crate::writer_lease::{WriterCoordinator, WriterMode};
 
-    let data_dir = db_path.parent().ok_or_else(|| {
+    let db_parent = db_path.parent().ok_or_else(|| {
         StorageError::InvalidPath(format!("Banco sem diretório pai: {}", db_path.display()))
     })?;
-    std::fs::create_dir_all(data_dir).map_err(|source| StorageError::Io {
-        path: data_dir.to_path_buf(),
+    let data_dir = std::env::var_os("SQLITE_DATA_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| db_parent.to_path_buf());
+    std::fs::create_dir_all(&data_dir).map_err(|source| StorageError::Io {
+        path: data_dir.clone(),
         source,
     })?;
 
-    let coordinator = WriterCoordinator::new(data_dir);
+    let coordinator = WriterCoordinator::new(&data_dir);
     let lease = coordinator.acquire(WriterMode::Rust)
         .map_err(|error| StorageError::InvalidPath(format!("Não foi possível adquirir lease SQLite: {error}")))?;
 
