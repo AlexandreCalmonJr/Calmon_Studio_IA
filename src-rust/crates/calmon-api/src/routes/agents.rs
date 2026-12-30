@@ -153,6 +153,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(get_reference),
         )
         .route("/api/v1/agents/{role}/references", get(list_references))
+        .route("/api/v1/agents/{role}/references/{referencePath}", put(save_agent_reference).delete(delete_agent_reference))
         .route("/api/v1/agents/{role}/history", get(agent_history))
         .route(
             "/api/v1/agents/{role}/package/export",
@@ -787,6 +788,47 @@ async fn get_reference(
         .map(|reference| Json(reference.full_json()))
         .ok_or_else(|| AgentsError::detail(StatusCode::NOT_FOUND, "Referência não encontrada."))
 }
+// 23. Persiste referência Markdown no SQLite sob escopo dono+papel.
+async fn save_agent_reference(
+    State(state): State<AppState>,
+    Path((role, reference_path)): Path<(String, String)>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, AgentsError> {
+    let role = read_package_role(&role)?;
+    let reference_path = read_reference_path(&reference_path)?;
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let content = body.get("content_markdown").and_then(Value::as_str)
+        .ok_or_else(|| AgentsError::detail(StatusCode::BAD_REQUEST, "content_markdown é obrigatório."))?;
+    if content.len() > calmon_storage::MAX_REFERENCE_BYTES as usize {
+        return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Referência excede o limite de 256 KB."));
+    }
+    let title = body.get("title").and_then(Value::as_str).unwrap_or("");
+    let when_to_load = body.get("when_to_load").and_then(Value::as_str).unwrap_or("");
+    let owner = session.username;
+    let saved = run_write_agents(&state, move |repo| {
+        repo.upsert_agent_reference(&owner, &role, &reference_path, title, when_to_load, content)
+            .map_err(storage_error)
+    }).await?;
+    Ok(Json(saved.summary_json()))
+}
+
+// 24. Remove somente a referência do usuário autenticado.
+async fn delete_agent_reference(
+    State(state): State<AppState>,
+    Path((role, reference_path)): Path<(String, String)>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, AgentsError> {
+    let role = read_package_role(&role)?;
+    let reference_path = read_reference_path(&reference_path)?;
+    let owner = session.username;
+    let deleted = run_write_agents(&state, move |repo| {
+        repo.delete_agent_reference(&owner, &role, &reference_path)
+            .map_err(storage_error)
+    }).await?;
+    Ok(Json(json!({ "deleted": deleted, "path": reference_path })))
+}
+
 // 25. `GET /agents/:role/package/export` — ZIP armazenado com o núcleo, as
 // referências e o `manifest.json` (`sha256` e bytes por arquivo).
 ///
