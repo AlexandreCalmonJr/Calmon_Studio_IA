@@ -3397,6 +3397,52 @@ mod tests {
             .starts_with("Muitas tentativas."));
     }
     #[tokio::test]
+    async fn local_security_lockout_persistente_sobrevive_a_novo_app_state() {
+        let (state, fixture, lease_dir) = writable_app().await;
+        let setup = send_full(
+            state.clone(),
+            Method::POST,
+            "/api/v1/auth/local-security/setup",
+            &json_body_headers(Some(SESSION)),
+            Some(r#"{"method":"password","password":"1234"}"#),
+        ).await;
+        assert_eq!(setup.status, StatusCode::OK);
+
+        for attempt in 0..5 {
+            let wrong = send_full(
+                state.clone(),
+                Method::POST,
+                "/api/v1/auth/local-security/unlock",
+                &json_body_headers(None),
+                Some(r#"{"password":"0000"}"#),
+            ).await;
+            if attempt < 4 {
+                assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+            } else {
+                assert_eq!(wrong.status, StatusCode::TOO_MANY_REQUESTS);
+            }
+        }
+
+        // Simula reinício: novo AppState e novo RateLimiter, mesmo SQLite.
+        let restarted = AppState::new("4.3.0")
+            .with_storage(fixture.db.clone())
+            .with_auth_writer(Arc::new(DomainWriter::new(
+                "auth",
+                fixture.db.path(),
+                Arc::new(WriterCoordinator::new(lease_dir.path())),
+                Duration::from_millis(2_000),
+            )));
+        let blocked = send_full(
+            restarted,
+            Method::POST,
+            "/api/v1/auth/local-security/unlock",
+            &json_body_headers(None),
+            Some(r#"{"password":"1234"}"#),
+        ).await;
+        assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
     async fn local_security_unlock_fora_de_loopback_ou_desabilitada() {
         let (state, _fixture, _lease) = writable_app().await;
         let outside = send_full(
