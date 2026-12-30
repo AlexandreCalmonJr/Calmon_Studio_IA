@@ -885,9 +885,9 @@ Arquivo `src-rust/crates/calmon-api/src/routes/intelligence.rs` (cabeçalho
 
 | Método | Caminho | Auth | Flag/lease | Status |
 |---|---|---|---|---|
-| GET | `/api/v1/intelligence/productivity-roi` | sessão + admin (no handler) | headers `X-Calmon-Tasks-List`, `X-Calmon-Telemetry-Records` | migrada |
-| GET | `/api/v1/intelligence/tech-debt/{projectId}` | sessão | headers `X-Calmon-Workspace-Projects`, `X-Calmon-Ide-Files`, `X-Calmon-Process-Cwd` | migrada |
-| GET | `/api/v1/intelligence/executive-report` | sessão | os mesmos + papel da sessão + `X-Calmon-Local-Offset-Minutes` | migrada |
+| GET | `/api/v1/intelligence/productivity-roi` | sessão + admin (no handler) | SQLite: `app_tasks` + `telemetry_records` | migrada |
+| GET | `/api/v1/intelligence/tech-debt/{projectId}` | sessão | SQLite: `workspace_projects` + `ide_files`; raiz local do projeto | migrada |
+| GET | `/api/v1/intelligence/executive-report` | sessão | SQLite + fuso horário consultado no SO | migrada |
 
 ### auth (24)
 
