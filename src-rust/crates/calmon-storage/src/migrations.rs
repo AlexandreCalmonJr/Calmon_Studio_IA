@@ -341,17 +341,21 @@ pub fn migrate_product_database_at_path(
     })?;
 
     let coordinator = WriterCoordinator::new(&data_dir);
+    let lease_deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let lease = loop {
         match coordinator.acquire(WriterMode::Rust) {
             Ok(lease) => break lease,
             Err(crate::writer_lease::LeaseError::Busy { retry_after_ms, .. })
-                if retry_after_ms > 0 =>
+                if retry_after_ms > 0 && std::time::Instant::now() < lease_deadline =>
             {
-                std::thread::sleep(std::time::Duration::from_millis(retry_after_ms.min(10_000)));
+                let remaining = lease_deadline.saturating_duration_since(std::time::Instant::now());
+                let wait = std::time::Duration::from_millis(retry_after_ms.min(10_000))
+                    .min(remaining);
+                std::thread::sleep(wait);
             }
             Err(error) => {
                 return Err(StorageError::InvalidPath(format!(
-                    "Não foi possível adquirir lease SQLite: {error}"
+                    "Não foi possível adquirir lease SQLite em até 30 segundos: {error}"
                 )));
             }
         }
