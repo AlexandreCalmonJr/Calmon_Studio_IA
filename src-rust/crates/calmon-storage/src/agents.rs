@@ -1182,6 +1182,27 @@ impl AgentsRepository {
         skill_markdown: &str,
         references: &[Value],
     ) -> Result<Value, StorageError> {
+        if references.len() > MAX_REFERENCES_PER_AGENT as usize {
+            return Err(StorageError::InvalidData("Limite de 20 referências por agente atingido.".to_owned()));
+        }
+        let mut seen_paths = std::collections::HashSet::new();
+        let mut total_reference_bytes = 0usize;
+        for reference in references {
+            let raw_path = reference.get("path").and_then(Value::as_str).unwrap_or("");
+            let path = normalize_reference_path(raw_path)
+                .ok_or_else(|| StorageError::InvalidData("Caminho de referência inválido.".to_owned()))?;
+            if !seen_paths.insert(path) {
+                return Err(StorageError::InvalidData("O pacote contém caminhos de referência duplicados.".to_owned()));
+            }
+            let content = reference.get("content_markdown").and_then(Value::as_str).unwrap_or("");
+            if content.len() > MAX_REFERENCE_BYTES as usize {
+                return Err(StorageError::InvalidData("Referência excede o limite de 256 KB.".to_owned()));
+            }
+            total_reference_bytes = total_reference_bytes.saturating_add(content.len());
+            if total_reference_bytes > 4 * 1024 * 1024 {
+                return Err(StorageError::InvalidData("Referências excedem o limite total de 4 MB.".to_owned()));
+            }
+        }
         let now = self.now_iso()?;
         let existing = self.get_agent_core(owner, role)?;
         let package_hash =
