@@ -743,6 +743,11 @@ mod tests {
                     resource TEXT NOT NULL,
                     detail TEXT,
                     created_at TEXT NOT NULL
+                 );
+                 CREATE TABLE app_state_snapshots (
+                    namespace TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
                  );",
             )
             .unwrap();
@@ -813,6 +818,48 @@ mod tests {
             })
             .unwrap();
         assert_eq!(action, "vault.provider_key.saved");
+    }
+
+    #[test]
+    fn capability_evidence_isolada_por_dono_e_modelo() {
+        let (_dir, repo) = seeded_repo();
+        let evidence = json!({
+            "schema_version": 1,
+            "capabilities": {
+                "text_generation": "supported",
+                "streaming": null,
+                "tools": null,
+                "structured_output": null,
+                "vision": null,
+                "audio": null
+            },
+            "probe": { "kind": "minimal_chat_completion", "status_code": 200, "latency_ms": 42 }
+        });
+        repo.record_provider_model_capability_evidence(
+            "ana", "session_groq", "groq", "llama-3.3-70b", &evidence,
+        ).unwrap();
+        repo.record_provider_model_capability_evidence(
+            "bruno", "session_groq", "groq", "llama-3.3-70b", &evidence,
+        ).unwrap();
+
+        let ana_namespace = super::provider_model_capability_namespace("ana");
+        let bruno_namespace = super::provider_model_capability_namespace("bruno");
+        assert_ne!(ana_namespace, bruno_namespace);
+        let ana_payload: String = repo.connection().query_row(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace=?1",
+            [&ana_namespace], |row| row.get(0),
+        ).unwrap();
+        let bruno_payload: String = repo.connection().query_row(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace=?1",
+            [&bruno_namespace], |row| row.get(0),
+        ).unwrap();
+        assert!(ana_payload.contains("llama-3.3-70b"));
+        assert!(bruno_payload.contains("llama-3.3-70b"));
+        let audit_count: i64 = repo.connection().query_row(
+            "SELECT COUNT(*) FROM audit_logs WHERE action='models.capability.evidence.recorded'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(audit_count, 2);
     }
 
     #[test]
