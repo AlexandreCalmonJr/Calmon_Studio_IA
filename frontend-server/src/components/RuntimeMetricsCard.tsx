@@ -166,7 +166,7 @@ export function RuntimeMetricsCard() {
             <Metric
               label="Python sidecar"
               value={sidecarState ?? 'indisponível'}
-              hint={worker ? `${worker.calls ?? 0} chamada(s) · ${worker.failures ?? 0} falha(s)` : 'Sem contadores do worker'}
+              hint={worker ? `${worker.calls ?? 0} chamadas · ${worker.failures ?? 0} falhas · média ${formatLatency(worker.avgLatencyMs ?? 0)}` : 'Sem contadores do worker'}
               tone={sidecarState === 'running' || sidecarState === 'external' ? 'success' : sidecarState ? 'warning' : 'neutral'}
             />
             <Metric
@@ -174,7 +174,7 @@ export function RuntimeMetricsCard() {
               value={queue ? String(queue.queued ?? 0) : 'indisponível'}
               hint={
                 queue
-                  ? `${queue.running ?? 0}/${queue.max_workers ?? 0} em execução · ${queue.completed ?? 0} concluído(s)`
+                  ? `${queue.running ?? 0}/${queue.max_workers ?? 0} em execução · ${queue.completed ?? 0} concluídos · ${queue.failed ?? 0} falhas`
                   : 'Worker offline ou sem amostra'
               }
               tone={!queue ? 'neutral' : (queue.queued ?? 0) > 0 ? 'warning' : 'success'}
