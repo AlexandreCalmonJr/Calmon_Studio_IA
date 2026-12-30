@@ -1249,7 +1249,7 @@ Não aplicar baseline automática a qualquer banco existente. A baseline precisa
 - Os testes foram escritos, mas não executados; não houve compilação.
 - A listagem global mantém o contrato legado de até 250 tarefas, pois `app_tasks` não possui coluna própria de owner. O detalhe de sessão é escopado pelo dono da sessão.
 - `DELETE /tasks/:id` e `POST /tasks/purge` continuam adiados; a exclusão/purga exige definir a semântica de estado e contagem sem a antiga lista em memória.
-- O domínio `intelligence` também foi atualizado para ler tarefas, telemetria, projetos e arquivos IDE diretamente do SQLite; permanecem apenas metadados de runtime (diretório-base e offset local).
+- O domínio `intelligence` lê tarefas, telemetria, projetos e arquivos IDE diretamente do SQLite; o caminho de leitura vem do campo `project.path` validado (com fallback ao cwd do processo) e o offset vem da API nativa de fuso do SO.
 
 
 ## 22. Auditoria detalhada 14 — Intelligence sem projeções de estado
@@ -1262,9 +1262,11 @@ Não aplicar baseline automática a qualquer banco existente. A baseline precisa
 - Removido o consumo dos headers `X-Calmon-Tasks-List`, `X-Calmon-Telemetry-Records`, `X-Calmon-Workspace-Projects` e `X-Calmon-Ide-Files`.
 - Testes foram adaptados para semear tabelas/snapshots temporários e provar que as rotas funcionam sem os headers de projeção.
 
-**Limites ainda abertos:**
+**Estado após a etapa seguinte:**
 
-- `X-Calmon-Process-Cwd` continua sendo usado como diretório-base da varredura de arquivos; `X-Calmon-Local-Offset-Minutes` continua sendo usado para formatar datas do relatório. Esses dois valores são metadados do processo, não estado de negócio, mas ainda precisam de uma fonte nativa no Tauri para o standalone.
-- A semântica de resolução de arquivos continua preservando o `process.cwd()` histórico. Não foi trocada para `project.path` sem confirmar o contrato original.
-- Os testes foram escritos, mas não executados; não houve compilação, formatação ou Clippy.
+- Removidos também `X-Calmon-Process-Cwd` e `X-Calmon-Local-Offset-Minutes`; nenhuma das três rotas exige headers de projeção ou metadados de ambiente.
+- A varredura prioriza `project.path` quando é absoluto e existe como diretório; caso contrário usa o cwd herdado pelo processo Rust/Tauri. O path guard lexical e o limite de 60 arquivos permanecem.
+- O offset é obtido diretamente do SO: `localtime_r` em Unix e `GetTimeZoneInformation` no Windows.
+- O contrato de integração foi atualizado para comparar Express/Axum sem os headers antigos. O teste ainda não foi executado.
+- Os testes foram escritos/ajustados, mas não executados; não houve compilação, formatação ou Clippy.
 - Nenhuma gravação foi habilitada e nenhum banco real foi alterado.
