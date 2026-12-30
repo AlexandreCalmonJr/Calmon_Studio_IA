@@ -99,7 +99,9 @@ pub use knowledge::{
     EMBEDDING_DIMS, KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES,
     SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
-pub use migrations::{baseline_existing_schema, run_migrations, run_product_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
+pub use migrations::{run_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
+#[cfg(any(test, feature = "writer"))]
+pub use migrations::{baseline_existing_schema, run_product_migrations};
 #[cfg(any(test, feature = "writer"))]
 pub use migrations::baseline_product_schema_after_backup;
 pub use product_migrations_v6_v12::{AddedColumn, GuardedIndex, ProductMigration, Retention, PRODUCT_SCHEMA_MIGRATIONS_V6_V12};
