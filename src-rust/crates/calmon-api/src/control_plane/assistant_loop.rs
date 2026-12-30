@@ -363,6 +363,8 @@ pub struct AssistantTurnResult {
     pub model_used: String,
     /// Indica se uma conexão alternativa assumiu antes do primeiro stream.
     pub fallback_occurred: bool,
+    /// Índice da alternativa usada, na lista recebida pelo loop.
+    pub fallback_index: Option<usize>,
     /// Aprovações humanas pendentes abertas neste turno.
     pub approvals: Vec<ApprovalRequest>,
 }
@@ -559,6 +561,7 @@ pub async fn run_assistant_turn(
         tool_results: result.tool_results,
         model_used: result.model_used,
         fallback_occurred: result.fallback_occurred,
+        fallback_index: result.fallback_index,
         approvals,
     })
 }
