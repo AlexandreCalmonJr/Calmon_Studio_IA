@@ -41,6 +41,24 @@ class LocalSTTAdapter:
                 )
             return self._model
 
+    def capabilities(self) -> dict[str, Any]:
+        """Diagnóstico sem carregar o modelo nem iniciar download."""
+        try:
+            import importlib.util
+
+            installed = importlib.util.find_spec("faster_whisper") is not None
+        except (ImportError, ValueError):
+            installed = False
+        return {
+            "engine": "faster-whisper",
+            "installed": installed,
+            "model": os.getenv("calmon_STT_MODEL", self.model_name),
+            "device": os.getenv("calmon_STT_DEVICE", "cpu"),
+            "compute_type": os.getenv("calmon_STT_COMPUTE_TYPE", "int8"),
+            "offline_only": _env_flag("calmon_STT_OFFLINE", True),
+            "model_loaded": self._model is not None,
+        }
+
     def transcribe_base64(self, audio_base64: str, language: str = "pt") -> dict[str, Any]:
         if not audio_base64.strip():
             return {"ok": True, "text": "", "duration_seconds": 0.0, "confidence": 0.0, "available": True}
