@@ -518,6 +518,19 @@ mod tests {
         assert_eq!(resumed.session.id, opened.session.id);
         assert_eq!(resumed.session.status, LiveStatus::Active);
 
+        // Outro proprietário não pode retomar nem assumir o contexto da sessão.
+        let foreign = state.open(
+            LiveOpenInput {
+                user_id: "beto",
+                resume_session_id: Some(&opened.session.id),
+                ..LiveOpenInput::default()
+            },
+            &clock(),
+            &ids,
+        );
+        assert_ne!(foreign.session.id, opened.session.id);
+        assert_eq!(state.get(&opened.session.id).unwrap().user_id, "ana");
+
         let closed = state.close(&opened.session.id, T0_ISO).expect("fecha");
         assert_eq!(closed.status, LiveStatus::Closed);
         // Retomar sessão fechada cria outra.
