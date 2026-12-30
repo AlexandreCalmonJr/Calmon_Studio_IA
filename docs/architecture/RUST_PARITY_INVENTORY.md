@@ -397,3 +397,78 @@ A próxima auditoria deve seguir para **chat, assistant e brain**, cruzando cada
 7. **Firebase:** não é requisito nem alternativa de autenticação. O fluxo local de identidade/sessão deve ser concluído sem Firebase.
 
 **Limites desta entrega:** leitura estática dos routers e repositórios; não houve compilação, `cargo fmt`, `cargo test`, `cargo clippy`, execução de inferência, inicialização real de worker/MCP/scheduler nem acesso a bancos reais.
+
+
+## 12. Auditoria detalhada 4 — WebSocket e eventos em tempo real
+
+**Resultado:** existe implementação WebSocket nativa em Rust, incluindo handshake RFC 6455, autenticação por sessão SQLite, heartbeat, hub de clientes e parte dos comandos. Contudo, o modo nativo não ativa essa implementação por padrão; o fluxo depende de `CALMON_RUST_WS=1`. O contrato completo de eventos e a segurança de sessões durante conexões longas ainda precisam de validação.
+
+### 12.1 Topologia observada
+
+- `AppState::native_ws` só fica verdadeiro quando existe `FrontdoorConfig` e `CALMON_RUST_WS=1`.
+- O runtime nativo configura `CALMON_AXUM_STANDALONE=1`, o que cria `FrontdoorConfig` sem upstream; porém não define `CALMON_RUST_WS=1` no launcher atual.
+- `lib.rs` registra `/ws` apenas quando `frontdoor` está ativo.
+- No standalone com a flag WS desligada, `proxy_ws` responde 501: WebSocket não disponível. Com `CALMON_RUST_WS=1`, o Axum tenta atender localmente.
+- A ponte `POST /internal/realtime/broadcast` só é registrada como endpoint local quando `native_ws` está ativo e há `CALMON_INTERNAL_EVENT_TOKEN`; caso contrário, o endpoint é bloqueado.
+- `RealtimeHub` mantém os clientes no processo e distribui quadros `{type,payload,timestamp}` para todos ou por sessão/usuário.
+
+### 12.2 Handshake e autenticação
+
+Implementação observada em `frontdoor/ws.rs`:
+
+- Exige método GET e valida `Upgrade`, `Connection`, `Sec-WebSocket-Version: 13` e `Sec-WebSocket-Key`.
+- Valida `Origin` contra a allowlist quando o header está presente.
+- Aceita credencial explícita de sessão, Bearer ou cookie, na precedência definida pelo helper de autenticação; não aceita token na query string.
+- Consulta a sessão persistida no SQLite e confirma que o usuário está ativo antes de responder 101.
+- Sem credencial responde 401; sem storage local e com credencial, o código tenta o túnel legado, que não existe no standalone.
+- O cliente é registrado no hub com username e session_id; é removido no fechamento da conexão.
+
+**Bloqueio ligado à autenticação:** o handshake depende de uma sessão válida já persistida. Como o runtime nativo ainda não tem o fluxo completo de criação/login/logout de sessão, não é possível declarar o WebSocket nativo utilizável de ponta a ponta num primeiro uso limpo.
+
+### 12.3 Protocolo, mensagens e limites
+
+| Capacidade | Situação observada |
+|---|---|
+| Handshake RFC 6455 | Implementado em Rust, sem dependência de protocolo WebSocket externo |
+| Frames texto/binário, fragmentação, controle e close | Codec próprio presente; limites e validação UTF-8 implementados |
+| Quadro inicial `connected` | Enviado após conexão |
+| Heartbeat | Ping a cada 30 s; encerra após 75 s sem bytes recebidos |
+| Eventos de broadcast e direcionados | Hub por sessão/usuário implementado |
+| `ping` / `pong` | Tratado no servidor Rust |
+| `live.*` | Transporte nativo; depende de worker Python para transcrição e do loop Rust para resposta de texto |
+| `remote_input` | Implementado por HostControl, com restrição de papel admin |
+| `terminal_exec` | Implementado pelo sandbox com allowlist, sem shell genérico |
+| `live.*` com fallback de nuvem | Não reproduz toda a cascata de provedores anterior |
+| `permessage-deflate` | Não implementado |
+| Subprotocolos WebSocket | Não negociados |
+| Mensagens desconhecidas | Ignoradas, como no contrato legado |
+
+O limite máximo de mensagem configurado é 100 MiB. É um teto alto para um desktop local-first e precisa ser revisto por tipo de evento, principalmente para áudio e payloads JSON.
+
+### 12.4 Riscos técnicos
+
+1. **Ativação ausente no launcher:** o modo nativo prepara standalone, mas não liga explicitamente `CALMON_RUST_WS=1`; assim, o caminho WS permanece em 501 por padrão.
+2. **Sessão sem revalidação contínua:** o hub declara que não consulta SQLite nem fecha sockets; a revalidação de sessão fica com o chamador. No código inspecionado, a autenticação acontece no handshake. Revogar ou expirar uma sessão durante uma conexão pode não encerrar imediatamente o socket.
+3. **Canais sem limite:** o hub e o writer usam canais `mpsc::unbounded_channel`. Um cliente lento pode acumular quadros em memória sem backpressure; precisa de limite por cliente, política de descarte/fechamento e métricas.
+4. **Tarefas Live:** mensagens `live.*` são executadas em tarefas separadas para permitir barge-in. É necessário testar cancelamento, encerramento da conexão, limite de tarefas simultâneas e cleanup do worker.
+5. **Eventos não persistidos:** o hub é memória do processo; broadcast não é fila durável. Eventos enviados sem cliente conectado são perdidos, por desenho. Confirmar quais eventos são transitórios e quais exigem recuperação.
+6. **Integração com o resto da aplicação:** `emit_realtime` usa o hub local quando WS nativo está ativo; caso contrário, usa a ponte HTTP. No standalone, a ponte externa não pode ser pressuposta.
+7. **Diferenças de protocolo:** ausência de compressão e subprotocolos pode afetar clientes que negociem essas extensões; confirmar o comportamento do frontend desktop ativo.
+8. **Permissões do host:** `remote_input` e `terminal_exec` precisam de teste separado em Windows e Linux, incluindo usuário sem privilégios, sandbox, allowlist e encerramento do processo.
+
+### 12.5 Critérios para ativar WebSocket no runtime nativo
+
+- [ ] O launcher define explicitamente a política de ativação WS, sem depender de variável acidental herdada do shell.
+- [ ] Login/bootstrap local emite sessão válida e o handshake funciona no primeiro uso.
+- [ ] Origin allowlist, cookies, Bearer, sessão expirada, usuário inativo e revogação foram exercitados.
+- [ ] Revogação/logout fecha conexões ativas ou a conexão revalida sessão em intervalo definido.
+- [ ] Backpressure limita memória por cliente e fecha consumidores lentos.
+- [ ] Broadcast, alvo por sessão/usuário, connected, ping/pong, close e reconexão são verificados.
+- [ ] Cada mensagem Live tem cancelamento, limites e cleanup.
+- [ ] Comandos de host e sandbox passam por matriz Windows/Linux e autorização.
+- [ ] Frontend desktop ativo não depende de compressão/subprotocolos ausentes.
+- [ ] O processo encerra todas as conexões, tarefas e canais sem deixar tarefas órfãs.
+
+**Decisão:** não ligar WebSocket automaticamente nesta etapa. Manter a flag desligada até fechar autenticação, backpressure, revogação de sessão e matriz de mensagens. Não há necessidade de remover o hub; ele é uma base útil, mas ainda não uma prova de paridade operacional.
+
+**Limites desta entrega:** leitura estática de `frontdoor/ws.rs`, `ws_protocol.rs`, `control_plane/realtime.rs`, `event_bridge.rs`, `state.rs` e `lib.rs`; sem cliente WebSocket real, sem teste de carga, sem teste de reconexão, sem compilação e sem execução de comandos no host.
