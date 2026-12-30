@@ -106,6 +106,8 @@ pub enum ToolUnavailableReason {
     ToolsDisabledByFlag,
     /// O provedor planejado não suporta ferramentas.
     ProviderNotToolCapable,
+    /// O agente não autorizou nenhuma ferramenta para este turno.
+    AgentPolicyNoTools,
 }
 
 /// Ferramenta realmente executada no turno (`toolCallsExecuted` do Node).
@@ -367,10 +369,14 @@ pub async fn generate_assistant_reply(
     };
     let tools_enabled = !tool_specs.is_empty();
     let tools_unavailable_reason = if tools_requested && !tools_enabled {
-        Some(if input.provider_tool_capable {
-            ToolUnavailableReason::ToolsDisabledByFlag
-        } else {
+        Some(if !input.provider_tool_capable {
             ToolUnavailableReason::ProviderNotToolCapable
+        } else if !input.external_tools_enabled {
+            ToolUnavailableReason::ToolsDisabledByFlag
+        } else if input.agent_tool_policy.is_some() {
+            ToolUnavailableReason::AgentPolicyNoTools
+        } else {
+            ToolUnavailableReason::ToolsDisabledByFlag
         })
     } else {
         None
