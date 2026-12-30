@@ -638,3 +638,118 @@ pub const PRODUCT_SCHEMA_MIGRATIONS_V1_V5: &[Migration] = &[
     Migration { version: 4, name: "004_studio_projects_prompts", sql: SCHEMA_V4_SQL },
     Migration { version: 5, name: "005_vectors_quotas", sql: SCHEMA_V5_SQL },
 ];
+
+/// Reconhece as migrações históricas v1-v5 sem executar DDL/DML.
+pub(crate) fn product_migration_v1_v5_is_applied(
+    db: &rusqlite::Connection,
+    version: i64,
+) -> Result<bool, rusqlite::Error> {
+    let (tables, indexes, triggers, columns): (&[&str], &[&str], &[&str], &[(&str, &[&str])]) =
+        match version {
+            1 => (
+                &[
+                    "brain_identity","brain_profiles","paired_devices","agents","skills","agent_skills",
+                    "agent_references","chat_sessions","chat_messages","chat_messages_fts","knowledge_documents",
+                    "workflows","workflow_runs","audit_logs","agent_workspaces","session_lane_jobs","mcp_servers",
+                    "mcp_tool_logs","provider_vault_keys","installed_packs","agent_cores","custom_packs",
+                    "app_state_snapshots","app_tasks","coding_session_messages","agent_conversation_history",
+                ],
+                &[
+                    "idx_chat_messages_session","idx_workflow_runs_workflow","idx_audit_logs_created",
+                    "idx_lane_jobs_created","idx_mcp_tool_logs_created","idx_provider_vault_owner",
+                    "idx_installed_packs_owner","idx_agent_cores_owner","idx_agent_references_role",
+                    "idx_agent_references_skill","idx_custom_packs_updated","idx_app_tasks_created",
+                    "idx_coding_messages_session","idx_agent_history_role_session","idx_chat_sessions_user_updated",
+                    "idx_knowledge_docs_category",
+                ],
+                &["chat_messages_ai","chat_messages_ad","chat_messages_au"],
+                &[],
+            ),
+            2 => (
+                &["auth_users","auth_sessions"],
+                &["idx_auth_sessions_username","idx_auth_sessions_expires"],
+                &[],
+                &[
+                    ("auth_users",&["username","display_name","role","is_active","must_change_password","salt","password_hash","created_at","updated_at"]),
+                    ("auth_sessions",&["session_id","username","role","kind","created_at","expires_at"]),
+                ],
+            ),
+            3 => (
+                &["agent_runs","agent_run_steps","run_artifacts","sandbox_sessions","scheduled_jobs","channel_bindings"],
+                &["idx_agent_runs_session_created","idx_agent_runs_user_updated","idx_agent_run_steps_run_idx","idx_run_artifacts_run","idx_sandbox_sessions_user","idx_scheduled_jobs_enabled","idx_channel_bindings_provider"],
+                &[],
+                &[
+                    ("agent_runs",&["id","session_id","user_id","prompt","status","started_at","updated_at"]),
+                    ("agent_run_steps",&["run_id","step_index","kind","status"]),
+                    ("scheduled_jobs",&["id","cron_expr","enabled","next_run_at"]),
+                ],
+            ),
+            4 => (
+                &["chat_folders","studio_projects","studio_project_documents","prompt_templates","prompt_versions","artifact_versions"],
+                &["idx_chat_folders_owner","idx_studio_projects_owner","idx_studio_project_docs_project","idx_prompt_templates_owner","idx_prompt_versions_prompt","idx_artifact_versions_lookup"],
+                &[],
+                &[
+                    ("studio_project_documents",&["project_id","owner_user_id","content"]),
+                    ("prompt_versions",&["prompt_id","version_number","content"]),
+                ],
+            ),
+            5 => (
+                &["studio_project_chunks","user_quotas","usage_ledger","studio_module_usage"],
+                &["idx_studio_project_chunks_project","idx_studio_project_chunks_doc","idx_usage_ledger_owner_created","idx_studio_module_usage_owner"],
+                &[],
+                &[
+                    ("studio_project_chunks",&["doc_id","project_id","embedding_json"]),
+                    ("user_quotas",&["owner_user_id","daily_request_limit","enforcement_mode"]),
+                ],
+            ),
+            _ => return Ok(false),
+        };
+
+    for table in tables {
+        if !product_table_exists(db, table)? { return Ok(false); }
+    }
+    for index in indexes {
+        if !product_object_exists(db, "index", index)? { return Ok(false); }
+    }
+    for trigger in triggers {
+        if !product_object_exists(db, "trigger", trigger)? { return Ok(false); }
+    }
+    for (table, required) in columns {
+        if !product_has_columns(db, table, required)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn product_table_exists(db: &rusqlite::Connection, table: &str) -> Result<bool, rusqlite::Error> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [table],
+        |row| row.get(0),
+    )
+}
+
+fn product_object_exists(
+    db: &rusqlite::Connection,
+    kind: &str,
+    name: &str,
+) -> Result<bool, rusqlite::Error> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type=?1 AND name=?2)",
+        rusqlite::params![kind, name],
+        |row| row.get(0),
+    )
+}
+
+fn product_has_columns(
+    db: &rusqlite::Connection,
+    table: &str,
+    expected: &[&str],
+) -> Result<bool, rusqlite::Error> {
+    if !product_table_exists(db, table)? { return Ok(false); }
+    let sql = format!("PRAGMA table_info(\\\"{}\\\")", table.replace('"', "\\\"\\\""));
+    let mut statement = db.prepare(&sql)?;
+    let names = statement.query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<std::collections::HashSet<_>, _>>()?;
+    Ok(expected.iter().all(|column| names.contains(*column)))
+}
+
