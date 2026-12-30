@@ -379,6 +379,49 @@ impl WorkspaceRegistry {
 
     // ------------------------------------------------------ aberturas no disco
 
+    /// Abre um workspace já existente sem adquirir lease de escrita nem inicializá-lo.
+    pub fn get_workspace_store_read_only(
+        &self,
+        slug: &str,
+        owner_user_id: Option<&str>,
+    ) -> WorkspaceRegistryResult<crate::workspace_memory::WorkspaceMemoryStore> {
+        let clean = crate::workspace_memory::sanitize_workspace_slug(slug);
+        let owner = owner_user_id.map(normalize_owner_user_id);
+        let row = self.conn.query_row(
+            SELECT_WORKSPACE_BY_SLUG_SQL,
+            params![clean],
+            |row| Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            )),
+        ).optional()?;
+        let Some((row_slug, name, row_owner)) = row else {
+            return Err(WorkspaceRegistryError::WorkspaceNotFound { slug: clean });
+        };
+        if let Some(owner) = owner.as_deref() {
+            if normalize_owner_user_id(row_owner.as_deref().unwrap_or("")) != owner {
+                return Err(WorkspaceRegistryError::WorkspaceNotFound { slug: clean });
+            }
+        }
+        Ok(crate::workspace_memory::WorkspaceMemoryStore::open_read_only(
+            &self.workspaces_dir,
+            &row_slug,
+            &name,
+            Some(self.assistant_name.as_str()),
+        )?)
+    }
+
+    /// Abre somente para leitura o workspace ativo de um dono.
+    pub fn get_active_workspace_store_read_only(
+        &self,
+        owner_user_id: &str,
+    ) -> WorkspaceRegistryResult<crate::workspace_memory::WorkspaceMemoryStore> {
+        let owner = normalize_owner_user_id(owner_user_id);
+        let active = self.get_active_workspace(&owner)?;
+        self.get_workspace_store_read_only(&active.slug, Some(&owner))
+    }
+
     /// `getWorkspaceStore(slug, ownerUserId?)`.
     ///
     /// Sanitiza o slug, resolve a linha e abre
