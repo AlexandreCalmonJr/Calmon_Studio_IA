@@ -129,6 +129,9 @@ pub struct AssistantLlmResult {
     pub provider: String,
     /// Modelo usado.
     pub model_used: String,
+    /// Indica se o modelo foi atendido por uma conexão alternativa.
+    #[serde(default)]
+    pub fallback_occurred: bool,
     /// Latência total do turno em milissegundos.
     pub latency_ms: u64,
     /// Ferramentas realmente executadas pelo gateway neste turno.
@@ -503,13 +506,19 @@ pub async fn generate_assistant_reply(
         )
     };
 
+    let effective_model = if result.model_used.trim().is_empty() {
+        model_used
+    } else {
+        result.model_used.clone()
+    };
     Some(AssistantLlmResult {
         text,
         provider: input
             .provider_label
             .unwrap_or("openai-compatible")
             .to_owned(),
-        model_used,
+        model_used: effective_model,
+        fallback_occurred: result.fallback_occurred,
         latency_ms,
         tool_calls,
         tools_enabled,
