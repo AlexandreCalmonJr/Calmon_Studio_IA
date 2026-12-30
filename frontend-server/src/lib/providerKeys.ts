@@ -29,6 +29,9 @@ export const PROVIDER_OPTIONS = [
   { id: 'hetzner', label: 'Hetzner Inference API (experimental)' },
   { id: 'mistral', label: 'Mistral API' },
   { id: 'xai', label: 'xAI' },
+  { id: 'brave', label: 'Brave Search' },
+  { id: 'tavily', label: 'Tavily Search' },
+  { id: 'exa', label: 'Exa Search' },
   { id: 'custom', label: 'Personalizado (OpenAI-compatible)' },
 ] as const;
 
@@ -87,4 +90,23 @@ export const getVaultKeyCapabilities = (
 ): Promise<{ schema_version: number; key_id: string; models: ModelCapabilityEvidence[] }> =>
   apiJson<{ schema_version: number; key_id: string; models: ModelCapabilityEvidence[] }>(
     `${keyPath(keyId)}/capabilities`
+  );
+
+
+export interface WebSearchProviderStatus {
+  provider: string;
+  name: string;
+  active: boolean;
+  is_default: boolean;
+}
+
+export const listWebSearchProviders = (): Promise<{ providers: WebSearchProviderStatus[] }> =>
+  apiJson<{ providers: WebSearchProviderStatus[] }>('/web-search/providers');
+
+export const testWebSearchKey = (
+  keyId: string
+): Promise<{ ok: boolean; provider: string; latency_ms: number; results_count: number }> =>
+  apiJson<{ ok: boolean; provider: string; latency_ms: number; results_count: number }>(
+    `/web-search/test/${encodeURIComponent(keyId)}`,
+    { method: 'POST' }
   );
