@@ -2832,9 +2832,9 @@ async fn run_chat_stream_task(
         );
     }
     let artifact_client = if result.fallback_occurred {
-        artifact_fallback_clients
-            .iter()
-            .find(|(_, candidate_model)| candidate_model == &effective_model)
+        result
+            .fallback_index
+            .and_then(|index| artifact_fallback_clients.get(index))
             .map(|(candidate_client, _)| candidate_client.clone())
             .unwrap_or_else(|| artifact_primary_client.clone())
     } else {
