@@ -4315,6 +4315,8 @@ fn to_fixed_1(value: f64) -> String {
 }
 #[cfg(test)]
 mod tests {
+    use super::auto_cloud_candidate_allowed;
+    use calmon_storage::EncryptedVaultRecord;
 
     #[test]
     fn auto_cloud_cost_policy_requires_explicit_default_or_free_model() {
