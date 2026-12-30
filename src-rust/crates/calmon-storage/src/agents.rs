@@ -380,6 +380,87 @@ impl AgentsRepository {
         Ok(out)
     }
 
+    /// Cria ou atualiza uma referência do agente sob a transação SQLite.
+    #[cfg(any(test, feature = "test-writable", feature = "writer"))]
+    pub fn upsert_agent_reference(
+        &self,
+        owner_user_id: &str,
+        agent_role: &str,
+        raw_path: &str,
+        title: &str,
+        when_to_load: &str,
+        content_markdown: &str,
+    ) -> Result<AgentReference, StorageError> {
+        let owner = js_slice(&normalize_owner_user_id(owner_user_id), 64);
+        let role = normalize_agent_role_slug(agent_role);
+        let path = normalize_reference_path(raw_path)
+            .ok_or_else(|| StorageError::InvalidData("Caminho de referência inválido.".to_owned()))?;
+        if content_markdown.len() > MAX_REFERENCE_BYTES as usize {
+            return Err(StorageError::InvalidData("Referência excede o limite de 256 KB.".to_owned()));
+        }
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM agent_references WHERE owner_user_id = ?1 AND agent_role = ?2",
+            params![owner, role], |row| row.get(0)
+        )?;
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_references WHERE owner_user_id = ?1 AND agent_role = ?2 AND path = ?3)",
+            params![owner, role, path], |row| row.get(0)
+        )?;
+        if !exists && count >= MAX_REFERENCES_PER_AGENT {
+            return Err(StorageError::InvalidData("Limite de 20 referências por agente atingido.".to_owned()));
+        }
+        let now = self.now_iso()?;
+        let existing = self.conn.query_row(
+            "SELECT id, skill_slug, created_at FROM agent_references WHERE owner_user_id = ?1 AND agent_role = ?2 AND path = ?3",
+            params![owner, role, path],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+        ).optional()?;
+        let (id, skill_slug, created_at) = existing.unwrap_or((
+            new_reference_id(&path, self.now_ms()?), String::new(), now.clone()
+        ));
+        let title = js_slice(title.trim(), 200);
+        let when_to_load = js_slice(when_to_load.trim(), 500);
+        let content_hash = format!("sha256:{}", sha256_hex(content_markdown));
+        self.conn.execute(
+            "INSERT INTO agent_references (
+                id, owner_user_id, agent_role, skill_slug, path, title, when_to_load,
+                content_markdown, content_hash, size_bytes, origin, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'user', ?11, ?12)
+             ON CONFLICT(owner_user_id, agent_role, path) DO UPDATE SET
+                title = excluded.title, when_to_load = excluded.when_to_load,
+                content_markdown = excluded.content_markdown, content_hash = excluded.content_hash,
+                size_bytes = excluded.size_bytes, origin = excluded.origin, updated_at = excluded.updated_at",
+            params![id, owner, role, skill_slug, path, title, when_to_load, content_markdown,
+                content_hash, content_markdown.len() as i64, created_at, now]
+        )?;
+        tx.commit()?;
+        self.get_reference(&owner, &role, &path)?
+            .ok_or_else(|| StorageError::InvalidData("Referência salva não pôde ser relida.".to_owned()))
+    }
+
+    /// Remove referência limitada ao dono e papel autenticados.
+    #[cfg(any(test, feature = "test-writable", feature = "writer"))]
+    pub fn delete_agent_reference(
+        &self,
+        owner_user_id: &str,
+        agent_role: &str,
+        raw_path: &str,
+    ) -> Result<bool, StorageError> {
+        let owner = js_slice(&normalize_owner_user_id(owner_user_id), 64);
+        let role = normalize_agent_role_slug(agent_role);
+        let Some(path) = normalize_reference_path(raw_path) else {
+            return Ok(false);
+        };
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let changed = self.conn.execute(
+            "DELETE FROM agent_references WHERE owner_user_id = ?1 AND agent_role = ?2 AND path = ?3",
+            params![owner, role, path]
+        )?;
+        tx.commit()?;
+        Ok(changed > 0)
+    }
+
     /// `getAgentReference(owner, role, path)`.
     pub fn get_reference(
         &self,
