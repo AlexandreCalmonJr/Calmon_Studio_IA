@@ -98,6 +98,8 @@ Limite atual: `501` identifica rotas não implementadas, mas não representa um 
 
 ### Etapa C — Persistência e coordenação
 
+Inventário estático inicial registrado em [SQLITE_REAL_SCHEMA_INVENTORY.md](./SQLITE_REAL_SCHEMA_INVENTORY.md). O documento identifica os bancos separados, os caminhos de dados, as fontes históricas, o contrato do backup e os bloqueios de compatibilidade `user_version`/ledger. Não substitui a inspeção de uma fixture real nem autoriza migração.
+
 1. Inventariar o schema real de cada base e suas migrações históricas.
 2. Definir baseline explícito por banco; não inferir versão apenas por nome de arquivo.
 3. Integrar o ledger de migrações somente depois de validar inventário e backup.
