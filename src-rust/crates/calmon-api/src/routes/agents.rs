@@ -4173,6 +4173,7 @@ mod tests {
             client,
             model: "test-model".to_owned(),
             max_steps: 2,
+        fallback_clients: Vec::new(),
         })
     }
     /// Semeia o agente `tutor` no `agents_list` e a tabela `app_tasks` usada
