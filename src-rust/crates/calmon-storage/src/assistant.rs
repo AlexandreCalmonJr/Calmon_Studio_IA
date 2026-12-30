@@ -669,6 +669,132 @@ impl AssistantRepository {
         Ok(updated)
     }
 
+    // ------------------------------------------------------------- timers
+
+    /// Persiste um timer como notificação agendada; usa o esquema existente
+    /// para manter compatibilidade com bancos já inicializados.
+    pub fn create_timer(
+        &self,
+        user_id: &str,
+        minutes: i64,
+        scheduled_for: &str,
+        created_at: &str,
+    ) -> Result<Value, StorageError> {
+        let owner = js_slice(user_id, 64);
+        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let id = format!("timer_{}", uuid_slice(&self.conn)?);
+        let title = format!("Timer de {minutes} min concluído");
+        let body = format!("Seu timer de {minutes} minutos terminou.");
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.conn.execute(
+            "INSERT INTO assistant_intent_notifications
+             (id, user_id, kind, title, body, source_type, source_id, dedupe_key,
+              status, scheduled_for, created_at, delivered_at)
+             VALUES (?1, ?2, 'timer', ?3, ?4, 'timer', ?1, NULL, 'unread', ?5, ?6, NULL)",
+            params![id, owner, title, body, scheduled_for, created_at],
+        )?;
+        tx.commit()?;
+        Ok(serde_json::json!({
+            "id": id,
+            "userId": owner,
+            "kind": "timer",
+            "title": title,
+            "body": body,
+            "minutes": minutes,
+            "status": "unread",
+            "scheduled_for": scheduled_for,
+            "created_at": created_at,
+            "delivered_at": Value::Null,
+        }))
+    }
+
+    /// Lista timers ainda ativos ou concluídos que não foram reconhecidos.
+    pub fn list_timers(&self, user_id: &str) -> Result<Vec<Value>, StorageError> {
+        let owner = js_slice(user_id, 64);
+        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id, title, body, status, scheduled_for, created_at, delivered_at
+             FROM assistant_intent_notifications
+             WHERE user_id = ?1 AND kind = 'timer' AND status = 'unread'
+               AND scheduled_for IS NOT NULL
+             ORDER BY scheduled_for ASC",
+        )?;
+        let rows = statement.query_map([owner], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "title": row.get::<_, String>(1)?,
+                "body": row.get::<_, String>(2)?,
+                "status": row.get::<_, String>(3)?,
+                "scheduled_for": row.get::<_, String>(4)?,
+                "created_at": row.get::<_, String>(5)?,
+                "delivered_at": row.get::<_, Option<String>>(6)?,
+            }))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Cancela somente timers ainda não disparados e pertencentes ao usuário.
+    pub fn cancel_timer(&self, user_id: &str, id: &str) -> Result<bool, StorageError> {
+        let owner = js_slice(user_id, 64);
+        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let changed = self.conn.execute(
+            "UPDATE assistant_intent_notifications
+             SET status = 'cancelled'
+             WHERE id = ?1 AND user_id = ?2 AND kind = 'timer'
+               AND status = 'unread' AND delivered_at IS NULL",
+            params![id, owner],
+        )?;
+        tx.commit()?;
+        Ok(changed > 0)
+    }
+
+    /// Reclama atomicamente os timers vencidos. delivered_at funciona como
+    /// marcador idempotente para impedir notificações duplicadas após restart.
+    pub fn claim_due_timers(&self, now_iso: &str) -> Result<Vec<Value>, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let due = {
+            let mut statement = self.conn.prepare_cached(
+                "SELECT id, user_id, title, body, scheduled_for
+                 FROM assistant_intent_notifications
+                 WHERE kind = 'timer' AND status = 'unread'
+                   AND delivered_at IS NULL AND scheduled_for IS NOT NULL
+                   AND scheduled_for <= ?1
+                 ORDER BY scheduled_for ASC LIMIT 100",
+            )?;
+            let rows = statement.query_map([now_iso], |row| {
+                Ok(serde_json::json!({
+                    "id": row.get::<_, String>(0)?,
+                    "userId": row.get::<_, String>(1)?,
+                    "title": row.get::<_, String>(2)?,
+                    "body": row.get::<_, String>(3)?,
+                    "scheduled_for": row.get::<_, String>(4)?,
+                }))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            out
+        };
+        for timer in &due {
+            if let Some(id) = timer.get("id").and_then(Value::as_str) {
+                self.conn.execute(
+                    "UPDATE assistant_intent_notifications SET delivered_at = ?1
+                     WHERE id = ?2 AND kind = 'timer' AND status = 'unread'
+                       AND delivered_at IS NULL",
+                    params![now_iso, id],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(due)
+    }
+
     // ------------------------------------------------------ notificações
 
     /// `listIntentNotifications(db, userId, {status, limit: 50})`.
@@ -686,6 +812,7 @@ impl AssistantRepository {
         } else {
             format!(
                 "SELECT * FROM assistant_intent_notifications WHERE user_id = ?1 AND status = ?2 \
+                 AND (scheduled_for IS NULL OR scheduled_for <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) \
                  ORDER BY created_at DESC LIMIT {limit}"
             )
         };
