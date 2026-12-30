@@ -14,8 +14,8 @@ test-writable = []
 writer = []
 
 [dependencies]
-# `backup`: cópia consistente do banco (inclui WAL) para o rascunho do Backend
-# Studio; a origem é aberta SEMPRE em modo somente leitura.
+# `backup`: suporte SQLite usado por cópias verificadas via VACUUM INTO.
+# O chamador precisa fornecer conexão com permissão de checkpoint WAL e lease exclusivo.
 rusqlite = { version = "0.32", default-features = false, features = ["backup"] }
 serde.workspace = true
 serde_json.workspace = true
