@@ -44,3 +44,20 @@ O runner atual também não reproduz o reconhecimento histórico individual por 
 Evoluir o modelo Rust para representar SQL, índices condicionais, adições condicionais de colunas e retenção; portar as inspeções `isApplied` para reconhecimento de baseline; implementar backup verificável antes de qualquer alteração; e adicionar testes com bancos temporários para os cenários de schema completo, parcial, legado e desconhecido.
 
 **Validação:** nenhuma compilação, formatação ou suíte Rust foi executada. Nenhum banco real foi alterado.
+
+
+## Implementação inicial em Rust (30/12/2026)
+
+Foi criado `src-rust/crates/calmon-storage/src/product_migrations_v6_v12.rs` e exportado pelo crate `calmon-storage`.
+
+A implementação modela:
+- índices condicionais da v6;
+- regra de retenção v7;
+- adições condicionais de colunas v8–v11;
+- backfill e índices v12;
+- reconhecimento do schema por versão sem executar DDL/DML;
+- checksum SHA-256 com payload serializado no formato histórico `calmon-migrations-v1`.
+
+**Limite atual:** as operações estruturadas estão disponíveis como módulo, mas ainda não foram conectadas ao executor transacional geral nem ao startup Axum/Tauri. Não há baseline automática, backup integrado ou ativação de escritores. A v12 pressupõe as tabelas completas, como a implementação histórica; a integração deverá validar esse pré-requisito antes de executá-la.
+
+**Revisão pendente:** conferir equivalência byte a byte dos checksums v6–v12 com fixtures produzidas pelo registro TypeScript, verificar o comportamento de retenção em timestamps reais e executar testes em bancos temporários na etapa final. Nenhuma compilação ou suíte Rust foi executada.
