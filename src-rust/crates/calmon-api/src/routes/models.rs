@@ -26,7 +26,8 @@
 // | 22 | `POST /models/vault` | sessão | cifra chave, grava cofre, sela cookie | **migrada sob flag** (`models`, lease) |
 // | 23 | `DELETE /models/vault/:keyId` | sessão | apaga cofre + sela cookie | **migrada sob flag** (`models`, lease) |
 // | 24 | `POST /models/vault/:keyId/default` | sessão | grava cofre + sela cookie | **migrada sob flag** (`models`, lease) |
-// | 25 | `POST /models/vault/:keyId/test` | sessão | decifra chave + probe HTTP | **migrada** |
+// | 25 | `POST /models/vault/:keyId/test` | sessão | decifra chave + probe HTTP + evidência do modelo padrão | **migrada** |
+// | 26 | `GET /models/vault/:keyId/capabilities` | sessão | evidências por conexão/modelo, isoladas por proprietário | **migrada** |
 // | 26 | `POST /models/calmon-ia/provision` | sessão + admin | cria modelo no Ollama (rede) | adiada (rede/download) |
 // ## Fronteira
 // A criptografia do cofre foi portada em `calmon-storage/src/vault_crypto.rs`
@@ -2976,9 +2977,9 @@ async fn set_vault_key_default(
 }
 // `POST /api/v1/models/vault/:keyId/test`.
 ///
-// Sonda o provedor com a chave decifrada do cofre. Os 404/400 anteriores à
-// rede são exatos; o resultado do probe é gravado no cofre sob lease quando o
-// processo escreve.
+// Sonda o provedor com a chave decifrada do cofre e, se a conexão responder,
+// executa uma completion mínima do modelo padrão. Resultados de capacidade e
+// métricas do teste são gravados no cofre sob lease quando o processo escreve.
 async fn test_vault_key(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -3065,7 +3066,7 @@ async fn test_vault_key(
     } else {
         None
     };
-    // O Node grava só status/mensagem nesta rota (sem latência/modelos).
+    // Registra status, latência e modelos detectados; a evidência do modelo é separada.
     if state.models_writer.is_some() {
         let owner_for_write = owner.clone();
         let message = result.message.clone();
