@@ -878,3 +878,95 @@ As leituras de status, matriz, Sentinela e permissões ainda podem exigir:
 - Preservar modo local confinado para instalação leve; Docker é recurso opcional, não requisito para iniciar o app.
 
 **Limites desta entrega:** leitura estática dos routers, repositórios e abstrações de runtime; sem executar áudio, TTS/STT, upload, captura de tela, input remoto, WOL, sandbox, Docker ou processos reais; sem compilação e sem acesso a banco real.
+
+
+## 17. Auditoria detalhada 9 — workflows, studios, extensões e apresentações
+
+**Resultado:** CRUD de workflows e apresentações já tem repositórios SQLite; Studio agrega ferramentas de desenvolvimento, SQL, mock server, qualidade, design e scaffolding; extensões cobrem projetos/documentos/prompts/artefatos. Os principais bloqueios são projeções por headers, writers desligados, IA dependente de runtime OpenAI-compatible e diferenças entre snapshots e arquivos.
+
+### 17.1 Workflows e escritório
+
+**Persistência confirmada**
+
+- `app_state_snapshots['saved_workflows']`: lista completa de workflows.
+- `app_state_snapshots['workflow_runs']`: execuções persistidas com limite definido pelo repositório.
+- `workflows`: espelho relacional upsert-only dos fluxos.
+- Vereditos de roundtable gravam em memória do Cérebro sob writer `workflows`.
+
+**Bloqueios**
+
+1. `GET /workflows` depende de `X-Calmon-Workflows` e `X-Calmon-Workflow-Runs`; `GET /office/state` depende de status, roundtable ativa e histórico por headers. Sem eles o standalone não tem a fonte de verdade de leitura.
+2. CRUD e execução dependem de writer `workflows`; o launcher nativo atual o desativa.
+3. `POST /workflows/:id/run` e roundtable dependem de `AssistantRuntime` OpenAI-compatible. A escolha de provedor/modelo e o contexto de agente não reproduzem toda a arquitetura híbrida.
+4. Cancelamento de execução ativa é estado de processo; reinício precisa marcar runs como interrompidos e recuperar com checkpoint, sem repetir efeitos externos.
+5. Eventos de progresso e roundtable são best-effort; sem WS local ou mecanismo de eventos local, a UI pode não acompanhar a execução.
+6. O parser Flow Architect é determinístico e não equivale a geração com IA; manter essa diferença explícita na UX.
+
+### 17.2 Studios e ferramentas de desenvolvimento
+
+**Capacidades presentes**
+
+- Coding sessions e mensagens com persistência em `coding_session_messages`.
+- Aprovações de coding e execução SSE dependentes do loop de IA.
+- Mock server e endpoints em memória/snapshot.
+- Acesso a bancos de projeto, inspeção SQL, consultas somente leitura e auditoria SQL.
+- Aplicação de DDL apenas em cópia draft `draft_*`; o banco de origem é aberto read-only e não recebe DDL.
+- Quality Studio (testes, Playwright, chaos edge cases), Design Studio (paleta, WCAG, componentes).
+- App Builder com blueprint, arquivos e ZIP armazenados no snapshot `app_projects_rust`.
+
+**Bloqueios**
+
+1. `mockEndpoints` continua estado em memória; os GETs e wildcard dependem de projeção/estado local, sem serviço de mock independente e persistente no runtime nativo.
+2. Coding approvals e mensagens são áreas distintas do gateway geral; confirmar uma única fonte de verdade e comportamento de expiração.
+3. Coding run SSE depende de `AssistantRuntime`; o streaming, cancelamento e persistência de mensagens precisam de testes de reinício e erro do provedor.
+4. O App Builder grava ZIP em base64 no snapshot `app_projects_rust`, enquanto o fluxo antigo usava diretório de arquivos. Definir storage de arquivo como fonte canônica e não manter grandes ZIPs duplicados no JSON SQLite sem avaliar custo.
+5. `POST /backend-studio/sql/apply-draft` é uma boa fronteira segura: aplicar DDL somente em cópia. Preservar esta proteção e acrescentar verificação de integridade, backup e confirmação antes de qualquer export/replace.
+6. As rotas de quality/design incluem respostas estáticas e geradores de especificação; não são execução real de testes do projeto só por retornarem um payload.
+7. A análise de banco e leitura de arquivos deve respeitar diretórios de projeto autorizados, symlinks, arquivos grandes e timeouts.
+
+### 17.3 Studio Extensions
+
+**Tabelas/áreas identificadas**
+
+- `chat_folders` e associação com `chat_sessions`.
+- `studio_projects`, `studio_project_documents`, chunks e embeddings.
+- `prompt_templates` e `prompt_versions`.
+- `artifact_versions`.
+- `user_quotas`, `usage_ledger`, `studio_module_usage`.
+
+**Estado**
+
+- Leituras de pastas, projetos, prompts, versões, quotas e preferências são portadas para SQLite.
+- Escritas dependem de writer `studio-extensions`.
+- Upload de documentos de projeto por PDF/DOCX, diagnósticos de provedor e algumas operações de IA continuam parciais/adiadas.
+- Indexação de documento pode usar embeddings locais de fallback e worker Python; quando worker está indisponível, mantém índice local, mas o modelo/dimensão e a semântica de busca precisam ser expostos à UI.
+- `GET /prompts` pode responder 503 quando seed ainda está pendente; no standalone é necessário seed idempotente sob migração/primeiro uso, sem escrita incidental em GET.
+
+### 17.4 Apresentações
+
+**Persistência confirmada**
+
+- `app_state_snapshots['presentation_decks']` contém decks e slides em JSON.
+- Limites explícitos: até 40 decks e 60 slides por deck, com limites de campos no repositório.
+- O repositório `PresentationsRepository` usa a mesma namespace, lê SQLite em cada requisição e grava sob writer `presentations`.
+- Exportação de arquivo PPTX/PDF tem implementação Rust própria; export de PNG ainda não gera PNG binário e responde 501 para esse formato.
+
+**Bloqueios**
+
+1. Decks são globais no modelo atual, não têm `owner_user_id`; em single-user local-first isso é aceitável, mas deve ser uma decisão documentada e não uma herança acidental se houver perfis locais.
+2. CRUD, edição por IA e geração dependem do writer `presentations`; o launcher atual não o ativa.
+3. `ai-edit` e parte da exportação usam o runtime OpenAI-compatible; sem ele, AI-edit falha e export usa template local.
+4. Export PPTX/PDF precisa ser validado em leitores reais e com fontes, imagens, Unicode e arquivos grandes. ZIP armazenado sem DEFLATE pode ser maior; isso é uma diferença de performance/tamanho a medir.
+5. PNG deve permanecer explicitamente não suportado até existir renderizador real; não apresentar SVG como PNG.
+
+### 17.5 Decisões antes de ativar
+
+- Remover headers internos de workflows/escritório e carregar snapshots direto do SQLite.
+- Definir armazenamento de artefatos fora de JSON base64 quando o tamanho justificar, com hash e reconciliação.
+- Tornar jobs de workflow/coding retomáveis ou marcar interrompidos sem repetir ações externas.
+- Manter SQL de origem read-only; todas as mutações de teste em cópias isoladas.
+- Definir uma política única de IA (provedor, local/online, custo, privacidade, timeout e fallback) para workflows, coding, app builder e apresentações.
+- Portar seed de prompts para operação explícita de bootstrap/migração, não GET.
+- Ativar writers por domínio somente após testes de equivalência em cópias de banco e matriz de falhas.
+
+**Limites desta entrega:** leitura estática dos routers e repositórios; sem executar workflow, coding stream, mock server, SQL draft, geração de ZIP/PPTX/PDF, upload de documento ou IA real; sem compilação e sem banco real.
