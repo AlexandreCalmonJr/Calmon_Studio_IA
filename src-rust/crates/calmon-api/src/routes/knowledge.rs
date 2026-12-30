@@ -130,7 +130,7 @@ async fn rag_ingest(
         "content": content,
         "metadata": {
             "category": category,
-            "owner_user_id": session.username,
+            "owner_user_id": session.username.clone(),
         },
     });
     let config = state.python_worker.as_deref().cloned()
