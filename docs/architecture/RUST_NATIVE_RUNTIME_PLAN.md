@@ -623,7 +623,7 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 
 ### Etapa C.29 — fundação segura da Fase 1 (30/12/2026)
 
-- Os 21 writers nativos foram reconciliados entre launcher, parser de domínios e `AppState::from_env`; o coordenador compartilhado serializa as operações Rust por diretório de dados.
+- Os 21 writers nativos foram reconciliados entre launcher, parser de domínios e `AppState::from_env`; a duplicação anterior entre `default_gateway` e writers de rota foi removida por `AppState::new_with_coordinator`, que injeta o mesmo `Arc` no gateway e nas rotas. O coordenador compartilhado serializa as operações Rust por diretório de dados.
 - `DomainWriter::with_lease_domain` agora propaga falhas de liberação do lease em vez de ignorá-las.
 - Auth passou a falhar fechado em erros de persistência: conta/sessão em transação; troca e reset de senha com revogação transacional; desativação de usuário com revogação; logout e hidratação sem best-effort silencioso.
 - Registro pessoal cria conta e sessão atomicamente. Os snapshots auxiliares de perfil/progresso são gravados depois do commit principal.
