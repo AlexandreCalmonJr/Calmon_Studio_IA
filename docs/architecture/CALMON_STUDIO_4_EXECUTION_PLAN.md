@@ -873,7 +873,7 @@ A divergência documental foi reconciliada por inspeção estática:
 
 1. **Homologação não executada:** não foram executados `cargo check`, `cargo test`, testes Python/TypeScript, builds, `cargo fmt` ou Clippy. As alterações e testes adicionados foram revisados estaticamente; a validação de execução continua pendente de autorização.
 2. **Biometria legada:** o caminho `biometric/face` ainda compara identificador e challenge, sem validação criptográfica WebAuthn completa. O frontend oficial atual oferece PIN/senha, não biometria. Não considerar esse caminho uma autenticação biométrica segura; permanece identificado como legado/bloqueado para uso de produção.
-3. **Rate limit geral de login:** o rate limiter por IP continua em memória; o bloqueio persistente foi acrescentado especificamente ao desbloqueio PIN/senha local. A proteção contra tentativas de password-login ainda precisa de validação e decisão própria.
+3. **Rate limiting:** a janela por IP continua em memória como camada adicional; password-login por conta e desbloqueio PIN/senha local agora persistem lockout após cinco falhas por 15 minutos. Tokens de admin/bootstrap continuam protegidos pelo rate limit por IP e pela alta entropia dos segredos configurados.
 4. **Cofre Linux:** depende de Secret Service disponível e desbloqueado; se indisponível, o runtime falha fechado em vez de gravar segredos em arquivo simples.
 5. **Writers de outros domínios:** a configuração e o encadeamento foram reconciliados, mas cada domínio ainda depende de sua própria revisão funcional e homologação nas fases correspondentes. A habilitação não significa que todas as telas/ações já tenham paridade.
 
@@ -882,7 +882,7 @@ A divergência documental foi reconciliada por inspeção estática:
 - [x] Reconciliação estática dos 21 writers e da divergência documental.
 - [x] Erros de persistência de autenticação não são mais ignorados nos fluxos críticos.
 - [x] Sessão/conta e alterações de credenciais/revogação usam transações.
-- [x] Bloqueio de PIN/senha local persiste no SQLite.
+- [x] Bloqueio de PIN/senha local e de password-login por conta persiste no SQLite.
 - [x] Bootstrap efêmero request-scoped foi removido; primeiro uso local e token de ambiente têm caminhos explícitos.
 - [x] Segredos de runtime usam armazenamento nativo do sistema e não são herdados pelo Worker Python.
 - [x] Liberação do lease falha fechada.
