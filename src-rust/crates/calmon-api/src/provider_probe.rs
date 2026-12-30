@@ -572,6 +572,285 @@ pub async fn probe_provider_streaming_support(
     }
 }
 
+#[derive(Clone, Copy)]
+enum ModelCapabilityProbe {
+    Tools,
+    StructuredOutput,
+    Vision,
+}
+
+impl ModelCapabilityProbe {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Tools => "tools",
+            Self::StructuredOutput => "structured_output",
+            Self::Vision => "vision",
+        }
+    }
+
+    fn request_body(self, model: &str) -> Value {
+        let base = json!({
+            "model": model,
+            "stream": false,
+            "max_tokens": 48
+        });
+        let mut body = base;
+        match self {
+            Self::Tools => {
+                body["messages"] = json!([{
+                    "role": "user",
+                    "content": "Solicite a ferramenta calmon_probe_echo com probe_value igual a CALMON_TOOL_PROBE_OK. Não responda em texto."
+                }]);
+                body["tools"] = json!([{
+                    "type": "function",
+                    "function": {
+                        "name": "calmon_probe_echo",
+                        "description": "Probe sintético de compatibilidade. Não execute ações externas.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                "probe_value": {
+                                    "type": "string",
+                                    "enum": ["CALMON_TOOL_PROBE_OK"]
+                                }
+                            },
+                            "required": ["probe_value"],
+                            "additionalProperties": false
+                        }
+                    }
+                }]);
+                body["tool_choice"] = json!({
+                    "type": "function",
+                    "function": { "name": "calmon_probe_echo" }
+                });
+            }
+            Self::StructuredOutput => {
+                body["messages"] = json!([{
+                    "role": "user",
+                    "content": "Retorne o objeto JSON exigido pelo schema, com probe igual a CALMON_JSON_PROBE_OK."
+                }]);
+                body["response_format"] = json!({
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "calmon_capability_probe",
+                        "strict": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "probe": {
+                                    "type": "string",
+                                    "enum": ["CALMON_JSON_PROBE_OK"]
+                                }
+                            },
+                            "required": ["probe"],
+                            "additionalProperties": false
+                        }
+                    }
+                });
+            }
+            Self::Vision => {
+                body["messages"] = json!([{
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "Observe a imagem anexada. Se o quadrado central for laranja, responda exatamente ORANGE. Caso contrário, responda UNKNOWN."
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAYElEQVR42u3asQoAIAhAwYz+O/pyG1ujRYJ7s4MHjkZmtp/r7fMAAAAAAAAAKhtXUyvKFpzphAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATuHpDwAAAAAAAOC9DeRcCHsBAU8xAAAAAElFTkSuQmCC"
+                            }
+                        }
+                    ]
+                }]);
+            }
+        }
+        body
+    }
+
+    fn response_valid(self, response: &Value) -> bool {
+        let Some(message) = response
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+            .and_then(|choice| choice.get("message"))
+        else {
+            return false;
+        };
+        match self {
+            Self::Tools => message
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .and_then(|calls| calls.first())
+                .is_some_and(|call| {
+                    call.get("function").and_then(|function| function.get("name"))
+                        .and_then(Value::as_str) == Some("calmon_probe_echo")
+                        && call.get("function").and_then(|function| function.get("arguments"))
+                            .and_then(Value::as_str)
+                            .and_then(|arguments| serde_json::from_str::<Value>(arguments).ok())
+                            .and_then(|arguments| arguments.get("probe_value").cloned())
+                            .and_then(|value| value.as_str().map(str::to_owned))
+                            .as_deref() == Some("CALMON_TOOL_PROBE_OK")
+                }),
+            Self::StructuredOutput => message
+                .get("content")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                .and_then(|value| value.get("probe").cloned())
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .as_deref() == Some("CALMON_JSON_PROBE_OK"),
+            Self::Vision => message
+                .get("content")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.trim().eq_ignore_ascii_case("ORANGE")),
+        }
+    }
+}
+
+/// Executa um probe sintético de capacidade num endpoint OpenAI-compatible.
+/// Só confirma suporte quando a resposta contém a estrutura esperada; erros
+/// genéricos, incompatibilidade de protocolo e resultados ambíguos ficam unknown.
+async fn probe_openai_model_capability(
+    client: &reqwest::Client,
+    provider: &str,
+    api_key: &str,
+    base_url: Option<&str>,
+    model: &str,
+    timeout_ms: Option<u64>,
+    capability: ModelCapabilityProbe,
+) -> ProviderModelProbeResult {
+    let model = calmon_storage::js_trim(model).to_owned();
+    let api_key = calmon_storage::js_trim(api_key).to_owned();
+    let Some(meta) = external_provider(provider) else {
+        return ProviderModelProbeResult {
+            verdict: "unknown",
+            status_code: 0,
+            latency_ms: 0,
+            message: "Provedor inválido para probe de capacidade.".to_owned(),
+        };
+    };
+    if meta.protocol != "openai_compatible" {
+        return ProviderModelProbeResult {
+            verdict: "unknown",
+            status_code: 0,
+            latency_ms: 0,
+            message: format!("Probe {} ainda não possui adaptador para este protocolo.", capability.name()),
+        };
+    }
+    if model.is_empty() || api_key.is_empty() {
+        return ProviderModelProbeResult {
+            verdict: "unknown",
+            status_code: 0,
+            latency_ms: 0,
+            message: "Modelo ou credencial ausente para probe de capacidade.".to_owned(),
+        };
+    }
+    let normalized = match validate_provider_base_url(provider, base_url.unwrap_or("")) {
+        Ok(value) => value,
+        Err(error) => {
+            return ProviderModelProbeResult {
+                verdict: "unknown",
+                status_code: 0,
+                latency_ms: 0,
+                message: error.to_owned(),
+            }
+        }
+    };
+    let timeout = timeout_ms.unwrap_or(MODEL_PROBE_TIMEOUT_MS).clamp(1_000, 10_000);
+    let started = Instant::now();
+    match client
+        .post(format!("{normalized}/chat/completions"))
+        .timeout(Duration::from_millis(timeout))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::ACCEPT, "application/json")
+        .header(reqwest::header::USER_AGENT, PROVIDER_USER_AGENT)
+        .bearer_auth(&api_key)
+        .json(&capability.request_body(&model))
+        .send()
+        .await
+    {
+        Ok(response) => {
+            let status = response.status().as_u16();
+            let body = response.text().await.unwrap_or_default();
+            let parsed = serde_json::from_str::<Value>(&body).ok();
+            let supported = (200..300).contains(&status)
+                && parsed.as_ref().is_some_and(|value| capability.response_valid(value));
+            let unsupported_hint = parsed.as_ref().and_then(|value| {
+                value.get("error")
+                    .and_then(|error| error.get("message"))
+                    .or_else(|| value.get("message"))
+                    .and_then(Value::as_str)
+            }).unwrap_or("").to_ascii_lowercase();
+            let explicitly_rejected = [400, 404, 422].contains(&status)
+                && (unsupported_hint.contains("not support")
+                    || unsupported_hint.contains("unsupported")
+                    || unsupported_hint.contains("does not support")
+                    || unsupported_hint.contains("response_format")
+                    || unsupported_hint.contains("tool_choice")
+                    || unsupported_hint.contains("image")
+                    || unsupported_hint.contains("vision"));
+            ProviderModelProbeResult {
+                verdict: if supported {
+                    "supported"
+                } else if explicitly_rejected {
+                    "unsupported"
+                } else {
+                    "unknown"
+                },
+                status_code: status,
+                latency_ms: elapsed_ms(started),
+                message: if supported {
+                    format!("{} confirmado por resposta sintética válida.", capability.name())
+                } else if explicitly_rejected {
+                    format!("O endpoint rejeitou explicitamente o recurso {}.", capability.name())
+                } else {
+                    format!("{} não confirmado; resposta ambígua ou formato inesperado.", capability.name())
+                },
+            }
+        }
+        Err(error) => ProviderModelProbeResult {
+            verdict: "unknown",
+            status_code: 0,
+            latency_ms: elapsed_ms(started),
+            message: format_provider_network_error(&error, meta.short_label),
+        },
+    }
+}
+
+pub async fn probe_provider_tools_support(
+    client: &reqwest::Client,
+    provider: &str,
+    api_key: &str,
+    base_url: Option<&str>,
+    model: &str,
+    timeout_ms: Option<u64>,
+) -> ProviderModelProbeResult {
+    probe_openai_model_capability(client, provider, api_key, base_url, model, timeout_ms, ModelCapabilityProbe::Tools).await
+}
+
+pub async fn probe_provider_structured_output_support(
+    client: &reqwest::Client,
+    provider: &str,
+    api_key: &str,
+    base_url: Option<&str>,
+    model: &str,
+    timeout_ms: Option<u64>,
+) -> ProviderModelProbeResult {
+    probe_openai_model_capability(client, provider, api_key, base_url, model, timeout_ms, ModelCapabilityProbe::StructuredOutput).await
+}
+
+pub async fn probe_provider_vision_support(
+    client: &reqwest::Client,
+    provider: &str,
+    api_key: &str,
+    base_url: Option<&str>,
+    model: &str,
+    timeout_ms: Option<u64>,
+) -> ProviderModelProbeResult {
+    probe_openai_model_capability(client, provider, api_key, base_url, model, timeout_ms, ModelCapabilityProbe::Vision).await
+}
+
 /// Parte HTTP de `probeProviderModelSupport` sobre uma URL já validada.
 async fn probe_model_endpoint(
     client: &reqwest::Client,
