@@ -2287,6 +2287,37 @@ mod tests {
     // ---------------- troca de senha / logout ----------------
 
     #[tokio::test]
+    async fn falha_ao_gravar_sessao_reverte_criacao_da_conta() {
+        let fixture = fixture().await;
+        let clock = fixed_clock();
+        let manager = manager(&fixture.pool, &clock);
+        let user = make_account(
+            "atomic_user",
+            "Atomic User",
+            "Senha@2026",
+            Role::Developer,
+            false,
+            clock.as_ref(),
+        ).unwrap();
+        sqlx::query(
+            "CREATE TRIGGER reject_auth_session BEFORE INSERT ON auth_sessions
+             BEGIN SELECT RAISE(ABORT, 'session write rejected'); END",
+        )
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+
+        assert!(manager.create_session_for_user(&user, false).await.is_err());
+        let persisted: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM auth_users WHERE username = 'atomic_user'",
+        )
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+        assert_eq!(persisted, 0, "a conta deve sofrer rollback com a sessão");
+    }
+
+    #[tokio::test]
     async fn troca_de_senha_invalida_sessoes_antigas_e_mantem_a_atual() {
         let fixture = fixture().await;
         let clock = fixed_clock();
