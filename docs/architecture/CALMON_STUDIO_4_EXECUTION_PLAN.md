@@ -730,3 +730,29 @@ Prioridade bloqueadora:
 - A matriz de rotas ainda precisa ser reconciliada endpoint a endpoint com todas as chamadas ativas do frontend oficial; este registro fecha o inventário temático, mas não declara paridade funcional.
 - Nenhum código funcional foi alterado. Foi atualizada somente esta documentação na branch isolada.
 - Nenhum build, teste, formatação, Clippy, probe de provedor, comando remoto, migração ou acesso a banco real foi executado.
+
+
+### Verificação da decisão de retirar Node do runtime (2026-12-30)
+
+Decisão de arquitetura reafirmada: **Node não deve ser requisito de execução da aplicação desktop instalada**. Node pode continuar como ferramenta de desenvolvimento/build do frontend Vite e de scripts de engenharia enquanto esses scripts não forem substituídos. O backend final é Rust/Axum; Python permanece apenas como Worker especializado.
+
+#### Evidências verificadas na branch
+
+1. `src-tauri/src/commands/backend.rs`: `CALMON_NATIVE_RUST_RUNTIME=1` seleciona um caminho que inicia somente o backend Rust e retorna antes de resolver Node/`server.mjs`. Sem essa flag, o caminho padrão ainda resolve e inicia Node/Express.
+2. `src-tauri/src/runtime/sidecar.rs`: existe resolução independente do binário `calmon-api` e inicialização Axum standalone, com `CALMON_AXUM_STANDALONE=1` e WebSocket nativo habilitado.
+3. O launcher nativo injeta atualmente uma lista de 21 domínios em `CALMON_RUST_WRITES`. Isso é uma configuração ampla e ainda não homologada; não equivale a provar que todas as operações de escrita são seguras ou completas. Deve ser revisada por domínio na Fase 1 antes da liberação.
+4. `src-tauri/tauri.conf.json` ainda declara `calmon-node` em `externalBin` e `resources/server.mjs`. Portanto, o instalador ainda empacota artefatos Node.
+5. `scripts/desktop/prepare-sidecar.mjs` ainda copia o executável Node, exige `dist-server/server.standalone.mjs` e os prepara para o bundle. O script também prepara Python e copia o binário Axum.
+6. `frontend-server/vite.config.ts` usa Vite apenas como servidor de desenvolvimento e proxy para Axum em `127.0.0.1:4310`; o frontend de produção é artefato estático em `dist`. Portanto, manter Node no build do frontend não implica mantê-lo no runtime instalado.
+7. O plano `RUST_NATIVE_RUNTIME_PLAN.md` permanece explícito: o modo nativo é opt-in, ainda não validado por compilação/execução, e a remoção de Node depende de paridade e homologação.
+
+#### Conclusão objetiva
+
+- **Direção aprovada:** eliminar Node do runtime e do pacote desktop final.
+- **Situação atual:** ainda existe Node no caminho padrão de inicialização e no empacotamento; portanto, a remoção ainda não foi concluída.
+- **Não é necessário migrar o frontend para Rust:** Vite/React continua gerando arquivos estáticos; Node pode ser dependência de build, não do usuário final.
+- **Não remover agora:** primeiro concluir a matriz endpoint a endpoint, revisar os 21 writers, resolver dependências Express/estado transitório, garantir Worker Python independente e validar o modo Axum standalone.
+- **Alterações necessárias na etapa de retirada:** mudar o launcher Tauri para usar Rust como caminho padrão, remover `calmon-node` e `server.mjs` de `externalBin/resources`, simplificar `prepare-sidecar.mjs` para preparar Axum + Python e separar scripts de build frontend dos scripts do backend legado. Remover também scripts/contratos Express que não sejam mais necessários, sem apagar ferramentas úteis do frontend.
+- **Critério de aceite:** instalação limpa Windows e Linux funciona sem Node instalado e sem processo Node iniciado; todas as telas/ações exigidas funcionam pelo Axum; Python Worker é iniciado e supervisionado pelo Rust; nenhuma chamada depende de Express, headers transitórios ou mapas em memória do Node.
+
+Nenhum arquivo funcional foi alterado. Esta seção registra a decisão e as evidências para execução na Fase 6, após o fechamento da matriz. Nenhum build, teste ou inicialização real foi executado.
