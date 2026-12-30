@@ -254,3 +254,23 @@ export const fetchPythonWorkerStatus = (): Promise<PythonWorkerStatus> =>
 
 export const fetchSessionLanes = (): Promise<{ jobs: SessionLaneJob[] }> =>
   apiJson<{ jobs: SessionLaneJob[] }>('/brain/lanes');
+
+export interface AssistantProviderModelMetric {
+  requests: number;
+  failures: number;
+  fallbacks: number;
+  latency_ms: { p50: number; p95: number };
+}
+
+export interface AssistantProviderTelemetry {
+  sample_count: number;
+  fallback_total: number;
+  models: Record<string, AssistantProviderModelMetric>;
+}
+
+export interface AssistantMetricsResponse {
+  providerTelemetry?: AssistantProviderTelemetry;
+}
+
+export const fetchAssistantMetrics = (): Promise<AssistantMetricsResponse> =>
+  apiJson<AssistantMetricsResponse>('/assistant/metrics');
