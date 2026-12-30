@@ -60,7 +60,7 @@ function Metric({
   );
 }
 
-/** Métricas agregadas do runtime Node: latência, erros, fila e leitura SQLite. */
+/** Métricas disponíveis do runtime Rust: latência e erros HTTP por rota. */
 export function RuntimeMetricsCard() {
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -97,7 +97,7 @@ export function RuntimeMetricsCard() {
   return (
     <Card
       title="Métricas de runtime"
-      description="Agregados por rota desde o último boot; nada sai desta instância."
+      description="Medições locais do Axum desde o último boot; dados não coletados são indicados como indisponíveis."
       actions={
         <div className="flex items-center gap-2">
           <Activity size={15} aria-hidden="true" className="text-[#8C877E]" />
@@ -135,7 +135,7 @@ export function RuntimeMetricsCard() {
             <Metric
               label="Uptime do servidor"
               value={formatUptime(metrics.uptime_seconds)}
-              hint="Desde o último boot do Node"
+              hint="Desde o último boot do Axum"
             />
             <Metric
               label="Latência média HTTP"
