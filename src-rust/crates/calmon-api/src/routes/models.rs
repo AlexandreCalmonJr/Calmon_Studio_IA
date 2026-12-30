@@ -161,6 +161,7 @@ use crate::error::ApiError;
 use crate::provider_probe::{
     fetch_ollama_local_models, now_iso as probe_now_iso, probe_client,
     probe_provider_model_support, test_external_provider_connection, test_gemini_server_connection,
+    url_host,
     OllamaLocalModel, OllamaProbe as OllamaTagsProbe, ProviderTestResult, GEMINI_BASE_URL,
 };
 use crate::state::AppState;
@@ -2399,6 +2400,7 @@ async fn save_session_provider_key(
         .await?
     };
     let mut model_probe_warning: Option<String> = None;
+    let mut model_probe_evidence: Option<Value> = None;
     if !default_model.is_empty() && default_model != stored_model {
         let mut probe_key = raw_key.clone();
         if probe_key.is_empty() {
@@ -2444,6 +2446,28 @@ async fn save_session_provider_key(
                 )
                     .into_response());
             }
+            if probe.verdict == "supported" {
+                model_probe_evidence = Some(serde_json::json!({
+                    "schema_version": 1,
+                    "capabilities": {
+                        "text_generation": "supported",
+                        "streaming": null,
+                        "tools": null,
+                        "structured_output": null,
+                        "vision": null,
+                        "audio": null
+                    },
+                    "probe": {
+                        "kind": "minimal_chat_completion",
+                        "status_code": probe.status_code,
+                        "latency_ms": probe.latency_ms
+                    },
+                    "provider_protocol": meta.protocol,
+                    "endpoint_host": url_host(&normalized_url),
+                    "checked_at": probe_now_iso(),
+                    "evidence_source": "live_provider_probe"
+                }));
+            }
             if probe.verdict == "unknown" {
                 model_probe_warning = Some(format!(
                     "Não foi possível confirmar o modelo \"{default_model}\" agora ({}). A chave foi salva; valide novamente em Testar conexão.",
@@ -2453,6 +2477,9 @@ async fn save_session_provider_key(
         }
     }
     let owner_for_write = owner.clone();
+    let evidence_provider = provider_id.to_owned();
+    let evidence_key_id = key_id.clone();
+    let evidence_model = default_model.clone();
     let (mut payload, cookie) = run_models_write(&state, move |repo| {
         let existing = repo
             .get_encrypted_provider_vault_record(&owner_for_write, &key_id)
@@ -2495,6 +2522,16 @@ async fn save_session_provider_key(
         };
         repo.upsert_provider_vault_key(&input)
             .map_err(vault_write_error)?;
+        if let Some(evidence) = model_probe_evidence.as_ref() {
+            repo.record_provider_model_capability_evidence(
+                &owner_for_write,
+                &evidence_key_id,
+                &evidence_provider,
+                &evidence_model,
+                evidence,
+            )
+            .map_err(|err| ModelsError::Api(storage_error(err)))?;
+        }
         payload_with_cookie(repo, &owner_for_write, &key, is_https, cookie_env.as_ref())
     })
     .await?;
