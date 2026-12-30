@@ -1426,6 +1426,7 @@ mod tests {
             ("dicas de nutrição e sono", MaestroActionKind::Saude),
             ("me ensine matemática", MaestroActionKind::Professor),
             ("toca uma música no Spotify", MaestroActionKind::AlexaMidia),
+            ("abre o Spotify", MaestroActionKind::AlexaApp),
             ("abre o bloco de notas", MaestroActionKind::AlexaApp),
             ("aumenta o volume", MaestroActionKind::AlexaVolume),
             ("calcule 12 + 30", MaestroActionKind::AlexaCalculo),
