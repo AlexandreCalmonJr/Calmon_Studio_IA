@@ -1327,3 +1327,10 @@ Foram adicionadas APIs de armazenamento que permitem abrir um workspace existent
 - `GET /brain/schema` e `GET /brain/info` continuam em revisão; não foram alteradas nesta fatia.
 - Os testes de rota foram atualizados para esperar leitura sem escritor e preparar um `state.db` existente. Testes ainda não executados.
 - Rotas de criação/ativação e mutações de memória permanecem writer-gated.
+ 
+### 23.2 Schema e informações do Brain sem writer
+
+- `GET /brain/schema` consulta identidade, saúde, contagens core e estatísticas do workspace sem exigir `brain_writer`.
+- `GET /brain/info` obtém workspace ativo e estatísticas do índice por conexão read-only.
+- Ambas exigem bancos e workspace previamente existentes; não inicializam schema nem perfil.
+- Testes foram ajustados para cobrir acesso sem writer e autenticação. Ainda não executados.
