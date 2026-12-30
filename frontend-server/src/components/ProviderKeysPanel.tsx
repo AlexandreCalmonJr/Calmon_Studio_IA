@@ -206,7 +206,7 @@ export function ProviderKeysPanel() {
 
         <Card
           title="Adicionar ou atualizar chave"
-          description="A mesma combinação provedor + chave sobrescreve a credencial existente."
+          description="Use um identificador diferente para manter várias contas ou endpoints do mesmo provedor. A chave nunca é exibida novamente."
         >
           <form onSubmit={handleSave} className="flex flex-col gap-3">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -255,7 +255,7 @@ export function ProviderKeysPanel() {
               <Field label="Modelo padrão (opcional)" htmlFor="vault-model">
                 <TextInput
                   id="vault-model"
-                  placeholder="gpt-4o-mini"
+                  placeholder="nvidia/nemotron-3.5-lightning-30b-a3b"
                   value={defaultModel}
                   onChange={(event) => setDefaultModel(event.target.value)}
                 />
