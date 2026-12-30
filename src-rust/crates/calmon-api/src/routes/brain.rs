@@ -683,13 +683,6 @@ async fn brain_health(State(state): State<AppState>) -> Result<Json<Value>, Brai
 // core + do workspace ativo (`workspace.*`). A abertura do perfil ativo semeia
 // o `state.db`, por isso a parcela do workspace roda sob o lease `brain`.
 async fn brain_schema(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
-    // A parcela do workspace exige o lease; sem escritor a convenção é 503.
-    if state.brain_writer.is_none() {
-        return Err(ApiError::service_unavailable(
-            "Escritor Rust do cérebro não configurado (CALMON_RUST_WRITES=brain).",
-        )
-        .into());
-    }
     let (schema_version, db, core) = run_read(&state, |repo| {
         let schema_version: Option<String> = {
             let mut stmt = repo
@@ -713,9 +706,9 @@ async fn brain_schema(State(state): State<AppState>) -> Result<Json<Value>, Brai
         });
     };
     // `getActiveWorkspaceStore()` sem dono usa o `admin` legado, como o Node.
-    let workspace = run_workspace_registry(&state, move |registry| {
+    let workspace = run_workspace_registry_read_only(&state, move |registry| {
         registry
-            .get_active_workspace_store("admin")?
+            .get_active_workspace_store_read_only("admin")?
             .get_table_stats()
             .map_err(calmon_storage::WorkspaceRegistryError::Memory)
     })
@@ -819,12 +812,12 @@ fn profile_or(active: Option<&Value>, key: &str, fallback: String) -> String {
         .unwrap_or(fallback)
 }
 // `getActiveWorkspace()` + `getActiveWorkspaceStore().getIndexStats()` do
-// dono legado `admin`, sob o lease `brain` (a abertura semeia o perfil).
+// dono legado `admin`, em conexão read-only (sem semear perfil).
 async fn active_workspace_with_stats(state: &AppState) -> Result<(Value, Value), BrainRouteError> {
-    let outcome = run_workspace_registry(state, |registry| {
+    let outcome = run_workspace_registry_read_only(state, |registry| {
         let workspace = registry.get_active_workspace("admin")?;
         let stats = registry
-            .get_active_workspace_store("admin")?
+            .get_active_workspace_store_read_only("admin")?
             .get_index_stats()
             .map_err(calmon_storage::WorkspaceRegistryError::Memory)?;
         Ok((workspace, stats))
@@ -860,7 +853,7 @@ struct BrainInfoSnapshot {
 // processo e os adaptadores PostgreSQL/Redis/S3 não sondam a rede (ver
 // [`crate::control_plane::brain_infra`]). O workspace ativo é o do dono
 // legado `admin`, como o `getActiveWorkspace()` do Node, e é aberto sob o
-// lease `brain` (503 sem escritor).
+// conexão SQLite read-only (sem exigir `brain_writer`).
 async fn brain_info(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let snapshot = run_read(&state, |repo| {
         Ok(BrainInfoSnapshot {
@@ -1546,7 +1539,7 @@ where
         Err(error) => Err(BrainRouteError::Api(error.into_api_error("brain"))),
     }
 }
-// `getActiveWorkspaceStore().getIndexStats()` como JSON.
+// `getActiveWorkspaceStore().getIndexStats()` como JSON, em conexão read-only.
 fn active_index_stats(
     registry: &calmon_storage::WorkspaceRegistry,
     owner: &str,
