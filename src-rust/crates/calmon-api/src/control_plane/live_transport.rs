@@ -1424,6 +1424,15 @@ mod tests {
             fake
         }
 
+        fn with_replies(replies: Vec<LiveAssistantReply>) -> Self {
+            let fake = Self::default();
+            fake.replies
+                .lock()
+                .unwrap()
+                .extend(replies.into_iter().map(Ok));
+            fake
+        }
+
         fn with_error(message: &str) -> Self {
             let fake = Self::default();
             fake.replies
@@ -2129,6 +2138,45 @@ mod tests {
         assert_eq!(requests[0].session_id, id);
         assert_eq!(requests[0].user_id, "ana");
         assert_eq!(requests[0].user_session_id, "sess-ws");
+    }
+
+    #[tokio::test]
+    async fn text_preserva_historico_apenas_na_mesma_sessao_e_usuario() {
+        let assistant = Arc::new(FakeAssistant::with_replies(vec![
+            LiveAssistantReply { reply: "Olá, Junior.".to_owned(), ..LiveAssistantReply::default() },
+            LiveAssistantReply { reply: "Você perguntou seu nome.".to_owned(), ..LiveAssistantReply::default() },
+        ]));
+        let transport = transport(noop_transcriber(), Some(assistant.clone()));
+        let id = open_session(&transport, "ana").await;
+
+        let first = send(
+            &transport,
+            json!({ "type": "live.text", "payload": { "session_id": id, "prompt": "Como devo ser chamado?" } }),
+            "ana",
+        ).await;
+        assert_eq!(first[1]["type"], "live.reply");
+
+        let second = send(
+            &transport,
+            json!({ "type": "live.text", "payload": { "session_id": id, "prompt": "O que perguntei?" } }),
+            "ana",
+        ).await;
+        assert_eq!(second[1]["type"], "live.reply");
+
+        let requests = assistant.requests.lock().unwrap();
+        assert!(requests[0].history.is_empty());
+        assert_eq!(requests[1].history.len(), 2);
+        assert_eq!(requests[1].history[0]["role"], "user");
+        assert_eq!(requests[1].history[0]["content"], "Como devo ser chamado?");
+        assert_eq!(requests[1].history[1]["role"], "assistant");
+        assert_eq!(requests[1].history[1]["content"], "Olá, Junior.");
+
+        let other_user = send(
+            &transport,
+            json!({ "type": "live.text", "payload": { "session_id": id, "prompt": "Olá" } }),
+            "beto",
+        ).await;
+        assert_eq!(other_user[1]["payload"]["error"], "session_not_found");
     }
 
     #[tokio::test]
