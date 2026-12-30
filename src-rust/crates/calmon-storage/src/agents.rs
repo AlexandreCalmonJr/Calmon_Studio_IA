@@ -151,6 +151,12 @@ fn stage_agent_package_directory(
     use std::io::Write;
     let role = normalize_agent_role_slug(role);
     let owner_dir = target.parent().ok_or_else(|| StorageError::InvalidData("Diretório pai do pacote inválido.".to_owned()))?;
+    let workspaces_dir = owner_dir.parent().ok_or_else(|| StorageError::InvalidData("Raiz de workspaces inválida.".to_owned()))?;
+    std::fs::create_dir_all(workspaces_dir).map_err(|source| agent_fs_error(workspaces_dir, source))?;
+    let workspaces_meta = std::fs::symlink_metadata(workspaces_dir).map_err(|source| agent_fs_error(workspaces_dir, source))?;
+    if workspaces_meta.file_type().is_symlink() || !workspaces_meta.is_dir() {
+        return Err(StorageError::InvalidData("Raiz de workspaces não pode ser link simbólico.".to_owned()));
+    }
     std::fs::create_dir_all(owner_dir).map_err(|source| agent_fs_error(owner_dir, source))?;
     let owner_meta = std::fs::symlink_metadata(owner_dir).map_err(|source| agent_fs_error(owner_dir, source))?;
     if owner_meta.file_type().is_symlink() || !owner_meta.is_dir() {
@@ -1371,7 +1377,6 @@ impl AgentsRepository {
                     content_markdown = excluded.content_markdown,
                     content_hash = excluded.content_hash,
                     size_bytes = excluded.size_bytes,
-                    origin = excluded.origin,
                     updated_at = excluded.updated_at",
                 params![
                     id,
