@@ -6,7 +6,10 @@ use serde::Serialize;
 use tauri::WebviewWindow;
 
 use crate::commands::error::DesktopError;
+#[cfg(target_os = "windows")]
 use crate::commands::spawn_fixed_powershell;
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
 use crate::security::ipc_guard;
 
 /// Direções de volume aceitas (paridade com `calmon:set-system-volume`).
@@ -86,6 +89,15 @@ impl MediaKey {
             Self::PlayPause => "(New-Object -ComObject WScript.Shell).SendKeys([char]179)",
         }
     }
+
+    /// Comandos fixos do playerctl, que controla players Linux via MPRIS/DBus.
+    pub const fn playerctl_command(self) -> &'static str {
+        match self {
+            Self::Next => "next",
+            Self::Prev => "previous",
+            Self::PlayPause => "play-pause",
+        }
+    }
 }
 
 /// Script fixo de ducking: atenua (2x 174) ou restaura (2x 175).
@@ -145,25 +157,81 @@ pub async fn set_system_volume(
     })
 }
 
+#[cfg(target_os = "linux")]
+async fn run_mpris_media_key(key: MediaKey) -> MediaKeyResult {
+    use std::time::Duration;
+    use tokio::process::Command;
+
+    let result = tokio::time::timeout(
+        Duration::from_secs(3),
+        Command::new("playerctl")
+            .arg(key.playerctl_command())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output(),
+    )
+    .await;
+
+    match result {
+        Ok(Ok(output)) if output.status.success() => MediaKeyResult {
+            ok: true,
+            key: key.as_str().to_string(),
+            reason: None,
+        },
+        Ok(Ok(_)) => MediaKeyResult {
+            ok: false,
+            key: key.as_str().to_string(),
+            reason: Some(
+                "Nenhum player MPRIS disponível ou o player recusou o comando.".to_string(),
+            ),
+        },
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => MediaKeyResult {
+            ok: false,
+            key: key.as_str().to_string(),
+            reason: Some("playerctl não está instalado. Instale o pacote playerctl para habilitar MPRIS.".to_string()),
+        },
+        Ok(Err(error)) => MediaKeyResult {
+            ok: false,
+            key: key.as_str().to_string(),
+            reason: Some(format!("Falha ao comunicar com o player MPRIS: {error}")),
+        },
+        Err(_) => MediaKeyResult {
+            ok: false,
+            key: key.as_str().to_string(),
+            reason: Some("Tempo limite ao enviar comando ao player MPRIS.".to_string()),
+        },
+    }
+}
+
 #[tauri::command]
 pub async fn media_key(window: WebviewWindow, key: String) -> Result<MediaKeyResult, DesktopError> {
     ipc_guard::ensure_main_window(window.label())?;
     let key = MediaKey::parse(&key)?;
 
-    if !cfg!(target_os = "windows") {
+    #[cfg(target_os = "windows")]
+    {
+        spawn_fixed_powershell(key.script()).await?;
         return Ok(MediaKeyResult {
-            ok: false,
+            ok: true,
             key: key.as_str().to_string(),
-            reason: Some("Teclas de mídia disponíveis apenas no Windows.".to_string()),
+            reason: None,
         });
     }
 
-    spawn_fixed_powershell(key.script()).await?;
-    Ok(MediaKeyResult {
-        ok: true,
-        key: key.as_str().to_string(),
-        reason: None,
-    })
+    #[cfg(target_os = "linux")]
+    {
+        return Ok(run_mpris_media_key(key).await);
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        Ok(MediaKeyResult {
+            ok: false,
+            key: key.as_str().to_string(),
+            reason: Some("Controle de mídia nativo ainda não disponível neste sistema.".to_string()),
+        })
+    }
 }
 
 #[tauri::command]
@@ -218,6 +286,13 @@ mod tests {
         for raw in ["", "NEXT", "stop", "play_pause; whoami", "179"] {
             assert!(MediaKey::parse(raw).is_err(), "{raw:?} deveria falhar");
         }
+    }
+
+    #[test]
+    fn playerctl_commands_are_fixed_mpris_operations() {
+        assert_eq!(MediaKey::Next.playerctl_command(), "next");
+        assert_eq!(MediaKey::Prev.playerctl_command(), "previous");
+        assert_eq!(MediaKey::PlayPause.playerctl_command(), "play-pause");
     }
 
     #[test]
