@@ -259,7 +259,6 @@ Eventos **enviados** pelo servidor (via `broadcastRealtimeEvent` /
 | POST | `/auth/local` | pública (loopback) | Node | Auto-login local como admin; bloqueado se a segurança local estiver ativa. |
 | GET | `/auth/profiles` | pública | `R` | Cards de perfil sem credenciais/PII. |
 | POST | `/auth/register-personal` | pública | Node | Cria conta pessoal. |
-| POST | `/auth/firebase-session` | pública | Node | Ponte de sessão Firebase. |
 | POST | `/auth/logout` | pública | Node | Revoga a sessão atual. |
 | POST | `/auth/change-password` | requireAuth | Node | Troca de senha (revoga sessões antigas). |
 | GET | `/auth/users` | requireAuth | `R` | Lista usuários. |
