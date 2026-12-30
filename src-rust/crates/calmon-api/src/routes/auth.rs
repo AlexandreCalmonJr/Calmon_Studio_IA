@@ -74,7 +74,6 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{js_len, js_slice, js_to_string, js_trim, js_truthy, ReadOnlyDb};
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -92,24 +91,12 @@ use crate::control_plane::password_hash::{hash_password, STORED_SEPARATOR};
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::writer::DomainWriteError;
-// Header interno com a projeção da `users` Map do Node (ordem de inserção).
-const AUTH_USERS_HEADER: &str = "x-calmon-auth-users";
-// Header interno com `[username, {displayName, assistantName, experienceMode, avatarIcon}]`.
-const AUTH_PROFILES_HEADER: &str = "x-calmon-auth-profiles";
-// Perfil do usuário da sessão (`null` quando não existe entrada na Map).
-const USER_PROFILE_HEADER: &str = "x-calmon-user-profile";
-// Progresso do usuário da sessão (`null` quando não existe entrada na Map).
-const LEARNING_PROGRESS_HEADER: &str = "x-calmon-learning-progress";
 // `1`/`0` = `isBootstrapRequestFromLoopback(req)` calculado pelo Express.
 const LOOPBACK_HEADER: &str = "x-calmon-loopback";
 // `local`/`server` = `getDeploymentMode()` do Express (o Node é a fonte da
 // verdade no caminho proxiado; sem o header o Axum lê a própria env).
 const DEPLOYMENT_MODE_HEADER: &str = "x-calmon-deployment-mode";
 // Mesmos tetos dos outros domínios (o proxy omite acima disto, nunca trunca).
-const MAX_AUTH_USERS_BYTES: usize = 8_192;
-const MAX_AUTH_PROFILES_BYTES: usize = 8_192;
-const MAX_USER_PROFILE_BYTES: usize = 8_192;
-const MAX_LEARNING_PROGRESS_BYTES: usize = 4_096;
 // Namespace de `serverState.localSecurity` (`persistStateNamespace`).
 const LOCAL_SECURITY_NAMESPACE: &str = "local_security";
 // Namespace da Map `userProfiles` (`persistAllUsersAndProfiles`).
@@ -245,37 +232,8 @@ fn role_denied(detail: &str) -> AuthRouteError {
     }
 }
 // ------------------------------------------------------------------ helpers
-// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade e o
-// proxy cai no Express), não ASCII/acima do teto/JSON inválido → 400.
-fn required_json_header<T: DeserializeOwned>(
-    headers: &HeaderMap,
-    name: &str,
-    invalid_code: &'static str,
-    max_bytes: usize,
-) -> Result<T, ApiError> {
-    let value = headers.get(name).ok_or_else(|| {
-        ApiError::service_unavailable(format!(
-            "Estado indisponível: header interno {name} ausente. O Node é a fonte da verdade nesta fase."
-        ))
-    })?;
-    let raw = value.to_str().map_err(|_| {
-        ApiError::bad_request(invalid_code, format!("Header {name} inválido (não ASCII)."))
-    })?;
-    if raw.len() > max_bytes {
-        return Err(ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} excede {max_bytes} bytes."),
-        ));
-    }
-    serde_json::from_str(raw).map_err(|_| {
-        ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} deve ser o JSON do estado esperado."),
-        )
-    })
-}
 // Linha da `users` Map projetada pelo proxy (`UserAccount` sem credenciais).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 struct AuthUserState {
     username: String,
     display_name: String,
@@ -661,6 +619,44 @@ async fn load_namespace_read_only(
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or(Value::Null))
 }
+const LOAD_AUTH_USERS_SQL: &str =
+    "SELECT username, display_name, role, is_active, created_at FROM auth_users ORDER BY rowid";
+
+async fn load_auth_users(storage: &ReadOnlyDb) -> Result<Vec<AuthUserState>, AuthRouteError> {
+    let rows = storage.fetch_all(LOAD_AUTH_USERS_SQL, &[]).await.map_err(|err| {
+        tracing::warn!(error = %err, "falha ao ler contas locais do SQLite");
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Contas locais indisponíveis no SQLite.",
+        ))
+    })?;
+    rows.into_iter()
+        .map(|row| {
+            let is_active: i64 = row.try_get("is_active").map_err(|err| {
+                tracing::warn!(error = %err, "coluna is_active inválida em auth_users");
+                AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+            })?;
+            Ok(AuthUserState {
+                username: row.try_get("username").map_err(|err| {
+                    tracing::warn!(error = %err, "coluna username inválida em auth_users");
+                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                })?,
+                display_name: row.try_get("display_name").map_err(|err| {
+                    tracing::warn!(error = %err, "coluna display_name inválida em auth_users");
+                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                })?,
+                role: row.try_get("role").map_err(|err| {
+                    tracing::warn!(error = %err, "coluna role inválida em auth_users");
+                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                })?,
+                is_active: is_active != 0,
+                created_at: row.try_get("created_at").map_err(|err| {
+                    tracing::warn!(error = %err, "coluna created_at inválida em auth_users");
+                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                })?,
+            })
+        })
+        .collect()
+}
 // `saveStateNamespace`: UPSERT do JSON com `updated_at` ISO.
 async fn save_namespace(
     pool: &SqlitePool,
@@ -896,21 +892,27 @@ fn request_is_loopback(headers: &HeaderMap) -> bool {
     }
 }
 // 7. `GET /auth/profiles` (seletor público, sem credenciais).
-async fn profiles(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let users: Vec<AuthUserState> = required_json_header(
-        &headers,
-        AUTH_USERS_HEADER,
-        "invalid_auth_users_header",
-        MAX_AUTH_USERS_BYTES,
-    )?;
-    let profiles: Vec<(String, AuthProfileState)> = required_json_header(
-        &headers,
-        AUTH_PROFILES_HEADER,
-        "invalid_auth_profiles_header",
-        MAX_AUTH_PROFILES_BYTES,
-    )?;
-    let profiles: std::collections::HashMap<String, AuthProfileState> =
-        profiles.into_iter().collect();
+async fn profiles(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para autenticação.")
+    })?;
+    let users = load_auth_users(storage).await.map_err(|error| match error {
+        AuthRouteError::Api(api) => api,
+        AuthRouteError::Detail { .. } => ApiError::internal("Falha ao ler contas locais."),
+    })?;
+    let profile_snapshot = load_namespace_read_only(storage, USER_PROFILES_NAMESPACE)
+        .await
+        .map_err(|error| match error {
+            AuthRouteError::Api(api) => api,
+            AuthRouteError::Detail { .. } => ApiError::internal("Falha ao ler perfis locais."),
+        })?;
+    let profiles: std::collections::HashMap<String, AuthProfileState> = map_entries(&profile_snapshot)
+        .into_iter()
+        .map(|(username, value)| {
+            let profile = serde_json::from_value(value).unwrap_or_default();
+            (username, profile)
+        })
+        .collect();
     let mut seen = std::collections::HashSet::new();
     let mut cards = Vec::new();
     for user in users {
@@ -1011,18 +1013,18 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Va
 }
 // 12. `GET /auth/users` (admin).
 async fn list_users(
+    State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
-    headers: HeaderMap,
 ) -> Result<Json<Value>, AuthRouteError> {
     if session.role != Role::Admin {
         return Err(role_denied("Apenas administradores podem gerir contas."));
     }
-    let users: Vec<AuthUserState> = required_json_header(
-        &headers,
-        AUTH_USERS_HEADER,
-        "invalid_auth_users_header",
-        MAX_AUTH_USERS_BYTES,
-    )?;
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para autenticação.",
+        ))
+    })?;
+    let users = load_auth_users(storage).await?;
     let list: Vec<Value> = users
         .into_iter()
         .map(|user| {
@@ -1039,16 +1041,21 @@ async fn list_users(
 }
 // 21. `GET /user/profile`.
 async fn get_profile(
+    State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
-    headers: HeaderMap,
 ) -> Result<Json<Value>, AuthRouteError> {
-    let stored: Value = required_json_header(
-        &headers,
-        USER_PROFILE_HEADER,
-        "invalid_user_profile_header",
-        MAX_USER_PROFILE_BYTES,
-    )?;
-    if stored.is_null() {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para perfis locais.",
+        ))
+    })?;
+    let snapshot = load_namespace_read_only(storage, USER_PROFILES_NAMESPACE).await?;
+    let stored = map_entries(&snapshot)
+        .into_iter()
+        .find(|(username, _)| username == &session.username)
+        .map(|(_, value)| value)
+        .unwrap_or(Value::Null);
+    if !js_truthy(&stored) {
         return Ok(Json(default_profile(&session)));
     }
     Ok(Json(stored))
@@ -1160,24 +1167,28 @@ async fn save_profile(
 }
 // 23. `GET /learning/progress`.
 async fn get_learning_progress(
+    State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
-    headers: HeaderMap,
 ) -> Result<Json<Value>, AuthRouteError> {
-    let stored: Value = required_json_header(
-        &headers,
-        LEARNING_PROGRESS_HEADER,
-        "invalid_learning_progress_header",
-        MAX_LEARNING_PROGRESS_BYTES,
-    )?;
-    // `learningProgress.get(user) || {completed_modules: [], updated_at: nowIso()}`
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para progresso local.",
+        ))
+    })?;
+    let snapshot = load_namespace_read_only(storage, LEARNING_PROGRESS_NAMESPACE).await?;
+    let stored = map_entries(&snapshot)
+        .into_iter()
+        .find(|(username, _)| username == &session.username)
+        .map(|(_, value)| value)
+        .unwrap_or(Value::Null);
+    // learningProgress.get(user) || {completed_modules: [], updated_at: nowIso()}
     if !js_truthy(&stored) {
         return Ok(Json(json!({
             "completed_modules": [],
             "updated_at": now_iso(),
         })));
     }
-    // O header é por usuário da sessão, mas um objeto de outro dono nunca é
-    // servido: a chave username é reconferida quando presente.
+    // Defesa adicional: um payload de outro dono nunca é servido.
     if let Some(username) = stored.get("username").and_then(Value::as_str) {
         if username != session.username {
             return Ok(Json(json!({
