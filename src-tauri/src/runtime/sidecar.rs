@@ -724,6 +724,7 @@ pub async fn start_native_backend(
     let mut env_pairs = vec![
         (AXUM_PORT_ENV.to_owned(), options.port.to_string()),
         ("CALMON_AXUM_FRONTDOOR".to_owned(), "0".to_owned()),
+        ("CALMON_AXUM_STANDALONE".to_owned(), "1".to_owned()),
         ("CALMON_RUST_WRITES".to_owned(), String::new()),
         ("SQLITE_DATA_DIR".to_owned(), data_dir.clone()),
         ("CALMON_APP_ROOT".to_owned(), data_dir),
