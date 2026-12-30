@@ -1537,6 +1537,79 @@ fn audit_detail(action: &str, role: &str, fields: Value) -> String {
     serde_json::json!({ "action": action, "agent_role": role, "metadata": fields }).to_string()
 }
 
+// Restaura apenas as seções solicitadas a partir do blueprint versionado no app.
+async fn restore_agent_package(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, AgentsError> {
+    let role = read_package_role(&role)?;
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    if body.get("confirm").and_then(Value::as_bool) != Some(true) {
+        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Confirme a restauração do pacote."));
+    }
+    let raw_sections = body.get("sections").and_then(Value::as_array)
+        .ok_or_else(|| AgentsError::detail(StatusCode::BAD_REQUEST, "Informe as seções que deseja restaurar."))?;
+    let mut sections = Vec::new();
+    for value in raw_sections {
+        let section = value.as_str().unwrap_or("");
+        if !["soul", "memory", "skill"].contains(&section) {
+            return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Seção inválida. Use soul, memory ou skill."));
+        }
+        if !sections.iter().any(|existing| existing == section) {
+            sections.push(section.to_owned());
+        }
+    }
+    if sections.is_empty() {
+        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Selecione ao menos uma seção."));
+    }
+    let blueprint = read_blueprint_package(&role)?;
+    let owner = session.username.clone();
+    let role_for_read = role.clone();
+    let (existing_core, existing_references) = run_read(&state, move |repo| {
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
+        let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        Ok((core, references))
+    }).await?;
+    let customized = existing_core.get("customized_at").and_then(Value::as_str).is_some();
+    let force = body.get("force").and_then(Value::as_bool) == Some(true);
+    if customized && !force {
+        return Err(AgentsError::body(StatusCode::CONFLICT, serde_json::json!({
+            "detail": "O pacote possui alterações locais. Confirme force para sobrescrever as seções selecionadas.",
+            "customized_sections": sections
+        })));
+    }
+    let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
+    let soul = if sections.iter().any(|section| section == "soul") { blueprint.soul } else { current("soul_markdown") };
+    let memory = if sections.iter().any(|section| section == "memory") { blueprint.memory } else { current("memory_markdown") };
+    let skill = if sections.iter().any(|section| section == "skill") { blueprint.skill } else { current("skill_markdown") };
+    let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
+    let workspace_dir = agent_package_workspace_dir(&state, &session.username, &role)?;
+    let detail = audit_detail("agent_package.restored", &role, serde_json::json!({
+        "blueprint_id": role,
+        "blueprint_version": AGENT_BLUEPRINT_VERSION,
+        "sections": sections,
+        "references_preserved": references.len(),
+        "forced": force
+    }));
+    let owner_for_write = session.username.clone();
+    let actor = session.username.clone();
+    let role_for_write = role.clone();
+    let all_sections_restored = sections.len() == 3;
+    let (saved_core, saved_references) = run_write_agents(&state, move |repo| {
+        let core = repo.import_agent_package_synced(
+            &owner_for_write, &role_for_write, &soul, &memory, &skill, &references,
+            &workspace_dir,
+            Some((&role_for_write, AGENT_BLUEPRINT_VERSION, !all_sections_restored)),
+            &actor, "agent_package.restored", &detail
+        ).map_err(storage_error)?;
+        let refs = repo.list_references(&owner_for_write, &role_for_write).map_err(storage_error)?;
+        Ok((core, refs))
+    }).await?;
+    Ok(Json(package_view(&role, None, &saved_core, &saved_references)))
+}
+
 // 18. Leitura do pacote local: não semeia blueprint nem altera o banco.
 async fn get_agent_package(
     State(state): State<AppState>,
