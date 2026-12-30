@@ -22,6 +22,8 @@ export interface KnowledgeDocument {
 export interface KnowledgeUploadResponse extends KnowledgeDocument {
   status?: string;
   document?: KnowledgeDocument;
+  /** Indica se o documento também foi enviado ao índice vetorial do Worker Python. */
+  rag_indexed?: boolean;
 }
 
 export const fetchKnowledgeDocuments = (): Promise<KnowledgeDocument[]> =>
@@ -63,10 +65,22 @@ export async function uploadKnowledgeDocument(
   if (!content.trim()) {
     throw new Error('Arquivo vazio ou não legível como texto.');
   }
-  return apiJson<KnowledgeUploadResponse>('/knowledge/upload', {
+  const uploaded = await apiJson<KnowledgeUploadResponse>('/knowledge/upload', {
     method: 'POST',
     body: JSON.stringify({ name: file.name, category, content }),
   });
+
+  // O índice SQLite/Rust continua sendo a fonte documental principal. A cópia
+  // vetorial Python é complementar; indisponibilidade do worker não desfaz o upload.
+  try {
+    await apiJson('/knowledge/rag/ingest', {
+      method: 'POST',
+      body: JSON.stringify({ name: file.name, category, content }),
+    });
+    return { ...uploaded, rag_indexed: true };
+  } catch {
+    return { ...uploaded, rag_indexed: false };
+  }
 }
 
 const FILE_TYPE_LABELS: Record<string, string> = {
