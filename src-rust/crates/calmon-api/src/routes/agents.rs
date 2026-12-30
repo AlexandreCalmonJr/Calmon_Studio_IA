@@ -3395,6 +3395,7 @@ async fn agent_stream(
             model: Some(model.clone()),
             max_steps: runtime.max_steps,
             system_extra: Some(turn.runtime.system_instruction.clone()),
+            fallback_clients: runtime.fallback_clients.clone(),
             ..AssistantLoopOptions::default()
         };
         let client = runtime.client.clone();
@@ -3736,6 +3737,7 @@ async fn run_agent_inference(
         model: Some(agent_turn.model.clone()),
         max_steps: runtime.max_steps,
         system_extra: Some(agent_turn.turn.runtime.system_instruction.clone()),
+        fallback_clients: runtime.fallback_clients.clone(),
         ..AssistantLoopOptions::default()
     };
     run_assistant_turn(
