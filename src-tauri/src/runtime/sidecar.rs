@@ -307,7 +307,7 @@ impl fmt::Display for SidecarError {
             ),
             Self::AxumNotFound { tried } => write!(
                 f,
-                "binário Axum (`{AXUM_BINARY_NAME}`) não encontrado (procurei: {}). Gere com `cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml` e rode `npm run desktop:tauri:prepare-sidecar` (`calmon-api` como externalBin).",
+                "binário Rust/Axum (`{AXUM_BINARY_NAME}`) não encontrado (procurei: {}). Gere com `cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml` e prepare o externalBin desktop.",
                 tried.join(", ")
             ),
             Self::ScriptNotFound {
@@ -707,20 +707,28 @@ pub async fn start_native_backend(
     options: NativeBackendOptions,
 ) -> Result<SidecarRuntime, SidecarError> {
     let endpoint = format!("http://127.0.0.1:{}", options.port);
+    let data_dir = options.data_dir.to_string_lossy().into_owned();
+    let worker_data_dir = options
+        .data_dir
+        .join(".calmon-brain")
+        .join("python-worker")
+        .to_string_lossy()
+        .into_owned();
+    let worker_root = options
+        .resource_dir
+        .join("services")
+        .join("python-worker")
+        .to_string_lossy()
+        .into_owned();
+
     let mut env_pairs = vec![
         (AXUM_PORT_ENV.to_owned(), options.port.to_string()),
         ("CALMON_AXUM_FRONTDOOR".to_owned(), "0".to_owned()),
         ("CALMON_RUST_WRITES".to_owned(), String::new()),
-        ("SQLITE_DATA_DIR".to_owned(), options.data_dir.to_string_lossy().into_owned()),
-        ("CALMON_APP_ROOT".to_owned(), options.data_dir.to_string_lossy().into_owned()),
-        (
-            "PYTHON_WORKER_DATA_DIR".to_owned(),
-            options.data_dir.join(".calmon-brain").join("python-worker").to_string_lossy().into_owned(),
-        ),
-        (
-            "CALMON_PYTHON_WORKER_ROOT".to_owned(),
-            options.resource_dir.join("services").join("python-worker").to_string_lossy().into_owned(),
-        ),
+        ("SQLITE_DATA_DIR".to_owned(), data_dir.clone()),
+        ("CALMON_APP_ROOT".to_owned(), data_dir),
+        ("PYTHON_WORKER_DATA_DIR".to_owned(), worker_data_dir),
+        ("CALMON_PYTHON_WORKER_ROOT".to_owned(), worker_root),
     ];
 
     let bundled_python = bundled_python_home(&options.resource_dir);
