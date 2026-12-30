@@ -67,7 +67,7 @@ export function AuthGate({ children }: AuthGateProps) {
             </span>
           </div>
           <Alert tone="danger" title="Backend indisponível">
-            {fatal}. Suba o servidor (npm run dev na raiz) e recarregue.
+            {fatal}. Verifique se o backend local Rust/Axum está iniciado e recarregue o aplicativo.
           </Alert>
         </div>
       </div>
