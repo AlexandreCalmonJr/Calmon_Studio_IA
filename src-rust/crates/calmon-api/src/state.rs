@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use calmon_contracts::PonytailState;
-use calmon_storage::ReadOnlyDb;
+use calmon_storage::{ReadOnlyDb, WriterCoordinator};
 
 use crate::control_plane::assistant_loop::AssistantRuntime;
 use crate::control_plane::assistant_metrics::AssistantMetrics;
@@ -38,13 +38,12 @@ pub fn default_ponytail() -> PonytailState {
 /// As leituras de governança e observabilidade (aprovações, auditoria,
 /// telemetria e catálogo de agentes) usam o mesmo banco resolvido em
 /// `calmon_storage::database_path_from_env()` para o domínio `agents`.
-fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
+fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, FirstDomainState) {
     let mut gateway = ToolGateway::new(
         Arc::new(CapabilityRegistry::embedded().clone()),
         Arc::new(SystemClock),
         Arc::new(OsIdSource),
     );
-    let coordinator = DomainWriter::coordinator_from_env();
     let db_path = calmon_storage::database_path_from_env();
     let agents = crate::control_plane::domains::agents::AgentsDomainState {
         db_path: db_path.clone(),
@@ -345,7 +344,14 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(app_version: impl Into<String>) -> Self {
-        let (gateway, domains) = default_gateway();
+        Self::new_with_coordinator(app_version, DomainWriter::coordinator_from_env())
+    }
+
+    fn new_with_coordinator(
+        app_version: impl Into<String>,
+        coordinator: Arc<WriterCoordinator>,
+    ) -> Self {
+        let (gateway, domains) = default_gateway(coordinator);
         Self {
             app_version: app_version.into(),
             storage: None,
@@ -655,7 +661,8 @@ impl AppState {
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "3.9.0".to_owned());
-        let mut state = Self::new(app_version);
+        let coordinator = DomainWriter::coordinator_from_env();
+        let mut state = Self::new_with_coordinator(app_version, coordinator.clone());
         state.frontdoor = FrontdoorConfig::from_env().map(Arc::new);
         // O WebSocket nativo é independente do frontdoor: no runtime standalone
         // o próprio Axum também precisa registrar e atender `/ws`.
@@ -665,9 +672,8 @@ impl AppState {
             .and_then(|raw| InternalToken::new(raw.trim()));
         state.event_bridge = EventBridge::from_env().map(Arc::new);
         state.assistant_loop = AssistantRuntime::from_env().map(Arc::new);
-        // Um único coordenador por processo: epoch compartilhado entre os
-        // domínios ligados pela flag.
-        let coordinator = DomainWriter::coordinator_from_env();
+        // O mesmo coordenador já foi injetado no gateway do Control Plane;
+        // os writers das rotas compartilham o mesmo lease/epoch.
         if let Some(writer) = DomainWriter::from_env("skills", coordinator.clone()) {
             state = state.with_skills_writer(Arc::new(writer));
         }
