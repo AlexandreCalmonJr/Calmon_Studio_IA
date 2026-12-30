@@ -406,3 +406,15 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - `POST /workspace/projects/:id/files/write` já usa `WorkspaceRepository` e permanece condicionado ao writer `workspace`.
 - Não foram executados builds, testes, fmt ou clippy nesta etapa.
 
+### Etapa C.9 — NVIDIA NIM e credenciais de endpoints personalizados (2026-12-30)
+
+- O cofre Rust já reconhece o provedor `nvidia` e possui metadados para NVIDIA NIM: endpoint padrão `https://integrate.api.nvidia.com/v1`, protocolo OpenAI-compatible e modelos sugeridos.
+- O painel oficial `frontend-server` agora oferece NVIDIA NIM na lista de provedores; o frontend antigo não foi alterado.
+- O formulário de credenciais agora aceita `key_id` e `label` opcionais, permitindo identificar conexões diferentes e enviar os identificadores já aceitos pelo handler Rust do cofre.
+- O provedor `custom` continua sendo o adaptador genérico para endpoints HTTPS OpenAI-compatible. A URL é validada pelo backend (HTTPS obrigatório; bloqueio de IPs privados, localhost e endpoints de metadata).
+- O catálogo de integrações do frontend oficial lista NVIDIA NIM e endpoints personalizados. Isso não implica que todos os provedores de busca, voz, imagem ou vídeo já tenham adaptadores próprios.
+- NVIDIA NIM hosted API Catalog é gratuito para prototipagem e avaliação pelo NVIDIA Developer Program, sujeito a limites por modelo/conta; os termos oficiais não permitem tratar esse acesso de avaliação como serviço de produção. Para produção, é necessária subscrição/licença aplicável. Fontes: https://docs.api.nvidia.com/nim/docs/product e https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf.
+- NIM hosted chat API usa compatibilidade OpenAI em `/v1/chat/completions`; não assumir suporte automático a Responses API, embeddings ou multimodalidade sem verificar o endpoint/modelo selecionado.
+- A API key permanece no cofre criptografado; a interface só recebe metadados e chave mascarada. Nunca registrar credenciais em logs.
+- Pendências: descobrir e sincronizar catálogo de modelos por conexão; permitir selecionar modelo por agente/capacidade; adaptar APIs não OpenAI-compatible (Brave/Tavily/Exa, ElevenLabs, Cloud Speech, provedores de imagem/vídeo); health checks específicos por modalidade; política de cotas, custos e fallback.
+- Nenhuma chave real foi solicitada ou armazenada nesta etapa. Nenhum build, teste, Clippy ou formatação foi executado.
