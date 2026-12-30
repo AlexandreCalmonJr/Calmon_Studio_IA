@@ -679,6 +679,37 @@ pub struct WorkspaceMemoryStore {
 }
 
 impl WorkspaceMemoryStore {
+    /// Abre um workspace existente sem criar diretórios, banco, tabelas ou Markdown.
+    /// O arquivo precisa existir e a conexão SQLite é estritamente read-only.
+    pub fn open_read_only(
+        workspaces_root_dir: impl AsRef<Path>,
+        slug: &str,
+        workspace_name: &str,
+        assistant_name: Option<&str>,
+    ) -> WorkspaceMemoryResult<Self> {
+        let slug = sanitize_workspace_slug(slug);
+        let workspace_dir = resolve_confined_path(workspaces_root_dir.as_ref(), &[&slug])?;
+        let db_path = resolve_confined_path(&workspace_dir, &[DB_FILENAME])?;
+        if !workspace_dir.is_dir() || !db_path.is_file() {
+            return Err(WorkspaceMemoryError::Io {
+                path: db_path,
+                source: std::io::Error::new(std::io::ErrorKind::NotFound, "Workspace existente não encontrado."),
+            });
+        }
+        let conn = Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+        Ok(Self {
+            slug,
+            workspace_dir,
+            db_path,
+            conn: Some(conn),
+        })
+    }
+
     /// `new WorkspaceMemoryStore({ workspacesRootDir, slug, workspaceName, assistantName })`.
     ///
     /// Cria `<raiz>/<slug>/`, abre `state.db`, aplica o DDL (idempotente) e
