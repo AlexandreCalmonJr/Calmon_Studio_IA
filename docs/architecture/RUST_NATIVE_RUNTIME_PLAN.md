@@ -331,7 +331,7 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 
 **Contratos ainda sem paridade confirmada:**
 
-- `GET /system/metrics`: implementado na Etapa C.5 com uptime do processo Axum, agregação local por padrão de rota (contagem, 4xx/5xx, latência média/máxima e último status) e estado do sidecar quando o supervisor Rust está injetado. Métricas do cliente HTTP do Worker, fila interna do Worker e benchmark p95 SQLite continuam `null` até existir fonte nativa real; o frontend agora representa esses campos como indisponíveis, sem exibir zeros fictícios.
+- `GET /system/metrics`: implementado nas Etapas C.5/C.6 com uptime Axum, métricas HTTP por rota, métricas do cliente HTTP Rust para o Worker e consulta da fila real `/jobs/stats`. O p95 SQLite permanece `null` até existir instrumentação real de leituras.
 - Editor avançado de agentes: os handlers de configuração, referências e pacote estão implementados. A sincronização física e a auditoria foram concluídas na Etapa C.4 abaixo.
 - `POST /agents/:role/package/restore` foi implementado na Etapa C.4 usando os diretórios reais de `agent-blueprints/`; não há conteúdo de blueprint inventado.
 - `POST /tasks/purge` permanece fora do router; não há consumidor ativo correspondente no módulo atual do frontend.
@@ -364,6 +364,16 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Adicionado teste de storage para staging, preservação de arquivos não gerenciados e rollback do espelho. Testes/build/fmt/clippy não foram executados nesta etapa.
 - Limitação operacional: SQLite e filesystem não oferecem uma transação distribuída contra queda abrupta do processo/energia. A operação compensa falhas detectadas em runtime; a reconciliação após crash e validação em Windows/Linux permanecem parte da homologação, sem declarar atomicidade distribuída.
 
+
+### Etapa C.6 — métricas do Worker Python (2026-12-30)
+
+- O cliente HTTP Rust em `calmon-services::python_worker` agrega chamadas, falhas, latência média/máxima e última falha genérica.
+- O snapshot não expõe URL, token, payload ou corpo de resposta.
+- `GET /system/metrics` consulta o endpoint autenticado real `GET /jobs/stats` do FastAPI e publica workers máximos, fila, execução, concluídos e falhas.
+- Se o Worker estiver indisponível ou a resposta não respeitar o contrato, `python_worker_queue` permanece `null`; não há valores simulados.
+- A consulta de fila também é uma chamada do cliente e entra nos contadores de chamadas/latência.
+- O p95 de leitura SQLite permanece `null`: ainda não há instrumentação de leituras que permita calcular essa distribuição sem inventar uma estimativa.
+- Não foram executados builds, testes, fmt ou clippy nesta etapa.
 
 ### Etapa C.5 — métricas nativas do runtime Axum (2026-12-30)
 
