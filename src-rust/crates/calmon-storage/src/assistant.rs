@@ -1456,6 +1456,7 @@ mod tests {
         assert_eq!(timer["kind"], json!("timer"));
         assert_eq!(repo.list_timers("ana").unwrap().len(), 1);
         assert!(repo.list_timers("outro").unwrap().is_empty());
+        assert!(repo.list_notifications("ana", "unread").unwrap().is_empty());
 
         assert!(repo
             .claim_due_timers("2099-01-01T00:04:59.999Z")
@@ -1473,6 +1474,7 @@ mod tests {
             0
         );
         assert_eq!(repo.list_timers("ana").unwrap()[0]["delivered_at"], json!("2099-01-01T00:05:00.000Z"));
+        assert_eq!(repo.list_notifications("ana", "unread").unwrap().len(), 1);
 
         let cancelled = repo
             .create_timer(
