@@ -1370,7 +1370,7 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 
 ### 24. Assistant Timer — persistência e integração no frontend-server
 
-- Persistência no esquema existente `assistant_intent_notifications`, com prazo UTC, owner, estado e marcador de entrega.
+- A tabela `assistant_intent_notifications` era criada sob demanda pelo notifier Node e pode estar ausente em instalações limpas. A migração de produto v13 foi preparada para provisionar/validar o schema antes de liberar o writer; nenhuma migração foi executada em banco real. Os registros usam prazo UTC, owner, estado e marcador de entrega.
 - Operações Rust: criar, listar, cancelar e reclamar timers vencidos; a reclamação usa transação para impedir disparos duplicados.
 - Despacho do Maestro disponível por `POST /assistant/timers/dispatch`; comandos do chat no `frontend-server` consultam esse endpoint antes do preflight LLM.
 - Painel `AssistantTimersPanel` no AI Studio oferece timers rápidos, contagem regressiva, cancelamento e restauração da lista após reinício.
