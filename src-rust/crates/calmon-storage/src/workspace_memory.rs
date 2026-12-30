@@ -181,9 +181,7 @@ pub(crate) fn migrate_workspace_databases(
             crate::backup_verified(&conn, &backup_path)?;
         }
 
-        if !complete_before {
-            conn.execute_batch(WORKSPACE_SQLITE_DDL)?;
-        }
+        conn.execute_batch(WORKSPACE_SQLITE_DDL)?;
         if !workspace_schema_is_complete(&conn)? {
             return Err(crate::StorageError::InvalidPath(format!(
                 "Workspace {} não corresponde ao schema v1 após migração; backup preservado.",
