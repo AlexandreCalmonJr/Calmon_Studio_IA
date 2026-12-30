@@ -308,3 +308,12 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - Nenhum banco real foi aberto ou alterado; nenhuma migração foi executada fora de fixtures.
 - Testes, build, `cargo fmt` e `clippy` continuam adiados para a validação final.
 - **Bloqueio restante:** a cadeia v1–v13 ainda não está ligada ao startup desktop. É necessário inventariar o schema real, gerar backup verificado, escolher baseline por banco e só então planejar a execução controlada. A revisão desta etapa não autoriza writers nem migração automática.
+
+
+### Atualização — ativação dos escritores Rust no runtime nativo (30/12/2026)
+
+Por solicitação explícita do usuário, o launcher Tauri do modo `CALMON_NATIVE_RUST_RUNTIME=1` agora define `CALMON_RUST_WRITES` com todos os 21 domínios reconhecidos pelo crate `calmon-api`: `skills`, `notebooks`, `workflows`, `workspace`, `knowledge`, `packs`, `maestro`, `remote-control`, `studios`, `studio-extensions`, `agents`, `chat`, `security`, `auth`, `voice`, `assistant`, `brain`, `integrations`, `models`, `brand-kits` e `presentations`.
+
+A alteração vale somente para o runtime Rust nativo. O modo legado/frontdoor continua sem escritores Rust, evitando dois runtimes gravando os mesmos domínios. O startup nativo mantém `CALMON_SQLITE_AUTO_MIGRATE=1`: o bootstrap de migração/backup precisa terminar com sucesso antes de o Axum começar a aceitar requisições. Os domínios usam o coordenador/lease compartilhado configurado no diretório de dados.
+
+**Atenção:** habilitar os writers registra as rotas de mutação; isso não comprova paridade funcional nem integridade operacional de todos os domínios. Compilação, testes Rust/Python, execução em Windows/Linux e validação com cópia dos dados continuam pendentes e serão feitos pelo usuário. A primeira execução deve ser feita com backup independente dos dados existentes. Se qualquer rota produzir erro de schema ou persistência, interromper o uso e preservar os logs e o banco para diagnóstico.
