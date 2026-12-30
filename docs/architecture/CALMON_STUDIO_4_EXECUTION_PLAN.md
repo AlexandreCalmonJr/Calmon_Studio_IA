@@ -864,7 +864,7 @@ A divergência documental foi reconciliada por inspeção estática:
 
 **Writers e SQLite**
 - Os 21 nomes configurados pelo launcher foram comparados com `KNOWN_WRITE_DOMAINS` e com a montagem em `AppState::from_env`; todos possuem correspondência estática.
-- Os 21 writers compartilham um único `WriterCoordinator` por diretório de dados. Isso serializa escritas Rust entre domínios; conexão gravável é aberta somente após adquirir lease e encerrada antes da liberação.
+- Os 21 writers compartilham um único `WriterCoordinator` por diretório de dados. A revisão também encontrou e corrigiu uma duplicação: `default_gateway` criava outro coordenador separado dos writers de rota; `AppState::new_with_coordinator` agora injeta o mesmo `Arc` no gateway e nas rotas. Isso serializa escritas de agents/studios/workflows entre Control Plane e handlers HTTP. Conexão gravável é aberta somente após adquirir lease e encerrada antes da liberação.
 - O caminho `DomainWriter::with_lease_domain` deixou de ignorar falhas de liberação do lease; a falha agora é propagada como erro de escrita.
 - Bootstrap SQLite permanece antes do Axum: banco principal com migrações de produto até v13, workspaces `state.db` em schema v1, Python `brain_rag.db` em schema v1 e ChromaDB sob gestão da biblioteca.
 - Backup verificado, fingerprint, checks de integridade, transações e proteção contra schema futuro permanecem como pré-condições. Nenhuma migração foi executada em banco real nesta etapa.
