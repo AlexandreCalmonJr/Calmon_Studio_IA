@@ -458,3 +458,16 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - O Live/Maestro ainda precisa consumir o mesmo resolver em todos os caminhos de inferência, inclusive intents determinísticos e tarefas de mídia.
 - Adicionado teste de storage para a leitura de conexões ativas e isolamento por proprietário. O teste foi escrito, mas não executado.
 - Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado.
+
+
+### Etapa C.14 — política conservadora de custo e evidência de capacidades (2026-12-30)
+
+- O roteamento automático não deve presumir que toda chave cadastrada autoriza consumo pago em qualquer conexão. Uma conexão marcada como padrão é tratada como escolha explícita do usuário; conexões não-default só entram no automático quando o ID do modelo termina em `:free` (convenção do OpenRouter) ou quando o operador define `CALMON_ALLOW_PAID_AUTO_ROUTING=1`.
+- A escolha manual de um modelo continua sendo explícita e pode usar uma conexão ativa que o anunciou, independentemente da política do modo automático.
+- O fallback por credenciais de ambiente permanece disponível para configurações explícitas do operador. A variável de opt-in permite habilitar conexões não-default no automático, mas não é uma cotação de preço nem garantia de limite/cota.
+- A classificação por nome do modelo continua sendo somente heurística. Tokens como `vision`, `reason` ou `coder` não são prova de visão, raciocínio ou qualidade; o router não deve apresentar esses indícios como capacidades certificadas.
+- O cliente Rust já sabe serializar pedidos de streaming, tools/function calling e `response_format` no protocolo OpenAI-compatible. Isso comprova apenas a capacidade do adaptador de enviar esses campos; não comprova que cada provedor/modelo os aceite ou implemente corretamente.
+- Context window, preço por token, modalidades, JSON schema, tool calling e limites específicos do modelo permanecem desconhecidos até haver metadados oficiais por modelo ou probes funcionais controlados. Valores ausentes devem continuar `unknown`, nunca ser preenchidos por suposição.
+- Ainda não existe matriz runtime certificada por modelo nem benchmark de latência/custo. O próximo incremento deve introduzir evidência de capacidade por modelo e telemetria agregada sem conteúdo de prompt; depois, usar esses dados na pontuação.
+- Adicionado teste unitário para a regra de seleção de conexões não-default e modelos explicitamente gratuitos. O teste foi escrito, mas não executado.
+- Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado.
