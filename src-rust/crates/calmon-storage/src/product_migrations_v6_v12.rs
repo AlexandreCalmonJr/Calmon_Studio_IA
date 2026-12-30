@@ -1,4 +1,4 @@
-//! Operações estruturadas das migrações históricas SQLite v6-v12.
+//! Operações estruturadas das migrações SQLite v6-v12 e schema auxiliar v13.
 //! Fonte congelada: server/brain/migrations/registry.ts no commit
 //! a2a423342112d2df6fa2636143ef8e2092f04cca.
 //! Este módulo não é chamado pelo startup; a integração ocorrerá após revisão
