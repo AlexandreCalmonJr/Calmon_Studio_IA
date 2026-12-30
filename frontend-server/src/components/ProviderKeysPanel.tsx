@@ -217,7 +217,7 @@ export function ProviderKeysPanel() {
                         void runKeyTest(key.key_id)
                       }
                     >
-                      Testar
+                      Testar conexão + capacidades
                     </Button>
                     {!key.is_default ? (
                       <Button
