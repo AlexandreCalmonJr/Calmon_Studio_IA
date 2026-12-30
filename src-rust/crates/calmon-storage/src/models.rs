@@ -491,6 +491,22 @@ pub fn validate_provider_base_url(provider: &str, raw_url: &str) -> Result<Strin
     }
 
     // `parsed.toString().replace(/\/+$/, '')`.
+    if meta.is_some_and(|meta| meta.protocol == "web_search") {
+        let expected_host = match provider {
+            "brave" => "api.search.brave.com",
+            "tavily" => "api.tavily.com",
+            "exa" => "api.exa.ai",
+            _ => "",
+        };
+        if parsed.host_str() != Some(expected_host)
+            || parsed.path() != "/"
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err("Provedores de busca devem usar exclusivamente o endpoint HTTPS oficial.");
+        }
+    }
+
     Ok(parsed.as_str().trim_end_matches('/').to_owned())
 }
 
