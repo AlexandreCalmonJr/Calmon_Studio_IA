@@ -45,9 +45,42 @@ fn bounded_text(value: Option<&Value>, max: usize) -> String {
 }
 
 fn valid_result_url(raw: &str) -> bool {
-    Url::parse(raw)
-        .map(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
-        .unwrap_or(false)
+    let Ok(url) = Url::parse(raw) else {
+        return false;
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
+    if normalized == "localhost"
+        || normalized.ends_with(".localhost")
+        || normalized.ends_with(".local")
+        || normalized.ends_with(".internal")
+    {
+        return false;
+    }
+    if let Ok(ip) = normalized.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(address) => {
+                !(address.is_private()
+                    || address.is_loopback()
+                    || address.is_link_local()
+                    || address.is_broadcast()
+                    || address.is_unspecified())
+            }
+            std::net::IpAddr::V6(address) => {
+                !(address.is_loopback()
+                    || address.is_unique_local()
+                    || address.is_unicast_link_local()
+                    || address.is_unspecified()
+                    || address.is_multicast())
+            }
+        };
+    }
+    true
 }
 
 fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchItem> {
