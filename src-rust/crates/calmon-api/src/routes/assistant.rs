@@ -181,7 +181,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/assistant/security/pin", post(pin_set))
             .route("/api/v1/assistant/security/pin/verify", post(pin_verify));
     }
-    if state.assistant_loop.is_some() {
+    if state.assistant_loop.is_some() || state.storage.is_some() {
         routes = routes
             .route("/api/v1/assistant/command", post(assistant_command))
             .route(
