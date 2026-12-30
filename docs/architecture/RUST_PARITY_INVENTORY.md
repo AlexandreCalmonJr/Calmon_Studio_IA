@@ -1209,6 +1209,6 @@ Até essa implementação, o modo nativo não deve ser considerado pronto para u
 5. Alterar bundle para incluir somente `calmon-api`, frontend estático e recursos Python necessários.
 6. Remover `calmon-node` e `server.mjs` de `externalBin`/resources.
 7. Separar dependências server legadas das dependências de build e atualizar lockfiles.
-9. Fazer smoke test em Windows e Linux, sem Node instalado no sistema, com banco temporário, primeiro uso, sessão, cofre, worker, shutdown e reinstalação.
+8. Fazer smoke test em Windows e Linux, sem Node instalado no sistema, com banco temporário, primeiro uso, sessão, cofre, worker, shutdown e reinstalação.
 
-**Limites desta entrega:** leitura estática de `package.json`, `tauri.conf.json`, scripts de preparação, Vite e runtime Tauri; sem build Tauri, sem empacotamento, sem teste em máquina limpa, sem remoção de dependências e sem alterações de segredos/dados.
+**Limites desta entrega:** as alterações de retirada do Firebase foram feitas na branch, mas ainda não houve build, typecheck ou testes; o runtime Node e seus artefatos ainda não foram retirados, e os segredos/bancos reais não foram alterados.
