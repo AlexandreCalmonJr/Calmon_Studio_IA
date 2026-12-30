@@ -131,6 +131,7 @@ fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchIte
                 .and_then(Value::as_array)
                 .and_then(|ages| ages.get(1))
                 .or_else(|| item.get("page_age"))
+                .or_else(|| item.get("age"))
                 .or_else(|| item.get("published")),
             "tavily" => item.get("published_date"),
             "exa" => item.get("publishedDate"),
@@ -213,7 +214,36 @@ pub async fn search(
             if let Some(language) = input.language.as_deref().filter(|v| !v.is_empty()) {
                 request = request.query(&[("search_lang", language)]);
             }
-            request.send().await
+            let first_response = request.send().await;
+            if is_news
+                && first_response.as_ref().is_ok_and(|response| {
+                    matches!(response.status(), StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN)
+                })
+            {
+                // News Search depende do plano contratado. Se não estiver
+                // habilitado, tenta uma busca contextual geral com freshness.
+                let mut fallback = client
+                    .get(format!("{base}/res/v1/llm/context"))
+                    .header("X-Subscription-Token", api_key)
+                    .header("Accept", "application/json")
+                    .query(&[
+                        ("q", query),
+                        ("maximum_number_of_urls", max.to_string().as_str()),
+                        ("maximum_number_of_tokens", "4096"),
+                        ("context_threshold_mode", "balanced"),
+                        ("enable_source_metadata", "true"),
+                        ("freshness", "pw"),
+                    ]);
+                if let Some(country) = input.country.as_deref().filter(|v| v.len() == 2) {
+                    fallback = fallback.query(&[("country", country)]);
+                }
+                if let Some(language) = input.language.as_deref().filter(|v| !v.is_empty()) {
+                    fallback = fallback.query(&[("search_lang", language)]);
+                }
+                fallback.send().await
+            } else {
+                first_response
+            }
         }
         "tavily" => {
             let topic = if input.topic.as_deref() == Some("news") { "news" } else { "general" };
