@@ -43,6 +43,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Daemon 24/7 do agendador: sobe só no processo dono das escritas do
     // Cérebro (o Express desliga o dele no mesmo cenário, em brainRouter.ts).
     calmon_api::routes::brain::autostart_scheduler_daemon(&state);
+    // Timers persistidos usam o lease do domínio assistant e notificam via WS.
+    calmon_api::routes::assistant::autostart_timer_daemon(&state);
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     tracing::info!(port, "calmon-api (Axum) ouvindo em 127.0.0.1");
