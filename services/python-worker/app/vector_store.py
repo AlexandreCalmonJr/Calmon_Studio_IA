@@ -280,6 +280,10 @@ class OpenClawVectorStore:
 
     # -- inicialização lazy (thread-safe) ---------------------------------
 
+    def initialize_sql_storage(self) -> None:
+        """Inicializa e migra o SQLite RAG sem abrir o ChromaDB."""
+        self._ensure_sql()
+
     def _ensure_sql(self) -> None:
         if self._sql_ready:
             return
