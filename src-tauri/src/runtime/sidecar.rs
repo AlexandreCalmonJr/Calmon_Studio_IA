@@ -1002,7 +1002,7 @@ pub async fn start_native_backend(
         ("CALMON_AXUM_FRONTDOOR".to_owned(), "0".to_owned()),
         ("CALMON_AXUM_STANDALONE".to_owned(), "1".to_owned()),
         ("CALMON_RUST_WS".to_owned(), "1".to_owned()),
-        ("CALMON_RUST_WRITES".to_owned(), String::new()),
+        ("CALMON_RUST_WRITES".to_owned(), "skills,notebooks,workflows,workspace,knowledge,packs,maestro,remote-control,studios,studio-extensions,agents,chat,security,auth,voice,assistant,brain,integrations,models,brand-kits,presentations".to_owned()),
         ("CALMON_SQLITE_AUTO_MIGRATE".to_owned(), "1".to_owned()),
         ("SQLITE_DATA_DIR".to_owned(), data_dir.clone()),
         ("CALMON_APP_ROOT".to_owned(), data_dir),
