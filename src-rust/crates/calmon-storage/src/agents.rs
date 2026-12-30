@@ -22,12 +22,12 @@
 //! | 16 | `POST /agents/:role/memories` | sessão | `agent_memories` (por dono) | **migrada sob flag** |
 //! | 17 | `DELETE /agents/:role/memories/:memoryId` | sessão | `agent_memories` (por dono) | **migrada sob flag** |
 //! | 18 | `GET /agents/:role/package` | sessão | `agent_cores` + `agent_references` | **migrada read-only** (sem semear blueprint) |
-//! | 19 | `PUT /agents/:role/package` | sessão | `agent_cores` + `agent_references` | **migrada sob lease** (sem sync de arquivos/auditoria) |
-//! | 20 | `POST /agents/:role/package/restore` | sessão | idem 19 | adiada (idem) |
+//! | 19 | `PUT /agents/:role/package` | sessão | `agent_cores` + `agent_references` + workspace + auditoria | **migrada sob lease** |
+//! | 20 | `POST /agents/:role/package/restore` | sessão | blueprint + `agent_cores` + referências + workspace + auditoria | **migrada sob lease** |
 //! | 21 | `GET /agents/:role/references` | sessão | `agent_references` | **migrada** (SQLite read-only) |
 //! | 22 | `GET /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada** (SQLite read-only) |
-//! | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada sob lease** (sem sync de arquivos/auditoria) |
-//! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada sob lease** (sem sync de arquivos/auditoria) |
+//! | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + workspace + auditoria | **migrada sob lease** |
+//! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | `agent_references` + workspace + auditoria | **migrada sob lease** |
 //! | 25 | `GET /agents/:role/package/export` | sessão | `agent_cores` + `agent_references` → ZIP | **migrada** (ZIP armazenado montado no Axum) |
 //! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | **migrada sob flag** (transação de núcleo + referências) |
 //! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | adiada (IA) |
