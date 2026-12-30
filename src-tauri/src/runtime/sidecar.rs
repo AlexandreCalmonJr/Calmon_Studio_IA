@@ -1006,6 +1006,7 @@ pub async fn start_native_backend(
         ("CALMON_SQLITE_AUTO_MIGRATE".to_owned(), "1".to_owned()),
         ("SQLITE_DATA_DIR".to_owned(), data_dir.clone()),
         ("CALMON_APP_ROOT".to_owned(), data_dir),
+        ("CALMON_AGENT_BLUEPRINTS_DIR".to_owned(), options.resource_dir.join("agent-blueprints").to_string_lossy().into_owned()),
         ("PYTHON_WORKER_DATA_DIR".to_owned(), worker_data_dir),
         ("CALMON_PYTHON_WORKER_ROOT".to_owned(), worker_root),
         ("JWT_SECRET".to_owned(), options.jwt_secret),
