@@ -755,6 +755,24 @@ mod tests {
         tx.commit().unwrap();
     }
 
+    fn seed_legacy_product_schema_without_ledger(db: &mut Connection) {
+        use super::{PRODUCT_MIGRATIONS_V6_V12, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
+        let tx = db.transaction().unwrap();
+        for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        for migration in PRODUCT_MIGRATIONS_V6_V12 {
+            migration.apply(&tx, 1_800_000_000_000).unwrap();
+        }
+        tx.execute(
+            "INSERT INTO audit_logs(id,action,actor,resource,detail,created_at)
+             VALUES('audit-keep','migration-test','admin','brain','preservar','2026-12-30T00:00:00.000Z')",
+            [],
+        ).unwrap();
+        tx.pragma_update(None, "user_version", 5).unwrap();
+        tx.commit().unwrap();
+    }
+
     fn insert_v13_baseline(db: &Connection) {
         let migration = &super::PRODUCT_SCHEMA_MIGRATION_V13;
         db.execute(
@@ -794,6 +812,28 @@ mod tests {
             [], |row| row.get(0),
         ).unwrap();
         assert_eq!(exists, 1);
+    }
+
+    #[test]
+    fn legacy_baseline_recognizes_each_version_after_verified_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("brain.db");
+        let mut db = crate::open_writable(&db_path).unwrap();
+        seed_legacy_product_schema_without_ledger(&mut db);
+
+        let backup_path = dir.path().join("backups").join("brain-pre-migration.db");
+        let backup = crate::backup_verified(&db, &backup_path).unwrap();
+        let baseline = super::baseline_product_schema_after_backup(&mut db, &backup).unwrap();
+        assert_eq!(baseline, vec![1,2,3,4,5,6,8,9,10,11,12]);
+
+        let report = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap();
+        assert_eq!(report.applied_versions, vec![7,13]);
+        let preserved: i64 = db.query_row(
+            "SELECT COUNT(*) FROM audit_logs WHERE id='audit-keep'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(preserved, 1);
+        assert!(backup_path.is_file());
     }
 
     #[test]
