@@ -1,3 +1,42 @@
+> **Estado vigente em 30/12/2026 — revisão atualizada após a Fase 2.** As seções históricas abaixo registram achados de momentos anteriores e não devem ser lidas isoladamente como estado atual. A ponte Express do Live foi removida; o IA Studio e o Live agora compartilham o pipeline Rust. Consulte a seção “Estado atual da Fase 2” antes de usar os achados históricos.
+
+## Estado atual da Fase 2
+
+### Implementado por revisão estática
+
+1. **Pipeline único:** POST /assistant/command e seu SSE usam generate_assistant_reply, que reutiliza o loop de ferramentas e aplica política de privacidade, timeout, contexto de turno, seleção de modelo, política de ferramentas e callbacks de token/ferramenta.
+2. **Despacho determinístico antes do LLM:** o fluxo chama dispatch_local_maestro_intent antes de resolver provedor. Há executores locais para cálculo/conversão, timer persistente, lembretes/listas, volume, abertura de aplicativos por allowlist e controles básicos de mídia.
+3. **Live sem Express:** live_assistant_reply chama diretamente run_assistant_command. Foi removida a chamada HTTP a /api/v1/assistant/intent no upstream Express. O Live recebe a mesma política de privacidade, contexto, HybridRouter e gateway do IA Studio.
+4. **Contexto multiagente:** o turno carrega catálogo, agente de sessão, memórias, context sets, projetos, skills, rotas e especialistas secundários. O resultado de orquestração é devolvido no envelope do Assistant/Live.
+5. **Segurança das ferramentas:** o gateway continua sendo o único executor; o agente primário recebe allowlist/autonomia derivadas de AgentToolPolicy. Ferramentas externas dependem da flag ASSISTANT_EXTERNAL_TOOLS; a política do gateway continua aplicável às ferramentas nativas.
+6. **Streaming:** o caminho de inferência unificado publica eventos de token e início/fim de ferramenta no canal SSE; o Live textual usa o mesmo executor. Nenhum teste ou build foi executado nesta etapa.
+
+### Matriz de intenções Maestro
+
+| Intenção / ação | Executor atual | Estado |
+|---|---|---|
+| Cálculo e conversões | evaluate_quick_math_or_conversion | **PARIDADE local suportada** |
+| Timer / pomodoro | assistant_sessions + writer assistant | **PARCIAL** — depende do schema/migração e validação operacional |
+| Lembretes e listas | create_assistant_item sob writer assistant | **PARCIAL** — dependente do writer e schema |
+| Volume | Evento realtime estruturado para cliente desktop | **PARCIAL** — entrega depende do cliente desktop conectado |
+| Abrir aplicativos | Allowlist de alvos; evento realtime, sem shell livre | **PARCIAL** — confirmação/resultado final do host não é retornado ao comando |
+| Controles de mídia | Evento realtime com teclas permitidas | **PARCIAL** — depende do host desktop e player disponível |
+| Conversa, pesquisa e especialistas | Pipeline LLM + gateway/skills autorizadas | **PARCIAL** — sem garantia de conector de domínio específico |
+| Economia, ciência, notícias, clima, saúde, IoT, mídia e automações | LLM e capacidades registradas quando elegíveis; conectores específicos não estão todos no Axum | **BLOQUEADO/PARCIAL** por capacidade, credencial ou integração ausente; não declarar execução sem retorno de ferramenta |
+| Workspace, TI e ações de SO | Somente capacidades efetivamente registradas no gateway; não há execução livre por prompt | **BLOQUEADO** quando não houver handler nativo e autorização correspondente |
+
+### Bloqueios que impedem declarar paridade integral
+
+- **Aprovações, undo e auditoria do Control Plane:** os stores do gateway continuam em memória. O AuditSink existe como ponto de extensão, mas o runtime padrão não o conecta a uma persistência SQLite; aprovação pendente, ledger de undo e parte da auditoria não sobrevivem a reinício. Não habilitar ações críticas com a expectativa de recuperação durável.
+- **Air-gapped:** o fluxo bloqueia chamadas externas, mas ainda não seleciona e executa automaticamente um runtime local elegível nesse modo. O bloqueio é seguro, porém a capacidade local de IA fica indisponível.
+- **Resposta estruturada do Live:** a desambiguação do Maestro é propagada; control, pendingApproval e card ainda não são produzidos pelo resultado simplificado do comando.
+- **Conectores específicos:** rotas e capacidades externas que ainda dependem do Express ou de serviços não integrados ao runtime Axum não são consideradas paridade. Devem permanecer explicitamente indisponíveis até receberem cliente, credenciais, timeout, política e tratamento de erro nativos.
+
+### Critério de conclusão
+
+O pipeline comum e a remoção da ponte Express do Live estão implementados. A Fase 2 **não deve ser marcada como paridade integral** enquanto persistência/recuperação de aprovações, undo e auditoria, seleção local air-gapped e os contratos estruturados do Live permanecerem pendentes. Não houve build, teste, cargo fmt, Clippy, execução de migrações ou acesso a banco real.
+
+---
 # Auditoria de paridade — Assistant Rust
 
 **Branch:** `fix/sqlite-quarantine-preserve-original`  
