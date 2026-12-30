@@ -372,13 +372,13 @@ fn baseline_existing_schema_inner(
 #[cfg(any(test, feature = "writer"))]
 pub fn baseline_product_schema_after_backup(
     conn: &mut Connection,
-    version: i64,
-    name: &str,
     backup: &crate::BackupReport,
-) -> Result<(), StorageError> {
-    if !(1..=13).contains(&version) {
-        return Err(StorageError::InvalidPath("Baseline do produto deve estar entre v1 e v13.".into()));
-    }
+) -> Result<Vec<i64>, StorageError> {
+    use crate::product_migrations_v6_v12::{
+        PRODUCT_SCHEMA_MIGRATION_V13,
+        PRODUCT_SCHEMA_MIGRATIONS_V6_V12,
+    };
+
     let source_fingerprint = backup.source_fingerprint.as_ref().ok_or_else(|| {
         StorageError::InvalidPath("Backup sem fingerprint de origem; gere-o por backup_verified.".into())
     })?;
@@ -389,16 +389,92 @@ pub fn baseline_product_schema_after_backup(
             detail: "manifesto do backup não corresponde mais ao arquivo.".into(),
         });
     }
-    let current = crate::recovery::fingerprint_connection(conn)?;
+    let current_fingerprint = crate::recovery::fingerprint_connection(conn)?;
     let backup_fingerprint = crate::fingerprint(&backup.path)?;
-    if &current != source_fingerprint || &backup_fingerprint != source_fingerprint {
+    if &current_fingerprint != source_fingerprint || &backup_fingerprint != source_fingerprint {
         return Err(StorageError::Backup {
             path: backup.path.clone(),
             detail: "origem alterada ou backup divergente; baseline recusado.".into(),
         });
     }
-    let schema_fingerprint = format!("fnv1a64:{:016x}", current.schema_digest);
-    baseline_existing_schema_inner(conn, version, name, &schema_fingerprint)
+
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let user_version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if user_version > PRODUCT_SCHEMA_MIGRATION_V13.version {
+        return Err(StorageError::InvalidPath(format!(
+            "user_version {user_version} é mais novo que a cadeia suportada."
+        )));
+    }
+    let user_tables: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'calmon_schema_migrations'",
+        [],
+        |row| row.get(0),
+    )?;
+    if user_tables == 0 {
+        return Err(StorageError::InvalidPath(
+            "Baseline recusada: banco não contém schema de produto.".into(),
+        ));
+    }
+
+    let ledger_exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !ledger_exists {
+        tx.execute_batch(LEDGER_SQL)?;
+    }
+    let ledger_count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM calmon_schema_migrations",
+        [],
+        |row| row.get(0),
+    )?;
+    if ledger_count != 0 {
+        return Err(StorageError::InvalidPath(
+            "Baseline recusada: ledger já possui registros; preserve e valide o histórico existente.".into(),
+        ));
+    }
+
+    let mut baseline = Vec::<(i64, String, String)>::new();
+    for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
+        if product_migration_v1_v5_is_applied(&tx, migration.version)? {
+            baseline.push((migration.version, migration.name.to_owned(), migration.checksum()));
+        }
+    }
+    for migration in PRODUCT_SCHEMA_MIGRATIONS_V6_V12 {
+        if migration.is_applied(&tx)? {
+            let checksum = migration.checksum()
+                .map_err(|error| StorageError::InvalidPath(format!("Checksum v{}: {error}", migration.version)))?;
+            baseline.push((migration.version, migration.name.to_owned(), checksum));
+        }
+    }
+    if PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
+        let checksum = PRODUCT_SCHEMA_MIGRATION_V13.checksum()
+            .map_err(|error| StorageError::InvalidPath(format!("Checksum v13: {error}")))?;
+        baseline.push((PRODUCT_SCHEMA_MIGRATION_V13.version, PRODUCT_SCHEMA_MIGRATION_V13.name.to_owned(), checksum));
+    }
+
+    if !baseline.iter().any(|(version, _, _)| *version == 1) {
+        return Err(StorageError::InvalidPath(
+            "Baseline recusada: schema inicial v1 não foi reconhecido integralmente.".into(),
+        ));
+    }
+    let highest = baseline.iter().map(|(version, _, _)| *version).max().unwrap_or(0);
+    if user_version > highest {
+        return Err(StorageError::InvalidPath(format!(
+            "user_version {user_version} está à frente do schema reconhecido (v{highest}); revisão manual necessária."
+        )));
+    }
+
+    for (version, name, checksum) in &baseline {
+        tx.execute(
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'baseline',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+            rusqlite::params![version, name, checksum],
+        )?;
+    }
+    tx.pragma_update(None, "user_version", highest)?;
+    tx.commit()?;
+    Ok(baseline.into_iter().map(|(version, _, _)| version).collect())
 }
 
 fn validate(migrations: &[Migration]) -> Result<(), StorageError> {
