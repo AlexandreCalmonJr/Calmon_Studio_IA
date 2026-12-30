@@ -59,12 +59,7 @@ LIMIT 1";
 
 /// Registros ativos do cofre, incluindo o material cifrado necessário ao
 /// roteador. A consulta permanece limitada ao proprietário autenticado.
-const LIST_ACTIVE_ENCRYPTED_PROVIDER_VAULT_RECORDS_SQL: &str = "\\
-SELECT id, owner_user_id, provider, label, encrypted_api_key, masked_key, base_url,
-       default_model, detected_models_json, enabled_models_json, is_active, is_default
-FROM provider_vault_keys
-WHERE owner_user_id = ?1 AND is_active = 1
-ORDER BY is_default DESC, updated_at DESC";
+const LIST_ACTIVE_ENCRYPTED_PROVIDER_VAULT_RECORDS_SQL: &str = "SELECT id, owner_user_id, provider, label, encrypted_api_key, masked_key, base_url, default_model, detected_models_json, enabled_models_json, is_active, is_default FROM provider_vault_keys WHERE owner_user_id = ?1 AND is_active = 1 ORDER BY is_default DESC, updated_at DESC";
 
 /// Linha do cofre no subconjunto consumido por `GET /models/vault`.
 #[derive(Debug, Clone, PartialEq, Eq)]
