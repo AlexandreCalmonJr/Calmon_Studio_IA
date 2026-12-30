@@ -1765,6 +1765,48 @@ pub(crate) struct AssistantCommandOutcome {
     reply: String,
     llm: Value,
 }
+fn try_local_deterministic_dispatch(
+    prompt: &str,
+    stream_events: Option<&mpsc::UnboundedSender<Value>>,
+) -> Option<AssistantCommandOutcome> {
+    use crate::control_plane::maestro_engine::{
+        evaluate_quick_math_or_conversion, route_maestro_command, select_cascade_tier,
+        MaestroActionKind,
+    };
+
+    let route = route_maestro_command(prompt);
+    if route.action_kind != MaestroActionKind::AlexaCalculo {
+        return None;
+    }
+    let reply = evaluate_quick_math_or_conversion(prompt)?;
+    if let Some(sender) = stream_events {
+        let _ = sender.send(serde_json::json!({"type":"token","chunk":reply}));
+    }
+    Some(AssistantCommandOutcome {
+        route: serde_json::to_value(route).unwrap_or(Value::Null),
+        cascade_tier: serde_json::to_value(select_cascade_tier(prompt))
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "local_fast".to_owned()),
+        orchestration: serde_json::json!({
+            "mode": "single",
+            "summary": "Intenção matemática resolvida localmente pelo Maestro.",
+            "agents": [],
+            "steps": ["Avaliar cálculo ou conversão no motor determinístico local."],
+            "deliverable": null,
+        }),
+        reply,
+        llm: serde_json::json!({
+            "provider": "local_deterministic",
+            "model": "maestro-engine",
+            "latencyMs": 0,
+            "toolsEnabled": false,
+            "toolsUnavailableReason": "deterministic_local_dispatch",
+            "toolCalls": null,
+        }),
+    })
+}
+
 impl AssistantCommandOutcome {
     /// Objeto da resposta, na ordem do Node (`route`, `cascadeTier`, `reply`, ...).
     fn payload(&self) -> Map<String, Value> {
@@ -1802,6 +1844,9 @@ pub(crate) async fn run_assistant_command(
         is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
         PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
     };
+    if let Some(outcome) = try_local_deterministic_dispatch(&input.prompt, stream_events.as_ref()) {
+        return Ok(outcome);
+    }
     use crate::control_plane::turn_context::{
         build_turn_context, BuildTurnContextInput, HistoryMessage,
     };
