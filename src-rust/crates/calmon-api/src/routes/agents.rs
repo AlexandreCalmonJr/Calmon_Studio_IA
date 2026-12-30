@@ -2426,21 +2426,23 @@ async fn import_agent_package(
             })
         })
         .collect();
+    let workspace_dir = agent_package_workspace_dir(&state, &owner, &role)?;
+    let actor = owner.clone();
+    let detail = audit_detail("agent_package.imported", &role, serde_json::json!({
+        "files": file_names.len(),
+        "references_count": reference_values.len(),
+        "bytes": soul.len() + memory.len() + skill.len()
+    }));
     let owner_for_write = owner.clone();
     let role_for_write = role.clone();
-    let (core_after, references_after) = run_write(&state, move |repo| {
-        let core = repo.import_agent_package(
-            &owner_for_write,
-            &role_for_write,
-            &soul,
-            &memory,
-            &skill,
-            &reference_values,
-        )?;
-        let references = repo.list_references(&owner_for_write, &role_for_write)?;
+    let (core_after, references_after) = run_write_agents(&state, move |repo| {
+        let core = repo.import_agent_package_synced(
+            &owner_for_write, &role_for_write, &soul, &memory, &skill, &reference_values,
+            &workspace_dir, None, &actor, "agent_package.imported", &detail
+        ).map_err(storage_error)?;
+        let references = repo.list_references(&owner_for_write, &role_for_write).map_err(storage_error)?;
         Ok((core, references))
-    })
-    .await?;
+    }).await?;
     let view = package_view(&role, agent.as_ref(), &core_after, &references_after);
     let mut out = Map::new();
     out.insert("imported".to_owned(), Value::Bool(true));
