@@ -418,3 +418,18 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - A API key permanece no cofre criptografado; a interface só recebe metadados e chave mascarada. Nunca registrar credenciais em logs.
 - Pendências: descobrir e sincronizar catálogo de modelos por conexão; permitir selecionar modelo por agente/capacidade; adaptar APIs não OpenAI-compatible (Brave/Tavily/Exa, ElevenLabs, Cloud Speech, provedores de imagem/vídeo); health checks específicos por modalidade; política de cotas, custos e fallback.
 - Nenhuma chave real foi solicitada ou armazenada nesta etapa. Nenhum build, teste, Clippy ou formatação foi executado.
+
+### Etapa C.10 — catálogo de inferência gratuita/local (2026-12-30)
+
+- Expandido o catálogo Rust de provedores OpenAI-compatible: Google Gemini API, Cloudflare Workers AI, Cohere, SambaNova Cloud, Hetzner Inference API e Mistral API, mantendo OpenAI, DeepSeek, NVIDIA NIM, Groq, OpenRouter, xAI e endpoint customizado.
+- O endpoint genérico de chat completions do `OpenAiClient` é reutilizado; as sondas de conexão consultam `/models` e retornam modelos detectados quando o provedor implementa esse contrato.
+- O painel `frontend-server` permite cadastrar esses provedores e, após testar a conexão, apresenta os modelos detectados. Cloudflare exige informar a URL completa com Account ID.
+- Ollama permanece como adaptador local existente (`/api/tags` para inventário e endpoint local de inferência). Nenhum modelo local precisa de API Key.
+- Opções iniciais para uso sem custo recorrente: Ollama local; Gemini API Free (cotas por projeto/modelo); Groq Free (limites por modelo/conta); OpenRouter somente modelos com sufixo `:free`; Cloudflare Workers AI (10.000 Neurons/dia conforme plano vigente); NVIDIA NIM apenas para prototipagem/avaliação; Cohere Trial quando elegível; Hetzner Inference enquanto permanecer experimental.
+- Mistral foi mantido como adaptador configurável, mas não deve ser contabilizado como gratuito garantido: as condições de API/free mode mudam por conta e plano. Anthropic/OpenAI permanecem preparados para uso pago. Não existe garantia de cota, disponibilidade ou SLA para os tiers gratuitos.
+- Atenção à privacidade: antes de enviar dados reais, revisar termos de retenção/uso para treinamento e residência dos dados de cada plano. Usar dados sintéticos durante homologação.
+- A validação atual do endpoint é uma sonda de conectividade/model listing, não prova compatibilidade integral de ferramentas, JSON schema, visão, áudio, embeddings ou streaming. Esses recursos exigem matriz de capacidades por modelo e testes específicos.
+- Limite conhecido: a seleção dinâmica por agente ainda não foi ligada ao novo catálogo; o loop de IA ainda pode estar configurado por runtime/env. O inventário/probe e o cadastro no cofre não equivalem a execução end-to-end no Maestro.
+- Próximas fases pela ordem: (1) ligar o catálogo e credenciais ao HybridRouter/seleção por agente, corrigindo seleção de múltiplas conexões do mesmo provedor; (2) adaptadores de busca web Brave/Tavily/Exa; (3) voz local e provedores online; (4) imagem local ComfyUI e APIs opcionais; (5) vídeo com jobs assíncronos e provedores pagos configuráveis; (6) homologação por capacidade e agente.
+- Nenhuma chave real foi armazenada. Nenhum build, teste, Clippy ou formatação foi executado.
+- Referências para elegibilidade e limites gratuitos devem ser confirmadas no painel e documentação oficial de cada conta; limites podem mudar sem alteração de código.
