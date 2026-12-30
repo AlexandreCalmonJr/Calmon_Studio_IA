@@ -82,6 +82,27 @@ export function ProviderKeysPanel() {
     }
   };
 
+  const runKeyTest = async (keyId: string) => {
+    setBusyKey(keyId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const result = await testVaultKey(keyId);
+      const detected = Array.isArray(result.models_detected)
+        ? result.models_detected.filter((item): item is string => typeof item === 'string')
+        : [];
+      const detail = detected.length > 0
+        ? ` Modelos encontrados: ${detected.slice(0, 8).join(', ')}${detected.length > 8 ? '…' : ''}.`
+        : '';
+      setFeedback({ tone: 'success', message: `Conexão validada.${detail}` });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao testar o provedor.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const runKeyAction = async (keyId: string, action: () => Promise<unknown>, done: string) => {
     setBusyKey(keyId);
     setError(null);
@@ -158,7 +179,7 @@ export function ProviderKeysPanel() {
                       size="sm"
                       disabled={busyKey === key.key_id}
                       onClick={() =>
-                        void runKeyAction(key.key_id, () => testVaultKey(key.key_id), 'Teste concluído.')
+                        void runKeyTest(key.key_id)
                       }
                     >
                       Testar
@@ -243,7 +264,7 @@ export function ProviderKeysPanel() {
               <Field
                 label="Base URL (opcional)"
                 htmlFor="vault-base-url"
-                hint="Para endpoints HTTPS compatíveis com OpenAI, como NVIDIA NIM, Mistral, Cloudflare ou gateways próprios. Serviços locais são configurados no gerenciador de modelos local."
+                hint="Para endpoints HTTPS compatíveis com OpenAI. Cloudflare exige a URL com seu Account ID; provedores locais são configurados no gerenciador de modelos local."
               >
                 <TextInput
                   id="vault-base-url"
