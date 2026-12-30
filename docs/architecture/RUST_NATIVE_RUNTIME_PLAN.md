@@ -523,5 +523,14 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - HTTP 2xx, sozinho, não confirma capacidade. Resposta ambígua, timeout, protocolo sem adaptador ou estrutura inesperada permanece unknown. Só erros explícitos que declaram o recurso não suportado podem marcar unsupported.
 - O HybridRouter não seleciona automaticamente um modelo cuja evidência exata de conexão/modelo marque tools como unsupported, pois o loop de chat depende de function calling. Evidência supported melhora a pontuação; ausência de evidência preserva o comportamento anterior. Escolha manual explícita do usuário continua respeitada.
 - O painel apresenta tipo de probe, status HTTP e latência por capacidade. A persistência continua sem chave, prompt ou conteúdo da resposta.
-- **Áudio permanece não testado:** STT/TTS do produto são capacidades do pipeline frontend/Rust/Python Worker e dos motores de voz configurados, não uma propriedade uniforme do endpoint /chat/completions. O sistema não deve marcar áudio como suportado sem probes específicos por motor e modalidade.
+- **Áudio não é inferido do endpoint de chat:** STT/TTS do produto são capacidades do pipeline frontend/Rust/Python Worker e dos motores de voz configurados. A Etapa C.20 acrescenta diagnóstico local do Faster-Whisper e expõe o estado de Kokoro/Piper; isso não certifica ainda a qualidade/funcionamento de uma transcrição ou síntese real.
 - Testes unitários de validação de respostas e elegibilidade do roteador foram adicionados, mas não executados. Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado.
+
+
+### Etapa C.20 — diagnóstico de prontidão do pipeline local de voz (2026-12-30)
+
+- O endpoint /health do Python Worker agora informa o estado do adaptador Faster-Whisper sem importar/carregar o modelo e sem iniciar downloads: pacote instalado, ID do modelo configurado, device, compute type, política offline e se o modelo já foi carregado.
+- O Rust agrega essa informação em GET /api/v1/voice/engines, em localStatus.stt_faster_whisper e localStatus.stt_model. O Voice Audio Studio diferencia Worker offline, pacote ausente, pacote instalado ainda não validado e modelo já carregado.
+- O diagnóstico é deliberadamente leve: pacote instalado não prova que os pesos estão disponíveis nem que o primeiro decode funciona. O status só muda para modelo_carregado depois que o adaptador carregar o modelo numa transcrição real.
+- TTS local já reporta Kokoro ONNX e Piper configurados pelo sidecar. O fallback do navegador continua independente. Provedores cloud de voz (Google, ElevenLabs, OpenAI etc.) não são considerados ativos apenas por estarem no catálogo.
+- Foi atualizado teste de contrato do worker e teste de projeção Rust; não foram executados. Nenhum modelo foi carregado, nenhum áudio real foi enviado e nenhum build/teste/fmt/Clippy foi executado.
