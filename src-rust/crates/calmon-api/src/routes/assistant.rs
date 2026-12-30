@@ -2219,9 +2219,16 @@ async fn dispatch_local_maestro_intent(
             json!({"action": action}),
             RealtimeTarget::user(session.username.clone()),
         );
-        state.emit_realtime(event).await.map_err(|error| {
-            format!("Não foi possível encaminhar a ação ao desktop: {error}")
-        })?;
+        if state.native_ws {
+            let delivered = state.publish_realtime(&event);
+            if delivered == 0 {
+                return Err("Nenhum cliente desktop está conectado ao canal realtime.".to_owned());
+            }
+        } else {
+            state.emit_realtime(event).await.map_err(|error| {
+                format!("Não foi possível encaminhar a ação ao desktop: {error}")
+            })?;
+        }
 
         let reply = if action["type"] == "volume" {
             let direction = action["direction"].as_str().unwrap_or_default();
