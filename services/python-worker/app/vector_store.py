@@ -311,10 +311,10 @@ class OpenClawVectorStore:
                 try:
                     verify.execute("PRAGMA busy_timeout=5000")
                     verify.execute("PRAGMA journal_mode=WAL")
-                    verify.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
-                    verify.commit()
                     if not _verify_rag_sqlite_schema(verify):
                         raise RuntimeError("RAG SQLite não corresponde ao schema v1 após inicialização")
+                    verify.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
+                    verify.commit()
                 finally:
                     verify.close()
             else:
