@@ -221,7 +221,9 @@ fn read_runtime_secrets(path: &Path) -> Result<Option<RuntimeSecrets>, SidecarEr
             path.display()
         ))
     })?;
-    if parsed.jwt_secret.trim().encode_utf16().count() < 16 || parsed.keyvault_master_key.trim().encode_utf16().count() < 16 {
+    if parsed.jwt_secret.trim().encode_utf16().count() < 16
+        || parsed.keyvault_master_key.trim().encode_utf16().count() < 16
+    {
         return Err(SidecarError::Secrets(format!(
             "{} contém segredos ausentes ou curtos; preservado sem sobrescrita",
             path.display()
@@ -238,7 +240,7 @@ pub fn generate_secret() -> Result<String, SidecarError> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Ambiente passado aos processos do backend (Node e, na 4b, Axum).
+/// Ambiente passado aos processos do backend conforme o modo de runtime (Node ou Axum).
 #[derive(Clone)]
 pub struct SidecarEnv {
     pub host: String,
