@@ -72,9 +72,11 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
                     .and_then(serde_json::Value::as_str).map(str::to_owned);
                 let requested_provider_for_lookup = requested_provider.clone();
                 let owner = capability.tool.user_id.clone();
-                let key = calmon_storage::vault_key_from_env()
-                    .map_err(|_| "Cofre sem segredo mestre configurado.".to_owned())?;
+                let key = calmon_storage::vault_key_from_env().ok();
                 let credentials = tokio::task::spawn_blocking(move || {
+                    let Some(key) = key else {
+                        return Ok::<_, String>(Vec::new());
+                    };
                     let repo = calmon_storage::ModelsRepository::read_only(db_path)
                         .map_err(|error| error.to_string())?;
                     let records = repo.list_active_encrypted_provider_vault_records(&owner)
