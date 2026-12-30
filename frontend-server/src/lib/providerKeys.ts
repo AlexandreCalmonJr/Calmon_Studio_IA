@@ -21,6 +21,7 @@ export const PROVIDER_OPTIONS = [
   { id: 'groq', label: 'Groq' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'deepseek', label: 'DeepSeek' },
+  { id: 'nvidia', label: 'NVIDIA NIM' },
   { id: 'xai', label: 'xAI' },
   { id: 'custom', label: 'Personalizado (OpenAI-compatible)' },
 ] as const;
@@ -33,6 +34,8 @@ export interface SaveVaultKeyInput {
   apiKey: string;
   baseUrl?: string;
   defaultModel?: string;
+  keyId?: string;
+  label?: string;
 }
 
 export const saveVaultKey = (input: SaveVaultKeyInput): Promise<VaultKey> =>
@@ -41,6 +44,8 @@ export const saveVaultKey = (input: SaveVaultKeyInput): Promise<VaultKey> =>
     body: JSON.stringify({
       provider: input.provider,
       api_key: input.apiKey,
+      ...(input.keyId?.trim() ? { key_id: input.keyId.trim() } : {}),
+      ...(input.label?.trim() ? { label: input.label.trim() } : {}),
       ...(input.baseUrl?.trim() ? { base_url: input.baseUrl.trim() } : {}),
       ...(input.defaultModel?.trim() ? { default_model: input.defaultModel.trim() } : {}),
     }),
