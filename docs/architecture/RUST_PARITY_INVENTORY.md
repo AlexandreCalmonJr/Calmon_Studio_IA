@@ -970,3 +970,101 @@ As leituras de status, matriz, Sentinela e permissões ainda podem exigir:
 - Ativar writers por domínio somente após testes de equivalência em cópias de banco e matriz de falhas.
 
 **Limites desta entrega:** leitura estática dos routers e repositórios; sem executar workflow, coding stream, mock server, SQL draft, geração de ZIP/PPTX/PDF, upload de documento ou IA real; sem compilação e sem banco real.
+
+
+## 18. Auditoria detalhada 10 — skills, packs, Maestro, sync e system
+
+**Resultado:** skills e packs têm persistência SQLite parcial, Maestro tem um núcleo offline útil, sync mistura SQLite com projeções de estado e system oferece backup/health/sidecar. Os principais bloqueios continuam sendo headers de estado, provisionamento não portado e múltiplas fontes de aprovação.
+
+### 18.1 Skills
+
+**Persistência confirmada**
+
+- Tabela `skills` e relações `agent_skills`.
+- Snapshot `app_state_snapshots['skills_list']`.
+- Operações Rust para listar, criar, importar ECC, alternar estado, atribuir a agentes e excluir.
+- As mutações usam writer `skills`.
+
+**Bloqueios**
+
+1. `GET /skills` e `GET /skills/ponytail` dependem de `X-Calmon-Skills-List` e `X-Calmon-Ponytail-State`; não leem a fonte canônica diretamente no standalone.
+2. `ponytail` é estado em memória no `AppState`, não persistente.
+3. `assign-agents` modifica skills, agentes e relações `agent_skills` sob um lease `skills`; revisar se o mesmo protocolo protege alterações concorrentes do domínio agents e como a memória/cache de agente é atualizada.
+4. A exclusão atual tem sincronização upsert-only que não remove automaticamente linhas espelho em `skills`; validar que filtros e integridade referencial não deixam registros órfãos.
+5. O launcher nativo desativa o writer, então nenhuma mutação fica disponível.
+
+### 18.2 Packs
+
+**Persistência confirmada**
+
+- `installed_packs` por owner e `custom_packs`.
+- Catálogo oficial embutido via `packs_catalog.json`, gerado por script de contrato.
+- CRUD de pacotes personalizados e instalação/desinstalação com writer `packs`.
+
+**Bloqueios**
+
+1. Instalar/remover pack não executa toda a hidratação/provisionamento de agentes, skills e arquivos `SOUL.md`/`MEMORY.md`; o Rust reproduz parte do payload e pode devolver `provisioned_agents: []`.
+2. `GET /packs/updates` e registry externo permanecem adiados; version engine e cache de registry não estão completos.
+3. Operações administrativas alteram custom packs, installed packs, agentes, snapshots e auditoria; precisam de transação/compensação multi-domínio.
+4. O catálogo estático gerado precisa de validação no build Rust-first; não depender de runtime Node para gerar recursos em instalação final.
+5. O domínio não está pronto para ativação padrão até o provisionamento completo e idempotente ser portado.
+
+### 18.3 Maestro e cérebro offline
+
+**Persistência confirmada**
+
+- `offline_semantic_cache`: cache de pergunta/resposta por usuário.
+- `offline_sync_queue`: fila de ações pendentes.
+- O motor de roteamento determinístico está portado e consegue consultar cache offline.
+- Dashboard Excel é função pura.
+
+**Limites**
+
+- Cache e fila têm mutações sob writer `maestro`, desligado no runtime nativo.
+- Conectores externos BCB/SGS, OpenAlex e Open Food Facts permanecem adiados; não há garantia de resposta atualizada sem rede.
+- O Maestro pode retornar cache ou resposta sem resultado externo; a UI deve identificar conteúdo em cache e sua data.
+- A fila offline precisa de idempotência, retry/backoff, expiração, status e resolução manual; não assumir que persistir JSON já implementa sincronização segura.
+
+### 18.4 Sync
+
+- `GET /sync/delta` lê sessões/mensagens relacionais em SQLite, mas também espera headers de agentes, skills, mídia, conectividade de provedores, configuração híbrida, dispositivos e sessões sem mensagens relacionais.
+- `POST /sync/delta` mescla sessões em `AppState.sync_chat` e emite eventos; não grava o merge no SQLite.
+- A implementação reflete um contrato orientado à sincronização móvel/cliente; para a versão desktop single-user, manter apenas o que for necessário para import/export e sincronização futura.
+- Não usar a rota como mecanismo de persistência principal do desktop. A fonte de verdade de conversas deve continuar em `chat_sessions`/`chat_messages`.
+
+### 18.5 System — manutenção, diagnóstico e aprovações
+
+**Capacidades presentes**
+
+- Health, update-check estático, discovery, recursos do SO, hardware profile, modo de performance, onboarding, webhooks, sidecar Python, backup SQLite, auditoria, telemetria, approvals e kill switch.
+- Backup usa `VACUUM INTO` sob writer `brain`.
+- `GET /audit/logs` lê `audit_logs` do SQLite.
+- Logs do servidor em buffer, métricas completas de processo e bundle de diagnóstico permanecem parciais/adiados.
+
+**Bloqueios**
+
+1. `GET /system/onboarding` e `GET /system/resources` dependem de headers de estado; standalone precisa de fonte persistente/derivada local.
+2. `POST /system/onboarding/complete`, kill switch, webhooks, performance mode, backup e decisões de aprovação dependem de writers `security`, `brain` ou `studios`; todos desligados no launcher nativo.
+3. `GET /system/server-logs` e clear dependem de buffer de memória não portado; o stream migrado é keepalive e não um fluxo de logs real.
+4. Métricas do processo antigo não são equivalentes a métricas do Axum; criar telemetria própria de CPU/RAM, worker, filas, latência e erros.
+5. A aprovação de `/approvals` é persistida em `app_state_snapshots['approvals']` sob writer `studios`; a aprovação do gateway é outro store em memória. O domínio remoto usa outro caminho persistido. Isso precisa ser unificado.
+6. `POST /system/backup` precisa verificar arquivo, tamanho, integridade, restauração em cópia e retenção; não basta o `VACUUM INTO` retornar sucesso.
+7. `POST /system/sidecar/start|stop` controla o worker Python; o runtime nativo já tem supervisor, mas é preciso impedir processos duplicados e garantir shutdown/restart e readiness.
+
+### 18.6 Mapa de aprovações — fontes duplicadas
+
+Foram identificadas pelo menos quatro trilhas distintas:
+- `ToolGateway`: `ApprovalStore` em memória.
+- `app_state_snapshots['approvals']`: system approvals e remote-control approvals, com leases diferentes.
+- Aprovações de coding no domínio Studios.
+- PIN/segurança e decisões da Sentinela: estado/lockout específico do domínio security.
+
+**Decisão:** consolidar num serviço de aprovação único, persistido no SQLite, com `id`, owner/session, capability/action, payload hash, nível de risco, motivo, estado, expiração, decisão, timestamps, consumo único e resultado. O mesmo serviço deve ser usado pelo Control Plane, coding, remote-control e system. Não misturar aprovação humana com PIN/segredo do cofre.
+
+### 18.7 Prioridade para desktop single-user
+
+- **Alta:** leituras standalone de skills/system sem headers; provisionamento de packs; writers e auditoria; backup restaurável; sidecar Python.
+- **Média:** Maestro offline e fila durável; webhooks locais; system telemetry/logs.
+- **Baixa/condicional:** sync delta orientado a mobile; conectores BCB/OpenAlex/Open Food Facts; atualização de packs pela rede.
+
+**Limites desta entrega:** leitura estática dos routers e repositórios; sem instalação de packs, execução de sync, acionamento de sidecar, backup real, webhooks, alteração de kill switch ou teste de approval flow; sem compilação e sem banco real.
