@@ -68,9 +68,10 @@ async fn initialize_production(app: AppHandle) {
             return;
         }
     };
-    // Runtime Rust nativo opt-in: não resolve Node, server.mjs nem segredos
-    // exclusivos do backend antigo. O modo padrão permanece inalterado até
-    // a paridade funcional e a validação final serem aprovadas.
+    // Runtime Rust nativo opt-in: não resolve Node nem server.mjs. Os segredos
+    // estáveis são compartilhados com o modo anterior para preservar a leitura
+    // de credenciais já cifradas no SQLite. O modo padrão permanece inalterado
+    // até a paridade funcional e a validação final serem aprovadas.
     if std::env::var(NATIVE_RUST_RUNTIME_ENV).ok().as_deref() == Some("1") {
         initialize_native_production(app.clone(), app_data, resource_dir).await;
         return;
@@ -153,6 +154,15 @@ async fn initialize_native_production(
             return;
         }
     };
+    let secrets = match load_or_create_secrets(&app_data) {
+        Ok(secrets) => secrets,
+        Err(err) => {
+            log::error!("{err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+
     let endpoint = format!("http://127.0.0.1:{port}");
     state.set_starting(&endpoint);
 
@@ -161,6 +171,8 @@ async fn initialize_native_production(
         port,
         data_dir: app_data.join("calmon-brain"),
         resource_dir,
+        jwt_secret: secrets.jwt_secret,
+        keyvault_master_key: secrets.keyvault_master_key,
         log_path: app_data.join("logs").join("rust-backend.log"),
     };
 
