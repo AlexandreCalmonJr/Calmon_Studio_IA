@@ -4,6 +4,8 @@
  * O canal entrega quadros `{ type, payload, timestamp }` (ex.: progresso de
  * execução de fluxos). Reconecta com espera crescente até ser cancelado.
  */
+import { API_BASE } from './api';
+
 export interface RealtimeEvent {
   type: string;
   payload: unknown;
@@ -16,8 +18,9 @@ const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 10_000;
 
 function socketUrl(): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/ws`;
+  const base = /^https?:\\/\\//i.test(API_BASE) ? new URL(API_BASE) : new URL(window.location.href);
+  const protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${base.host}/ws`;
 }
 
 /** Abre o WebSocket e devolve a função de cancelamento. */
