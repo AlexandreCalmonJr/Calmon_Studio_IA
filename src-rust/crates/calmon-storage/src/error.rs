@@ -29,6 +29,10 @@ pub enum StorageError {
     #[error("Query rejeitada ({keyword}): o lado Rust só pode executar SELECT.")]
     WriteQueryRejected { keyword: String },
 
+    /// Entrada de domínio inválida durante uma operação de escrita.
+    #[error("Dados inválidos: {0}")]
+    InvalidData(String),
+
     /// Erro devolvido pelo SQLx/SQLite.
     #[error("Falha ao consultar o SQLite: {0}")]
     Sqlx(#[from] sqlx::Error),
