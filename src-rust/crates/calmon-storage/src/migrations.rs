@@ -32,6 +32,8 @@ impl Migration {
     }
 }
 
+include!("schema_v1_v5.rs");
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MigrationReport {
     pub applied_versions: Vec<i64>,
