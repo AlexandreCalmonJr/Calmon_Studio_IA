@@ -467,52 +467,62 @@ fn quarantine_files(
         source,
     })?;
 
-    let stamp = now_ms();
-    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for path in paths {
-        if !path.exists() {
-            continue;
-        }
-        let base = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("sqlite");
-        let dest = backups_dir.join(format!("{label}-{stamp}-{base}"));
-        if let Err(source) = fs::rename(path, &dest) {
-            // Se um sidecar anterior já foi movido, tenta restaurá-lo antes
-            // de devolver o erro. Assim não deixamos o banco original sem
-            // um WAL/SHM que ainda possa conter transações commitadas.
-            let mut restore_failures = Vec::new();
-            for (original, quarantined) in moved.iter().rev() {
-                if let Err(restore_error) = fs::rename(quarantined, original) {
-                    restore_failures.push(format!(
-                        "{} -> {}: {}",
-                        quarantined.display(),
-                        original.display(),
-                        restore_error
-                    ));
-                }
-            }
+    quarantine_files_at(backups_dir, paths, label, now_ms())
+}
 
-            if restore_failures.is_empty() {
-                return Err(StorageError::Io {
+#[cfg(any(test, feature = "test-writable"))]
+fn quarantine_files_at(
+    backups_dir: &Path,
+    paths: &[PathBuf],
+    label: &str,
+    stamp: u128,
+) -> Result<Vec<PathBuf>, StorageError> {
+        let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for path in paths {
+            if !path.exists() {
+                continue;
+            }
+            let base = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("sqlite");
+            let dest = backups_dir.join(format!("{label}-{stamp}-{base}"));
+            if let Err(source) = fs::rename(path, &dest) {
+                // Se um sidecar anterior já foi movido, tenta restaurá-lo antes
+                // de devolver o erro. Assim não deixamos o banco original sem
+                // um WAL/SHM que ainda possa conter transações commitadas.
+                let mut restore_failures = Vec::new();
+                for (original, quarantined) in moved.iter().rev() {
+                    if let Err(restore_error) = fs::rename(quarantined, original) {
+                        restore_failures.push(format!(
+                            "{} -> {}: {}",
+                            quarantined.display(),
+                            original.display(),
+                            restore_error
+                        ));
+                    }
+                }
+    
+                if restore_failures.is_empty() {
+                    return Err(StorageError::Io {
+                        path: path.to_path_buf(),
+                        source,
+                    });
+                }
+    
+                return Err(StorageError::Backup {
                     path: path.to_path_buf(),
-                    source,
+                    detail: format!(
+                        "falha ao mover para quarentena ({source}); não foi possível restaurar                      todos os arquivos já movidos: {}",
+                        restore_failures.join("; ")
+                    ),
                 });
             }
-
-            return Err(StorageError::Backup {
-                path: path.to_path_buf(),
-                detail: format!(
-                    "falha ao mover para quarentena ({source}); não foi possível restaurar                      todos os arquivos já movidos: {}",
-                    restore_failures.join("; ")
-                ),
-            });
+            moved.push((path.to_path_buf(), dest));
         }
-        moved.push((path.to_path_buf(), dest));
+    
+        Ok(moved.into_iter().map(|(_, quarantined)| quarantined).collect())
     }
-
-    Ok(moved.into_iter().map(|(_, quarantined)| quarantined).collect())
 }
 
 #[cfg(test)]
@@ -723,6 +733,34 @@ mod tests {
         }));
     }
 
+
+    #[test]
+    fn falha_parcial_na_quarentena_tenta_restaurar_arquivos_ja_movidos() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("brain.db");
+        let wal = dir.path().join("brain.db-wal");
+        let backups = dir.path().join("backups");
+        std::fs::create_dir_all(&backups).unwrap();
+        std::fs::write(&db, b"database").unwrap();
+        std::fs::write(&wal, b"wal").unwrap();
+
+        // Um diretório no destino força rename a falhar também no Windows e Unix.
+        let blocked_destination = backups.join("corrupted-wal-123-brain.db-wal");
+        std::fs::create_dir(&blocked_destination).unwrap();
+
+        let err = quarantine_files_at(
+            &backups,
+            &[db.clone(), wal.clone()],
+            "corrupted-wal",
+            123,
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, StorageError::Io { .. }), "{err:?}");
+        assert_eq!(std::fs::read(&db).unwrap(), b"database");
+        assert_eq!(std::fs::read(&wal).unwrap(), b"wal");
+        assert!(!backups.join("corrupted-wal-123-brain.db").exists());
+    }
 
     #[test]
     fn falha_ao_criar_diretorio_de_quarentena_preserva_arquivo_original() {
