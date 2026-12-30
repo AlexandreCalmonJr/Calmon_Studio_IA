@@ -59,9 +59,13 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
     // Busca web fica no mesmo gateway de ferramentas dos agentes. A chave é
     // decifrada sob demanda e limitada ao proprietário do ToolContext.
     let search_db_path = db_path.clone();
+    let search_rate_limits = Arc::new(Mutex::new(
+        std::collections::HashMap::<String, Vec<std::time::Instant>>::new(),
+    ));
     let web_search_handler: crate::control_plane::gateway::CapabilityHandler =
         Arc::new(move |input, capability| {
             let db_path = search_db_path.clone();
+            let rate_limits = search_rate_limits.clone();
             Box::pin(async move {
                 let query = input.get("query").and_then(serde_json::Value::as_str)
                     .unwrap_or("").trim().to_owned();
@@ -72,6 +76,16 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
                     .and_then(serde_json::Value::as_str).map(str::to_owned);
                 let requested_provider_for_lookup = requested_provider.clone();
                 let owner = capability.tool.user_id.clone();
+                {
+                    let now = std::time::Instant::now();
+                    let mut limits = rate_limits.lock().unwrap_or_else(|poison| poison.into_inner());
+                    let bucket = limits.entry(owner.clone()).or_default();
+                    bucket.retain(|timestamp| now.duration_since(*timestamp) < std::time::Duration::from_secs(60));
+                    if bucket.len() >= 12 {
+                        return Err("Limite de pesquisa dos agentes: 12 consultas por minuto.".to_owned());
+                    }
+                    bucket.push(now);
+                }
                 let key = calmon_storage::vault_key_from_env().ok();
                 let credentials = tokio::task::spawn_blocking(move || {
                     let Some(key) = key else {
