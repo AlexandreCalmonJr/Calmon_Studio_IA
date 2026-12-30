@@ -84,7 +84,7 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
     ├── services/
     │   ├── api/                      # 28 módulos tipados de chamada REST (/api/v1/*)
     │   ├── providers/                # providerHealthMetrics.ts, providerPingValidation.ts, hardwareAdvisor.ts
-    │   ├── security/                 # secureVaultCrypto.ts, sentinelSecurity.ts, localSecurity.ts, firebase.ts, accountScope.ts
+    │   ├── security/                 # secureVaultCrypto.ts, sentinelSecurity.ts, localSecurity.ts, accountScope.ts
     │   ├── chat/                     # sessionTransport.ts, sessionHelpers.ts, chatModels.ts, chatHistoryPersistence.ts
     │   ├── desktop/                  # ponte nativa e adaptador Tauri (código legado ainda sob extração)
     │   └── assistant/, brain/, agents/, store/, studios/, system/, voice/, mobile/  # Motores puros por domínio (+ *.test.ts)
