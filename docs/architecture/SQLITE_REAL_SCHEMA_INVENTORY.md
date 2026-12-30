@@ -185,7 +185,37 @@ Isso é mais seguro que o fluxo histórico TypeScript, cujo `quarantineFiles` te
 
 Essas correções foram verificadas estaticamente por leitura do diff/arquivo. Os testes adicionados não foram executados.
 
-## 10. Estado desta etapa
+## 10. Implementação da cadeia completa (30/12/2026)
+
+### Banco principal brain.db
+
+- O reconhecimento de schema v1–v5 foi portado para Rust com inspeção de tabelas, índices, triggers e colunas.
+- A adoção de banco legado agora gera múltiplas linhas `baseline` com os checksums SHA-256 originais das migrações reconhecidas, em vez de uma única linha com fingerprint FNV.
+- O runner reconhece o ledger histórico TypeScript, valida nome e checksum em registros `applied` e `baseline`, aceita `user_version=5` com ledger até v12 e atualiza `user_version` para v13 somente ao final da transação.
+- Migrações pendentes são determinadas por versão registrada individualmente, não por comparação apenas com o maior número do ledger.
+- O bootstrap `migrate_product_database_at_path` adquire o lease global Rust, abre o banco em modo gravável, cria backup verificado antes de baseline/migrações, aplica v1–v13 e libera o lease. Falha de lease, backup, checksum ou schema interrompe o startup.
+- O runtime Tauri nativo passa `CALMON_SQLITE_AUTO_MIGRATE=1`; a migração ocorre antes da abertura read-only do Axum. Writers de domínio continuam desligados.
+
+### Workspaces
+
+- Foi criado um migrador v1 para cada `workspaces/<slug>/state.db`.
+- Reconhece tabelas, colunas, FTS5 e índices. Banco legado sem versão recebe backup verificado antes da adoção; schema incompleto/futuro é recusado.
+- Novos workspaces recebem `PRAGMA user_version=1`; a abertura gravável recusa bancos existentes não adotados.
+- A rotina é executada sob o mesmo lease global, depois do banco principal. Os arquivos Markdown permanecem intactos.
+
+### Python RAG
+
+- O banco `brain_rag.db` recebeu schema version 1 via `PRAGMA user_version`.
+- O worker cria backup com SQLite Online Backup API antes de adotar banco legado; valida quick_check, integrity_check e schema da cópia.
+- Schema parcial ou versão futura é recusado sem alteração.
+- A migração é disparada no startup do Worker Python, sem inicializar o ChromaDB.
+
+### ChromaDB
+
+- Não foi criado migrador próprio: o ChromaDB mantém suas migrações internas e deve ser aberto pela versão de biblioteca empacotada.
+- Backup/restauração do diretório `chroma/` exige worker parado e cópia integral coordenada. Não copiar seus arquivos enquanto houver escrita.
+
+## 11. Estado desta etapa
 
 - Inventário estático dos caminhos e responsabilidades: concluído.
 - Banco real do usuário: não acessado.
