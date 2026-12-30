@@ -1173,6 +1173,7 @@ impl AgentsRepository {
         Ok(result)
     }
 
+    #[cfg(any(test, feature = "test-writable", feature = "writer"))]
     fn import_agent_package_inner(
         &self,
         owner: &str,
