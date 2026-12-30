@@ -413,7 +413,11 @@ pub fn migrate_product_database_with_backup(
         0
     };
 
-    let needs_backup = user_tables > 0 && current < PRODUCT_SCHEMA_MIGRATION_V13.version;
+    let needs_backup = user_tables > 0
+        && (current < PRODUCT_SCHEMA_MIGRATION_V13.version
+            || user_version != PRODUCT_SCHEMA_MIGRATION_V13.version
+            || !ledger_exists
+            || ledger_count == 0);
     let mut backup = None;
     let mut baseline_versions = Vec::new();
 
@@ -426,11 +430,17 @@ pub fn migrate_product_database_with_backup(
             path: backups_dir.to_path_buf(),
             source,
         })?;
-        let backup_path = backups_dir.join(format!(
-            "brain-pre-migration-v{}-to-v13-{stamp}-{}.db",
+        let base_name = format!(
+            "brain-pre-migration-v{}-to-v13-{stamp}-{}",
             current,
             std::process::id(),
-        ));
+        );
+        let mut backup_path = backups_dir.join(format!("{base_name}.db"));
+        let mut suffix = 1u32;
+        while backup_path.exists() {
+            backup_path = backups_dir.join(format!("{base_name}-{suffix}.db"));
+            suffix = suffix.saturating_add(1);
+        }
         let report = crate::backup_verified(conn, &backup_path)?;
         if !ledger_exists || ledger_count == 0 {
             baseline_versions = baseline_product_schema_after_backup(conn, &report)?;
