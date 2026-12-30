@@ -1377,6 +1377,7 @@ async fn resume_run(
                     max_steps: 1,
                     exclude,
                     system_extra: Some(system),
+                    fallback_clients: runtime.fallback_clients.clone(),
                     ..AssistantLoopOptions::default()
                 };
                 match run_assistant_turn(
@@ -2658,6 +2659,7 @@ async fn run_chat_stream_task(
             },
             memory_summary,
             user_images,
+            fallback_clients: runtime.fallback_clients.clone(),
             ..AssistantLoopOptions::default()
         };
         run_assistant_turn(
@@ -3443,6 +3445,7 @@ async fn chat_completion(
         max_steps: 1,
         exclude,
         system_extra: Some(prepared.turn.runtime.system_instruction.clone()),
+        fallback_clients: runtime.fallback_clients.clone(),
         ..AssistantLoopOptions::default()
     };
     let text = match run_assistant_turn(
@@ -4702,6 +4705,7 @@ mod tests {
             client,
             model: "test-model".to_owned(),
             max_steps: 4,
+            fallback_clients: Vec::new(),
         };
         let (writer, lease_dir) = chat_writer(fixture.db.path(), 500);
         let state = state
@@ -4977,6 +4981,7 @@ mod tests {
                 .unwrap(),
             model: "meu-modelo".to_owned(),
             max_steps: 2,
+            fallback_clients: Vec::new(),
         };
         let com_runtime = send(
             state.with_assistant_loop(Arc::new(runtime)),
