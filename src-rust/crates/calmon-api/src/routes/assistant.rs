@@ -243,6 +243,36 @@ pub fn autostart_timer_daemon(state: &AppState) {
                     tracing::warn!(error = %error, "falha ao publicar notificação de timer");
                 }
             }
+
+            let due_reminders = match run_write(&state, move |repo| repo.claim_due_reminders(&now_iso)).await {
+                Ok(items) => items,
+                Err(error) => {
+                    tracing::warn!(error = %error, "falha ao verificar lembretes vencidos");
+                    continue;
+                }
+            };
+            for reminder in due_reminders {
+                let owner = reminder
+                    .get("userId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("admin")
+                    .to_owned();
+                let payload = json!({
+                    "id": reminder.get("id").cloned().unwrap_or(Value::Null),
+                    "kind": "reminder",
+                    "title": reminder.get("title").cloned().unwrap_or(Value::String("Lembrete".to_owned())),
+                    "body": reminder.get("body").cloned().unwrap_or(Value::String("Seu lembrete chegou.".to_owned())),
+                    "scheduled_for": reminder.get("scheduled_for").cloned().unwrap_or(Value::Null),
+                });
+                let event = RealtimeEvent::targeted(
+                    "assistant_notification",
+                    payload,
+                    RealtimeTarget::user(owner),
+                );
+                if let Err(error) = state.emit_realtime(event).await {
+                    tracing::warn!(error = %error, "falha ao publicar notificação de lembrete");
+                }
+            }
         }
     });
 }
