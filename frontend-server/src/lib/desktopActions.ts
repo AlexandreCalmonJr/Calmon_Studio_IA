@@ -35,10 +35,13 @@ export async function executeDesktopAction(action: DesktopAction): Promise<boole
     return nativeCommandSucceeded(result);
   }
   if (action.type === 'mediaKey' && action.key) {
-    const key =
-      action.key === 'nexttrack' ? 'next' :
-      action.key === 'prevtrack' ? 'prev' :
-      action.key === 'playpause' ? 'play_pause' : action.key;
+    const aliases: Record<string, string> = {
+      nexttrack: 'next',
+      prevtrack: 'prev',
+      playpause: 'play_pause',
+    };
+    const key = aliases[action.key] ?? action.key;
+    if (!['next', 'prev', 'play_pause'].includes(key)) return false;
     const result = await invoke('media_key', { key });
     return nativeCommandSucceeded(result);
   }
