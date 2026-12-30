@@ -56,7 +56,7 @@ struct ChecksumPayload<'a> {
 
 impl ProductMigration {
     /// SHA-256 compatível com o JSON canônico do registro TypeScript histórico.
-    pub fn checksum(&self) -> Result<String, serde_json::Error> {
+    pub(crate) fn checksum(&self) -> Result<String, serde_json::Error> {
         let payload = ChecksumPayload {
             format: "calmon-migrations-v1",
             version: self.version,
