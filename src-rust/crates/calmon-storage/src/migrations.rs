@@ -262,6 +262,41 @@ pub fn baseline_existing_schema(
     Ok(())
 }
 
+/// Registra baseline v1-v12 somente após backup verificável da mesma origem.
+/// A versão continua sendo uma decisão explícita do operador após auditoria do schema;
+/// este método prova a cópia e que a origem não mudou desde o backup.
+#[cfg(any(test, feature = "writer"))]
+pub fn baseline_product_schema_after_backup(
+    conn: &mut Connection,
+    version: i64,
+    name: &str,
+    backup: &crate::BackupReport,
+) -> Result<(), StorageError> {
+    if !(1..=12).contains(&version) {
+        return Err(StorageError::InvalidPath("Baseline do produto deve estar entre v1 e v12.".into()));
+    }
+    let source_fingerprint = backup.source_fingerprint.as_ref().ok_or_else(|| {
+        StorageError::InvalidPath("Backup sem fingerprint de origem; gere-o por backup_verified.".into())
+    })?;
+    let verified = crate::verify_backup(&backup.path)?;
+    if verified.checksum != backup.checksum || verified.bytes != backup.bytes {
+        return Err(StorageError::Backup {
+            path: backup.path.clone(),
+            detail: "manifesto do backup não corresponde mais ao arquivo.".into(),
+        });
+    }
+    let current = crate::recovery::fingerprint_connection(conn)?;
+    let backup_fingerprint = crate::fingerprint(&backup.path)?;
+    if &current != source_fingerprint || &backup_fingerprint != source_fingerprint {
+        return Err(StorageError::Backup {
+            path: backup.path.clone(),
+            detail: "origem alterada ou backup divergente; baseline recusado.".into(),
+        });
+    }
+    let schema_fingerprint = format!("fnv1a64:{:016x}", current.schema_digest);
+    baseline_existing_schema(conn, version, name, &schema_fingerprint)
+}
+
 fn validate(migrations: &[Migration]) -> Result<(), StorageError> {
     let mut previous = 0;
     for migration in migrations {
