@@ -357,6 +357,10 @@ pub struct AssistantTurnResult {
     pub steps: usize,
     /// Ferramentas executadas (ou sintetizadas como erro).
     pub tool_results: Vec<ToolResultRecord>,
+    /// Modelo efetivamente usado após eventual failover.
+    pub model_used: String,
+    /// Indica se uma conexão alternativa assumiu antes do primeiro stream.
+    pub fallback_occurred: bool,
     /// Aprovações humanas pendentes abertas neste turno.
     pub approvals: Vec<ApprovalRequest>,
 }
@@ -549,6 +553,8 @@ pub async fn run_assistant_turn(
         text: result.text,
         steps: result.steps,
         tool_results: result.tool_results,
+        model_used: result.model_used,
+        fallback_occurred: result.fallback_occurred,
         approvals,
     })
 }
