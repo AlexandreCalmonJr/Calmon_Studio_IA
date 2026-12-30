@@ -3291,6 +3291,28 @@ mod tests {
         );
     }
     #[tokio::test]
+    async fn snapshot_local_security_corrompido_bloqueia_status_e_auto_login() {
+        let (state, _fixture, _lease) = writable_app_with(Some("not-json")).await;
+        let status = send_full(
+            state.clone(),
+            Method::GET,
+            "/api/v1/auth/local-security",
+            &[],
+            None,
+        ).await;
+        assert_eq!(status.status, StatusCode::SERVICE_UNAVAILABLE);
+        let login = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/local",
+            &[],
+            None,
+        ).await;
+        assert_eq!(login.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(login.set_cookie.is_empty());
+    }
+
+    #[tokio::test]
     async fn local_security_status_sem_storage_responde_503() {
         let state = AppState::new("4.3.0");
         let reply = send(state, "/api/v1/auth/local-security", &[]).await;
