@@ -133,6 +133,7 @@ pub(crate) async fn dispatch(State(state): State<AppState>, req: Request, next: 
     let should_fallback = !proxied
         && response.status() == StatusCode::SERVICE_UNAVAILABLE
         && !coordinator_503
+        && config.upstream.is_some()
         && (replayable || replay_body.is_some());
 
     if should_fallback {
@@ -170,6 +171,18 @@ pub(crate) async fn fallback(State(state): State<AppState>, req: Request) -> Res
     let Some(config) = state.frontdoor.clone() else {
         return crate::error::not_found().await.into_response();
     };
+    if config.upstream.is_none() {
+        tracing::debug!(method = %req.method(), path = %req.uri().path(), "rota não implementada no runtime Rust standalone");
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            axum::Json(serde_json::json!({
+                "detail": "Esta rota ainda não foi implementada no backend Rust.",
+                "code": "route_not_implemented",
+                "runtime": "rust",
+            })),
+        )
+            .into_response();
+    }
     let peer = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -232,7 +245,8 @@ async fn proxy_http(
     body: Body,
     peer: Option<SocketAddr>,
 ) -> io::Result<Response<Body>> {
-    let mut upstream = tokio::time::timeout(config.connect_timeout, config.upstream.connect())
+    let upstream_target = config.upstream.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Axum standalone não possui upstream"))?;
+    let mut upstream = tokio::time::timeout(config.connect_timeout, upstream_target.connect())
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timeout"))??;
 
