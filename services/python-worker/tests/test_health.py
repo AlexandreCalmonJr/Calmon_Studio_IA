@@ -41,3 +41,7 @@ def test_health_expoe_capacidades_de_voz() -> None:
     payload = client.get("/health").json()
     assert "embeddings" in payload["sidecar"]
     assert set(payload["sidecar"]["tts"]) == {"kokoro_onnx", "piper"}
+    assert payload["stt"]["engine"] == "faster-whisper"
+    assert isinstance(payload["stt"]["installed"], bool)
+    assert isinstance(payload["stt"]["model_loaded"], bool)
+    assert payload["stt"]["device"] in {"cpu", "cuda", "auto"}
