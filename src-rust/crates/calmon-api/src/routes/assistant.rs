@@ -593,20 +593,24 @@ async fn timer_create(
     body: Bytes,
 ) -> Result<(StatusCode, Json<Value>), AssistantError> {
     let value = parse_json_body(&headers, &body)?;
-    let minutes = value.get("minutes").and_then(Value::as_i64).unwrap_or(0);
-    if !(1..=180).contains(&minutes) {
+    let duration_seconds = value
+        .get("seconds")
+        .and_then(Value::as_i64)
+        .or_else(|| value.get("minutes").and_then(Value::as_i64).map(|minutes| minutes.saturating_mul(60)))
+        .unwrap_or(0);
+    if !(1..=10_800).contains(&duration_seconds) {
         return Err(AssistantError::wrapped(
             StatusCode::BAD_REQUEST,
             "error",
-            "timer_minutes_must_be_between_1_and_180",
+            "timer_duration_must_be_between_1_and_10800_seconds",
         ));
     }
     let now_ms = system_now_ms();
     let created_at = format_iso_ms(now_ms);
-    let scheduled_for = format_iso_ms(now_ms.saturating_add(minutes.saturating_mul(60_000)));
+    let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
     let owner = session.username;
     let timer = run_write(&state, move |repo| {
-        repo.create_timer(&owner, minutes, &scheduled_for, &created_at)
+        repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
     })
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "timer": timer }))))
@@ -1982,7 +1986,7 @@ pub(crate) async fn run_assistant_command(
         let scheduled_for = format_iso_ms(now_ms.saturating_add(minutes.saturating_mul(60_000)));
         let owner = session.username.clone();
         let timer = run_write(state, move |repo| {
-            repo.create_timer(&owner, minutes, &scheduled_for, &created_at)
+            repo.create_timer(&owner, minutes.saturating_mul(60), &scheduled_for, &created_at)
         })
         .await
         .map_err(|error| error.to_string())?;
