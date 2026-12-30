@@ -98,7 +98,6 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
 
   // Modo local
@@ -231,44 +230,6 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setGoogleBusy(true);
-    setError('');
-    try {
-      const { signInWithGooglePopup } = await import('../../services/security/firebase');
-      const fbUser = await signInWithGooglePopup();
-      const response = await apiFetch('/api/v1/auth/firebase-session', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          uid: fbUser.uid,
-          email: fbUser.email || '',
-          display_name: fbUser.displayName || 'Usuário',
-          email_verified: fbUser.emailVerified,
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.detail || 'Não foi possível concluir o login com Google.');
-      if (typeof payload.session_token === 'string' && payload.session_token) {
-        setClientSessionToken(payload.session_token);
-      }
-      const ok = await verifySession();
-      if (!ok) {
-        throw new Error('Sessão Google iniciada, mas falhou ao validar o workspace.');
-      }
-    } catch (cause: any) {
-      const code = cause?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Login com Google cancelado.');
-      } else {
-        setError(cause instanceof Error ? cause.message : 'Não foi possível entrar com o Google.');
-      }
-    } finally {
-      setGoogleBusy(false);
-    }
-  };
-
   const submitAdvancedToken = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -310,35 +271,6 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
   // local dentro do colapsável "Entrar com conta").
   const loginContent = (
     <>
-      {/* One-Click Google Sign-In via Firebase */}
-      <Button
-        type="button"
-        onClick={handleGoogleSignIn}
-        disabled={googleBusy || busy}
-        variant="secondary"
-        size="lg"
-        block
-        style={{
-          marginBottom: '16px',
-          justifyContent: 'center',
-          borderColor: 'var(--border-hover)',
-        }}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            fill="#EA4335"
-            d="M12 10.2v3.9h5.4c-.2 1.2-1.4 3.6-5.4 3.6-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.1 14.6 2 12 2 6.5 2 2 6.5 2 12s4.5 10 10 10c5.8 0 9.6-4.1 9.6-9.8 0-.7-.1-1.2-.2-1.8H12z"
-          />
-        </svg>
-        <span>{googleBusy ? 'Conectando com Google...' : 'Continuar com Google'}</span>
-      </Button>
-
-      <div style={authStyles.dividerRow}>
-        <span style={authStyles.dividerLine} />
-        <span style={authStyles.dividerText}>ou entre com seu perfil</span>
-        <span style={authStyles.dividerLine} />
-      </div>
-
       {/* Visual "Quem está usando?" Quick Profile Cards */}
       {profileCards.length > 0 && (
         <div style={{ marginBottom: '14px' }}>
