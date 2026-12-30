@@ -214,7 +214,7 @@ A cadeia histórica de migrações foi recuperada somente como fonte de compatib
 
 O modo Rust standalone não deve depender do frontdoor para possuir o canal WebSocket. Foi corrigido:
 
-- `CALMON_RUST_WS=1` agora habilita o hub nativo independentemente de `CALMON_AXUM_FRONTDOOR`.
+- `CALMON_RUST_WS=1` agora habilita o hub nativo independentemente de `CALMON_AXUM_FRONTDOOR`; o launcher Tauri define essa flag automaticamente no modo Rust standalone.
 - `build_app` registra `/ws` no modo standalone quando a flag está ligada.
 - Sem SQLite para validar uma credencial, o modo standalone responde `503 storage_unavailable`; não tenta encaminhar a conexão a outro backend.
 - Com a flag desligada, `/ws` continua não registrado no standalone.
