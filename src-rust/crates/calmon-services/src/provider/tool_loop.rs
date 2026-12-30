@@ -266,7 +266,7 @@ where
     let mut tool_results = Vec::new();
     let mut text = String::new();
     let mut steps = 0;
-    let mut active_client = client;
+    let mut active_client = client.clone();
 
     for step in 0..max_steps {
         if options
@@ -295,7 +295,7 @@ where
                     let fallback_request = round_request.clone().model(fallback_model.clone());
                     match fallback_client.stream_chat(fallback_request).await {
                         Ok(stream) => {
-                            active_client = fallback_client;
+                            active_client = fallback_client.clone();
                             request = request.model(fallback_model.clone());
                             connected = Some(stream);
                             break;
@@ -535,4 +535,39 @@ fn accumulate_usage(total: &mut Option<Usage>, round: Option<Usage>) {
         .completion_tokens
         .saturating_add(round.completion_tokens);
     entry.total_tokens = entry.total_tokens.saturating_add(round.total_tokens);
+}
+
+#[cfg(test)]
+mod failover_policy_tests {
+    use super::retryable_before_stream;
+    use crate::provider::ProviderError;
+
+    #[test]
+    fn failover_somente_para_falhas_transitorias_antes_do_stream() {
+        assert!(retryable_before_stream(&ProviderError::Network("connect".into())));
+        assert!(retryable_before_stream(&ProviderError::Timeout("headers".into())));
+        assert!(retryable_before_stream(&ProviderError::Http {
+            status: 429,
+            message: "rate limited".into(),
+        }));
+        assert!(retryable_before_stream(&ProviderError::Http {
+            status: 503,
+            message: "unavailable".into(),
+        }));
+        assert!(!retryable_before_stream(&ProviderError::Http {
+            status: 400,
+            message: "bad request".into(),
+        }));
+        assert!(!retryable_before_stream(&ProviderError::Http {
+            status: 401,
+            message: "unauthorized".into(),
+        }));
+        assert!(!retryable_before_stream(&ProviderError::Http {
+            status: 403,
+            message: "forbidden".into(),
+        }));
+        assert!(!retryable_before_stream(&ProviderError::StreamInterrupted(
+            "partial stream".into(),
+        )));
+    }
 }
