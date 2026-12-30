@@ -37,6 +37,8 @@ export function ProviderKeysPanel() {
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [defaultModel, setDefaultModel] = useState('');
+  const [keyId, setKeyId] = useState('');
+  const [label, setLabel] = useState('');
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -65,10 +67,12 @@ export function ProviderKeysPanel() {
     setError(null);
     setFeedback(null);
     try {
-      await saveVaultKey({ provider, apiKey, baseUrl, defaultModel });
+      await saveVaultKey({ provider, apiKey, baseUrl, defaultModel, keyId, label });
       setApiKey('');
       setBaseUrl('');
       setDefaultModel('');
+      setKeyId('');
+      setLabel('');
       setFeedback({ tone: 'success', message: 'Chave salva no cofre com sucesso.' });
       await load();
     } catch (err) {
@@ -206,6 +210,12 @@ export function ProviderKeysPanel() {
         >
           <form onSubmit={handleSave} className="flex flex-col gap-3">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <Field label="Identificação da conexão (opcional)" htmlFor="vault-key-id" hint="Permite cadastrar mais de uma conta ou endpoint do mesmo tipo.">
+                <TextInput id="vault-key-id" placeholder="nvidia-principal, mistral-lab..." value={keyId} onChange={(event) => setKeyId(event.target.value)} />
+              </Field>
+              <Field label="Nome exibido (opcional)" htmlFor="vault-label">
+                <TextInput id="vault-label" placeholder="NVIDIA NIM - conta principal" value={label} onChange={(event) => setLabel(event.target.value)} />
+              </Field>
               <Field label="Provedor" htmlFor="vault-provider">
                 <SelectInput
                   id="vault-provider"
@@ -233,11 +243,11 @@ export function ProviderKeysPanel() {
               <Field
                 label="Base URL (opcional)"
                 htmlFor="vault-base-url"
-                hint="Para endpoints próprios ou LM Studio (ex.: http://127.0.0.1:1234/v1)."
+                hint="Para endpoints HTTPS compatíveis com OpenAI, como NVIDIA NIM, Mistral, Cloudflare ou gateways próprios. Serviços locais são configurados no gerenciador de modelos local."
               >
                 <TextInput
                   id="vault-base-url"
-                  placeholder="https://api.provedor.com/v1"
+                  placeholder="https://integrate.api.nvidia.com/v1"
                   value={baseUrl}
                   onChange={(event) => setBaseUrl(event.target.value)}
                 />
