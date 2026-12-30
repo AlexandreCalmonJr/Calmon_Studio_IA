@@ -235,6 +235,8 @@ pub struct AssistantLoopOptions {
     /// Imagens anexadas pelo usuário: viram partes `image_url` da mensagem
     /// final (mesmo `openAiUserContent` do `providerEngine.ts`).
     pub user_images: Vec<ImageAttachment>,
+    /// Alternativas pré-autorizadas, usadas somente antes do primeiro stream.
+    pub fallback_clients: Vec<(OpenAiClient, String)>,
 }
 
 /// Runtime de inferência do assistente: cliente do provedor e modelo.
@@ -250,6 +252,8 @@ pub struct AssistantRuntime {
     pub model: String,
     /// Rodadas máximas do loop de ferramentas.
     pub max_steps: usize,
+    /// Clientes alternativos permitidos pela política de custo/privacidade.
+    pub fallback_clients: Vec<(OpenAiClient, String)>,
 }
 
 impl std::fmt::Debug for AssistantRuntime {
@@ -259,6 +263,7 @@ impl std::fmt::Debug for AssistantRuntime {
             .field("client", &self.client)
             .field("model", &self.model)
             .field("max_steps", &self.max_steps)
+            .field("fallback_count", &self.fallback_clients.len())
             .finish()
     }
 }
@@ -291,6 +296,7 @@ impl AssistantRuntime {
             client,
             model,
             max_steps,
+            fallback_clients: Vec::new(),
         })
     }
 }
@@ -489,7 +495,8 @@ pub async fn run_assistant_turn(
     };
     let loop_options = ToolLoopOptions::new()
         .max_steps(max_steps)
-        .known_tools(known_tools);
+        .known_tools(known_tools)
+        .fallbacks(options.fallback_clients.clone());
 
     // Texto ao vivo: cada delta do provedor vira um evento `token`; o bloco
     // final só é emitido quando o provedor não mandou delta nenhum.
