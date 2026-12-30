@@ -90,6 +90,7 @@ const DEPLOYMENT_MODE_HEADER: &str = "x-calmon-deployment-mode";
 // Mesmos tetos dos outros domínios (o proxy omite acima disto, nunca trunca).
 // Namespace de `serverState.localSecurity` (`persistStateNamespace`).
 const LOCAL_SECURITY_NAMESPACE: &str = "local_security";
+const AUTH_LOGIN_LOCKOUT_NAMESPACE: &str = "auth_login_lockouts";
 const LOCAL_SECURITY_MAX_FAILURES: u64 = 5;
 const LOCAL_SECURITY_LOCKOUT_MS: i64 = 15 * 60 * 1000;
 // Namespace da Map `userProfiles` (`persistAllUsersAndProfiles`).
@@ -1267,6 +1268,82 @@ async fn save_learning_progress(
 fn rate_limited(detail: String) -> AuthRouteError {
     plain_error(StatusCode::TOO_MANY_REQUESTS, detail)
 }
+async fn check_auth_login_lockout(
+    pool: &SqlitePool,
+    username: &str,
+) -> Result<(), AuthRouteError> {
+    let mut lockouts = load_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE).await?;
+    let locked_until = lockouts
+        .get(username)
+        .and_then(|entry| entry.get("lockedUntilMs"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let now = crate::auth::now_ms();
+    if locked_until > now {
+        return Err(rate_limited(format!(
+            "Muitas tentativas de login para esta conta. Tente novamente em {}s.",
+            (locked_until - now + 999) / 1_000
+        )));
+    }
+    if locked_until > 0 {
+        if let Some(fields) = lockouts.as_object_mut() {
+            fields.remove(username);
+            save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn reject_password_login(
+    pool: &SqlitePool,
+    username: &str,
+) -> Result<AuthResponse, AuthRouteError> {
+    let mut lockouts = load_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE).await?;
+    if !lockouts.is_object() {
+        lockouts = Value::Object(Map::new());
+    }
+    let fields = lockouts.as_object_mut().expect("lockouts convertido em objeto");
+    let current = fields.get(username).cloned().unwrap_or_else(|| json!({}));
+    let attempts = current
+        .get("failedAttempts")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .saturating_add(1);
+    let locked_until = if attempts >= LOCAL_SECURITY_MAX_FAILURES {
+        crate::auth::now_ms().saturating_add(LOCAL_SECURITY_LOCKOUT_MS)
+    } else {
+        0
+    };
+    fields.insert(username.to_owned(), json!({
+        "failedAttempts": if locked_until > 0 { 0 } else { attempts },
+        "lockedUntilMs": locked_until,
+    }));
+    save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
+    if locked_until > 0 {
+        return Err(rate_limited(format!(
+            "Muitas tentativas de login para esta conta. Tente novamente em {}s.",
+            (LOCAL_SECURITY_LOCKOUT_MS + 999) / 1_000
+        )));
+    }
+    Err(plain_error(
+        StatusCode::UNAUTHORIZED,
+        "Utilizador ou palavra-passe inválidos.",
+    ))
+}
+
+async fn clear_password_login_failures(
+    pool: &SqlitePool,
+    username: &str,
+) -> Result<(), AuthRouteError> {
+    let mut lockouts = load_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE).await?;
+    if let Some(fields) = lockouts.as_object_mut() {
+        if fields.remove(username).is_some() {
+            save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
+        }
+    }
+    Ok(())
+}
+
 // 3. `POST /auth/password-login`.
 async fn password_login(
     State(state): State<AppState>,
@@ -1287,16 +1364,22 @@ async fn password_login(
     let password = body_string(&body, "password");
     let is_https = is_https(&headers);
     run_auth_write(&state, move |manager| async move {
-        let login = manager
-            .login_with_password(&username, &password, is_https)
-            .await
-            .map_err(|err| match err {
-                AuthSessionError::InvalidCredentials => plain_error(
+        let pool = lease_pool(&manager)?;
+        check_auth_login_lockout(pool, &username).await?;
+        let login = match manager.login_with_password(&username, &password, is_https).await {
+            Ok(login) => login,
+            Err(AuthSessionError::InvalidCredentials) => {
+                if manager.user(&username).is_some() {
+                    return reject_password_login(pool, &username).await;
+                }
+                return Err(plain_error(
                     StatusCode::UNAUTHORIZED,
                     "Utilizador ou palavra-passe inválidos.",
-                ),
-                other => unexpected_auth_error(other),
-            })?;
+                ));
+            }
+            Err(other) => return Err(unexpected_auth_error(other)),
+        };
+        clear_password_login_failures(pool, &username).await?;
         Ok(AuthResponse::ok(json!({
             "status": login.status,
             "user_id": login.user_id,
