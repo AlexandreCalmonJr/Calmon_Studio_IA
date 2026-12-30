@@ -88,7 +88,19 @@ def _verify_rag_sqlite_schema(connection: Any) -> bool:
             f'PRAGMA table_info("{RAG_SQLITE_TABLE}")'
         ).fetchall()
     }
-    return RAG_SQLITE_COLUMNS.issubset(columns)
+    if not RAG_SQLITE_COLUMNS.issubset(columns):
+        return False
+    indexes = {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?",
+            (RAG_SQLITE_TABLE,),
+        ).fetchall()
+    }
+    return {
+        "ix_openclaw_rag_documents_workspace_slug",
+        "ix_openclaw_rag_documents_source_ref",
+    }.issubset(indexes)
 
 
 def _backup_rag_sqlite_before_migration(db_path: Path) -> Path:
