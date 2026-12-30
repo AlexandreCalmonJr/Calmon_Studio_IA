@@ -176,7 +176,7 @@ A classificação é derivada dos comentários e da montagem condicional em `rou
 
 ### 9.3 Bloqueios confirmados
 
-1. **Login e mutações desligados:** `AppState::from_env` cria `auth_writer` apenas se `CALMON_RUST_WRITES` incluir `auth`. O launcher nativo força essa variável vazia; portanto, login, logout, bootstrap, troca de senha e gravações de perfil não são registrados.
+1. **Login e mutações desligados:** `AppState::from_env` cria `auth_writer` apenas se `CALMON_RUST_WRITES` incluir `auth`. O launcher nativo força essa variável vazia; portanto, login, logout, bootstrap, troca de senha e gravações de perfil não são registrados. Não habilitar o writer até integrar o runner de migrações no startup e validar o schema completo de `auth_users`, `auth_sessions` e `app_state_snapshots` em banco temporário.
 2. **Bootstrap não compartilhado:** o comentário do router informa que o token gerado no boot do processo antigo não chega ao Axum. A troca só aceita o token de ambiente.
 3. **Desafio local efêmero:** o challenge de segurança local fica em memória do processo. Isso é aceitável durante a vida do processo, mas deve ser validado para uso único, expiração e reinício.
 4. **Single-user não significa desprotegido:** mesmo sem tela de login obrigatória, a sessão local, CSRF, proteção de origem e operações sensíveis precisam continuar corretas.
