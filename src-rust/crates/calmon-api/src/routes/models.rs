@@ -186,6 +186,68 @@ pub const HARDWARE_PROFILE_NAMESPACE: &str = "hardware_profile";
 const AGENTS_LIST_NAMESPACE: &str = "agents_list";
 // URL local padrão do Ollama (`normalizeOllamaProfileUrl`).
 const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
+/// Escolha automática conservadora usando apenas modelos que o usuário
+/// habilitou ou que o provedor realmente anunciou no teste de conexão.
+fn automatic_model_for_agent(
+    record: &EncryptedVaultRecord,
+    agent_role: Option<&str>,
+) -> String {
+    let mut candidates = if record.enabled_models.is_empty() {
+        record.detected_models.clone()
+    } else {
+        record.enabled_models.clone()
+    };
+    candidates.retain(|model| !model.trim().is_empty());
+    if candidates.is_empty() {
+        return record.default_model.clone();
+    }
+
+    let role = agent_role.unwrap_or_default().to_ascii_lowercase();
+    let domain = if ["coder", "coding", "developer", "backend", "frontend", "program"]
+        .iter().any(|needle| role.contains(needle)) {
+        "coding"
+    } else if ["security", "sentinel", "cyber", "audit", "privacy"]
+        .iter().any(|needle| role.contains(needle)) {
+        "security"
+    } else if ["design", "creative", "image", "slide", "presentation", "ux"]
+        .iter().any(|needle| role.contains(needle)) {
+        "design"
+    } else if ["research", "analyst", "finance", "web", "science"]
+        .iter().any(|needle| role.contains(needle)) {
+        "research"
+    } else {
+        "general"
+    };
+
+    let score = |model: &str| {
+        let name = model.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        let mut value = 0_i32;
+        match domain {
+            "coding" => {
+                if has(&["coder", "code", "codestral", "devstral"]) { value += 12; }
+                if has(&["reason", "thinking", "deepseek-r1", "qwen3"]) { value += 3; }
+            }
+            "security" | "research" => {
+                if has(&["reason", "thinking", "pro", "opus", "sonnet", "deepseek-r1", "qwen3"]) { value += 10; }
+                if has(&["coder", "code"]) { value -= 2; }
+            }
+            "design" => {
+                if has(&["vision", "multimodal", "omni", "pro", "flash"]) { value += 9; }
+            }
+            _ => {
+                if has(&["pro", "reason", "thinking", "sonnet", "opus"]) { value += 7; }
+                if has(&["flash", "fast", "mini", "lite", "haiku"]) { value += 2; }
+            }
+        }
+        if has(&["preview", "experimental", "deprecated"]) { value -= 3; }
+        if has(&["free"]) { value -= 1; }
+        value
+    };
+    candidates.sort_by(|left, right| score(right).cmp(&score(left)).then_with(|| left.cmp(right)));
+    candidates.into_iter().next().unwrap_or_else(|| record.default_model.clone())
+}
+
 /// Resolve o runtime de chat a partir da credencial padrão do cofre do usuário.
 pub(crate) async fn resolve_chat_runtime(
     state: &AppState,
@@ -256,7 +318,13 @@ pub(crate) async fn resolve_chat_runtime(
     });
     let model = requested
         .map(str::to_owned)
-        .unwrap_or(credential.model);
+        .unwrap_or_else(|| {
+            record
+                .as_ref()
+                .map(|record| automatic_model_for_agent(record, agent_role))
+                .filter(|model| !model.is_empty())
+                .unwrap_or(credential.model)
+        });
     let client = OpenAiClient::builder(credential.base_url, credential.api_key)
         .build()
         .ok()?;
