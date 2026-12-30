@@ -67,3 +67,23 @@ export const setDefaultVaultKey = (keyId: string): Promise<{ status: string }> =
 
 export const testVaultKey = (keyId: string): Promise<Record<string, unknown>> =>
   apiJson<Record<string, unknown>>(`${keyPath(keyId)}/test`, { method: 'POST' });
+
+export interface ModelCapabilityEvidence {
+  key_id: string;
+  provider: string;
+  model: string;
+  evidence?: {
+    capabilities?: Record<string, 'supported' | 'unsupported' | 'unknown' | null>;
+    probe?: { kind?: string; status_code?: number; latency_ms?: number };
+    checked_at?: string;
+    evidence_source?: string;
+  };
+  recorded_at?: string;
+}
+
+export const getVaultKeyCapabilities = (
+  keyId: string
+): Promise<{ schema_version: number; key_id: string; models: ModelCapabilityEvidence[] }> =>
+  apiJson<{ schema_version: number; key_id: string; models: ModelCapabilityEvidence[] }>(
+    `${keyPath(keyId)}/capabilities`
+  );
