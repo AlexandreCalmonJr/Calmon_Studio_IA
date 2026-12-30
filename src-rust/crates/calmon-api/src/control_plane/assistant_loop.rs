@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn declaracoes_do_registro_viram_tool_specs() {
         let specs = tool_specs(CapabilityRegistry::embedded(), &[]);
-        assert_eq!(specs.len(), 81 - 3);
+        assert_eq!(specs.len(), 82 - 3);
         assert!(specs
             .iter()
             .any(|spec| spec.name == "studio_navigation_list"));
