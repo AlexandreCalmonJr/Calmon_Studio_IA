@@ -120,7 +120,7 @@ pub async fn search(
     if query.is_empty() || query.chars().count() > 600 {
         return Err("A consulta deve conter entre 1 e 600 caracteres.".to_owned());
     }
-    if api_key.trim().is_empty() {
+    if api_key.trim().is_empty() && provider != "tavily" {
         return Err("Chave do provedor de busca não configurada.".to_owned());
     }
     let max = input.max_results.unwrap_or(5).clamp(1, 10);
@@ -143,9 +143,13 @@ pub async fn search(
         }
         "tavily" => {
             let topic = if input.topic.as_deref() == Some("news") { "news" } else { "general" };
-            client
-                .post(format!("{base}/search"))
-                .bearer_auth(api_key)
+            let request = client.post(format!("{base}/search"));
+            let request = if api_key.trim().is_empty() {
+                request.header("X-Tavily-Access-Mode", "keyless")
+            } else {
+                request.bearer_auth(api_key)
+            };
+            request
                 .json(&json!({
                     "query": query,
                     "search_depth": "basic",
