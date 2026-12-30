@@ -1,31 +1,9 @@
-// Domínio `intelligence` (server/routes/intelligenceRouter.ts) — Lote X da Fase 4.
-// ## Enumeração das 3 rotas (todas `requireAuth`)
-// | Rota | Papel | Estado Node / disco | Situação |
-// |---|---|---|---|
-// | `GET /api/v1/intelligence/productivity-roi` | admin | `tasksList`, `telemetryRecords` | **migrada** |
-// | `GET /api/v1/intelligence/tech-debt/:projectId` | sessão | `workspaceProjects`, `ideFiles`, arquivos do disco em `process.cwd()` | **migrada** |
-// | `GET /api/v1/intelligence/executive-report` | sessão | os mesmos acima + papel da sessão | **migrada** |
-// ## Estado por headers internos (o Node segue fonte da verdade)
-// O proxy (`server.ts`) injeta o estado atual em headers internos com teto:
-// - `X-Calmon-Tasks-List`: projeção `{is_completed, status}` de cada tarefa;
-// - `X-Calmon-Telemetry-Records`: projeção
-//   `{provider, prompt_tokens, completion_tokens, cost_usd}` de cada registro;
-// - `X-Calmon-Workspace-Projects`: `serverState.workspaceProjects`;
-// - `X-Calmon-Ide-Files`: `content` dos 60 primeiros `ideFiles` (janela que a
-//   rota usa);
-// - `X-Calmon-Process-Cwd`: `process.cwd()` do Node como string JSON (a única
-//   forma exata de resolver os mesmos caminhos que o Express lê do disco);
-// - `X-Calmon-Local-Offset-Minutes`: `new Date().getTimezoneOffset()` para o
-//   `toLocaleString('pt-BR')` do relatório.
-// Header ausente → **503**; não ASCII, JSON inválido ou acima do teto → **400**.
-// Acima do teto o proxy OMITE o header (nunca trunca) e o Express atende.
-// ## Disco
-// `scanProject` resolve cada caminho declarado pelo projeto com
-// `resolveSafeProjectFilePath(process.cwd(), rel)` e lê até 60 arquivos
-// (200.000 unidades UTF-16 cada). O porte abaixo usa o MESMO `cwd` recebido do
-// Node e reproduz o path guard de `serverHardening.ts` (normalização lexical,
-// bloqueio de `.git`, NUL e fuga do diretório-base). O fallback para
-// `ideFiles` e para `metadata` é idêntico ao Express.
+// Domínio `intelligence` — as fontes de negócio são SQLite:
+// - tarefas: `app_tasks`;
+// - telemetria: `app_state_snapshots['telemetry_records']`;
+// - projetos e arquivos IDE: namespaces `workspace_projects` e `ide_files`.
+// Permanecem como metadados de runtime apenas o diretório-base para leitura
+// dos arquivos do projeto e o offset local usado na formatação do relatório.
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::OnceLock;
 use axum::extract::{Path, RawQuery, Request, State};
@@ -34,7 +12,10 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use calmon_storage::{js_slice, js_string, js_to_fixed, js_truthy, json_number, AgentsRepository, ChatRepository, WorkspaceRepository};
+use calmon_storage::{
+    js_slice, js_string, js_to_fixed, js_truthy, json_number, AgentsRepository,
+    ChatRepository, WorkspaceRepository,
+};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use crate::auth::{
@@ -43,22 +24,8 @@ use crate::auth::{
 use crate::error::ApiError;
 use crate::routes::auth::now_iso;
 use crate::state::AppState;
-const TASKS_LIST_HEADER: &str = "x-calmon-tasks-list";
-const TELEMETRY_HEADER: &str = "x-calmon-telemetry-records";
-const WORKSPACE_PROJECTS_HEADER: &str = "x-calmon-workspace-projects";
-const IDE_FILES_HEADER: &str = "x-calmon-ide-files";
 const PROCESS_CWD_HEADER: &str = "x-calmon-process-cwd";
 const LOCAL_OFFSET_HEADER: &str = "x-calmon-local-offset-minutes";
-// Teto da lista de tarefas projetada (`{is_completed,status}`).
-pub const MAX_TASKS_LIST_HEADER_BYTES: usize = 32_768;
-// Teto da telemetria projetada (4 campos por registro).
-pub const MAX_TELEMETRY_HEADER_BYTES: usize = 32_768;
-// Mesmo teto do domínio `workspace` para `workspaceProjects`.
-pub const MAX_WORKSPACE_PROJECTS_HEADER_BYTES: usize = 8_192;
-// Teto do `content` dos 60 primeiros arquivos da IDE.
-pub const MAX_IDE_FILES_HEADER_BYTES: usize = 32_768;
-// Um caminho absoluto do processo Node.
-pub const MAX_PROCESS_CWD_HEADER_BYTES: usize = 1_024;
 const CLOUD_REFERENCE_USD_PER_1K_TOKENS: f64 = 0.005;
 const BRL_PER_USD: f64 = 5.4;
 const HOURS_SAVED_PER_TASK: f64 = 0.42;
@@ -148,8 +115,8 @@ async fn require_admin_role(request: Request, next: Next) -> Response {
 }
 // ------------------------------------------------------------------- erros
 // O `fail(...)` do intelligenceRouter responde `{error:{code,message}}` (o
-// wrapper da API não altera porque `error.code` existe); o envelope padrão
-// [`ApiError`] continua nos 400/503 de header.
+// wrapper da API não altera porque `error.code` existe). Falhas de SQLite e
+// metadados de runtime usam o envelope padrão de `ApiError`.
 enum IntelligenceError {
     Api(ApiError),
     Fail {
