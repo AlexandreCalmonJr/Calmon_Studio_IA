@@ -1078,10 +1078,11 @@ mod tests {
                     "completed".to_owned()
                 } else { "pending".to_owned() });
             let created_at = format!("2026-01-01T00:00:{index:02}.000Z");
+            let payload_json = serde_json::to_string(task).unwrap();
             repo.connection().execute(
                 "INSERT INTO app_tasks (task_id, session_id, user_prompt, status, payload_json, created_at)
                  VALUES (?1, NULL, ?2, ?3, ?4, ?5)",
-                rusqlite::params![task_id, prompt, status, serde_json::to_string(task).unwrap(), created_at],
+                (&task_id, prompt, &status, &payload_json, &created_at),
             ).unwrap();
         }
     }
