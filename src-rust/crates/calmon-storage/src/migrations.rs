@@ -98,11 +98,6 @@ pub fn run_migrations(
         [],
         |row| row.get(0),
     )?;
-    if count > 0 && current < 12 {
-        return Err(StorageError::InvalidPath(
-            "Migrações pendentes em banco existente: execução bloqueada até backup verificado integrado ao fluxo.".into(),
-        ));
-    }
     if count > 0 && user_version != current {
         return Err(StorageError::InvalidPath(format!(
             "user_version ({user_version}) diverge da versão do ledger ({current}); reconciliação explícita necessária."
@@ -150,6 +145,14 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
     if !ledger_exists { tx.execute_batch(LEDGER_SQL)?; }
     let mut current: i64 = tx.query_row("SELECT COALESCE(MAX(version),0) FROM calmon_schema_migrations", [], |row| row.get(0))?;
     let count: i64 = tx.query_row("SELECT COUNT(*) FROM calmon_schema_migrations", [], |row| row.get(0))?;
+    if count == 0 && (user_version != 0 || user_tables != 0) {
+        return Err(StorageError::InvalidPath("Ledger vazio em banco que já contém schema; baseline explícito obrigatório.".into()));
+    }
+    if count > 0 && current < 12 {
+        return Err(StorageError::InvalidPath(
+            "Migrações pendentes em banco existente: execução bloqueada até backup verificado integrado ao fluxo.".into(),
+        ));
+    }
     if count > 0 && user_version != current {
         return Err(StorageError::InvalidPath(format!("user_version ({user_version}) diverge do ledger ({current}).")));
     }
