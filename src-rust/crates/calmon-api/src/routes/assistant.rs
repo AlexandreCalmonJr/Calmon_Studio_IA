@@ -581,10 +581,10 @@ fn parse_timer_duration_seconds(prompt: &str, fallback_minutes: i64) -> i64 {
     static MINUTES: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
     static SECONDS: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
     let minutes_re = MINUTES.get_or_init(|| {
-        regex::Regex::new(r"(\\d{1,3})\\s*(?:min|minuto|minutos|m\\b)").ok()
+        regex::Regex::new(r"(\d{1,3})\s*(?:min|minuto|minutos|m\b)").ok()
     });
     let seconds_re = SECONDS.get_or_init(|| {
-        regex::Regex::new(r"(\\d{1,5})\\s*(?:seg|segundo|segundos|s\\b)").ok()
+        regex::Regex::new(r"(\d{1,5})\s*(?:seg|segundo|segundos|s\b)").ok()
     });
     let minutes = minutes_re
         .as_ref()
