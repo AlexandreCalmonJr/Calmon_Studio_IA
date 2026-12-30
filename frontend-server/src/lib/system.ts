@@ -143,7 +143,7 @@ export interface RouteMetric {
 export interface SystemMetrics {
   uptime_seconds: number;
   python_sidecar: SidecarStatus | null;
-  python_worker_metrics: { calls?: number; failures?: number; lastError?: string | null };
+  python_worker_metrics: { calls?: number; failures?: number; lastError?: string | null } | null;
   python_worker_queue: {
     max_workers?: number;
     queued?: number;
