@@ -250,3 +250,45 @@ Não implementar ainda Ontology, canais pessoais, galeria/geração de mídia ou
 - A presença de rotas estáticas não comprova que o launcher habilita os respectivos writers. Na próxima etapa do inventário, cruzar cada `*_writer` e feature flag com o bootstrap Tauri/standalone.
 - Não alterar ainda a arquitetura nem remover fallback. Fase 0 deve fechar matriz de rota + método + middleware + writer/flag + consumidor + dependência de processo.
 - Nenhum build/teste, formatação, Clippy, migração ou acesso a banco real foi executado.
+
+
+### Fase 0 — bootstrap Tauri, runtime nativo e writers (2026-12-30)
+
+**Resultado desta rodada:** foi confirmado estaticamente como o runtime nativo é selecionado e quais domínios recebem permissão de escrita.
+
+#### Seleção do runtime
+- `src-tauri/src/commands/backend.rs`: em produção, `CALMON_NATIVE_RUST_RUNTIME=1` chama `initialize_native_production` e retorna antes de resolver Node ou `server.mjs`.
+- Nesse caminho, o Tauri resolve e inicia o binário `calmon-api`; o `SidecarRuntime` fica com `node: None` e `axum: Some(...)`.
+- O caminho padrão de produção continua Node/Express e, opcionalmente, Axum frontdoor. O modo nativo é opt-in e não é o default.
+- **Importante:** `initialize_backend` trata `is_dev_mode()` antes de verificar `CALMON_NATIVE_RUST_RUNTIME`. Em desenvolvimento, Tauri reutiliza o Express já iniciado; a flag de runtime Rust nativo não troca o backend nesse modo. Não considerar dev como teste do runtime Rust nativo.
+- `scripts/desktop/prepare-sidecar.mjs` e configuração de bundle ainda precisam ser revisados na Fase 6 para garantir que o pacote final não inclua Node/server.mjs quando o runtime nativo for o modo oficial.
+
+#### Writers do runtime nativo
+O launcher nativo define explicitamente `CALMON_RUST_WRITES` com os 21 domínios:
+`skills, notebooks, workflows, workspace, knowledge, packs, maestro, remote-control, studios, studio-extensions, agents, chat, security, auth, voice, assistant, brain, integrations, models, brand-kits, presentations`.
+
+- `AppState::from_env` cria os writers para os mesmos 21 domínios.
+- A correspondência entre lista do launcher e consumidores em `state.rs` foi conferida estaticamente; não foi detectada divergência nominal.
+- A lista inclui `auth`, `security` e `integrations`, portanto as rotas condicionadas aos respectivos writers são registradas no caminho nativo, desde que a inicialização do `DomainWriter` tenha sucesso.
+- O launcher também define `CALMON_SQLITE_AUTO_MIGRATE=1`, `CALMON_RUST_WS=1`, paths de dados/blueprints/Worker e os segredos locais.
+- `AppState::from_env` carrega `AssistantRuntime::from_env()`; o launcher não injeta uma flag própria `CALMON_RUST_ASSISTANT_LOOP` neste caminho.
+- `calmon-api/main.rs` instala o supervisor Python e chama `autostart()` quando configurado. O worker Python permanece componente especializado, não backend HTTP principal.
+- O bootstrap não comprova que os writers abrem e operam corretamente: isso depende de banco, lease, permissões e execução real. A paridade segue **estática / não homologada**.
+
+#### Matriz consolidada de writers
+| Domínio | Launcher nativo | Estado |
+|---|---|---|
+| skills, notebooks | Incluídos | Configuração correspondente |
+| workflows, workspace, knowledge | Incluídos | Configuração correspondente |
+| packs, maestro, remote-control | Incluídos | Configuração correspondente |
+| studios, studio-extensions, agents | Incluídos | Configuração correspondente |
+| chat, security, auth | Incluídos | Configuração correspondente |
+| voice, assistant, brain | Incluídos | Configuração correspondente |
+| integrations, models, brand-kits | Incluídos | Configuração correspondente |
+| presentations | Incluído | Configuração correspondente |
+
+#### Decisão
+- Não alterar a lista de writers nesta fase: ela corresponde ao registro do `AppState`.
+- O próximo trabalho da Fase 0 é fechar a matriz de dependências/rotas ainda não cruzadas e os fallbacks que continuam pertencendo ao Express.
+- A retirada de Node do pacote e a ativação do runtime nativo por padrão ficam reservadas à Fase 6, depois da paridade.
+- Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
