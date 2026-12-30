@@ -98,16 +98,17 @@ Limite atual: `501` identifica rotas não implementadas, mas não representa um 
 
 ### Etapa C — Persistência e coordenação
 
-Inventário estático inicial registrado em [SQLITE_REAL_SCHEMA_INVENTORY.md](./SQLITE_REAL_SCHEMA_INVENTORY.md). O documento identifica os bancos separados, os caminhos de dados, as fontes históricas, o contrato do backup e os bloqueios de compatibilidade `user_version`/ledger. Não substitui a inspeção de uma fixture real nem autoriza migração.
+Inventário e implementação da cadeia SQLite registrados em [SQLITE_REAL_SCHEMA_INVENTORY.md](./SQLITE_REAL_SCHEMA_INVENTORY.md).
 
-1. Inventariar o schema real de cada base e suas migrações históricas.
-2. Definir baseline explícito por banco; não inferir versão apenas por nome de arquivo.
-3. Integrar o ledger de migrações somente depois de validar inventário e backup.
-4. Expandir os escritores Rust por domínio, sob lease único e verificável.
-5. Eliminar projeções de estado recebidas por headers internos onde o Rust deve ser a fonte de verdade.
-6. Preservar bancos de workspace, RAG e Chroma com seus limites de responsabilidade.
+1. Inventário dos caminhos e schemas: concluído estaticamente.
+2. Baseline do banco principal: reconhecimento v1–v13, checksums históricos e baseline múltipla após backup verificado implementados.
+3. Runner principal: compatibilidade com ledger TypeScript e reconciliação de `user_version` implementadas; bootstrap com backup e lease global integrado ao startup nativo via `CALMON_SQLITE_AUTO_MIGRATE=1`.
+4. Workspaces: migrador v1 com backup verificado e versão por `PRAGMA user_version` integrado ao bootstrap.
+5. Python RAG: schema v1, backup pela SQLite Online Backup API e validação no startup do Worker implementados.
+6. Chroma: permanece sob migrações internas da biblioteca; backup exige worker parado.
+7. Escritores de domínio: continuam desligados; serão ativados separadamente após paridade funcional.
 
-**Critério de saída:** cada domínio tem proprietário de leitura/escrita documentado, e não há dois escritores concorrentes para o mesmo banco.
+**Ainda não validado:** compilação/testes Rust e testes Python; nenhuma migração foi executada contra bancos reais nesta sessão. O caminho nativo foi configurado para executar o bootstrap ao iniciar, mas não deve ser considerado liberado até a validação final.
 
 ### Etapa D — Paridade funcional
 
@@ -136,7 +137,7 @@ Para cada rota e serviço:
 | Risco | Evidência no código | Tratamento |
 |---|---|---|
 | Rotas ainda dependentes de upstream | fallback do frontdoor | concluir matriz de paridade |
-| SQLite principal somente leitura no boot Axum | `ReadOnlyDb::connect_from_env()` | planejar escritor coordenado |
+| SQLite principal somente leitura no runtime Axum | `ReadOnlyDb::connect_from_env()` após bootstrap de migrações | manter writers de domínio desligados até paridade |
 | Estado legado injetado no Axum | headers internos e projeções de estado | migrar propriedade do estado |
 | Python ainda configurado pelo runtime atual | montagem de paths no sidecar | contrato de paths independente |
 | Empacotamento ainda exige Node | `tauri.conf.json` e `prepare-sidecar.mjs` | remover após paridade |
