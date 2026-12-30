@@ -107,7 +107,7 @@ pub const WORKSPACE_SQLITE_TABLES: [&str; 4] = [
 /// Migra os bancos de workspace existentes sob o lease global do diretório
 /// de dados. Schema v1 é aditivo (CREATE IF NOT EXISTS); bancos desconhecidos
 /// ou versões futuras são recusados sem alteração.
-#[cfg(feature = "writer")]
+#[cfg(any(test, feature = "writer"))]
 pub(crate) fn migrate_workspace_databases(
     workspaces_root: &Path,
     backups_root: &Path,
@@ -169,7 +169,9 @@ pub(crate) fn migrate_workspace_databases(
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis();
-            let slug = entry.file_name().to_string_lossy().replace(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_', "_");
+            let slug: String = entry.file_name().to_string_lossy().chars()
+                .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+                .collect();
             let backup_dir = backups_root.join("workspaces");
             fs::create_dir_all(&backup_dir).map_err(|source| crate::StorageError::Io {
                 path: backup_dir.clone(),
