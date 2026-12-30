@@ -676,15 +676,16 @@ impl AssistantRepository {
     pub fn create_timer(
         &self,
         user_id: &str,
-        minutes: i64,
+        duration_seconds: i64,
         scheduled_for: &str,
         created_at: &str,
     ) -> Result<Value, StorageError> {
         let owner = js_slice(user_id, 64);
         let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
         let id = format!("timer_{}", uuid_slice(&self.conn)?);
-        let title = format!("Timer de {minutes} min concluído");
-        let body = format!("Seu timer de {minutes} minutos terminou.");
+        let rounded_minutes = duration_seconds.saturating_add(59) / 60;
+        let title = format!("Timer de {rounded_minutes} min concluído");
+        let body = format!("Seu timer de {rounded_minutes} minutos terminou.");
         let tx = ImmediateTx::begin(&self.conn)?;
         self.conn.execute(
             "INSERT INTO assistant_intent_notifications
@@ -700,7 +701,8 @@ impl AssistantRepository {
             "kind": "timer",
             "title": title,
             "body": body,
-            "minutes": minutes,
+            "minutes": rounded_minutes,
+            "durationSeconds": duration_seconds,
             "status": "unread",
             "scheduled_for": scheduled_for,
             "created_at": created_at,
@@ -1447,7 +1449,7 @@ mod tests {
         let timer = repo
             .create_timer(
                 "ana",
-                5,
+                300,
                 "2099-01-01T00:05:00.000Z",
                 "2099-01-01T00:00:00.000Z",
             )
@@ -1479,7 +1481,7 @@ mod tests {
         let cancelled = repo
             .create_timer(
                 "ana",
-                10,
+                600,
                 "2099-01-01T00:10:00.000Z",
                 "2099-01-01T00:00:00.000Z",
             )
