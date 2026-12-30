@@ -2302,18 +2302,24 @@ pub(crate) async fn run_assistant_command(
             .await
             {
                 Ok(summary) => {
+                    state.assistant_metrics.record_inference(
+                        &summary.model_used,
+                        summary.latency_ms,
+                        true,
+                        summary.fallback_occurred,
+                    );
                     multi_agent_notes.push(format!(
                         "Parecer real de {display} (modelo {model}):\n{}",
-                        calmon_storage::js_slice(&summary, 750)
+                        calmon_storage::js_slice(&summary.text, 750)
                     ));
                     agent_outputs.push(json!({
                         "agent_role": &spec.role,
                         "agent_name": &display,
                         "objective": &mission,
-                        "summary": summary,
+                        "summary": &summary.text,
                         "requested_model": &model,
-                        "model_used": &model,
-                        "fallback_occurred": false,
+                        "model_used": &summary.model_used,
+                        "fallback_occurred": summary.fallback_occurred,
                     }));
                 }
                 Err(error) => {
