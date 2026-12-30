@@ -22,6 +22,12 @@ export const PROVIDER_OPTIONS = [
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'deepseek', label: 'DeepSeek' },
   { id: 'nvidia', label: 'NVIDIA NIM' },
+  { id: 'gemini', label: 'Google Gemini API' },
+  { id: 'cloudflare', label: 'Cloudflare Workers AI' },
+  { id: 'cohere', label: 'Cohere' },
+  { id: 'sambanova', label: 'SambaNova Cloud' },
+  { id: 'hetzner', label: 'Hetzner Inference API (experimental)' },
+  { id: 'mistral', label: 'Mistral API' },
   { id: 'xai', label: 'xAI' },
   { id: 'custom', label: 'Personalizado (OpenAI-compatible)' },
 ] as const;
