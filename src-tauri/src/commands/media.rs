@@ -6,7 +6,6 @@ use serde::Serialize;
 use tauri::WebviewWindow;
 
 use crate::commands::error::DesktopError;
-#[cfg(target_os = "windows")]
 use crate::commands::spawn_fixed_powershell;
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
