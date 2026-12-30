@@ -150,10 +150,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/agents/{role}/memories", get(list_agent_memories))
         .route(
             "/api/v1/agents/{role}/references/{referencePath}",
-            get(get_reference),
+            get(get_reference).put(save_agent_reference).delete(delete_agent_reference),
         )
         .route("/api/v1/agents/{role}/references", get(list_references))
-        .route("/api/v1/agents/{role}/references/{referencePath}", put(save_agent_reference).delete(delete_agent_reference))
         .route("/api/v1/agents/{role}/history", get(agent_history))
         .route(
             "/api/v1/agents/{role}/package/export",
