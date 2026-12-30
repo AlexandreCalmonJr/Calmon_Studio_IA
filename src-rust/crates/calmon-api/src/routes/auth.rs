@@ -90,6 +90,8 @@ const DEPLOYMENT_MODE_HEADER: &str = "x-calmon-deployment-mode";
 // Mesmos tetos dos outros domínios (o proxy omite acima disto, nunca trunca).
 // Namespace de `serverState.localSecurity` (`persistStateNamespace`).
 const LOCAL_SECURITY_NAMESPACE: &str = "local_security";
+const LOCAL_SECURITY_MAX_FAILURES: u64 = 5;
+const LOCAL_SECURITY_LOCKOUT_MS: i64 = 15 * 60 * 1000;
 // Namespace da Map `userProfiles` (`persistAllUsersAndProfiles`).
 const USER_PROFILES_NAMESPACE: &str = "user_profiles";
 // Namespace da Map `learningProgress` (`persistAllUsersAndProfiles`).
@@ -724,6 +726,47 @@ fn local_security_text(ls: &Value, key: &str) -> String {
         .filter(|value| js_truthy(value))
         .map(js_to_string)
         .unwrap_or_default()
+}
+
+fn clear_local_security_lockout(ls: &mut Value) {
+    if let Some(fields) = ls.as_object_mut() {
+        fields.insert("failedAttempts".to_owned(), Value::from(0));
+        fields.insert("lockedUntilMs".to_owned(), Value::from(0));
+    }
+}
+
+async fn reject_local_security_unlock(
+    pool: &SqlitePool,
+    snapshot: &mut Value,
+    detail: &str,
+) -> Result<AuthResponse, AuthRouteError> {
+    if !snapshot.is_object() {
+        *snapshot = Value::Object(Map::new());
+    }
+    let fields = snapshot.as_object_mut().expect("snapshot convertido em objeto");
+    let attempts = fields
+        .get("failedAttempts")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .saturating_add(1);
+    let locked_until = if attempts >= LOCAL_SECURITY_MAX_FAILURES {
+        crate::auth::now_ms().saturating_add(LOCAL_SECURITY_LOCKOUT_MS)
+    } else {
+        0
+    };
+    fields.insert(
+        "failedAttempts".to_owned(),
+        Value::from(if locked_until > 0 { 0 } else { attempts }),
+    );
+    fields.insert("lockedUntilMs".to_owned(), Value::from(locked_until));
+    save_namespace(pool, LOCAL_SECURITY_NAMESPACE, snapshot).await?;
+    if locked_until > 0 {
+        return Err(rate_limited(format!(
+            "Muitas tentativas. Tente novamente em {}s.",
+            (LOCAL_SECURITY_LOCKOUT_MS + 999) / 1_000
+        )));
+    }
+    Err(plain_error(StatusCode::UNAUTHORIZED, detail))
 }
 // Desafio de desbloqueio em memória do processo: os campos `challenge` e
 // `challengeExpiresAt` do `serverState.localSecurity` do Node, que nunca vão
@@ -1611,6 +1654,8 @@ async fn local_security_setup(
             "none" => {
                 ls.insert("enabled".to_owned(), Value::Bool(false));
                 ls.insert("method".to_owned(), Value::from("none"));
+                ls.insert("failedAttempts".to_owned(), Value::from(0));
+                ls.insert("lockedUntilMs".to_owned(), Value::from(0));
                 for key in [
                     "passwordSalt",
                     "passwordHash",
@@ -1633,6 +1678,8 @@ async fn local_security_setup(
                 let (salt, hash) = hash_local_secret(&password)?;
                 ls.insert("enabled".to_owned(), Value::Bool(true));
                 ls.insert("method".to_owned(), Value::from("password"));
+                ls.insert("failedAttempts".to_owned(), Value::from(0));
+                ls.insert("lockedUntilMs".to_owned(), Value::from(0));
                 ls.insert("passwordSalt".to_owned(), Value::from(salt));
                 ls.insert("passwordHash".to_owned(), Value::from(hash));
                 ls.remove("webauthnCredentialId");
@@ -1661,6 +1708,8 @@ async fn local_security_setup(
                 }
                 ls.insert("enabled".to_owned(), Value::Bool(true));
                 ls.insert("method".to_owned(), Value::from(method.clone()));
+                ls.insert("failedAttempts".to_owned(), Value::from(0));
+                ls.insert("lockedUntilMs".to_owned(), Value::from(0));
                 ls.insert(
                     "webauthnCredentialId".to_owned(),
                     Value::from(credential_id),
@@ -1713,12 +1762,24 @@ async fn local_security_unlock(
     let is_https = is_https(&headers);
     run_auth_write(&state, move |manager| async move {
         let pool = lease_pool(&manager)?;
-        let ls = load_namespace(pool, LOCAL_SECURITY_NAMESPACE).await?;
+        let mut ls = load_namespace(pool, LOCAL_SECURITY_NAMESPACE).await?;
         if !ls.get("enabled").is_some_and(js_truthy) {
             return Err(plain_error(
                 StatusCode::BAD_REQUEST,
                 "Segurança local não está habilitada.",
             ));
+        }
+        let now_ms = crate::auth::now_ms();
+        let locked_until = ls.get("lockedUntilMs").and_then(Value::as_i64).unwrap_or(0);
+        if locked_until > now_ms {
+            return Err(rate_limited(format!(
+                "Muitas tentativas. Tente novamente em {}s.",
+                (locked_until - now_ms + 999) / 1_000
+            )));
+        }
+        if locked_until > 0 {
+            clear_local_security_lockout(&mut ls);
+            save_namespace(pool, LOCAL_SECURITY_NAMESPACE, &ls).await?;
         }
         let password = body_string(&body, "password");
         let credential_id = js_trim(&body_string(&body, "credentialId")).to_owned();
@@ -1734,7 +1795,7 @@ async fn local_security_unlock(
         if !password.is_empty() && !password_hash.is_empty() {
             let salt = local_security_text(&ls, "passwordSalt");
             if salt.is_empty() || !verify_account_password(&password, &salt, &password_hash) {
-                return Err(plain_error(StatusCode::UNAUTHORIZED, "Senha/PIN inválido."));
+                return reject_local_security_unlock(pool, &mut ls, "Senha/PIN inválido.").await;
             }
         } else if ls.get("method").and_then(Value::as_str) == Some("password") {
             if password.is_empty() {
@@ -1748,37 +1809,42 @@ async fn local_security_unlock(
                 || password_hash.is_empty()
                 || !verify_account_password(&password, &salt, &password_hash)
             {
-                return Err(plain_error(StatusCode::UNAUTHORIZED, "Senha/PIN inválido."));
+                return reject_local_security_unlock(pool, &mut ls, "Senha/PIN inválido.").await;
             }
         } else {
             // biometric/face: credentialId + challenge (best-effort, sem
             // verificação criptográfica completa, como no Express).
             let expected = local_security_text(&ls, "webauthnCredentialId");
             if credential_id.is_empty() || credential_id != expected {
-                return Err(plain_error(
-                    StatusCode::UNAUTHORIZED,
+                return reject_local_security_unlock(
+                    pool,
+                    &mut ls,
                     "Credencial biométrica não reconhecida.",
-                ));
+                ).await;
             }
             match current_local_challenge() {
                 Some(stored) if stored.value == challenge => {
                     if stored.expires_at_ms < crate::auth::now_ms() {
-                        return Err(plain_error(
-                            StatusCode::UNAUTHORIZED,
+                        return reject_local_security_unlock(
+                            pool,
+                            &mut ls,
                             "Desafio de segurança expirado.",
-                        ));
+                        ).await;
                     }
                 }
                 _ => {
-                    return Err(plain_error(
-                        StatusCode::UNAUTHORIZED,
+                    return reject_local_security_unlock(
+                        pool,
+                        &mut ls,
                         "Desafio de segurança inválido ou expirado.",
-                    ));
+                    ).await;
                 }
             }
             // Uso único: consumido só depois de todas as checagens.
             clear_local_challenge();
         }
+        clear_local_security_lockout(&mut ls);
+        save_namespace(pool, LOCAL_SECURITY_NAMESPACE, &ls).await?;
         let admin = manager
             .user("admin")
             .filter(|user| user.is_active)
