@@ -100,6 +100,7 @@ use crate::control_plane::automation_executor::{
     OfflineEntityType, OutboxAckStatus, OutboxInsert,
 };
 use crate::control_plane::clock::{format_iso_ms, system_now_ms, FixedClock};
+use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
 use crate::error::ApiError;
 use crate::state::AppState;
 pub fn router(state: AppState) -> Router<AppState> {
@@ -141,6 +142,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/assistant/system/lock-command", get(lock_command))
         .route("/api/v1/assistant/mobile/action-card", post(action_card))
         .route("/api/v1/assistant/notifications", get(notifications_list))
+        .route("/api/v1/assistant/timers", get(timers_list))
         .route("/api/v1/assistant/automations", get(automations_list))
         .route("/api/v1/assistant/automations/runs", get(automation_runs))
         .route("/api/v1/assistant/automations/outbox", get(outbox_list));
@@ -148,6 +150,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         routes = routes
             .route("/api/v1/assistant/brain/restore", post(brain_restore))
             .route("/api/v1/assistant/offline/sync", post(offline_sync))
+            .route("/api/v1/assistant/timers", post(timer_create))
+            .route("/api/v1/assistant/timers/{id}", axum::routing::delete(timer_cancel))
             .route(
                 "/api/v1/assistant/notifications/ack",
                 post(notifications_ack),
@@ -525,6 +529,66 @@ async fn volume_clamp(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, As
 async fn lock_command() -> Json<Value> {
     Json(build_lock_workstation_command())
 }
+// Timers persistidos em assistant_intent_notifications.
+async fn timers_list(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, AssistantError> {
+    let owner = session.username;
+    let timers = run_read(&state, move |repo| repo.list_timers(&owner)).await?;
+    Ok(Json(json!({ "timers": timers })))
+}
+
+async fn timer_create(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), AssistantError> {
+    let value = parse_json_body(&headers, &body)?;
+    let minutes = value.get("minutes").and_then(Value::as_i64).unwrap_or(0);
+    if !(1..=180).contains(&minutes) {
+        return Err(AssistantError::wrapped(
+            StatusCode::BAD_REQUEST,
+            "error",
+            "timer_minutes_must_be_between_1_and_180",
+        ));
+    }
+    let now_ms = system_now_ms();
+    let created_at = format_iso_ms(now_ms);
+    let scheduled_for = format_iso_ms(now_ms.saturating_add(minutes.saturating_mul(60_000)));
+    let owner = session.username;
+    let timer = run_write(&state, move |repo| {
+        repo.create_timer(&owner, minutes, &scheduled_for, &created_at)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(json!({ "timer": timer }))))
+}
+
+async fn timer_cancel(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, AssistantError> {
+    if id.len() > 128 || !id.starts_with("timer_") {
+        return Err(AssistantError::wrapped(
+            StatusCode::BAD_REQUEST,
+            "error",
+            "invalid_timer_id",
+        ));
+    }
+    let owner = session.username;
+    let cancelled = run_write(&state, move |repo| repo.cancel_timer(&owner, &id)).await?;
+    if !cancelled {
+        return Err(AssistantError::wrapped(
+            StatusCode::NOT_FOUND,
+            "error",
+            "timer_not_found_or_already_fired",
+        ));
+    }
+    Ok(Json(json!({ "cancelled": true })))
+}
+
 // 31. `GET /assistant/notifications`.
 async fn notifications_list(
     State(state): State<AppState>,
