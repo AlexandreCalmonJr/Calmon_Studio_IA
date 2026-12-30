@@ -171,6 +171,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/agents", post(create_agent))
         .route("/api/v1/agents/{role}/skills", put(update_agent_skills))
         .route("/api/v1/agents/{role}/config", put(update_agent_config))
+        .route("/api/v1/agents/{role}/package", get(get_agent_package).put(save_agent_package))
         .route("/api/v1/agents/{role}", axum::routing::delete(delete_agent))
         .route("/api/v1/agents/{role}/rollback", post(rollback_agent));
     if state.agents_writer.is_some() {
@@ -1352,6 +1353,79 @@ async fn update_agent_config(
         Ok(updated)
     }).await?;
     Ok(Json(response))
+}
+// 18. Leitura do pacote local: não semeia blueprint nem altera o banco.
+async fn get_agent_package(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, AgentsError> {
+    let owner = session.username;
+    let role_for_read = role.clone();
+    let (core, references) = run_read(&state, move |repo| {
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
+        let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        Ok((core, references))
+    }).await?;
+    let reference_values: Vec<Value> = references.iter().map(|reference| reference.full_json()).collect();
+    let agent = json!({ "role": role, "proper_name": core.get("proper_name").cloned().unwrap_or(Value::Null), "name": core.get("name").cloned().unwrap_or(Value::Null) });
+    Ok(Json(json!({
+        "agent": agent,
+        "soul_markdown": core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
+        "memory_markdown": core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
+        "skill_markdown": core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
+        "references": reference_values,
+        "readiness": { "has_core": !core.is_null(), "reference_count": reference_values.len() },
+        "blueprint": Value::Null
+    })))
+}
+
+// 19. Atualiza as seções do pacote numa transação SQLite, preservando
+// referências existentes. A sincronização de arquivos externos não é simulada.
+async fn save_agent_package(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, AgentsError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    for (field, limit) in [("soul_markdown", MAX_SOUL_CHARS), ("memory_markdown", MAX_MEMORY_CHARS), ("skill_markdown", MAX_SKILL_CHARS)] {
+        if let Some(value) = body.get(field) {
+            if !value.is_string() {
+                return Err(AgentsError::detail(StatusCode::BAD_REQUEST, format!("{field} deve ser texto.")));
+            }
+            if value.as_str().unwrap_or("").chars().count() > limit {
+                return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, format!("{field} excede o limite permitido.")));
+            }
+        }
+    }
+    let owner = session.username;
+    let role_for_read = role.clone();
+    let (existing_core, existing_references) = run_read(&state, move |repo| {
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
+        let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        Ok((core, references))
+    }).await?;
+    let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
+    let soul = body.get("soul_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("soul_markdown"));
+    let memory = body.get("memory_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("memory_markdown"));
+    let skill = body.get("skill_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("skill_markdown"));
+    let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
+    let owner_for_write = session.username;
+    let role_for_write = role.clone();
+    let saved_core = run_write_agents(&state, move |repo| {
+        repo.import_agent_package(&owner_for_write, &role_for_write, &soul, &memory, &skill, &references)
+            .map_err(storage_error)
+    }).await?;
+    Ok(Json(json!({
+        "agent": { "role": role, "proper_name": Value::Null, "name": Value::Null },
+        "soul_markdown": saved_core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
+        "memory_markdown": saved_core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
+        "skill_markdown": saved_core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
+        "references": existing_references.iter().map(|reference| reference.full_json()).collect::<Vec<_>>(),
+        "readiness": { "has_core": true, "reference_count": existing_references.len() },
+        "blueprint": Value::Null
+    })))
 }
 // 8. `PUT /agents/:role/skills` sob o lease `agents`.
 ///
