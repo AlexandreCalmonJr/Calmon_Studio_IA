@@ -3,6 +3,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  Clock3,
   Cpu,
   DownloadCloud,
   Search,
@@ -115,6 +116,7 @@ const CATEGORY_STYLE: Record<string, string> = {
   'DOWNLOAD DE MODELO': 'bg-[#FBF1DF] text-[#8A6A24]',
   'FLUXO CONCLUÍDO': 'bg-[#EAF3EC] text-[#3A7D52]',
   SISTEMA: 'bg-[#EFECE5] text-[#57534E]',
+  TIMER: 'bg-[#F1EEE8] text-[#57534E]',
 };
 const DEFAULT_CATEGORY_STYLE = 'bg-[#EFECE5] text-[#57534E]';
 
@@ -123,6 +125,7 @@ const CATEGORY_ICON: Record<string, typeof ShieldCheck> = {
   'DOWNLOAD DE MODELO': DownloadCloud,
   'FLUXO CONCLUÍDO': CheckCircle2,
   SISTEMA: Cpu,
+  TIMER: Clock3,
 };
 
 const TABS: Array<{ id: TabId; label: string }> = [
