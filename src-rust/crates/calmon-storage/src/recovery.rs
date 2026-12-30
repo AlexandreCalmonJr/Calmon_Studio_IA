@@ -2,8 +2,8 @@
 //!
 //! O runtime do `calmon-api` continua READ-ONLY: só a inspeção de integridade
 //! ([`inspect_integrity`]) e o fingerprint de conteúdo ([`fingerprint`]) estão
-//! sempre disponíveis. Tudo que abre escrita, gera backup, quarentena ou
-//! recria banco é compilado apenas em teste ou com a feature `test-writable`
+//! sempre disponíveis. Quarentena/recriação continuam restritas a testes. O backup verificável pode ser
+//! habilitado explicitamente com a feature `writer` (ou `test-writable` em testes).
 //! (mesma regra do [`crate::test_support`]).
 //!
 //! Política de quarentena, alinhada ao fluxo normal documentado do Node em
