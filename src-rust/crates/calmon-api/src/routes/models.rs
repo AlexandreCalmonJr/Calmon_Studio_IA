@@ -1145,11 +1145,11 @@ async fn vault_key_capabilities(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
     Path(key_id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, ModelsError> {
     let owner = session.username.clone();
     let evidence = run_models_read(&state, move |repo| {
         repo.list_provider_model_capability_evidence(&owner)
-            .map_err(|error| ApiError::internal(storage_error(error).to_string()))
+            .map_err(|error| ModelsError::Api(storage_error(error)))
     })
     .await?;
     let models = evidence
