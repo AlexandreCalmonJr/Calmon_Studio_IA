@@ -17,9 +17,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut state = AppState::from_env();
 
-    // Migrações do banco principal são opt-in até a matriz de testes final.
-    // O entrypoint adquire o lease Rust, cria backup verificado e só então
-    // registra baseline/aplica versões pendentes. Falha interrompe o startup.
+    // O launcher Tauri do runtime nativo ativa esta flag. O entrypoint
+    // adquire o lease Rust, cria backup verificado e só então registra
+    // baseline/aplica versões pendentes. Falha interrompe o startup.
+    // Dev/manual permanece sem migração automática se a flag não for definida.
     if std::env::var("CALMON_SQLITE_AUTO_MIGRATE").as_deref() == Ok("1") {
         let db_path = calmon_storage::database_path_from_env();
         let data_dir = std::env::var_os("SQLITE_DATA_DIR")
