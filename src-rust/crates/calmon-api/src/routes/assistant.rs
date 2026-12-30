@@ -1831,7 +1831,7 @@ pub(crate) async fn run_assistant_command(
     state: &AppState,
     session: &SessionUser,
     input: &AssistantCommandInput,
-    mut stream_events: Option<mpsc::UnboundedSender<Value>>,
+    stream_events: Option<mpsc::UnboundedSender<Value>>,
 ) -> Result<AssistantCommandOutcome, String> {
     use crate::control_plane::assistant_llm::{
         generate_assistant_reply, AssistantPrivacyMode, GenerateAssistantReplyInput,
@@ -1844,12 +1844,13 @@ pub(crate) async fn run_assistant_command(
         is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
         PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
     };
-    if let Some(outcome) = try_local_deterministic_dispatch(&input.prompt, stream_events.as_ref()) {
-        return Ok(outcome);
-    }
     use crate::control_plane::turn_context::{
         build_turn_context, BuildTurnContextInput, HistoryMessage,
     };
+
+    if let Some(outcome) = try_local_deterministic_dispatch(&input.prompt, stream_events.as_ref()) {
+        return Ok(outcome);
+    }
 
     let configured_runtime = state
         .assistant_loop
