@@ -2986,7 +2986,7 @@ async fn test_vault_key(
 ) -> Result<Response, ModelsError> {
     let key = vault_key()?;
     let owner = session.username.clone();
-    let (provider, record_key_id, plain_key, base_url) = run_models_read(&state, {
+    let (provider, record_key_id, plain_key, base_url, default_model) = run_models_read(&state, {
         let owner = owner.clone();
         let key_id = key_id.clone();
         move |repo| {
@@ -3017,6 +3017,7 @@ async fn test_vault_key(
                 record.key_id,
                 plain_key,
                 record.base_url,
+                record.default_model,
             ))
         }
     })
@@ -3027,6 +3028,43 @@ async fn test_vault_key(
     let result =
         test_external_provider_connection(&client, &provider, &plain_key, Some(&base_url), None)
             .await;
+    let model_evidence = if result.ok && !default_model.trim().is_empty() {
+        let probe = probe_provider_model_support(
+            &client,
+            &provider,
+            &plain_key,
+            Some(&base_url),
+            &default_model,
+            Some(5_000),
+        )
+        .await;
+        let meta = external_provider(&provider);
+        Some((
+            default_model.clone(),
+            serde_json::json!({
+                "schema_version": 1,
+                "capabilities": {
+                    "text_generation": probe.verdict,
+                    "streaming": null,
+                    "tools": null,
+                    "structured_output": null,
+                    "vision": null,
+                    "audio": null
+                },
+                "probe": {
+                    "kind": "minimal_chat_completion",
+                    "status_code": probe.status_code,
+                    "latency_ms": probe.latency_ms
+                },
+                "provider_protocol": meta.map(|value| value.protocol).unwrap_or("unknown"),
+                "endpoint_host": url_host(&base_url),
+                "checked_at": probe_now_iso(),
+                "evidence_source": "explicit_connection_test"
+            }),
+        ))
+    } else {
+        None
+    };
     // O Node grava só status/mensagem nesta rota (sem latência/modelos).
     if state.models_writer.is_some() {
         let owner_for_write = owner.clone();
@@ -3038,11 +3076,21 @@ async fn test_vault_key(
                 &record_key_id,
                 status,
                 &message,
-                None,
-                None,
-                None,
+                Some(result.latency_ms as f64),
+                Some(result.status_code as f64),
+                Some(&result.models_detected),
             )
             .map_err(|err| ModelsError::Api(storage_error(err)))?;
+            if let Some((model, evidence)) = model_evidence.as_ref() {
+                repo.record_provider_model_capability_evidence(
+                    &owner_for_write,
+                    &record_key_id,
+                    &provider,
+                    model,
+                    evidence,
+                )
+                .map_err(|err| ModelsError::Api(storage_error(err)))?;
+            }
             Ok(())
         })
         .await?;
