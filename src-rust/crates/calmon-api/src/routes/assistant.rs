@@ -2290,6 +2290,7 @@ pub(crate) async fn run_assistant_command(
             );
             match crate::control_plane::assistant_loop::run_secondary_agent_consultation(
                 &runtime.client,
+                &runtime.fallback_clients,
                 state.gateway.clone(),
                 specialist_ctx,
                 &input.prompt,
