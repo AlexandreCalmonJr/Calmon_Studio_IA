@@ -106,8 +106,8 @@ Começar pela Fase 0. Não implementar outra funcionalidade isolada antes de fec
 **Estado:** em andamento; ainda não é inventário completo endpoint por endpoint.
 
 ### Baseline Git
-- Comparação com `main`: branch divergente, 721 commits à frente e 1 atrás.
-- HEAD após criação deste plano: `8ec48205b1a50be2dd568e579bf17f7247aa6e03`.
+- Comparação com `main`: branch divergente, 722 commits à frente e 1 atrás.
+- HEAD após criação deste plano: `bd8ffb1c0c6b8eeb7f6959a19e86700edfbf76c6`.
 - Base comum: `e507e696376562eaef34efbbfc11fc19701d1249`.
 - Nenhum merge, rebase ou alteração na `main`.
 
