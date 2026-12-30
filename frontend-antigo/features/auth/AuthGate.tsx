@@ -178,8 +178,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
   const logout = async () => {
     try {
       await apiFetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
-      const { signOutFirebase } = await import('../../services/security/firebase');
-      await signOutFirebase().catch(() => {});
     } finally {
       clearClientSessionToken();
       clearActiveAccountScope();
