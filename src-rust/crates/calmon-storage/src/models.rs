@@ -589,6 +589,30 @@ impl ModelsRepository {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Lê evidências de capacidade persistidas para o proprietário autenticado.
+    /// A chave do namespace é derivada por hash e o conteúdo não inclui segredos.
+    pub fn list_provider_model_capability_evidence(
+        &self,
+        owner_user_id: &str,
+    ) -> Result<serde_json::Value, StorageError> {
+        let namespace = crate::vault::provider_model_capability_namespace(owner_user_id);
+        let raw: Option<String> = self.conn
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+                [namespace],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(raw) => serde_json::from_str(&raw).map_err(|error| {
+                StorageError::InvalidPath(format!(
+                    "Registro de capacidades persistido está inválido: {error}"
+                ))
+            }),
+            None => Ok(serde_json::json!({ "schema_version": 1, "models": [] })),
+        }
+    }
+
     /// `nowIso()`: `new Date().toISOString()` com milissegundos, pelo SQLite.
     pub fn now_iso(&self) -> Result<String, StorageError> {
         Ok(self
