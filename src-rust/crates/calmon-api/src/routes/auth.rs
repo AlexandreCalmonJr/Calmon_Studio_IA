@@ -2154,7 +2154,7 @@ mod tests {
             {"username": "admin", "display_name": "Administrador", "role": "admin", "is_active": true, "created_at": "2026-01-01T00:00:00.000Z"},
             {"username": "ana", "display_name": "Ana", "role": "admin", "is_active": true, "created_at": "2026-01-02T00:00:00.000Z"},
             {"username": "beto", "display_name": "Beto", "role": "developer", "is_active": false, "created_at": "2026-01-03T00:00:00.000Z"},
-            {"username": "carla", "display_name": "Carla", "role": "developer", "is_active": true, "created_at": "2026-01-04T00:00:00.000Z"},
+            {"username": "carla", "display_name": "Carla", "role": "developer", "is_active": false, "created_at": "2026-01-04T00:00:00.000Z"},
             {"username": "fb_local", "display_name": "FB Local", "role": "developer", "is_active": true, "created_at": "2026-01-05T00:00:00.000Z"}
         ])
         .to_string()
