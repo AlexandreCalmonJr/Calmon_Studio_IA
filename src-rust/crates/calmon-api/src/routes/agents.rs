@@ -1778,8 +1778,11 @@ async fn save_agent_package(
     let skill = body.get("skill_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("skill_markdown"));
     let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
     let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
+    let changed_sections: Vec<&str> = [
+        ("soul", "soul_markdown"), ("memory", "memory_markdown"), ("skill", "skill_markdown")
+    ].iter().filter_map(|(section, field)| body.get(*field).map(|_| *section)).collect();
     let detail = audit_detail("agent_package.updated", &role, serde_json::json!({
-        "sections": ["soul", "memory", "skill"],
+        "sections": changed_sections,
         "references_count": references.len(),
         "package_hash": agent_package_hash(&soul, &memory, &skill),
         "bytes": soul.len() + memory.len() + skill.len()
