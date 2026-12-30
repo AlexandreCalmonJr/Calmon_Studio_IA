@@ -291,3 +291,17 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - **Gate de segurança:** o runtime nativo ainda força `CALMON_RUST_WRITES` vazio. Portanto, criação/cancelamento permanecem bloqueados com HTTP 503 até a integração e validação segura do writer/migrações. Não habilitar o writer geral nesta etapa.
 - As notificações aparecem no painel e no Centro de Notificações do app; notificação nativa do Windows/Linux ainda não foi implementada.
 - Testes de storage e rotas foram adicionados, mas não executados. Sem build, fmt ou clippy.
+
+
+### Etapa C.1 — revisão da migração SQLite v13 (2026-12-30)
+
+- Confirmado: v13 já estava conectada ao executor `run_product_migrations`; a afirmação anterior de que estava fora da cadeia estava incorreta.
+- A migração cria `assistant_intent_notifications` com as 12 colunas e a restrição `UNIQUE(user_id, dedupe_key)`, alinhada ao DDL usado pelo contrato de escrita Assistant.
+- Corrigida uma lacuna: um banco registrado diretamente como baseline v13 podia ser aceito sem validar a estrutura da tabela.
+- O executor agora rejeita versões acima da suportada (v13) e valida o schema v13 após qualquer caminho de execução, inclusive quando a versão 13 já consta no ledger.
+- A verificação confere as 12 colunas e um índice único exatamente sobre `user_id, dedupe_key`; baseline incompleta ou sem essa restrição é recusada.
+- Foram adicionados testes para baseline v13 incompleta e ausência da restrição de unicidade, além dos testes de aplicação e rollback já existentes.
+- O DDL foi comparado com o contrato Rust de escrita Assistant e coincide quanto às colunas e à restrição de unicidade.
+- Nenhum banco real foi aberto ou alterado; nenhuma migração foi executada fora de fixtures.
+- Testes, build, `cargo fmt` e `clippy` continuam adiados para a validação final.
+- **Bloqueio restante:** a cadeia v1–v13 ainda não está ligada ao startup desktop. É necessário inventariar o schema real, gerar backup verificado, escolher baseline por banco e só então planejar a execução controlada. A revisão desta etapa não autoriza writers nem migração automática.
