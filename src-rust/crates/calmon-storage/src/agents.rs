@@ -46,12 +46,11 @@
 //!
 //! ## Escritas
 //!
-//! Os namespaces de `app_state_snapshots` (`agent_memories`, `agent_routes`,
-//! `agents_list`) e, no import de pacote, `agent_cores` + `agent_references`
-//! numa transação `BEGIN IMMEDIATE`. Referências avulsas e pacotes (PUT/restore)
-//! ficam no Node porque `agentPackagesRepo` também grava arquivos do workspace
-//! e `audit_logs`; agentes CRUD mexem em três namespaces e na memória viva do
-//! processo.
+//! Escritas de pacote e referências no runtime Rust usam uma única transação
+//! SQLite sob lease, sincronizam o espelho Markdown por diretório staging/rename
+//! e registram metadados em `audit_logs`. O SQLite permanece a fonte da verdade.
+//! Os demais domínios de catálogo continuam usando os namespaces de estado
+//! correspondentes e seus próprios contratos de escrita.
 
 use std::collections::HashMap;
 use std::path::Path;
