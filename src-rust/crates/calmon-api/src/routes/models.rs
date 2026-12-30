@@ -6509,6 +6509,7 @@ mod tests {
             client,
             model: "runtime-model".to_owned(),
             max_steps: 2,
+            fallback_clients: Vec::new(),
         };
         (
             state.with_assistant_loop(Arc::new(runtime)),
