@@ -459,6 +459,47 @@ mod tests {
     }
 
     #[test]
+    fn product_v13_provisions_lazy_assistant_notifications_schema() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE legacy_placeholder(id INTEGER);").unwrap();
+        baseline_existing_schema(&mut db, 12, "audited-v12", "fnv1a64:audited").unwrap();
+
+        let report = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap();
+        assert_eq!(report.applied_versions, vec![13]);
+        assert_eq!(report.current_version, 13);
+        let columns: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(columns, 12);
+    }
+
+    #[test]
+    fn product_v13_refuses_incomplete_lazy_notifications_table_and_rolls_back() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE legacy_placeholder(id INTEGER); CREATE TABLE assistant_intent_notifications(id TEXT PRIMARY KEY);",
+        )
+        .unwrap();
+        baseline_existing_schema(&mut db, 12, "audited-v12", "fnv1a64:audited").unwrap();
+
+        assert!(super::run_product_migrations(&mut db, 1_800_000_000_000).is_err());
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 12);
+        let columns: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('assistant_intent_notifications')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(columns, 1);
+    }
+
+    #[test]
     fn refuses_implicit_baseline_for_versioned_database_without_creating_ledger() {
         let mut db = Connection::open_in_memory().unwrap();
         db.pragma_update(None, "user_version", 7).unwrap();
