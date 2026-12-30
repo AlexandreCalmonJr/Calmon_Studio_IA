@@ -883,10 +883,10 @@ impl WorkspaceMemoryStore {
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if schema_version != 1 {
+        if schema_version != 1 || !workspace_schema_is_complete(&conn)? {
             return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
                 format!(
-                    "Workspace {} não foi migrado para o schema v1; inicialização de escrita bloqueada.",
+                    "Workspace {} não corresponde ao schema v1; leitura bloqueada até a migração/recuperação.",
                     db_path.display()
                 ),
             )));
@@ -928,10 +928,12 @@ impl WorkspaceMemoryStore {
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if database_existed && schema_version != 1 {
+        if database_existed
+            && (schema_version != 1 || !workspace_schema_is_complete(&conn)?)
+        {
             return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
                 format!(
-                    "Workspace {} ainda não foi adotado pelo migrador SQLite; execute o bootstrap antes de abrir para escrita.",
+                    "Workspace {} ainda não corresponde ao schema v1; execute o bootstrap antes de abrir para escrita.",
                     db_path.display()
                 ),
             )));
