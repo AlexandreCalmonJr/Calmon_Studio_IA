@@ -1343,3 +1343,13 @@ Foram adicionadas APIs de armazenamento que permitem abrir um workspace existent
 - Corrigido um efeito colateral: a rota de diagnóstico agora resolve o caminho de `workspaces` sem executar `create_dir_all`.
 - `GET /brain/health` continua respondendo 500 quando não há workspace para o owner legado `admin`, preservando o contrato atual.
 - A validação continua pendente; nenhum teste/build executado.
+
+### Assistant — pipeline de inferência unificado
+
+- `POST /assistant/command` e SSE agora usam `generate_assistant_reply`; `assistant_loop` permanece como implementação compartilhada do loop/provedor.
+- Governança de privacidade é lida do SQLite por owner antes da inferência.
+- `hybrid_redacted` redige prompt, histórico e contexto extra; `air_gapped` bloqueia a chamada externa.
+- Ferramentas de provedores externos só são oferecidas com `ASSISTANT_EXTERNAL_TOOLS=1`; gateway permanece executor único.
+- Callbacks do pipeline unificado preservam eventos SSE de token e início/fim de ferramenta.
+- A ponte Express de intenções Live ainda existe e segue como lacuna para a etapa de despacho determinístico nativo.
+- Sem testes/build/fmt/clippy executados.
