@@ -1236,7 +1236,7 @@ mod tests {
         seed_namespace(fixture, "workspace_projects", &payload.to_string());
     }
     #[tokio::test]
-    async fn tech_debt_le_arquivos_do_disco_pelo_cwd_do_node() {
+    async fn tech_debt_le_arquivos_pela_raiz_persistida_do_projeto() {
         let (state, fixture) = authenticated_app().await;
         let (_dir, file) = temp_workspace();
         seed_project(&fixture, "proj-a", "Projeto A", _dir.path(), &[file, "nao-existe.ts"]);
@@ -1247,7 +1247,7 @@ mod tests {
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
-        // O arquivo existe no cwd enviado: a fonte é o disco, não a IDE.
+        // O arquivo existe na raiz persistida do projeto: a fonte é o disco, não a IDE.
         assert_eq!(response.json["source"], "workspace_files");
         assert_eq!(response.json["project_id"], "proj-a");
         assert_eq!(response.json["project_name"], "Projeto A");
