@@ -52,6 +52,139 @@ def _define_orm() -> Any:
     return base, OpenClawDocumentRow
 
 
+RAG_SQLITE_SCHEMA_VERSION = 1
+RAG_SQLITE_TABLE = "openclaw_rag_documents"
+RAG_SQLITE_COLUMNS = {
+    "id",
+    "workspace_slug",
+    "source_ref",
+    "heading",
+    "content",
+    "content_hash",
+    "token_estimate",
+    "created_at",
+}
+
+
+def _sqlite_file_from_url(database_url: str) -> Path | None:
+    if not database_url.startswith("sqlite:///"):
+        return None
+    raw = database_url.replace("sqlite:///", "", 1)
+    if raw == ":memory:":
+        return None
+    return Path(raw).expanduser().resolve()
+
+
+def _verify_rag_sqlite_schema(connection: Any) -> bool:
+    table = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (RAG_SQLITE_TABLE,),
+    ).fetchone()
+    if table is None:
+        return False
+    columns = {
+        row[1]
+        for row in connection.execute(
+            f'PRAGMA table_info("{RAG_SQLITE_TABLE}")'
+        ).fetchall()
+    }
+    return RAG_SQLITE_COLUMNS.issubset(columns)
+
+
+def _backup_rag_sqlite_before_migration(db_path: Path) -> Path:
+    """Cria cópia consistente do RAG SQLite antes de registrar schema v1."""
+    import sqlite3
+    import time
+
+    backup_dir = db_path.parent / "backups" / "python-rag"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_path = backup_dir / f"{db_path.stem}-pre-v1-{time.time_ns()}.db"
+
+    source = sqlite3.connect(str(db_path), timeout=5.0)
+    target = None
+    try:
+        source.execute("PRAGMA busy_timeout=5000")
+        check = source.execute("PRAGMA quick_check(1)").fetchone()
+        if not check or str(check[0]).lower() != "ok":
+            raise RuntimeError(f"RAG SQLite quick_check falhou antes do backup: {check}")
+        checkpoint = source.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+        if checkpoint and int(checkpoint[0]) != 0:
+            raise RuntimeError("RAG SQLite WAL ocupado; backup/migração cancelados")
+        target = sqlite3.connect(str(backup_path), timeout=5.0)
+        source.backup(target)
+        backup_check = target.execute("PRAGMA quick_check(1)").fetchone()
+        integrity = target.execute("PRAGMA integrity_check(1)").fetchone()
+        if not backup_check or str(backup_check[0]).lower() != "ok":
+            raise RuntimeError(f"Backup RAG inválido: quick_check={backup_check}")
+        if not integrity or str(integrity[0]).lower() != "ok":
+            raise RuntimeError(f"Backup RAG inválido: integrity_check={integrity}")
+        source_tables = source.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type IN ('table','index','trigger','view') ORDER BY type,name"
+        ).fetchall()
+        backup_tables = target.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type IN ('table','index','trigger','view') ORDER BY type,name"
+        ).fetchall()
+        if source_tables != backup_tables:
+            raise RuntimeError("Schema do backup RAG diverge da origem")
+        return backup_path
+    except Exception:
+        if target is not None:
+            target.close()
+            target = None
+        try:
+            backup_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    finally:
+        if target is not None:
+            target.close()
+        source.close()
+
+
+def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
+    """Reconhece schema v1 ou exige backup antes de adotá-lo."""
+    if db_path is None or not db_path.exists():
+        return
+
+    import sqlite3
+
+    connection = sqlite3.connect(str(db_path), timeout=5.0)
+    try:
+        connection.execute("PRAGMA busy_timeout=5000")
+        user_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if user_version > RAG_SQLITE_SCHEMA_VERSION:
+            raise RuntimeError(
+                f"RAG SQLite user_version={user_version} é mais novo que o suportado "
+                f"(v{RAG_SQLITE_SCHEMA_VERSION})"
+            )
+        table_count = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchone()[0]
+        )
+        schema_ok = _verify_rag_sqlite_schema(connection)
+        if user_version == RAG_SQLITE_SCHEMA_VERSION:
+            if not schema_ok:
+                raise RuntimeError("RAG SQLite declara v1, mas a tabela/colunas esperadas estão ausentes")
+            return
+        if schema_ok:
+            # Schema legado reconhecido: backup antes de registrar a baseline.
+            pass
+        elif table_count > 0 and connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (RAG_SQLITE_TABLE,),
+        ).fetchone():
+            raise RuntimeError(
+                "RAG SQLite legado tem estrutura parcial/desconhecida; backup manual e auditoria necessários"
+            )
+    finally:
+        connection.close()
+
+    if table_count > 0:
+        _backup_rag_sqlite_before_migration(db_path)
+
+
 def _load_sqlalchemy() -> bool:
     """Importa SQLAlchemy e define o ORM no máximo uma vez (thread-safe)."""
     global _SQL_IMPORT_ATTEMPTED, Base, OpenClawDocumentRow
@@ -164,16 +297,26 @@ class OpenClawVectorStore:
         from sqlalchemy.orm import sessionmaker
 
         db_url = settings.database_url
-        if db_url.startswith("sqlite:///"):
-            raw_path = db_url.replace("sqlite:///", "", 1)
-            Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
+        sqlite_path = _sqlite_file_from_url(db_url)
+        if sqlite_path is not None:
+            sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            _prepare_rag_sqlite_schema(sqlite_path)
         self._engine = create_engine(db_url, future=True, pool_pre_ping=True)
         Base.metadata.create_all(self._engine)
         if db_url.startswith("sqlite"):
-            with self._engine.connect() as conn:
+            with self._engine.begin() as conn:
                 conn.execute(text("PRAGMA journal_mode=WAL;"))
                 conn.execute(text("PRAGMA busy_timeout=5000;"))
-                conn.commit()
+                conn.execute(text(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION};"))
+            if sqlite_path is not None:
+                import sqlite3
+
+                verify = sqlite3.connect(str(sqlite_path), timeout=5.0)
+                try:
+                    if not _verify_rag_sqlite_schema(verify):
+                        raise RuntimeError("RAG SQLite não corresponde ao schema v1 após inicialização")
+                finally:
+                    verify.close()
         self._session_factory = sessionmaker(bind=self._engine, expire_on_commit=False)
 
     def _init_chroma(self) -> None:
