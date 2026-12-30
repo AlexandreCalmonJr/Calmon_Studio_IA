@@ -1578,8 +1578,8 @@ async fn register_personal(
     let is_https = is_https(&headers);
     run_auth_write(&state, move |manager| async move {
         let pool = lease_pool(&manager)?;
-        let account = manager
-            .register_personal_user(&username, &display_name, &password)
+        let (account, created) = manager
+            .register_personal_user_with_session(&username, &display_name, &password, is_https)
             .await
             .map_err(|err| match err {
                 AuthSessionError::UserExists(_) => plain_error(
@@ -1588,8 +1588,6 @@ async fn register_personal(
                 ),
                 other => unexpected_auth_error(other),
             })?;
-        let created = manager.create_session_for_user(&account, is_https).await
-            .map_err(unexpected_auth_error)?;
         // persistAllUsersAndProfiles: Map de perfis + Map de progresso (mesmo
         // que vazias, como `Array.from(map.entries())`).
         let mut profiles = map_entries(&load_namespace(pool, USER_PROFILES_NAMESPACE).await?);
