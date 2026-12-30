@@ -850,10 +850,23 @@ impl WorkspaceMemoryStore {
         let db_path = resolve_confined_path(&workspace_dir, &[DB_FILENAME])?;
 
         fs::create_dir_all(&workspace_dir).map_err(|source| io_error(&workspace_dir, source))?;
+        let database_existed = db_path.is_file();
         ensure_file_exists(&db_path)?;
 
         let conn = crate::write_support::open_writable(&db_path)?;
+        let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if database_existed && schema_version != 1 {
+            return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
+                format!(
+                    "Workspace {} ainda não foi adotado pelo migrador SQLite; execute o bootstrap antes de abrir para escrita.",
+                    db_path.display()
+                ),
+            )));
+        }
         conn.execute_batch(WORKSPACE_SQLITE_DDL)?;
+        if !database_existed {
+            conn.pragma_update(None, "user_version", 1)?;
+        }
 
         let store = Self {
             slug,
@@ -1601,6 +1614,9 @@ mod tests {
             );
         }
         assert!(store.db_path().ends_with("state.db"));
+        let schema_version: i64 = store.connection().unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(schema_version, 1);
 
         let files = store.get_markdown_files().unwrap();
         assert_eq!(files.len(), 3);
