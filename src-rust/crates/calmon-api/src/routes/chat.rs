@@ -2630,13 +2630,33 @@ async fn run_chat_stream_task(
     } else {
         Vec::new()
     };
-    let ctx = tool_context(
+    let mut ctx = tool_context(
         state.gateway.as_ref(),
         &session,
         None,
         Some(session_id.clone()),
         None,
     );
+    let policy_source = crate::control_plane::agent_tool_policy::AgentToolPolicySource::from(
+        &final_turn.agent,
+    );
+    let mut extra_allowed_tools =
+        crate::control_plane::agent_tool_policy::active_skill_allowed_tools(
+            &final_turn.runtime.skills_used,
+        );
+    if matches!(
+        final_turn.agent.role.as_str(),
+        "calmon_master" | "maestro" | "research" | "researcher" | "research_analyst" | "news_analyst"
+    ) {
+        extra_allowed_tools.push("web_search".to_owned());
+    }
+    let agent_tool_policy = crate::control_plane::agent_tool_policy::build_agent_tool_policy(
+        &policy_source,
+        Some(ctx.role),
+        &extra_allowed_tools,
+    );
+    ctx.autonomy = agent_tool_policy.autonomy;
+    ctx.scopes = agent_tool_policy.gateway_scopes();
     let (assistant_sender, mut assistant_receiver) = mpsc::unbounded_channel::<AssistantEvent>();
     let client = runtime.client.clone();
     let artifact_primary_client = runtime.client.clone();
@@ -2668,6 +2688,7 @@ async fn run_chat_stream_task(
             },
             memory_summary,
             user_images,
+            agent_tool_policy: Some(agent_tool_policy),
             fallback_clients: runtime.fallback_clients.clone(),
             ..AssistantLoopOptions::default()
         };
