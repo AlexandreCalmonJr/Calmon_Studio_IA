@@ -171,7 +171,9 @@ export function KnowledgePage() {
       setFolderPath('');
       await load();
       setNotice(
-        `Pasta "${result.folder ?? folder}" indexada: ${result.indexed_count ?? 0} arquivo(s).`
+        result.rag_indexed
+          ? `Pasta "${result.folder ?? folder}" indexada em Rust e Python: ${result.indexed_count ?? 0} arquivo(s).`
+          : `Pasta "${result.folder ?? folder}" indexada no SQLite/Rust: ${result.indexed_count ?? 0} arquivo(s). ${result.rag_failed_count ?? 0} arquivo(s) ficaram pendentes no RAG Python.`
       );
     } catch (err) {
       setFolderError(err instanceof Error ? err.message : 'Falha ao indexar a pasta.');
