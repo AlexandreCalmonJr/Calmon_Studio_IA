@@ -1094,8 +1094,6 @@ mod tests {
             AppState::new("4.2.1"),
             "/api/v1/intelligence/productivity-roi",
             &[
-                ("X-Calmon-Tasks-List", "[]"),
-                ("X-Calmon-Telemetry-Records", "[]"),
             ],
         )
         .await;
@@ -1111,8 +1109,6 @@ mod tests {
             "/api/v1/intelligence/productivity-roi",
             &[
                 ("x-calmon-session", NON_ADMIN_SESSION),
-                ("X-Calmon-Tasks-List", "[]"),
-                ("X-Calmon-Telemetry-Records", "[]"),
             ],
         )
         .await;
@@ -1211,8 +1207,6 @@ mod tests {
             "/api/v1/intelligence/tech-debt/proj-a",
             &[
                 ("x-calmon-session", SESSION),
-                ("X-Calmon-Workspace-Projects", &projects),
-                ("X-Calmon-Ide-Files", IDE_FILES),
                 ("X-Calmon-Process-Cwd", &cwd),
             ],
         )
@@ -1238,8 +1232,6 @@ mod tests {
             "/api/v1/intelligence/tech-debt/proj-b",
             &[
                 ("x-calmon-session", SESSION),
-                ("X-Calmon-Workspace-Projects", projects),
-                ("X-Calmon-Ide-Files", IDE_FILES),
                 ("X-Calmon-Process-Cwd", &cwd),
             ],
         )
@@ -1262,9 +1254,7 @@ mod tests {
                 "/api/v1/intelligence/tech-debt/p",
                 &[
                     ("x-calmon-session", SESSION),
-                    ("X-Calmon-Workspace-Projects", &projects),
-                    ("X-Calmon-Ide-Files", "[]"),
-                    ("X-Calmon-Process-Cwd", &cwd),
+                            ("X-Calmon-Process-Cwd", &cwd),
                 ],
             )
             .await;
@@ -1282,8 +1272,6 @@ mod tests {
             "/api/v1/intelligence/tech-debt/nao-existe",
             &[
                 ("x-calmon-session", SESSION),
-                ("X-Calmon-Workspace-Projects", PROJECTS),
-                ("X-Calmon-Ide-Files", IDE_FILES),
                 ("X-Calmon-Process-Cwd", &cwd),
             ],
         )
@@ -1315,11 +1303,7 @@ mod tests {
             "/api/v1/intelligence/executive-report?project_id=proj-a",
             &[
                 ("x-calmon-session", SESSION),
-                ("X-Calmon-Workspace-Projects", PROJECTS),
-                ("X-Calmon-Ide-Files", IDE_FILES),
                 ("X-Calmon-Process-Cwd", &cwd),
-                ("X-Calmon-Tasks-List", tasks),
-                ("X-Calmon-Telemetry-Records", "[]"),
                 ("X-Calmon-Local-Offset-Minutes", "180"),
             ],
         )
@@ -1344,11 +1328,7 @@ mod tests {
             "/api/v1/intelligence/executive-report",
             &[
                 ("x-calmon-session", NON_ADMIN_SESSION),
-                ("X-Calmon-Workspace-Projects", PROJECTS),
-                ("X-Calmon-Ide-Files", IDE_FILES),
                 ("X-Calmon-Process-Cwd", &cwd),
-                ("X-Calmon-Tasks-List", "[]"),
-                ("X-Calmon-Telemetry-Records", "[]"),
                 ("X-Calmon-Local-Offset-Minutes", "0"),
             ],
         )
@@ -1367,7 +1347,6 @@ mod tests {
             "/api/v1/intelligence/executive-report?project_id=nao-existe",
             &[
                 ("x-calmon-session", SESSION),
-                ("X-Calmon-Workspace-Projects", PROJECTS),
                 ("X-Calmon-Process-Cwd", &cwd),
             ],
         )
@@ -1384,11 +1363,7 @@ mod tests {
             "/api/v1/intelligence/executive-report",
             &[
                 ("x-calmon-session", SESSION),
-                ("X-Calmon-Workspace-Projects", PROJECTS),
-                ("X-Calmon-Ide-Files", "[]"),
                 ("X-Calmon-Process-Cwd", &cwd),
-                ("X-Calmon-Tasks-List", "[]"),
-                ("X-Calmon-Telemetry-Records", "[]"),
                 ("X-Calmon-Local-Offset-Minutes", "abc"),
             ],
         )
