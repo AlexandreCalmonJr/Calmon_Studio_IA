@@ -748,17 +748,15 @@ impl ModelCapabilityProbe {
                         && call.get("function").and_then(|function| function.get("arguments"))
                             .and_then(Value::as_str)
                             .and_then(|arguments| serde_json::from_str::<Value>(arguments).ok())
-                            .and_then(|arguments| arguments.get("probe_value").cloned())
-                            .and_then(|value| value.as_str().map(str::to_owned))
-                            .as_deref() == Some("CALMON_TOOL_PROBE_OK")
+                            .and_then(|arguments| arguments.get("probe_value"))
+                            .and_then(Value::as_str) == Some("CALMON_TOOL_PROBE_OK")
                 }),
             Self::StructuredOutput => message
                 .get("content")
                 .and_then(Value::as_str)
                 .and_then(|text| serde_json::from_str::<Value>(text).ok())
-                .and_then(|value| value.get("probe").cloned())
-                .and_then(|value| value.as_str().map(str::to_owned))
-                .as_deref() == Some("CALMON_JSON_PROBE_OK"),
+                .and_then(|value| value.get("probe"))
+                .and_then(Value::as_str) == Some("CALMON_JSON_PROBE_OK"),
             Self::Vision => message
                 .get("content")
                 .and_then(Value::as_str)
@@ -767,7 +765,7 @@ impl ModelCapabilityProbe {
     }
 }
 
-/// Executa um probe sintético de capacidade num endpoint OpenAI-compatible.
+/// Executa um probe sintético de capacidade num endpoint OpenAI-compatible ou Anthropic.
 /// Só confirma suporte quando a resposta contém a estrutura esperada; erros
 /// genéricos, incompatibilidade de protocolo e resultados ambíguos ficam unknown.
 async fn probe_openai_model_capability(
