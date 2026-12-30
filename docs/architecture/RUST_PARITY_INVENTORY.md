@@ -187,3 +187,94 @@ Não habilitar `auth` writer como correção rápida. Primeiro separar a autenti
 - **Sessão e segurança:** login/logout/expiração, mudança obrigatória de senha, cookie/CSRF/origin e segurança local; todas as mutações sob o writer lease.
 
 **Porta de saída:** os fluxos de primeiro uso, sessão existente, login, logout, alteração de senha, perfil, progresso e segurança local precisam ser exercitados em banco temporário e no Tauri empacotado, sem headers internos e sem upstream. Até lá, autenticação é bloqueador de ativação padrão do runtime nativo.
+
+
+## 10. Auditoria detalhada 2 — SQLite, persistência e writers
+
+**Resultado:** a camada Rust possui repositórios de leitura e escrita e um coordenador de lease, mas o runtime nativo inicializa sem escritores. A migração transacional foi implementada como API de biblioteca, ainda sem integração ao startup. Nenhum banco real foi alterado nesta auditoria.
+
+### 10.1 Mapa dos bancos e proprietários
+
+| Armazenamento | Caminho/configuração observada | Conteúdo confirmado | Proprietário no desenho atual | Situação Rust |
+|---|---|---|---|---|
+| Banco principal | `CALMON_SQLITE_PATH`; senão `SQLITE_DATA_DIR/brain.db`; fallback `.calmon-brain/brain.db` | Estado central do produto: autenticação/sessões, snapshots de estado, chat, agentes, workflows, integrações, cofre e outros domínios | Banco central do Calmon Studio | `ReadOnlyDb` abre read-only/query_only; repositórios de escrita usam conexões curtas sob lease quando o domínio é ativado |
+| Banco de memória por perfil | `<data_dir>/workspaces/<slug>/state.db` | `memory_entries`, `markdown_memory_files`, `memory_chunks`, `memory_embeddings`; FTS5 e vetores | Workspace de cada perfil | `WorkspaceMemoryStore` tem DDL e operações portadas; abertura gravável condicionada à feature `writer`; não foi comprovada integração completa do registry no startup nativo |
+| Banco RAG do worker | `PYTHON_WORKER_DATA_DIR/brain_rag.db`; padrão `.calmon-brain/python-worker/brain_rag.db` | Dados próprios do pipeline RAG/SQLAlchemy | Serviço Python | Fora do pool Rust principal; permanece sob responsabilidade do worker |
+| Índice vetorial Chroma | `CHROMA_PERSIST_DIR`; padrão `.calmon-brain/python-worker/chroma` | Persistência vetorial do worker | Serviço Python | Não é SQLite nem é gerido pelo `calmon-storage` |
+| Arquivos Markdown de memória | Diretório do perfil em `workspaces/<slug>/` | `SOUL.md`, `MEMORY.md`, `USER.md` e arquivos de memória | Workspace/perfil | Operações existem em `WorkspaceMemoryStore`; caminho e ciclo de vida precisam ser ligados ao runtime |
+
+**Limite importante:** o inventário de tabelas do banco principal ainda precisa ser fechado por domínio. A documentação e os nomes dos repositórios indicam áreas, mas não autorizam afirmar uma lista completa de tabelas sem confrontar DDL/migrações e SQL efetivamente usado.
+
+### 10.2 Acesso ao banco principal
+
+- `ReadOnlyDb::connect_from_env()` resolve o caminho por `CALMON_SQLITE_PATH` / `SQLITE_DATA_DIR`, exige arquivo existente e abre com `read_only(true)` + `PRAGMA query_only=true`.
+- O pool tem no máximo quatro conexões e `busy_timeout` de cinco segundos.
+- `main.rs` tenta conectar esse banco; se falhar, o processo continua, e rotas dependentes de storage precisam responder indisponibilidade.
+- `DomainWriter` adquire lease, verifica epoch, abre a conexão gravável dentro da operação e a fecha antes de liberar o lease. O lease é coordenador de posse por domínio/processo; WAL e busy timeout continuam necessários para serialização SQLite entre processos.
+- `calmon-api` compila a feature `calmon-storage/writer`, mas isso **não liga** escritores por si só. Cada domínio só recebe writer quando aparece em `CALMON_RUST_WRITES`.
+- O launcher do runtime nativo define `CALMON_RUST_WRITES=""`; portanto, nenhum dos escritores abaixo fica ativo nesse modo.
+
+### 10.3 Domínios com writer configurável
+
+O parser de `CALMON_RUST_WRITES` reconhece 21 domínios:
+
+| Domínio | Writer em `AppState` | Observação |
+|---|---|---|
+| skills | Sim | Repositório dedicado |
+| notebooks | Sim | Repositório dedicado |
+| workflows | Sim | Repositório dedicado |
+| workspace | Sim | Snapshot central; arquivos/projetos têm dependências adicionais |
+| knowledge | Sim | Memórias/documentos e snapshots |
+| packs | Sim | Estado/catálogo persistido |
+| maestro | Sim | Cache/playbooks e dados do domínio |
+| remote-control | Sim | Lease de posse; as operações documentadas não gravam no SQLite |
+| studios | Sim | Repositório dedicado |
+| studio-extensions | Sim | Repositório dedicado |
+| agents | Sim | Repositório e gateway/control-plane |
+| chat | Sim | Sessões, mensagens e uso |
+| security | Sim | Estado e auditoria |
+| voice | Sim | Configuração push/dispositivos; nem todo fluxo de voz é SQLite |
+| assistant | Sim | Sessões, governança, memórias, filas e notificações |
+| brain | Sim | Identidade, perfis e registro MCP |
+| integrations | Sim | Conectores/contextos |
+| models | Sim | Metadados e referências ao cofre |
+| brand-kits | Sim | Kits de marca |
+| presentations | Sim | Apresentações |
+| auth | Sim | Usuários/sessões e segurança local |
+
+A lista descreve a capacidade de configuração, não paridade comprovada. A flag também não transforma automaticamente todos os endpoints do domínio em operações persistentes; cada handler precisa ser conferido.
+
+### 10.4 Repositórios e tabelas comprovados neste recorte
+
+| Área | Banco/tabelas confirmados | Operações identificadas | Situação |
+|---|---|---|---|
+| Workspace de projetos | Banco principal; `app_state_snapshots` nos namespaces `workspace_projects`, `ide_files`, `ide_checkpoints`, `project_memories` | Excluir projeto, adicionar memória, rollback, dockerize, gravar arquivo; transação `BEGIN IMMEDIATE` | Repositório Rust presente; handlers dependem do writer `workspace`; algumas rotas IDE continuam com dependências de evento/auditoria fora desse repositório |
+| Registro de perfis | Banco principal; `agent_workspaces`, `audit_logs` | Listar/obter perfil; criar/ativar perfil e auditar | `WorkspaceRegistry` implementado; mutações condicionadas à feature `writer`; integração com rotas/startup nativo ainda não demonstrada |
+| Memória por perfil | Cada `state.db`; `memory_entries`, `markdown_memory_files`, `memory_chunks`, `memory_embeddings` | Salvar Markdown, CRUD de entradas, substituir chunks, estatísticas | DDL e store presentes; abertura gravável condicionada à feature `writer`; precisa de integração de ciclo de vida e lease por banco de perfil |
+| Migrações | Banco em que o chamador abrir a conexão | Ledger `calmon_schema_migrations`, checksum SHA-256, baseline explícito, transação | Runner público implementado; não chamado por `main.rs` nem pelo startup Tauri |
+| Recuperação | Banco SQLite informado pelo chamador | quick_check, integrity_check, fingerprint e verificação de backup; operações destrutivas de recuperação ficam condicionadas a feature de teste | Inspeção read-only disponível; não há política automática ligada ao startup |
+
+### 10.5 Migrações: estado real
+
+- `migrations.rs` oferece `run_migrations` e `baseline_existing_schema`, com transação `IMMEDIATE`, ledger, checksum e recusa de baseline implícito.
+- `lib.rs` exporta essas funções publicamente.
+- A busca no startup confirma que `main.rs` apenas conecta `ReadOnlyDb`; não executa runner nem baseline.
+- Não existe neste recorte um catálogo versionado das migrações Rust do schema principal pronto para execução. O runner é infraestrutura, não uma migração completa do banco.
+- Nenhuma migração foi executada em banco real. Não criar ledger nem atualizar `user_version` até inventariar o schema legado, gerar fingerprint verificável e preparar backup restaurável.
+
+### 10.6 Riscos e decisões
+
+1. **Não ativar writers globalmente.** O modo nativo permanece read-only até cada domínio possuir matriz de tabelas, handler, lease, transação, rollback e teste de equivalência.
+2. **Lease para bancos por perfil.** O coordenador atual deriva o diretório do banco principal. É necessário demonstrar como o mesmo protocolo evita dois escritores simultâneos em cada `workspaces/<slug>/state.db`; não assumir que o lease de `brain.db` protege automaticamente arquivos SQLite separados.
+3. **WorkspaceRegistry ainda precisa de integração.** A API de storage existe, mas o caminho de criação/ativação/abertura de perfis não foi comprovado como parte do ciclo de vida nativo.
+4. **Separação Python/Rust.** `brain_rag.db` e Chroma pertencem ao worker Python. Não os fundir ao `brain.db` nem permitir que o Rust os migre sem uma decisão arquitetural explícita.
+5. **Alinhamento de diretórios.** O launcher injeta `PYTHON_WORKER_DATA_DIR`; verificar em execução futura que o worker e o pacote Tauri resolvem o mesmo diretório persistente em Windows e Linux.
+6. **Comentários obsoletos.** `workspace_memory.rs` e `workspace_registry.rs` ainda dizem que os módulos não são reexportados, mas `lib.rs` já os exporta. Corrigir documentação em uma alteração separada.
+7. **Firebase não faz parte do produto.** `POST /auth/firebase-session` é apenas um stub 501 legado. Não implementar. Antes de remover a rota e referências de contrato, conferir o frontend ativo e os consumidores; não manter uma integração Firebase como requisito.
+8. **Nenhuma alteração de dados.** Não executar migrações, baseline, recuperação, quarentena ou writers em bancos reais nesta etapa.
+
+### 10.7 Próximo passo técnico
+
+A próxima auditoria deve seguir para **chat, assistant e brain**, cruzando cada rota com os repositórios `ChatRepository`, `AssistantRepository`, `BrainRepository`, filas duráveis, snapshots, estado volátil e dependências do worker Python. Depois disso, desenhar a camada de inicialização de persistência nativa e só então planejar a ativação gradual dos writers.
+
+**Limites desta entrega:** leitura estática dos arquivos da branch; sem compilação, `cargo fmt`, `cargo test` ou `cargo clippy`; sem banco real; sem alteração de rotas, writers ou dados.
