@@ -809,6 +809,8 @@ impl AssistantRepository {
         let sql = if status == "all" {
             format!(
                 "SELECT * FROM assistant_intent_notifications WHERE user_id = ?1 \
+                 AND status != 'cancelled' \
+                 AND (scheduled_for IS NULL OR scheduled_for <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) \
                  ORDER BY created_at DESC LIMIT {limit}"
             )
         } else {
