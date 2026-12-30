@@ -125,8 +125,13 @@ export function KnowledgePage() {
     setUploading(true);
     setUploadError(null);
     try {
-      await uploadKnowledgeDocument(file);
+      const uploaded = await uploadKnowledgeDocument(file);
       await load();
+      setNotice(
+        uploaded.rag_indexed
+          ? `"${file.name}" importado e indexado no RAG Python.`
+          : `"${file.name}" importado no índice local. O Worker Python está indisponível; a busca vetorial ficará pendente.`
+      );
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Falha ao importar o arquivo.');
     } finally {
