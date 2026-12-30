@@ -449,6 +449,32 @@ class OpenClawVectorStore:
             "embedding_model": settings.embedding_model if HAS_SENTENCE_TRANSFORMERS else "deterministic-128d",
         }
 
+    def delete_document(self, *, workspace_slug: str, source_ref: str) -> dict[str, Any]:
+        """Remove todas as partes de uma fonte do SQLite e do índice Chroma."""
+        self._ensure_storage()
+        deleted_chunks = 0
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                deleted_chunks = (
+                    session.query(OpenClawDocumentRow)
+                    .filter(
+                        OpenClawDocumentRow.workspace_slug == workspace_slug,
+                        OpenClawDocumentRow.source_ref == source_ref,
+                    )
+                    .delete(synchronize_session=False)
+                )
+                session.commit()
+
+        collection = self._collection_for(workspace_slug)
+        if collection is not None:
+            collection.delete(where={"source_ref": source_ref})
+
+        return {
+            "workspace_slug": workspace_slug,
+            "source_ref": source_ref,
+            "chunks_deleted": deleted_chunks,
+        }
+
     def query(
         self,
         *,
