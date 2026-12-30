@@ -109,11 +109,8 @@ export function ProviderKeysPanel() {
         ? ` ${evaluatedCapabilities} capacidades avaliadas para ${capabilityProbe.model || 'o modelo padrão'}; confira o resultado abaixo.`
         : ' Nenhum modelo padrão configurado para executar os probes.';
       setFeedback({ tone: 'success', message: `Conexão validada.${probeDetail}${detail}` });
-      setCapabilities((current) => {
-        const next = { ...current };
-        delete next[keyId];
-        return next;
-      });
+      const capabilityData = await getVaultKeyCapabilities(keyId);
+      setCapabilities((current) => ({ ...current, [keyId]: capabilityData.models }));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao testar o provedor.');
