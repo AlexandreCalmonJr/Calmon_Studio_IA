@@ -274,9 +274,9 @@ fn local_offset_minutes() -> Result<i64, ApiError> {
 
     #[repr(C)]
     struct LocalTm {
-        tm_sec: c_int, tm_min: c_int, tm_hour: c_int, tm_mday: c_int,
-        tm_mon: c_int, tm_year: c_int, tm_wday: c_int, tm_yday: c_int,
-        tm_isdst: c_int, tm_gmtoff: c_long, tm_zone: *const c_char,
+        _tm_sec: c_int, _tm_min: c_int, _tm_hour: c_int, _tm_mday: c_int,
+        _tm_mon: c_int, _tm_year: c_int, _tm_wday: c_int, _tm_yday: c_int,
+        _tm_isdst: c_int, tm_gmtoff: c_long, _tm_zone: *const c_char,
     }
     extern "C" {
         fn time(timer: *mut c_long) -> c_long;
@@ -1234,6 +1234,21 @@ mod tests {
             "files": files,
         }]);
         seed_namespace(fixture, "workspace_projects", &payload.to_string());
+    }
+    #[test]
+    fn raiz_de_scan_prioriza_caminho_absoluto_persistido_e_existente() {
+        let root = tempfile::tempdir().unwrap();
+        let project = serde_json::json!({"path": root.path().to_string_lossy()});
+        assert_eq!(super::project_scan_root(&project), root.path());
+    }
+
+    #[test]
+    fn raiz_de_scan_recua_para_cwd_quando_caminho_do_projeto_nao_existe() {
+        let project = serde_json::json!({"path": "/caminho/inexistente/calmon"});
+        assert_eq!(
+            super::project_scan_root(&project),
+            std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
+        );
     }
     #[tokio::test]
     async fn tech_debt_le_arquivos_pela_raiz_persistida_do_projeto() {
