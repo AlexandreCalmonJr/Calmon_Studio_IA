@@ -41,7 +41,10 @@ impl Migration {
 }
 
 include!("schema_v1_v5.rs");
-use crate::product_migrations_v6_v12::PRODUCT_SCHEMA_MIGRATIONS_V6_V12 as PRODUCT_MIGRATIONS_V6_V12;
+use crate::product_migrations_v6_v12::{
+    PRODUCT_SCHEMA_MIGRATIONS_V6_V12 as PRODUCT_MIGRATIONS_V6_V12,
+    PRODUCT_SCHEMA_MIGRATION_V13,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MigrationReport {
@@ -117,6 +120,22 @@ pub fn run_migrations(
         report.applied_versions.push(current);
     }
 
+    if PRODUCT_SCHEMA_MIGRATION_V13.version > current {
+        let checksum = PRODUCT_SCHEMA_MIGRATION_V13.checksum()
+            .map_err(|error| StorageError::InvalidPath(format!("Checksum da migração 13: {error}")))?;
+        PRODUCT_SCHEMA_MIGRATION_V13.apply(&tx, now_ms)?;
+        if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
+            return Err(StorageError::InvalidPath(
+                "Schema assistant_intent_notifications incompleto após migração 13; transação revertida.".into(),
+            ));
+        }
+        tx.execute(
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            rusqlite::params![PRODUCT_SCHEMA_MIGRATION_V13.version, PRODUCT_SCHEMA_MIGRATION_V13.name, checksum],
+        )?;
+        current = PRODUCT_SCHEMA_MIGRATION_V13.version;
+        report.applied_versions.push(current);
+    }
     verify_ledger(&tx)?;
     tx.pragma_update(None, "user_version", current)?;
     tx.commit()?;
@@ -126,7 +145,7 @@ pub fn run_migrations(
 }
 
 
-/// Executa a cadeia completa do produto (v1-v12) em uma única transação.
+/// Executa a cadeia completa do produto (v1-v13) em uma única transação.
 /// Bancos existentes sem ledger são recusados: exigem inventário, backup e
 /// baseline explícitos. Esta função não é chamada automaticamente no startup.
 #[cfg(any(test, feature = "writer"))]
@@ -187,6 +206,19 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
             }
         }
     }
+    let stored_v13: Option<(String, String)> = tx.query_row(
+        "SELECT checksum, mode FROM calmon_schema_migrations WHERE version=?1",
+        [PRODUCT_SCHEMA_MIGRATION_V13.version],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional()?;
+    if let Some((checksum, mode)) = stored_v13 {
+        let expected = PRODUCT_SCHEMA_MIGRATION_V13.checksum()
+            .map_err(|error| StorageError::InvalidPath(format!("Checksum da migração 13: {error}")))?;
+        if mode == "applied" && checksum != expected {
+            return Err(StorageError::InvalidPath("Checksum divergente na migração 13.".into()));
+        }
+    }
+
     let mut report = MigrationReport::default();
     for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
         if migration.version <= current { continue; }
@@ -286,7 +318,7 @@ fn baseline_existing_schema_inner(
     Ok(())
 }
 
-/// Registra baseline v1-v12 somente após backup verificável da mesma origem.
+/// Registra baseline v1-v13 somente após backup verificável da mesma origem.
 /// A versão continua sendo uma decisão explícita do operador após auditoria do schema;
 /// este método prova a cópia e que a origem não mudou desde o backup.
 #[cfg(any(test, feature = "writer"))]
@@ -296,8 +328,8 @@ pub fn baseline_product_schema_after_backup(
     name: &str,
     backup: &crate::BackupReport,
 ) -> Result<(), StorageError> {
-    if !(1..=12).contains(&version) {
-        return Err(StorageError::InvalidPath("Baseline do produto deve estar entre v1 e v12.".into()));
+    if !(1..=13).contains(&version) {
+        return Err(StorageError::InvalidPath("Baseline do produto deve estar entre v1 e v13.".into()));
     }
     let source_fingerprint = backup.source_fingerprint.as_ref().ok_or_else(|| {
         StorageError::InvalidPath("Backup sem fingerprint de origem; gere-o por backup_verified.".into())
