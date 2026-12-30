@@ -104,34 +104,130 @@ pub struct RuntimeSecrets {
     pub keyvault_master_key: String,
 }
 
-/// Lê segredos existentes ou gera novos com CSPRNG do SO e grava com
-/// permissão padrão do usuário em `app_data_dir/runtime-secrets.json`.
+/// Lê os segredos persistidos ou cria o primeiro conjunto com CSPRNG do SO.
+///
+/// O arquivo existente nunca é substituído automaticamente: corrupção, formato
+/// inválido ou link simbólico interrompem a inicialização para não invalidar
+/// silenciosamente credenciais já cifradas. A criação usa arquivo temporário,
+/// permissões restritas e hard-link atômico sem sobrescrita.
 pub fn load_or_create_secrets(app_data_dir: &Path) -> Result<RuntimeSecrets, SidecarError> {
     let path = app_data_dir.join(SECRETS_FILE_NAME);
-    if let Ok(raw) = fs::read_to_string(&path) {
-        if let Ok(parsed) = serde_json::from_str::<RuntimeSecrets>(&raw) {
-            if !parsed.jwt_secret.is_empty() && !parsed.keyvault_master_key.is_empty() {
-                return Ok(parsed);
-            }
-        }
+    if let Some(secrets) = read_runtime_secrets(&path)? {
+        return Ok(secrets);
     }
 
-    let secrets = RuntimeSecrets {
-        jwt_secret: generate_secret()?,
-        keyvault_master_key: generate_secret()?,
-    };
     fs::create_dir_all(app_data_dir).map_err(|err| {
         SidecarError::Secrets(format!(
             "não foi possível criar {}: {err}",
             app_data_dir.display()
         ))
     })?;
+
+    let secrets = RuntimeSecrets {
+        jwt_secret: generate_secret()?,
+        keyvault_master_key: generate_secret()?,
+    };
     let serialized = serde_json::to_vec(&secrets)
         .map_err(|err| SidecarError::Secrets(format!("serialização falhou: {err}")))?;
-    fs::write(&path, serialized).map_err(|err| {
-        SidecarError::Secrets(format!("não foi possível gravar {}: {err}", path.display()))
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = app_data_dir.join(format!(
+        ".{SECRETS_FILE_NAME}.{}.{}.tmp",
+        std::process::id(),
+        nonce
+    ));
+
+    let mut create = fs::OpenOptions::new();
+    create.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        create.mode(0o600);
+    }
+    let mut file = create.open(&temporary).map_err(|err| {
+        SidecarError::Secrets(format!(
+            "não foi possível criar arquivo temporário de segredos: {err}"
+        ))
     })?;
-    Ok(secrets)
+    if let Err(err) = file.write_all(&serialized).and_then(|_| file.sync_all()) {
+        let _ = fs::remove_file(&temporary);
+        return Err(SidecarError::Secrets(format!(
+            "não foi possível persistir segredos temporários: {err}"
+        )));
+    }
+    drop(file);
+
+    match fs::hard_link(&temporary, &path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(&temporary);
+            return read_runtime_secrets(&path)?.ok_or_else(|| {
+                SidecarError::Secrets(
+                    "arquivo de segredos surgiu durante a criação, mas não pôde ser lido"
+                        .to_owned(),
+                )
+            });
+        }
+        Err(err) => {
+            let _ = fs::remove_file(&temporary);
+            return Err(SidecarError::Secrets(format!(
+                "não foi possível publicar o arquivo de segredos sem sobrescrita: {err}"
+            )));
+        }
+    }
+    let _ = fs::remove_file(&temporary);
+    read_runtime_secrets(&path)?.ok_or_else(|| {
+        SidecarError::Secrets("arquivo de segredos não ficou disponível após a criação".to_owned())
+    })
+}
+
+fn read_runtime_secrets(path: &Path) -> Result<Option<RuntimeSecrets>, SidecarError> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(SidecarError::Secrets(format!(
+                "não foi possível inspecionar {}: {err}",
+                path.display()
+            )));
+        }
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(SidecarError::Secrets(format!(
+            "{} não é um arquivo regular de segredos",
+            path.display()
+        )));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|err| {
+            SidecarError::Secrets(format!(
+                "não foi possível restringir as permissões de {}: {err}",
+                path.display()
+            ))
+        })?;
+    }
+
+    let raw = fs::read_to_string(path).map_err(|err| {
+        SidecarError::Secrets(format!("não foi possível ler {}: {err}", path.display()))
+    })?;
+    let parsed = serde_json::from_str::<RuntimeSecrets>(&raw).map_err(|err| {
+        SidecarError::Secrets(format!(
+            "{} existe, mas está inválido; preservado sem sobrescrita: {err}",
+            path.display()
+        ))
+    })?;
+    if parsed.jwt_secret.trim().len() < 16 || parsed.keyvault_master_key.trim().len() < 16 {
+        return Err(SidecarError::Secrets(format!(
+            "{} contém segredos ausentes ou curtos; preservado sem sobrescrita",
+            path.display()
+        )));
+    }
+    Ok(Some(parsed))
 }
 
 /// 32 bytes do CSPRNG do sistema em hexadecimal (64 caracteres).
@@ -500,6 +596,8 @@ pub struct NativeBackendOptions {
     pub port: u16,
     pub data_dir: PathBuf,
     pub resource_dir: PathBuf,
+    pub jwt_secret: String,
+    pub keyvault_master_key: String,
     pub log_path: PathBuf,
 }
 
@@ -730,6 +828,8 @@ pub async fn start_native_backend(
         ("CALMON_APP_ROOT".to_owned(), data_dir),
         ("PYTHON_WORKER_DATA_DIR".to_owned(), worker_data_dir),
         ("CALMON_PYTHON_WORKER_ROOT".to_owned(), worker_root),
+        ("JWT_SECRET".to_owned(), options.jwt_secret),
+        ("KEYVAULT_MASTER_KEY".to_owned(), options.keyvault_master_key),
     ];
 
     let bundled_python = bundled_python_home(&options.resource_dir);
