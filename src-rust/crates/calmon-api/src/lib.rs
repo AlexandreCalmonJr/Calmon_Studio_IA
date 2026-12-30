@@ -97,3 +97,36 @@ pub fn build_app(state: AppState) -> Router {
         app.with_state(state)
     }
 }
+
+
+#[cfg(test)]
+mod standalone_router_tests {
+    use super::build_app;
+    use crate::state::AppState;
+    use axum::{body::Body, http::{Request, StatusCode}};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn websocket_nativo_fica_registrado_sem_frontdoor() {
+        let app = build_app(AppState::new("test").with_native_ws(true));
+        let response = app
+            .oneshot(Request::builder().uri("/ws").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        // Sem credencial, o handler nativo responde 401. 404 significaria
+        // que a rota não foi registrada no runtime standalone.
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn websocket_nao_e_registrado_quando_desabilitado() {
+        let app = build_app(AppState::new("test"));
+        let response = app
+            .oneshot(Request::builder().uri("/ws").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
