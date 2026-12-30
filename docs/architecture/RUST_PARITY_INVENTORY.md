@@ -561,3 +561,121 @@ O próprio módulo documenta esses estados como memória do processo. Existe a i
 **Decisão:** não habilitar o Control Plane como executor autônomo padrão ainda. O gateway é uma boa base de execução, mas primeiro precisa de persistência durável e recuperação segura. Não habilitar writers nem alterar handlers nesta auditoria.
 
 **Limites desta entrega:** leitura estática dos routers de agentes/Control Plane, repositórios, gateway, registry, executor, estado e registro de domínios; sem invocar capabilities reais, sem execução de ferramentas no host, sem teste de aprovação/undo após reinício, sem compilação e sem acesso a banco real.
+
+
+## 14. Auditoria detalhada 6 — workspace, knowledge, notebooks e arquivos
+
+**Resultado:** notebooks e knowledge têm repositórios SQLite relativamente completos; workspace ainda depende fortemente de headers internos para leituras; e as rotas que processam arquivos/fontes têm diferenças relevantes entre o caminho compatibilidade e o standalone. O armazenamento de artefatos local confinado existe, mas precisa de atomicidade entre arquivo e metadados.
+
+### 14.1 Notebooks
+
+**Tabelas confirmadas**
+
+- `assistant_folders`: pastas de notebook por usuário.
+- `assistant_folder_sources`: fontes vinculadas a uma pasta, com tipo, conteúdo e seleção.
+- `assistant_folder_deliverables`: entregas geradas para uma pasta.
+
+**Rotas**
+
+- Quatro leituras: listar pastas, fontes, entregas e consultar conteúdo/ranking.
+- Sete mutações: criar/excluir pasta, adicionar/upload/alterar/excluir fonte e criar entrega.
+- Leituras consultam SQLite read-only e filtram por `username` da sessão.
+- Mutações usam `NotebooksRepository`, transação `BEGIN IMMEDIATE` e writer `notebooks`; não estão disponíveis no launcher nativo atual.
+
+**Dependências ainda não portadas integralmente**
+
+1. Adicionar fonte do tipo link depende de fetch HTTP e limpeza de HTML no caminho antigo; o Axum valida URL pública e persiste, mas não reproduz o fetch completo no standalone.
+2. Upload completo de XLSX e extração/transcrição de áudio não está coberto pelo subset local do Axum; o caminho compatibilidade ainda preparava conteúdo antes de encaminhar.
+3. É necessário definir pipeline local para PDF/DOCX/XLSX/áudio, limites por tipo, MIME real, tamanho, timeout, limpeza de temporários e cancelamento.
+4. A consulta de notebook usa ranking híbrido local/puro, mas precisa de prova com conteúdo real e comparação de citações/ordem, não apenas presença da rota.
+
+### 14.2 Knowledge e memórias do Segundo Cérebro
+
+**Persistência confirmada**
+
+- `app_state_snapshots['knowledge_docs']`: lista persistida de documentos.
+- `knowledge_documents`: espelho relacional upsert-only dos documentos indexados.
+- `app_state_snapshots['brain_memories']`: memórias manuais/destiladas, com corte de 300.
+- `app_state_snapshots['security_flags']`: preferências/flags do domínio.
+- O repositório `KnowledgeRepository` lê e grava essas estruturas com transações; as escritas dependem do writer `knowledge`.
+
+**Rotas e estado**
+
+- Listagem e busca de documentos e listagem de memórias são leituras diretas read-only.
+- Indexação de texto, upload, indexação de pasta, exclusão de documento, CRUD/destilação de memórias e alteração de settings são mutações sob writer `knowledge`.
+- A federação de assistentes é diferente: peers, mensagens, assets, perfis e memórias de household continuam sendo estado em memória recebido por headers internos.
+- As operações de relay/compartilhamento/aceitação de assets permanecem adiadas por dependerem desse estado e de eventos realtime.
+
+**Bloqueios**
+
+1. O conteúdo e o snapshot de documentos são duplicados entre JSON e tabela relacional. Definir fonte canônica e rotina de reconciliação; não remover o espelho sem migração e comparação.
+2. `index-folder` lê arquivos locais: o runtime precisa de raiz de dados/raiz autorizada estável, path guard, symlinks, permissões e limites por SO.
+3. Upload multipart e extração precisam ser validados no binário empacotado, não apenas em chamadas de teste.
+4. `GET /assistants/federation` depende de headers de estado em memória; não está independente para standalone.
+5. O embedding determinístico de fallback tem dimensão fixa de 64; isso não é substituto automático do índice vetorial do worker Python nem do embedding por perfil.
+
+### 14.3 Workspace de projetos e IDE
+
+**Snapshots confirmados no banco principal**
+
+- `app_state_snapshots['workspace_projects']`
+- `app_state_snapshots['project_memories']`
+- `app_state_snapshots['ide_files']`
+- `app_state_snapshots['ide_checkpoints']` (cortado em 60 entradas)
+
+O repositório `WorkspaceRepository` porta exclusão de projeto, memórias, rollback, dockerize e gravação de arquivo, persistindo os quatro namespaces em uma única transação SQLite.
+
+**Bloqueio central para standalone**
+
+As leituras de projetos/IDE ainda esperam os headers internos:
+- `X-Calmon-Workspace-Projects`
+- `X-Calmon-Project-Memories`
+- `X-Calmon-Ide-Files`
+- `X-Calmon-Ide-Checkpoints`
+- `X-Calmon-Vault-Locked`
+
+Sem esses headers, as leituras podem responder 503, mesmo com os snapshots disponíveis no banco. Portanto, a camada de escrita pode ser Rust, mas a tela de workspace ainda não é independente do estado legado.
+
+**Filesystem e segurança**
+
+- `GET /workspace/projects/:id/file` combina estado recebido por header e arquivo do disco.
+- Escritas de arquivo possuem path guard, bloqueio de caminhos sensíveis/bancos, Vault Lock, allowlist de extensões e checkpoints.
+- `POST /ide/apply` e restore de checkpoint registram auditoria e emitem evento realtime; sem WS nativo, o evento dependia de ponte externa.
+- `POST /workspace/symbols` usa o worker Python e restringe o caminho ao cwd do processo; a raiz precisa ser substituída por um diretório de workspace explícito e persistente, não pelo diretório corrente acidental do processo.
+
+### 14.4 Arquivos e artefatos
+
+**Armazenamento de artefatos de runs**
+
+- `LocalConfinedStorage` grava sob diretório-base confinado, com chave relativa por usuário/run/arquivo, path traversal guard e SHA-256.
+- O recibo registra driver, storage key, tamanho, hash e MIME.
+- O driver observado é `local_confined`; S3/MinIO/GCS não fazem parte deste caminho local.
+
+**Riscos observados**
+
+1. O arquivo é gravado com `std::fs::write` no destino final. Não há, neste método, escrita em arquivo temporário + rename atômico.
+2. O armazenamento do arquivo e a inserção/atualização do registro SQLite são operações separadas; uma falha entre elas pode deixar arquivo órfão ou metadado apontando para arquivo ausente.
+3. O hash SHA-256 permite verificar integridade, mas o fluxo de download precisa validar novamente confinamento, existência, tamanho e hash quando apropriado.
+4. Limpeza/retention de arquivos e reconciliação de órfãos precisam ser especificadas; não apagar automaticamente sem relatório e backup.
+5. Limites de corpo HTTP e de tamanho de artefato precisam ser coerentes com os limites do frontend, do Axum e do filesystem.
+
+### 14.5 Matriz de prontidão standalone
+
+| Domínio | Leituras SQLite independentes | Escritas Rust | Estado/header legado | Arquivos/serviços externos | Prontidão atual |
+|---|---|---|---|---|---|
+| notebooks | Sim | Sim, sob writer | Não identificado como requisito de leitura principal | Fetch de link e extração completa de upload ainda dependem do caminho antigo | Parcial |
+| knowledge | Sim, para documentos/memórias | Sim, sob writer | Federação ainda depende de headers | Upload/index-folder e embeddings exigem pipeline local completo | Parcial |
+| workspace | Não para as leituras de projeto/IDE atuais | Sim, sob writer para operações portadas | Cinco headers internos | Disco, Vault, eventos e worker Python | Bloqueado |
+| artefatos | Metadados em SQLite | Escrita local de arquivo + metadado | Não é a principal dependência | Filesystem confinado | Parcial; falta atomicidade/reconciliação |
+
+### 14.6 Decisões antes de ativar estes domínios
+
+1. Substituir headers de workspace/agentes/federação por repositórios Rust que leem snapshots diretamente do SQLite.
+2. Definir uma raiz de dados e uma raiz de workspace estáveis, independentes de cwd, para Windows e Linux.
+3. Implementar extração local de links/arquivos em Rust ou no worker Python empacotado, com contrato único e sem fallback para servidor legado.
+4. Fechar política de limites, MIME, temporários, cancelamento e limpeza para upload/download.
+5. Tornar gravação de artefato atômica (temporário + flush + rename) e coordenar com registro SQLite por saga/compensação e rotina de reconciliação.
+6. Só ativar os writers depois de testes de equivalência em cópias de banco e validação de falhas de disco/permite/rename.
+7. Manter snapshots e arquivos atuais; nenhuma tabela, documento, artefato ou diretório deve ser removido nesta fase.
+
+**Limites desta entrega:** leitura estática dos routers/repositórios e do storage de artefatos; sem upload/download real, sem extração de documentos, sem filesystem de usuário, sem comparação de ranking com corpus real, sem compilação e sem acesso a banco real.
