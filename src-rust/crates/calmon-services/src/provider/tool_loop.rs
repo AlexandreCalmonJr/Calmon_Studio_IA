@@ -251,6 +251,8 @@ pub struct ToolLoopResult {
     pub model_used: String,
     /// Indica se uma conexão alternativa assumiu antes do primeiro stream.
     pub fallback_occurred: bool,
+    /// Índice da alternativa usada, na lista recebida pelo loop.
+    pub fallback_index: Option<usize>,
 }
 
 /// Executa o ciclo rodada → ferramentas → rodada até a resposta final,
@@ -273,6 +275,7 @@ where
     let mut active_client = client.clone();
     let mut model_used = request.model.clone().unwrap_or_default();
     let mut fallback_occurred = false;
+    let mut fallback_index = None;
 
     for step in 0..max_steps {
         if options
@@ -297,13 +300,14 @@ where
             Err(first_error) if step == 0 && retryable_before_stream(&first_error) => {
                 let mut last_error = first_error;
                 let mut connected = None;
-                for (fallback_client, fallback_model) in &options.fallbacks {
+                for (candidate_index, (fallback_client, fallback_model)) in options.fallbacks.iter().enumerate() {
                     let fallback_request = round_request.clone().model(fallback_model.clone());
                     match fallback_client.stream_chat(fallback_request).await {
                         Ok(stream) => {
                             active_client = fallback_client.clone();
                             model_used = fallback_model.clone();
                             fallback_occurred = true;
+                            fallback_index = Some(candidate_index);
                             request = request.model(fallback_model.clone());
                             connected = Some(stream);
                             break;
@@ -368,6 +372,7 @@ where
         tool_results,
         model_used,
         fallback_occurred,
+        fallback_index,
     })
 }
 
