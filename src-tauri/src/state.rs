@@ -30,7 +30,7 @@ pub struct BackendSnapshot {
     pub status: BackendStatus,
 }
 
-/// Mutex com endpoint, status e handle do sidecar Node.
+/// Mutex com endpoint, status e handle do processo backend gerenciado.
 #[derive(Default)]
 pub struct AppState {
     backend: Mutex<BackendRuntimeState>,
