@@ -1304,7 +1304,8 @@ impl AuthSessionManager {
     /// `getSessionFromReq`: header explícito → Bearer → cookie, com o TTL de
     /// 24 h no cache e hidratação sob demanda a partir do banco.
     ///
-    /// Erros de banco não invalidam a requisição (o Node os engole).
+    /// Erros de leitura são tratados como ausência de sessão (fail closed); nunca
+    /// autorizam a requisição com estado apenas em memória.
     pub async fn get_session_from_req(&self, headers: &HeaderMap) -> Option<SessionRecord> {
         let session_id = session_credential(headers)?;
 
