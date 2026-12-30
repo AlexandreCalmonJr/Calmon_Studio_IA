@@ -8,7 +8,7 @@ use crate::runtime::health::wait_for_readiness;
 use crate::runtime::ports::find_free_port;
 use crate::runtime::sidecar::{
     NativeBackendOptions, NATIVE_RUST_RUNTIME_ENV, SidecarEnv, SidecarOptions, is_dev_mode,
-    load_or_create_secrets, resolve_dev_endpoint, resolve_native_axum_binary,
+    RuntimeSecrets, load_or_create_secrets, resolve_dev_endpoint, resolve_native_axum_binary,
     resolve_production_paths, start_native_backend, start_sidecar,
 };
 use crate::state::{AppState, BackendSnapshot};
@@ -85,7 +85,7 @@ async fn initialize_production(app: AppHandle) {
             return;
         }
     };
-    let secrets = match load_or_create_secrets(&app_data) {
+    let secrets = match load_runtime_secrets(app_data.clone()).await {
         Ok(secrets) => secrets,
         Err(err) => {
             log::error!("{err}");
@@ -154,7 +154,7 @@ async fn initialize_native_production(
             return;
         }
     };
-    let secrets = match load_or_create_secrets(&app_data) {
+    let secrets = match load_runtime_secrets(app_data.clone()).await {
         Ok(secrets) => secrets,
         Err(err) => {
             log::error!("{err}");
@@ -187,4 +187,13 @@ async fn initialize_native_production(
             state.set_failed(Some(&endpoint));
         }
     }
+}
+
+/// O acesso ao cofre do sistema pode bloquear enquanto o usuário desbloqueia
+/// o Secret Service; mantenha esse trabalho fora dos workers assíncronos.
+async fn load_runtime_secrets(app_data: std::path::PathBuf) -> Result<RuntimeSecrets, String> {
+    tokio::task::spawn_blocking(move || load_or_create_secrets(&app_data))
+        .await
+        .map_err(|err| format!("worker de segredos terminou inesperadamente: {err}"))?
+        .map_err(|err| err.to_string())
 }
