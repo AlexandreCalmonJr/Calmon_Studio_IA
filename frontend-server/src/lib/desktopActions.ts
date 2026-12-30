@@ -15,26 +15,32 @@ declare global {
   }
 }
 
+/** Interpreta o resultado real do comando nativo; não confunde IPC concluído com ação executada. */
+function nativeCommandSucceeded(result: unknown): boolean {
+  if (typeof result !== 'object' || result === null || !('ok' in result)) return false;
+  return (result as { ok?: unknown }).ok === true;
+}
+
 /** Executa ações nativas permitidas pelo backend através do shell Tauri. */
 export async function executeDesktopAction(action: DesktopAction): Promise<boolean> {
-  const internals = window.__TAURI_INTERNALS__;
-  if (!internals?.invoke) return false;
+  const invoke = window.__TAURI_INTERNALS__?.invoke;
+  if (!invoke) return false;
 
   if (action.type === 'openApp' && action.target) {
-    await internals.invoke('open_allowed_app', { target: action.target });
-    return true;
+    const result = await invoke('open_allowed_app', { target: action.target });
+    return nativeCommandSucceeded(result);
   }
   if (action.type === 'volume' && action.direction) {
-    await internals.invoke('set_system_volume', { direction: action.direction });
-    return true;
+    const result = await invoke('set_system_volume', { direction: action.direction });
+    return nativeCommandSucceeded(result);
   }
   if (action.type === 'mediaKey' && action.key) {
     const key =
       action.key === 'nexttrack' ? 'next' :
       action.key === 'prevtrack' ? 'prev' :
       action.key === 'playpause' ? 'play_pause' : action.key;
-    await internals.invoke('media_key', { key });
-    return true;
+    const result = await invoke('media_key', { key });
+    return nativeCommandSucceeded(result);
   }
   return false;
 }
