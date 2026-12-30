@@ -136,6 +136,7 @@ def health() -> dict[str, Any]:
         "max_body_bytes": settings.max_request_bytes,
         "storage": store.diagnostics(),
         "sidecar": voice_sidecar.capabilities(),
+        "stt": stt_adapter.capabilities(),
         "artifacts": artifact_generator.capabilities(),
         "uptime_seconds": int(time.time() - STARTED_AT),
     }
