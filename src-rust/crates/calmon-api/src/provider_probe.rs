@@ -1508,6 +1508,70 @@ mod tests {
     }
 
     #[test]
+    fn probes_de_capacidade_validam_respostas_openai_e_anthropic() {
+        let tools = ModelCapabilityProbe::Tools;
+        let tool_response = json!({
+            "choices": [{
+                "message": {
+                    "tool_calls": [{
+                        "function": {
+                            "name": "calmon_probe_echo",
+                            "arguments": "{\\"probe_value\\":\\"CALMON_TOOL_PROBE_OK\\"}"
+                        }
+                    }]
+                }
+            }]
+        });
+        assert!(tools.response_valid(&tool_response, false));
+
+        let anthropic_tool_response = json!({
+            "content": [{
+                "type": "tool_use",
+                "name": "calmon_probe_echo",
+                "input": { "probe_value": "CALMON_TOOL_PROBE_OK" }
+            }]
+        });
+        assert!(tools.response_valid(&anthropic_tool_response, true));
+
+        let structured = ModelCapabilityProbe::StructuredOutput;
+        let structured_response = json!({
+            "choices": [{
+                "message": {
+                    "content": "{\\"probe\\":\\"CALMON_JSON_PROBE_OK\\"}"
+                }
+            }]
+        });
+        assert!(structured.response_valid(&structured_response, false));
+        assert!(!structured.response_valid(&structured_response, true));
+
+        let vision = ModelCapabilityProbe::Vision;
+        let vision_response = json!({
+            "choices": [{ "message": { "content": "ORANGE" } }]
+        });
+        assert!(vision.response_valid(&vision_response, false));
+        let anthropic_vision_response = json!({
+            "content": [{ "type": "text", "text": "ORANGE" }]
+        });
+        assert!(vision.response_valid(&anthropic_vision_response, true));
+    }
+
+    #[test]
+    fn probes_de_capacidade_nao_confirmam_resposta_incorreta() {
+        let tools = ModelCapabilityProbe::Tools;
+        assert!(!tools.response_valid(&json!({
+            "choices": [{ "message": { "content": "Posso ajudar." } }]
+        }), false));
+        let structured = ModelCapabilityProbe::StructuredOutput;
+        assert!(!structured.response_valid(&json!({
+            "choices": [{ "message": { "content": "{\\"probe\\":\\"valor_errado\\"}" } }]
+        }), false));
+        let vision = ModelCapabilityProbe::Vision;
+        assert!(!vision.response_valid(&json!({
+            "choices": [{ "message": { "content": "UNKNOWN" } }]
+        }), false));
+    }
+
+    #[test]
     fn host_da_url_e_o_do_new_url() {
         assert_eq!(url_host("https://api.openai.com/v1"), "api.openai.com");
         assert_eq!(url_host("http://127.0.0.1:8080/x"), "127.0.0.1:8080");
