@@ -252,7 +252,7 @@ pub fn open_with_quarantine(
             backups_dir,
             &[wal.clone(), shm.clone()],
             "corrupted-wal",
-        ));
+        )?);
         match try_open_checked(db_path) {
             Ok(conn) => return Ok((conn, outcome)),
             Err(err) if is_corruption(&err) => {}
@@ -264,7 +264,7 @@ pub fn open_with_quarantine(
         backups_dir,
         &[db_path.to_path_buf(), wal, shm],
         "corrupted-db",
-    ));
+    )?);
     let conn = try_open_checked(db_path)?;
     outcome.recreated = true;
     Ok((conn, outcome))
@@ -457,8 +457,16 @@ fn try_open_checked(db_path: &Path) -> Result<Connection, StorageError> {
 }
 
 #[cfg(any(test, feature = "test-writable"))]
-fn quarantine_files(backups_dir: &Path, paths: &[PathBuf], label: &str) -> Vec<PathBuf> {
-    let _ = fs::create_dir_all(backups_dir);
+fn quarantine_files(
+    backups_dir: &Path,
+    paths: &[PathBuf],
+    label: &str,
+) -> Result<Vec<PathBuf>, StorageError> {
+    fs::create_dir_all(backups_dir).map_err(|source| StorageError::Io {
+        path: backups_dir.to_path_buf(),
+        source,
+    })?;
+
     let stamp = now_ms();
     let mut moved = Vec::new();
     for path in paths {
@@ -470,15 +478,13 @@ fn quarantine_files(backups_dir: &Path, paths: &[PathBuf], label: &str) -> Vec<P
             .and_then(|name| name.to_str())
             .unwrap_or("sqlite");
         let dest = backups_dir.join(format!("{label}-{stamp}-{base}"));
-        match fs::rename(path, &dest) {
-            Ok(()) => moved.push(dest),
-            // Equivalente ao Node: se não der para mover, remove.
-            Err(_) => {
-                let _ = fs::remove_file(path);
-            }
-        }
+        fs::rename(path, &dest).map_err(|source| StorageError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        moved.push(dest);
     }
-    moved
+    Ok(moved)
 }
 
 #[cfg(test)]
@@ -673,7 +679,8 @@ mod tests {
             &backups,
             &[sidecar(&db, "-wal"), sidecar(&db, "-shm")],
             "corrupted-wal",
-        );
+        )
+        .unwrap();
 
         assert_eq!(moved.len(), 2);
         assert!(!sidecar(&db, "-wal").exists());
@@ -686,6 +693,30 @@ mod tests {
                     .map(|name| name.starts_with("corrupted-wal-"))
                     .unwrap_or(false)
         }));
+    }
+
+
+    #[test]
+    fn falha_ao_criar_diretorio_de_quarentena_preserva_arquivo_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("brain.db");
+        let backups_not_directory = dir.path().join("backups");
+        std::fs::write(&db, b"conteudo original").unwrap();
+        std::fs::write(&backups_not_directory, b"impede criar diretorio").unwrap();
+
+        let err = quarantine_files(
+            &backups_not_directory,
+            std::slice::from_ref(&db),
+            "corrupted-db",
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, StorageError::Io { .. }), "{err:?}");
+        assert_eq!(
+            std::fs::read(&db).unwrap(),
+            b"conteudo original",
+            "falha na quarentena não pode apagar o banco original"
+        );
     }
 
     #[test]
