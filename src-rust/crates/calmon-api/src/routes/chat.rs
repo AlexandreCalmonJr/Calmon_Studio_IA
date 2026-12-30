@@ -2531,20 +2531,26 @@ async fn run_chat_stream_task(
             .await
             {
                 Ok(summary) => {
+                    state.assistant_metrics.record_inference(
+                        &summary.model_used,
+                        summary.latency_ms,
+                        true,
+                        summary.fallback_occurred,
+                    );
                     agent_outputs.push(serde_json::json!({
                         "agent_role": &spec.role,
                         "agent_name": &display,
                         "objective": &spec_task,
-                        "summary": &summary,
+                        "summary": &summary.text,
                         "requested_model": &model,
-                        "model_used": &model,
-                        "fallback_occurred": false,
+                        "model_used": &summary.model_used,
+                        "fallback_occurred": summary.fallback_occurred,
                         "skills_used": [],
                     }));
                     multi_agent_notes.push(format!(
                         "Parecer real de {display} ({} · modelo {model}):\n{}",
                         spec.name,
-                        js_slice(&summary, 750)
+                        js_slice(&summary.text, 750)
                     ));
                 }
                 Err(error) => {
