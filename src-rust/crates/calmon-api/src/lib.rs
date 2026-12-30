@@ -31,6 +31,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::notebooks::router(state.clone()))
         .merge(routes::media::router(state.clone()))
         .merge(routes::models::router(state.clone()))
+        .merge(routes::web_search::router(state.clone()))
         .merge(routes::workflows::router(state.clone()))
         .merge(routes::workspace::router(state.clone()))
         .merge(routes::knowledge::router(state.clone()))
