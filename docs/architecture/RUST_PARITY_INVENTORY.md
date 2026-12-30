@@ -1217,3 +1217,21 @@ Até essa implementação, o modo nativo não deve ser considerado pronto para u
 8. Fazer smoke test em Windows e Linux, sem Node instalado no sistema, com banco temporário, primeiro uso, sessão, cofre, worker, shutdown e reinstalação.
 
 **Limites desta entrega:** as alterações de retirada do Firebase foram feitas na branch, mas ainda não houve build, typecheck ou testes; o runtime Node e seus artefatos ainda não foram retirados, e os segredos/bancos reais não foram alterados.
+
+
+## 12. Portabilidade do schema SQLite para Rust
+
+A implementação antiga do servidor e a pasta `server/` foram removidas do código ativo no commit `e507e696376562eaef34efbbfc11fc19701d1249`. A fonte histórica da cadeia SQLite foi recuperada do commit pai `a2a423342112d2df6fa2636143ef8e2092f04cca`, exclusivamente para preservar o contrato dos bancos já existentes; não foi restaurado nenhum backend Node.
+
+### Progresso da portabilidade
+
+- **v1–v5:** SQL copiado para `src-rust/crates/calmon-storage/src/schema_v1_v5.rs`. Comparação estática confirmou igualdade byte a byte com os cinco blocos SQL da fonte histórica.
+- **Checksums v1–v5:** o Rust passou a calcular o envelope JSON `calmon-migrations-v1` para migrações SQL simples, compatível com o formato publicado pelo registro anterior.
+- **v6–v10:** ainda não portadas. Incluem criação condicional de índices, limpeza de retenção e adição condicional de colunas.
+- **Baseline:** o runner Rust atual ainda oferece baseline explícita genérica, mas não reproduz o reconhecimento individual das versões feito pelo registro histórico.
+- **Startup:** `main.rs` continua abrindo `ReadOnlyDb`; o runner ainda não está integrado e não executa migrações.
+- **Autenticação:** `auth_writer` continua desligado. Não habilitar antes de concluir a cadeia e validar schema completo em banco temporário.
+
+### Restrições de segurança
+
+Não aplicar baseline automática a qualquer banco existente. A baseline precisa reconhecer a estrutura real por versão, registrar checksums compatíveis e criar backup verificável antes de qualquer DDL/DML. Em caso de schema desconhecido, incompleto ou divergente, a inicialização deve falhar sem alterar o banco. Nenhum teste/build Rust foi executado nesta etapa, conforme a ordem definida para a validação final.
