@@ -25,6 +25,7 @@ pub struct AddedColumn {
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Retention {
     pub table: &'static str,
     pub column: &'static str,
@@ -50,6 +51,7 @@ struct ChecksumPayload<'a> {
     sql: &'a [&'static str],
     #[serde(rename = "guardedSql")]
     guarded_sql: &'a [GuardedIndex],
+    #[serde(rename = "addColumns")]
     add_columns: &'a [AddedColumn],
     retention: Option<Retention>,
 }
