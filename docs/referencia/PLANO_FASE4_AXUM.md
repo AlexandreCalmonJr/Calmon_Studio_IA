@@ -885,7 +885,7 @@ Passos por domínio:
 
 ### 2026-12-16 — Lote W: domínio `auth` (24 rotas declaradas: 6 leituras migradas, 0 escritas, 18 adiadas)
 
-- **Rotas** (`server/routes/authRouter.ts`, montadas em `/api/v1`; o briefing fala em 23, a contagem atual, após a retirada do endpoint Firebase, é 23):
+- **Rotas** (`server/routes/authRouter.ts`, montadas em `/api/v1`; 23 rotas após a retirada do endpoint Firebase):
   | # | Rota | Auth / rate limit | Estado / banco | Situação |
   |---|---|---|---|---|
   | 1 | `GET /auth/mode` | pública | `CALMON_DEPLOYMENT_MODE` + origem loopback | **migrada** |
