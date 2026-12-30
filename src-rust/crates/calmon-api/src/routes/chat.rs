@@ -3409,7 +3409,7 @@ async fn chat_completion(
         "Nenhum provedor de IA ativo foi encontrado no cofre. Configure uma conexão em Configurações > Chaves de API."
     ))?;
     let agent = prepared.turn.agent.clone();
-    let model = prepared.model.clone();
+    let model = runtime.model.clone();
     let requested_model = prepared.requested_model.clone();
     let history: Vec<ChatMessage> = prepared
         .turn
