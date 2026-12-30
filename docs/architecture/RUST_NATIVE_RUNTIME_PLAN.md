@@ -433,3 +433,15 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Próximas fases pela ordem: (1) ligar o catálogo e credenciais ao HybridRouter/seleção por agente, corrigindo seleção de múltiplas conexões do mesmo provedor; (2) adaptadores de busca web Brave/Tavily/Exa; (3) voz local e provedores online; (4) imagem local ComfyUI e APIs opcionais; (5) vídeo com jobs assíncronos e provedores pagos configuráveis; (6) homologação por capacidade e agente.
 - Nenhuma chave real foi armazenada. Nenhum build, teste, Clippy ou formatação foi executado.
 - Referências para elegibilidade e limites gratuitos devem ser confirmadas no painel e documentação oficial de cada conta; limites podem mudar sem alteração de código.
+
+### Etapa C.11 — consumo do cofre pelo chat Rust (2026-12-30)
+
+- O chat Rust deixou de depender exclusivamente de `CALMON_ASSISTANT_BASE_URL`, `CALMON_ASSISTANT_API_KEY` e `CALMON_ASSISTANT_MODEL` para resolver o runtime principal.
+- `POST /api/v1/chat`, `POST /api/v1/chat/stream` e retomada de runs agora resolvem a credencial padrão ativa do usuário no cofre SQLite, decifram a chave no backend e criam o cliente OpenAI-compatible por turno.
+- A seleção da conexão padrão continua sob controle explícito do usuário pelo endpoint `/models/vault/{keyId}/default`; quando não há registro padrão, há fallback para credenciais de ambiente já cadastradas.
+- O chat usa o modelo padrão da conexão, aceitando um modelo solicitado quando ele é um ID remoto compatível. IDs Gemini e tags locais do Ollama não são enviados indevidamente ao endpoint remoto; o adaptador de inferência local ainda precisa ser conectado ao caminho de chat.
+- As rotas de chat são registradas mesmo sem runtime global, para permitir que uma credencial adicionada no cofre durante a execução habilite o chat sem reiniciar o servidor. Sem credencial válida, o endpoint responde 503 explicando como configurar.
+- Segurança: a API key permanece cifrada no SQLite; o helper só a decifra no backend, não a devolve ao frontend e não a registra em logs. A resolução é limitada ao `owner_user_id` autenticado.
+- Limitações ainda abertas: a seleção por agente/role e por capacidade ainda não está ligada ao HybridRouter; apenas a conexão padrão do usuário é consumida pelo chat geral. Conexões não padrão e múltiplas chaves do mesmo provedor ainda não são escolhidas automaticamente. O Live ainda usa caminho próprio. O runtime Ollama local não foi conectado a este caminho.
+- A compatibilidade de tools/function calling, streaming, JSON estruturado, visão e limites por modelo ainda precisa ser homologada individualmente; uma sonda `/models` bem-sucedida não certifica essas capacidades.
+- Nenhum build, teste, Clippy, formatação ou chamada real a provedores foi executado.
