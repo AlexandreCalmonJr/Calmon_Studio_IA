@@ -2,22 +2,21 @@
 /**
  * Contrato único do domínio `intelligence` (3 rotas, Lote X da Fase 4).
  *
- * Migradas (leitura, estado do Node via headers internos do proxy):
+ * Migradas (leitura direta do SQLite; caminhos de projeto e fuso vêm do ambiente nativo):
  *   GET /api/v1/intelligence/productivity-roi     (requireAuth + admin)
  *   GET /api/v1/intelligence/tech-debt/:projectId  (requireAuth)
  *   GET /api/v1/intelligence/executive-report      (requireAuth)
  *
  * Para cada rota compara Express sem proxy × Express com proxy × Axum direto:
  * 200 autenticado (admin e, no relatório, também não-admin), 401 sem
- * credencial, 403 de papel no ROI, 404 de projeto inexistente e 400/503 dos
- * headers internos no Axum. Só timestamps são normalizados (ISO e pt-BR), como
- * o relatório executivo exige.
+ * credencial, 403 de papel no ROI e 404 de projeto inexistente. Só timestamps
+ * são normalizados (ISO e pt-BR), como o relatório executivo exige.
  *
  * O estado é semeado no SQLite de cada Express antes do boot (tarefas,
  * telemetria, projetos do workspace e arquivos da IDE): o Axum lê o SQLite do
- * Express com proxy para validar a sessão, e recebe o estado pelos headers que
- * o proxy injeta. `projeto-disco` declara `package.json`, que existe na raiz do
- * repositório: prova a varredura real do disco com o cwd do Node.
+ * Express com proxy para validar a sessão. O Axum lê as mesmas fontes SQLite;
+ * `projeto-disco` declara `package.json` e aponta para a raiz do repositório,
+ * provando a varredura de disco sem headers de estado.
  *
  * Sobe 2 Express (diretórios SQLite separados, o Axum lê o do proxy) + 1 Axum
  * em portas livres e encerra todos os processos no finally.
@@ -52,7 +51,7 @@ const SEEDED_PROJECTS = [
     name: 'Projeto Contrato',
     type: 'web',
     mode: 'managed',
-    path: '/workspace/contrato',
+    path: ROOT,
     description: 'Projeto semeado para o contrato de intelligence.',
     file_count: 0,
     files: [],
@@ -63,7 +62,7 @@ const SEEDED_PROJECTS = [
     name: 'Projeto Disco',
     type: 'node',
     mode: 'managed',
-    path: '/workspace/disco',
+    path: ROOT,
     file_count: 1,
     files: ['package.json'],
     updated_at: T0,
@@ -364,30 +363,9 @@ function seedIntelligenceDatabase(dataDir) {
   }
 }
 
-/** Headers de estado exatamente como o proxy os projeta. */
-function intelligenceHeaders(sessionToken, tasks) {
-  return {
-    'X-calmon-Session': sessionToken,
-    'X-Calmon-Tasks-List': headerSafeJson(
-      tasks.map((task) => ({ is_completed: task.is_completed, status: task.status }))
-    ),
-    'X-Calmon-Telemetry-Records': headerSafeJson(
-      SEEDED_TELEMETRY.map((record) => ({
-        provider: record.provider,
-        prompt_tokens: record.prompt_tokens,
-        completion_tokens: record.completion_tokens,
-        cost_usd: record.cost_usd,
-      }))
-    ),
-    'X-Calmon-Workspace-Projects': headerSafeJson(SEEDED_PROJECTS),
-    'X-Calmon-Ide-Files': headerSafeJson(
-      SEEDED_IDE_FILES.map((file) => ({
-        content: typeof file?.content === 'string' ? file.content : null,
-      }))
-    ),
-    'X-Calmon-Process-Cwd': headerSafeJson(ROOT),
-    'X-Calmon-Local-Offset-Minutes': String(new Date().getTimezoneOffset()),
-  };
+/** O estado de negócio vem do SQLite; a rota só exige a sessão. */
+function intelligenceHeaders(sessionToken) {
+  return { 'X-calmon-Session': sessionToken };
 }
 
 async function main() {
@@ -454,7 +432,7 @@ async function main() {
     const tasksOff = await fetchJson(expressOffBase, '/api/v1/tasks', { headers: hOff });
     expectStatus(tasksOff, 200, 'Express sem proxy GET /tasks');
     assert.equal(tasksOff.json.length, 2, 'tarefas semeadas');
-    const axumHeaders = intelligenceHeaders(sessionOn.token, tasksOff.json);
+    const axumHeaders = intelligenceHeaders(sessionOn.token);
 
     // ---------------- 200 autenticado: ROI (admin) ----------------
     const offRoi = await fetchJson(expressOffBase, ROI, { headers: hOff });
@@ -593,43 +571,13 @@ async function main() {
       log(`PASS ${route} 404 → ${off.text}`);
     }
 
-    // ---------------- 400/503 dos headers internos (Axum direto) ----------------
-    const missingTasks = { ...axumHeaders };
-    delete missingTasks['X-Calmon-Tasks-List'];
-    const noState = await fetchJson(axumBase, ROI, { headers: missingTasks });
-    expectStatus(noState, 503, 'Axum ROI sem header de tarefas');
-    assert.equal(noState.json.code, 'service_unavailable');
-
-    const invalidTasks = await fetchJson(axumBase, ROI, {
-      headers: { ...axumHeaders, 'X-Calmon-Tasks-List': '{nao-e-json' },
+    // ---------------- standalone sem headers de projeção ----------------
+    const noProjectionHeaders = await fetchJson(axumBase, TECH_DEBT('projeto-disco'), {
+      headers: { 'X-calmon-Session': sessionOn.token },
     });
-    expectStatus(invalidTasks, 400, 'Axum ROI com tarefas inválidas');
-    assert.equal(invalidTasks.json.code, 'invalid_tasks_list_header');
-
-    const missingCwd = { ...axumHeaders };
-    delete missingCwd['X-Calmon-Process-Cwd'];
-    const noCwd = await fetchJson(axumBase, TECH_DEBT('projeto-disco'), { headers: missingCwd });
-    expectStatus(noCwd, 503, 'Axum tech-debt sem cwd');
-    assert.equal(noCwd.json.code, 'service_unavailable');
-
-    const invalidProjects = await fetchJson(axumBase, TECH_DEBT('projeto-contrato'), {
-      headers: { ...axumHeaders, 'X-Calmon-Workspace-Projects': '[1,2' },
-    });
-    expectStatus(invalidProjects, 400, 'Axum tech-debt com projetos inválidos');
-    assert.equal(invalidProjects.json.code, 'invalid_workspace_projects_header');
-
-    const invalidOffset = await fetchJson(axumBase, REPORT(), {
-      headers: { ...axumHeaders, 'X-Calmon-Local-Offset-Minutes': 'abc' },
-    });
-    expectStatus(invalidOffset, 400, 'Axum relatório com offset inválido');
-    assert.equal(invalidOffset.json.code, 'invalid_local_offset_header');
-
-    const oversizedTasks = await fetchJson(axumBase, ROI, {
-      headers: { ...axumHeaders, 'X-Calmon-Tasks-List': `["${'x'.repeat(33_000)}"]` },
-    });
-    expectStatus(oversizedTasks, 400, 'Axum ROI com tarefas acima do teto');
-    assert.equal(oversizedTasks.json.code, 'invalid_tasks_list_header');
-    log('PASS 400/503 dos headers internos (ausente, inválido e acima do teto)');
+    expectStatus(noProjectionHeaders, 200, 'Axum tech-debt sem headers de estado');
+    assert.equal(noProjectionHeaders.json.source, 'workspace_files');
+    log('PASS Intelligence lê SQLite, projeto e fuso do ambiente sem headers de estado');
 
     // Prova de que todas as chamadas com proxy foram atendidas pelo Axum.
     await delay(250);
