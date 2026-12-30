@@ -1382,7 +1382,7 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 
 ### Atualização — fundação segura da Fase 1 (30/12/2026)
 
-- O launcher nativo injeta 21 writers; `AppState::from_env` cria todos os domínios reconhecidos com um `WriterCoordinator` compartilhado. O inventário antigo que dizia que a flag ficava vazia foi corrigido como registro histórico supersedido.
+- O launcher nativo injeta 21 writers; `AppState::from_env` cria todos os domínios reconhecidos com um `WriterCoordinator` compartilhado. A duplicação anterior entre `default_gateway` e writers de rota foi corrigida: ambos recebem o mesmo `Arc` via `AppState::new_with_coordinator`. O inventário antigo que dizia que a flag ficava vazia foi corrigido como registro histórico supersedido.
 - A liberação de lease agora propaga erro em vez de ignorá-lo.
 - O gerenciador de auth request-scoped não gera token de bootstrap efêmero por requisição. Bootstrap via Axum requer `calmon_BOOTSTRAP_TOKEN` explícito; primeiro uso single-user local usa `/auth/local` em loopback.
 - Persistência crítica de auth foi endurecida: sessão+conta em transação; alteração de senha+revogação em transação; reset de senha+revogação em transação; desativação de conta+revogação em transação; logout e hidratação falham em erro de banco.
