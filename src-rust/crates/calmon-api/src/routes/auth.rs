@@ -3486,6 +3486,42 @@ mod tests {
             .starts_with("Muitas tentativas."));
     }
     #[tokio::test]
+    async fn password_login_lockout_persistente_sobrevive_a_novo_app_state() {
+        let (state, fixture, lease_dir) = writable_app().await;
+        for attempt in 0..5 {
+            let wrong = send_full(
+                state.clone(),
+                Method::POST,
+                "/api/v1/auth/password-login",
+                &json_body_headers(None),
+                Some(r#"{"username":"ana","password":"senha-incorreta"}"#),
+            ).await;
+            if attempt < 4 {
+                assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+            } else {
+                assert_eq!(wrong.status, StatusCode::TOO_MANY_REQUESTS);
+            }
+        }
+
+        let restarted = AppState::new("4.3.0")
+            .with_storage(fixture.db.clone())
+            .with_auth_writer(Arc::new(DomainWriter::new(
+                "auth",
+                fixture.db.path(),
+                Arc::new(WriterCoordinator::new(lease_dir.path())),
+                Duration::from_millis(2_000),
+            )));
+        let correct = send_full(
+            restarted,
+            Method::POST,
+            "/api/v1/auth/password-login",
+            &json_body_headers(None),
+            Some(&format!(r#"{{"username":"ana","password":"{ADMIN_PASSWORD}"}}"#)),
+        ).await;
+        assert_eq!(correct.status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
     async fn local_security_lockout_persistente_sobrevive_a_novo_app_state() {
         let (state, fixture, lease_dir) = writable_app().await;
         let setup = send_full(
