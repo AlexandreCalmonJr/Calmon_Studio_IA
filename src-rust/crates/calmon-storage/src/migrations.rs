@@ -133,130 +133,165 @@ pub fn run_migrations(
 /// Bancos existentes sem ledger são recusados: exigem inventário, backup e
 /// baseline explícitos. Esta função não é chamada automaticamente no startup.
 #[cfg(any(test, feature = "writer"))]
-pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<MigrationReport, StorageError> {
+pub fn run_product_migrations(
+    conn: &mut Connection,
+    now_ms: i64,
+) -> Result<MigrationReport, StorageError> {
+    use std::collections::HashMap;
+
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let ledger_exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations')", [], |row| row.get(0)
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations')",
+        [],
+        |row| row.get(0),
     )?;
     let user_version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let user_tables: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'calmon_schema_migrations'", [], |row| row.get(0)
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'calmon_schema_migrations'",
+        [],
+        |row| row.get(0),
     )?;
-    if !ledger_exists && (user_version != 0 || user_tables != 0) {
-        return Err(StorageError::InvalidPath("Banco existente sem ledger: baseline explícito obrigatório.".into()));
-    }
-    if !ledger_exists { tx.execute_batch(LEDGER_SQL)?; }
-    let mut current: i64 = tx.query_row("SELECT COALESCE(MAX(version),0) FROM calmon_schema_migrations", [], |row| row.get(0))?;
-    let count: i64 = tx.query_row("SELECT COUNT(*) FROM calmon_schema_migrations", [], |row| row.get(0))?;
-    if count == 0 && (user_version != 0 || user_tables != 0) {
-        return Err(StorageError::InvalidPath("Ledger vazio em banco que já contém schema; baseline explícito obrigatório.".into()));
-    }
-    if current > PRODUCT_SCHEMA_MIGRATION_V13.version {
+
+    if user_version > PRODUCT_SCHEMA_MIGRATION_V13.version {
         return Err(StorageError::InvalidPath(format!(
-            "Versão SQLite {current} é mais nova que a versão suportada pelo runtime ({}).",
+            "user_version {user_version} é mais novo que a versão suportada pelo runtime ({}).",
             PRODUCT_SCHEMA_MIGRATION_V13.version
         )));
     }
-    if count > 0 && current < 12 {
-        let (mode, baseline_fingerprint): (String, String) = tx.query_row(
-            "SELECT mode, checksum FROM calmon_schema_migrations WHERE version=?1",
-            [current],
-            |row| row.get(0),
-        )?;
-        if mode != "baseline" || !baseline_fingerprint.starts_with("fnv1a64:") {
-            return Err(StorageError::InvalidPath(
-                "Banco existente com migrações pendentes precisa de baseline registrada após backup verificado.".into(),
-            ));
+    if !ledger_exists && user_tables > 0 {
+        return Err(StorageError::InvalidPath(
+            "Banco existente sem ledger: execute inventário e baseline após backup verificado.".into(),
+        ));
+    }
+    if !ledger_exists {
+        tx.execute_batch(LEDGER_SQL)?;
+    }
+
+    let mut statement = tx.prepare(
+        "SELECT version,name,checksum,mode FROM calmon_schema_migrations ORDER BY version",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    })?;
+    let mut recorded = HashMap::<i64, (String, String, String)>::new();
+    for row in rows {
+        let (version, name, checksum, mode) = row?;
+        if recorded.insert(version, (name, checksum, mode)).is_some() {
+            return Err(StorageError::InvalidPath(format!(
+                "Ledger contém versão duplicada: {version}."
+            )));
         }
     }
-    if count > 0 && user_version != current {
-        return Err(StorageError::InvalidPath(format!("user_version ({user_version}) diverge do ledger ({current}).")));
+    drop(statement);
+
+    if recorded.is_empty() && user_tables > 0 {
+        return Err(StorageError::InvalidPath(
+            "Ledger vazio em banco existente: baseline após backup verificado é obrigatória.".into(),
+        ));
     }
-    // Não permite que código novo altere silenciosamente migrações já aplicadas.
+
+    let mut expected = HashMap::<i64, (String, String)>::new();
     for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
-        let stored: Option<(String, String)> = tx.query_row(
-            "SELECT checksum, mode FROM calmon_schema_migrations WHERE version=?1",
-            [migration.version], |row| Ok((row.get(0)?, row.get(1)?))
-        ).optional()?;
-        if let Some((checksum, mode)) = stored {
-            if mode == "applied" && checksum != migration.checksum() {
-                return Err(StorageError::InvalidPath(format!("Checksum divergente na migração {}.", migration.version)));
-            }
-        }
+        expected.insert(migration.version, (migration.name.to_owned(), migration.checksum()));
     }
     for migration in PRODUCT_MIGRATIONS_V6_V12 {
-        let stored: Option<(String, String)> = tx.query_row(
-            "SELECT checksum, mode FROM calmon_schema_migrations WHERE version=?1",
-            [migration.version], |row| Ok((row.get(0)?, row.get(1)?))
-        ).optional()?;
-        if let Some((checksum, mode)) = stored {
-            let expected = migration.checksum().map_err(|error| StorageError::InvalidPath(error.to_string()))?;
-            if mode == "applied" && checksum != expected {
-                return Err(StorageError::InvalidPath(format!("Checksum divergente na migração {}.", migration.version)));
-            }
+        let checksum = migration.checksum()
+            .map_err(|error| StorageError::InvalidPath(format!("Checksum v{}: {error}", migration.version)))?;
+        expected.insert(migration.version, (migration.name.to_owned(), checksum));
+    }
+    expected.insert(
+        PRODUCT_SCHEMA_MIGRATION_V13.version,
+        (
+            PRODUCT_SCHEMA_MIGRATION_V13.name.to_owned(),
+            PRODUCT_SCHEMA_MIGRATION_V13.checksum()
+                .map_err(|error| StorageError::InvalidPath(format!("Checksum v13: {error}")))?,
+        ),
+    );
+
+    for (version, (name, checksum, mode)) in &recorded {
+        let Some((expected_name, expected_checksum)) = expected.get(version) else {
+            return Err(StorageError::InvalidPath(format!(
+                "Ledger contém migração v{version} desconhecida; atualize o aplicativo antes de abrir o banco."
+            )));
+        };
+        if name != expected_name || checksum != expected_checksum {
+            return Err(StorageError::InvalidPath(format!(
+                "Migração v{version} diverge do registro publicado (nome/checksum)."
+            )));
+        }
+        if mode != "applied" && mode != "baseline" {
+            return Err(StorageError::InvalidPath(format!(
+                "Modo inválido no ledger para a migração v{version}."
+            )));
         }
     }
-    let stored_v13: Option<(String, String)> = tx.query_row(
-        "SELECT checksum, mode FROM calmon_schema_migrations WHERE version=?1",
-        [PRODUCT_SCHEMA_MIGRATION_V13.version],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    ).optional()?;
-    if let Some((checksum, mode)) = stored_v13 {
-        let expected = PRODUCT_SCHEMA_MIGRATION_V13.checksum()
-            .map_err(|error| StorageError::InvalidPath(format!("Checksum da migração 13: {error}")))?;
-        if mode == "applied" && checksum != expected {
-            return Err(StorageError::InvalidPath("Checksum divergente na migração 13.".into()));
-        }
+
+    let current = recorded.keys().copied().max().unwrap_or(0);
+    // Bancos históricos podem ter user_version=5 e ledger até v12: o ledger é
+    // a fonte de verdade. Só recusamos user_version acima do ledger.
+    if !recorded.is_empty() && user_version > current {
+        return Err(StorageError::InvalidPath(format!(
+            "user_version ({user_version}) está à frente do ledger ({current}); reconciliação manual necessária."
+        )));
     }
 
     let mut report = MigrationReport::default();
     for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
-        if migration.version <= current { continue; }
+        if recorded.contains_key(&migration.version) { continue; }
         tx.execute_batch(migration.sql)?;
         tx.execute(
             "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             rusqlite::params![migration.version, migration.name, migration.checksum()],
         )?;
-        current = migration.version;
-        report.applied_versions.push(current);
+        report.applied_versions.push(migration.version);
     }
-    for migration in PRODUCT_SCHEMA_MIGRATIONS_V6_V12.iter().filter(|m| m.version > current) {
-        let checksum = migration.checksum().map_err(|error| StorageError::InvalidPath(format!("Checksum da migração {}: {error}", migration.version)))?;
+    for migration in PRODUCT_MIGRATIONS_V6_V12 {
+        if recorded.contains_key(&migration.version) { continue; }
+        let checksum = migration.checksum()
+            .map_err(|error| StorageError::InvalidPath(format!("Checksum v{}: {error}", migration.version)))?;
         migration.apply(&tx, now_ms)?;
         tx.execute(
             "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             rusqlite::params![migration.version, migration.name, checksum],
         )?;
-        current = migration.version;
-        report.applied_versions.push(current);
+        report.applied_versions.push(migration.version);
     }
-    if PRODUCT_SCHEMA_MIGRATION_V13.version > current {
+    if !recorded.contains_key(&PRODUCT_SCHEMA_MIGRATION_V13.version) {
         let checksum = PRODUCT_SCHEMA_MIGRATION_V13.checksum()
-            .map_err(|error| StorageError::InvalidPath(format!("Checksum da migração 13: {error}")))?;
+            .map_err(|error| StorageError::InvalidPath(format!("Checksum v13: {error}")))?;
         PRODUCT_SCHEMA_MIGRATION_V13.apply(&tx, now_ms)?;
-        if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
-            return Err(StorageError::InvalidPath(
-                "Schema assistant_intent_notifications incompleto após migração 13; transação revertida.".into(),
-            ));
-        }
         tx.execute(
             "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             rusqlite::params![PRODUCT_SCHEMA_MIGRATION_V13.version, PRODUCT_SCHEMA_MIGRATION_V13.name, checksum],
         )?;
-        current = PRODUCT_SCHEMA_MIGRATION_V13.version;
-        report.applied_versions.push(current);
+        report.applied_versions.push(PRODUCT_SCHEMA_MIGRATION_V13.version);
     }
-    // Validação específica do schema do produto: não pertence ao runner
-    // genérico, que também é usado por migrações independentes em testes.
+
+    for migration in PRODUCT_MIGRATIONS_V6_V12 {
+        if migration.version == 7 { continue; }
+        if !migration.is_applied(&tx)? {
+            return Err(StorageError::InvalidPath(format!(
+                "Schema não corresponde à migração v{} ({}); transação revertida.",
+                migration.version, migration.name
+            )));
+        }
+    }
     if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
         return Err(StorageError::InvalidPath(
             "Schema assistant_intent_notifications incompatível com v13; transação revertida.".into(),
         ));
     }
+
     verify_ledger(&tx)?;
-    tx.pragma_update(None, "user_version", current)?;
+    let final_version = expected.keys().copied().max().unwrap_or(0);
+    tx.pragma_update(None, "user_version", final_version)?;
     tx.commit()?;
-    report.current_version = current;
+    report.current_version = final_version;
     Ok(report)
 }
 
