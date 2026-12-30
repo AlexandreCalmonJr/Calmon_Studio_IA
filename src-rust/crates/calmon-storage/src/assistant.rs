@@ -684,7 +684,7 @@ impl AssistantRepository {
         let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
         let id = format!("timer_{}", uuid_slice(&self.conn)?);
         let rounded_minutes = duration_seconds.saturating_add(59) / 60;
-        let title = format!("Timer de {rounded_minutes} min concluído");
+        let title = format!("Timer de {rounded_minutes} min");
         let body = format!("Seu timer de {rounded_minutes} minutos terminou.");
         let tx = ImmediateTx::begin(&self.conn)?;
         self.conn.execute(
@@ -786,7 +786,9 @@ impl AssistantRepository {
         for timer in &due {
             if let Some(id) = timer.get("id").and_then(Value::as_str) {
                 self.conn.execute(
-                    "UPDATE assistant_intent_notifications SET delivered_at = ?1
+                    "UPDATE assistant_intent_notifications
+                     SET delivered_at = ?1,
+                         title = CASE WHEN title LIKE '% concluído' THEN title ELSE title || ' concluído' END
                      WHERE id = ?2 AND kind = 'timer' AND status = 'unread'
                        AND delivered_at IS NULL",
                     params![now_iso, id],
