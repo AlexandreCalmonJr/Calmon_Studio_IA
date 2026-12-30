@@ -4583,7 +4583,7 @@ fn to_fixed_1(value: f64) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::auto_cloud_candidate_allowed;
+    use super::{auto_cloud_candidate_allowed, has_explicit_capability_verdict};
     use calmon_storage::EncryptedVaultRecord;
 
     #[test]
@@ -4606,6 +4606,34 @@ mod tests {
         assert!(auto_cloud_candidate_allowed(&record, "vendor/model:free"));
         record.is_default = true;
         assert!(auto_cloud_candidate_allowed(&record, "vendor/model"));
+    }
+
+    #[test]
+    fn router_identifica_capacidade_explicitamente_nao_suportada() {
+        let evidence = serde_json::json!({
+            "models": [{
+                "key_id": "key",
+                "model": "model-a",
+                "evidence": {
+                    "capabilities": {
+                        "tools": "unsupported",
+                        "vision": "supported"
+                    }
+                }
+            }]
+        });
+        assert!(has_explicit_capability_verdict(
+            &evidence, "key", "model-a", "tools", "unsupported"
+        ));
+        assert!(!has_explicit_capability_verdict(
+            &evidence, "key", "model-a", "tools", "supported"
+        ));
+        assert!(!has_explicit_capability_verdict(
+            &evidence, "other-key", "model-a", "tools", "unsupported"
+        ));
+        assert!(!has_explicit_capability_verdict(
+            &evidence, "key", "model-b", "tools", "unsupported"
+        ));
     }
 
     use axum::body::Body;
