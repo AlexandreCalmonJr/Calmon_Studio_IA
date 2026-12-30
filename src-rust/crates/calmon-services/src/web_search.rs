@@ -304,6 +304,30 @@ mod tests {
     }
 
     #[test]
+    fn normaliza_brave_llm_context_com_metadados_de_fonte() {
+        let body = json!({
+            "grounding": {
+                "generic": [{
+                    "title": "Rust documentation",
+                    "url": "https://doc.rust-lang.org/",
+                    "snippets": ["Trecho extraído para grounding."]
+                }]
+            },
+            "sources": {
+                "https://doc.rust-lang.org/": {
+                    "hostname": "doc.rust-lang.org",
+                    "age": ["Today", "2026-12-30", "today", "2026-12-30T12:00:00Z"]
+                }
+            }
+        });
+        let items = normalize_items("brave", &body, 5);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].source.as_deref(), Some("doc.rust-lang.org"));
+        assert_eq!(items[0].published_date.as_deref(), Some("2026-12-30"));
+        assert_eq!(items[0].snippet, "Trecho extraído para grounding.");
+    }
+
+    #[test]
     fn limite_de_resultados_e_aplicado() {
         let body = json!({"web":{"results":[
             {"title":"A","url":"https://a.example","description":"a"},
