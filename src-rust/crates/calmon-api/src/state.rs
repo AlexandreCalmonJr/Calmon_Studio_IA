@@ -87,7 +87,7 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
                         if meta.protocol != "web_search" {
                             continue;
                         }
-                        if requested_provider_for_lookup.as_deref().is_some_and(|wanted| wanted != record.provider) {
+                        if requested_provider_for_lookup.as_deref().is_some_and(|wanted| wanted != record.provider.as_str()) {
                             continue;
                         }
                         let Ok(api_key) = calmon_storage::decrypt_provider_secret(&record.encrypted_api_key, &key) else {
