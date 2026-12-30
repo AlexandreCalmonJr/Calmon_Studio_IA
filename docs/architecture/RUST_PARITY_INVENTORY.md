@@ -278,3 +278,122 @@ A lista descreve a capacidade de configuração, não paridade comprovada. A fla
 A próxima auditoria deve seguir para **chat, assistant e brain**, cruzando cada rota com os repositórios `ChatRepository`, `AssistantRepository`, `BrainRepository`, filas duráveis, snapshots, estado volátil e dependências do worker Python. Depois disso, desenhar a camada de inicialização de persistência nativa e só então planejar a ativação gradual dos writers.
 
 **Limites desta entrega:** leitura estática dos arquivos da branch; sem compilação, `cargo fmt`, `cargo test` ou `cargo clippy`; sem banco real; sem alteração de rotas, writers ou dados.
+
+
+## 11. Auditoria detalhada 3 — chat, assistente e cérebro
+
+**Resultado:** os três domínios possuem repositórios Rust substanciais e rotas Axum. Isso não equivale a autonomia funcional: as mutações dependem dos writers por domínio; a inferência principal depende de configuração/provedor; parte do contexto ainda chega por projeções internas; e o Cérebro combina banco central, bancos por perfil, worker Python, MCP e estado volátil.
+
+### 11.1 Chat — conversas e execuções
+
+**Persistência confirmada no banco principal**
+
+- `chat_sessions`: sessão, dono, título, modo, fixação, pasta, projeto, configurações e timestamps.
+- `chat_messages`: mensagens, branch ativo, papel, conteúdo, agente, anexos, telemetria, citações e timestamps.
+- `chat_messages_fts`: índice FTS5 usado na busca, com fallback para `LIKE`.
+- `app_tasks`: tarefas persistidas, lidas no modo standalone; a projeção legada de `tasksList` ainda pode chegar por header no modo compatibilidade.
+- `agent_runs`, `agent_run_steps`, `run_artifacts`, `sandbox_sessions`: repositório separado de execuções duráveis, no mesmo banco principal.
+
+**Rotas e dependências verificadas**
+
+| Operação | Persistência/estado | Disponibilidade no nativo atual |
+|---|---|---|
+| Listar, detalhar, pesquisar e exportar sessões | Leitura de `chat_sessions` e `chat_messages` | Leitura disponível com SQLite e sessão; detalhe ainda espera `X-Calmon-Chat-Tasks` para reproduzir tarefas da sessão |
+| Alterar, excluir, bifurcar e trocar branch | Escrita transacional em sessões/mensagens | Não disponível: exige writer `chat` |
+| `GET /tasks` | Header interno se presente; sem header, lê `app_tasks` do SQLite | Leitura standalone disponível, mas não representa automaticamente toda a lista volátil antiga |
+| Enviar mensagem / streaming | Loop de inferência + gravação do turno | Só é registrado quando `AppState.assistant_loop` está configurado; gravação exige writer `chat` |
+| Consultar runs e estatísticas | `agent_runs`, passos, artefatos e sessões de sandbox | Leituras disponíveis com SQLite; resultados dependem da existência e integridade dessas tabelas |
+| Retomar run / executar sandbox | Estado durável + execução de processo e atualização de run | Exige writer `chat` e capacidades do sandbox; não habilitado no runtime nativo atual |
+
+**Bloqueios**
+
+1. `GET /chat/sessions/:id` ainda recebe tarefas da sessão via `X-Calmon-Chat-Tasks`; sem esse header a rota retorna indisponibilidade, embora o detalhe principal esteja no SQLite.
+2. O envio/streaming depende de `CALMON_RUST_ASSISTANT_LOOP` e de um provedor OpenAI-compatible. O código do loop usa `OpenAiClient`; não reproduz por si só a seleção multi-provedor Gemini/Ollama nem todas as capacidades do runtime anterior.
+3. O loop de ferramentas usa o gateway/control-plane, mas a orquestração, o contexto, a busca web, geração de mídia, quarentena/pausa de agentes e algumas integrações ainda têm diferenças declaradas.
+4. As mutações de sessão e a persistência do turno não ficam disponíveis sem `CALMON_RUST_WRITES=chat`; o launcher nativo atual limpa essa flag.
+5. O comentário de topo em `calmon-storage/src/chat.rs` ainda marca `POST /chat` e `POST /chat/stream` como adiados, mas o router em `routes/chat.rs` registra ambos quando `assistant_loop` está presente. O status correto é **implementação condicional/parcial**, não ausência total; atualizar o comentário depois de fechar o contrato e os testes.
+
+### 11.2 Assistente — sessões, governança e automações
+
+**Tabelas identificadas pelo repositório e pelos handlers**
+
+- `assistant_sessions` e `assistant_session_messages`: sessões e histórico do assistente.
+- `assistant_governance_prefs`: nível de autonomia e modo de privacidade por usuário.
+- `offline_semantic_cache`: cache/memórias semânticas do assistente.
+- `assistant_privacy_audit`: auditoria de privacidade e mudanças de governança.
+- `offline_sync_queue`: fila de ações pendentes de sincronização.
+- `assistant_intent_notifications`: notificações e confirmações de intenção.
+- `assistant_automations`, `assistant_automation_runs`, `assistant_automation_outbox`: regras, execuções e outbox de automações.
+- `assistant_pin_vault`: cofre PIN; usa writer `security`, não o writer geral `assistant`.
+
+**Disponibilidade**
+
+- Leituras de sessões, governança, memórias, auditoria, backup, fila, notificações e automações estão registradas em rotas Rust.
+- Mutações de sessões, governança, cache, fila, restauração, notificações e automações são registradas apenas com writer `assistant`.
+- PIN e verificação do PIN são registrados juntos apenas com writer `security`.
+- Com o runtime nativo atual, esses writers estão desligados; portanto, as rotas de mutação não estão disponíveis.
+- O loop de comandos do assistente é uma dependência separada: o repositório SQLite não substitui inferência, ferramentas, aprovações nem streaming.
+
+**Riscos**
+
+1. O estado de métricas e parte da atividade do assistente vivem em memória; reiniciar o processo zera esses snapshots.
+2. Automações possuem persistência e outbox, mas efeitos externos (rede, sistema, conectores) precisam de idempotência, retomada e política de falha revisadas individualmente.
+3. A fronteira entre writer `assistant` e writer `security` precisa permanecer explícita para evitar que uma flag libere operações do cofre por engano.
+4. As rotas adiadas de Excel/binário, conectores de rede, briefing externo e controle de sistema não devem ser consideradas cobertas só porque o router do assistente existe.
+
+### 11.3 Cérebro — perfis, memória, MCP e scheduler
+
+**Persistência identificada**
+
+| Área | Tabelas/arquivos | Operações Rust |
+|---|---|---|
+| Identidade e perfis | `brain_identity`, `brain_profiles`, `audit_logs` | Ler identidade/perfis; alterar identidade, criar/ativar/remover perfil e registrar saúde |
+| MCP | `mcp_servers`, `mcp_tool_logs` | Listar, cadastrar, aprovar, descobrir, invocar e remover servidores; registrar logs |
+| Workspaces | `agent_workspaces` no banco principal; diretório `workspaces/<slug>/state.db` | Listar/criar/ativar perfil e abrir store de memória |
+| Memória do perfil | `memory_entries`, `markdown_memory_files`, `memory_chunks`, `memory_embeddings` no `state.db` | Markdown, CRUD de memória, indexação, estatísticas e busca |
+| Filas por sessão | `session_lane_jobs` + `SessionLaneQueue` em memória | Snapshot de fila e execução serial; persistência/recuperação precisam ser diferenciadas |
+| Agendamentos | `scheduled_jobs` e estado do `SchedulerDaemon` em memória | CRUD de jobs, tick e execução |
+| Canais | `channel_bindings` | CRUD, teste de resposta e webhook de entrada |
+| Execuções | `agent_runs`, `agent_run_steps`, `run_artifacts`, `sandbox_sessions` | Repositório durável compartilhado com o subsistema de runs do chat |
+| Backup | Arquivos em diretório derivado do banco | Backup via SQLite e listagem de artefatos |
+
+**Dependências externas e de runtime**
+
+- O worker Python fornece embeddings, vetorização, busca RAG e extração de fatos. O worker mantém o próprio `brain_rag.db` e Chroma; a memória do perfil no produto é gravada no `state.db` do workspace. São stores diferentes e não devem ser confundidos.
+- O runtime MCP executa descoberta/invocação por stdio ou HTTP; o cadastro SQLite não prova que cada servidor está disponível nem que o processo filho pode ser iniciado em Windows/Linux.
+- O scheduler combina `scheduled_jobs` persistido com daemon, filas e execução em memória. É necessário provar recuperação após encerramento abrupto, não apenas leitura do cadastro.
+- Sandbox, artefatos, ZIP, canais e callbacks possuem dependências de filesystem, SO, rede e eventos.
+
+**Bloqueios específicos**
+
+1. `GET /brain/schema` exige explicitamente writer `brain`, pois a coleta também abre o workspace ativo e pode inicializar `state.db`. Logo, nem todas as rotas GET do Cérebro são read-only no efeito total.
+2. O acesso ao workspace ativo e à memória depende do lease `brain`; o coordenador atual é derivado do caminho de `brain.db`. Não foi demonstrado que esse lease, sozinho, serializa todos os acessos a bancos `state.db` separados.
+3. A criação/ativação do perfil envolve registro central, diretório, banco próprio e arquivos Markdown. A operação precisa de rollback compensatório caso uma etapa de filesystem falhe depois da transação SQLite, e de teste para colisões/encerramento.
+4. O daemon do scheduler é iniciado no fluxo de startup do Axum. Antes de assumir posse nativa, confirmar a condição de ownership, evitar dois daemons simultâneos e provar que o shutdown encerra o loop sem perder jobs.
+5. O worker pode usar transporte HTTP FastAPI ou ponte stdio; os dois caminhos não são equivalentes em todos os métodos. A busca RAG HTTP e a busca híbrida stdio podem produzir resultados diferentes.
+6. O inventário do router marca operações de MCP e scheduler como migradas, mas isso não prova paridade de execução em processo empacotado nem persistência/recuperação dos efeitos.
+
+### 11.4 Estado volátil versus estado durável
+
+| Estado | Local atual | Decisão necessária |
+|---|---|---|
+| Histórico de chat | SQLite | Manter durável e isolado por usuário local |
+| Runs, passos e artefatos | SQLite + arquivos confinados | Persistir estado e validar reconciliação dos arquivos |
+| Tarefas da UI (`tasksList`) | SQLite `app_tasks` + projeção antiga em memória | Definir uma única fonte de verdade; remover dependência de header legado |
+| Métricas e atividade de chat | Memória do processo | Aceitar como telemetria transitória ou persistir apenas o que for necessário |
+| Lane queue | Fila em memória + tabela de jobs | Definir se jobs pendentes sobrevivem a reinício e como são recuperados |
+| Scheduler | Cadastro SQLite + daemon em memória | Persistir estado de execução, lease e retomada idempotente |
+| Aprovações do gateway | Estado do control plane | Definir validade, expiração e recuperação após reinício |
+| Worker Python jobs | Fila em memória do worker | Documentar como transitórios ou criar persistência durável se forem tarefas do usuário |
+
+### 11.5 Decisões para a arquitetura nativa
+
+1. **Fonte de verdade local:** SQLite principal para estado do produto; SQLite separado por workspace para memória/indexação de perfil; stores Python separados apenas para dados internos do worker.
+2. **Chat:** remover a dependência de headers internos de tarefas e consolidar a persistência de tarefas no banco. Fechar a persistência do turno, anexos, citações, telemetria e runs antes de habilitar o loop por padrão.
+3. **Inferência:** o loop Rust precisa de seleção de provedor/modelo, política local/online, timeouts, streaming, cancelamento e fallback explícitos; não assumir que OpenAI-compatible cobre toda a matriz.
+4. **Assistant:** habilitar mutações somente após equivalência dos repositórios e autorização por sessão; manter cofre PIN separado no domínio security.
+5. **Brain:** separar a posse do banco central da posse dos bancos de perfil, ou formalizar um coordenador único que cubra todos os arquivos SQLite envolvidos.
+6. **Jobs:** classificar cada fila como transitória ou durável e implementar recuperação antes de assumir scheduler e automações no desktop.
+7. **Firebase:** não é requisito nem alternativa de autenticação. O fluxo local de identidade/sessão deve ser concluído sem Firebase.
+
+**Limites desta entrega:** leitura estática dos routers e repositórios; não houve compilação, `cargo fmt`, `cargo test`, `cargo clippy`, execução de inferência, inicialização real de worker/MCP/scheduler nem acesso a bancos reais.
