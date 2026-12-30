@@ -878,7 +878,13 @@ impl WorkspaceMemoryStore {
         let database_existed = db_path.is_file();
         ensure_file_exists(&db_path)?;
 
-        let mut conn = crate::write_support::open_writable(&db_path)?;
+        let mut conn = Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+                | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if database_existed && schema_version != 1 {
             return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
