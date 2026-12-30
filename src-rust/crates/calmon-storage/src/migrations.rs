@@ -113,7 +113,7 @@ pub fn run_migrations(
     for migration in migrations.iter().filter(|migration| migration.version > current) {
         tx.execute_batch(migration.sql)?;
         tx.execute(
-            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             rusqlite::params![migration.version, migration.name, migration.checksum()],
         )?;
         current = migration.version;
@@ -214,7 +214,7 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
         if migration.version <= current { continue; }
         tx.execute_batch(migration.sql)?;
         tx.execute(
-            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             rusqlite::params![migration.version, migration.name, migration.checksum()],
         )?;
         current = migration.version;
@@ -224,7 +224,7 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
         let checksum = migration.checksum().map_err(|error| StorageError::InvalidPath(format!("Checksum da migração {}: {error}", migration.version)))?;
         migration.apply(&tx, now_ms)?;
         tx.execute(
-            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             rusqlite::params![migration.version, migration.name, checksum],
         )?;
         current = migration.version;
@@ -240,7 +240,7 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
             ));
         }
         tx.execute(
-            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             rusqlite::params![PRODUCT_SCHEMA_MIGRATION_V13.version, PRODUCT_SCHEMA_MIGRATION_V13.name, checksum],
         )?;
         current = PRODUCT_SCHEMA_MIGRATION_V13.version;
@@ -323,7 +323,7 @@ fn baseline_existing_schema_inner(
     }
 
     tx.execute(
-        "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'baseline')",
+        "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'baseline',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
         rusqlite::params![version, name, schema_fingerprint],
     )?;
     tx.pragma_update(None, "user_version", version)?;
@@ -488,6 +488,36 @@ mod tests {
             )
             .unwrap();
         assert_eq!(columns, 12);
+    }
+
+    #[test]
+    fn product_migrations_support_legacy_ledger_without_applied_at_default() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE legacy_placeholder(id INTEGER);
+             CREATE TABLE calmon_schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                checksum TEXT NOT NULL,
+                mode TEXT NOT NULL CHECK (mode IN ('applied','baseline')),
+                applied_at TEXT NOT NULL
+             );
+             INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at)
+             VALUES(12,'audited-v12','fnv1a64:audited','baseline','2026-12-30T00:00:00.000Z');
+             PRAGMA user_version=12;",
+        )
+        .unwrap();
+
+        let report = super::run_product_migrations(&mut db, 1_800_000_000_000).unwrap();
+        assert_eq!(report.applied_versions, vec![13]);
+        let applied_at: String = db
+            .query_row(
+                "SELECT applied_at FROM calmon_schema_migrations WHERE version=13",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!applied_at.is_empty());
     }
 
     #[test]
