@@ -120,22 +120,6 @@ pub fn run_migrations(
         report.applied_versions.push(current);
     }
 
-    if PRODUCT_SCHEMA_MIGRATION_V13.version > current {
-        let checksum = PRODUCT_SCHEMA_MIGRATION_V13.checksum()
-            .map_err(|error| StorageError::InvalidPath(format!("Checksum da migração 13: {error}")))?;
-        PRODUCT_SCHEMA_MIGRATION_V13.apply(&tx, now_ms)?;
-        if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
-            return Err(StorageError::InvalidPath(
-                "Schema assistant_intent_notifications incompleto após migração 13; transação revertida.".into(),
-            ));
-        }
-        tx.execute(
-            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
-            rusqlite::params![PRODUCT_SCHEMA_MIGRATION_V13.version, PRODUCT_SCHEMA_MIGRATION_V13.name, checksum],
-        )?;
-        current = PRODUCT_SCHEMA_MIGRATION_V13.version;
-        report.applied_versions.push(current);
-    }
     verify_ledger(&tx)?;
     tx.pragma_update(None, "user_version", current)?;
     tx.commit()?;
@@ -238,6 +222,22 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
             rusqlite::params![migration.version, migration.name, checksum],
         )?;
         current = migration.version;
+        report.applied_versions.push(current);
+    }
+    if PRODUCT_SCHEMA_MIGRATION_V13.version > current {
+        let checksum = PRODUCT_SCHEMA_MIGRATION_V13.checksum()
+            .map_err(|error| StorageError::InvalidPath(format!("Checksum da migração 13: {error}")))?;
+        PRODUCT_SCHEMA_MIGRATION_V13.apply(&tx, now_ms)?;
+        if !PRODUCT_SCHEMA_MIGRATION_V13.is_applied(&tx)? {
+            return Err(StorageError::InvalidPath(
+                "Schema assistant_intent_notifications incompleto após migração 13; transação revertida.".into(),
+            ));
+        }
+        tx.execute(
+            "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
+            rusqlite::params![PRODUCT_SCHEMA_MIGRATION_V13.version, PRODUCT_SCHEMA_MIGRATION_V13.name, checksum],
+        )?;
+        current = PRODUCT_SCHEMA_MIGRATION_V13.version;
         report.applied_versions.push(current);
     }
     verify_ledger(&tx)?;
