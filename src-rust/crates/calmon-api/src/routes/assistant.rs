@@ -2311,7 +2311,23 @@ mod tests {
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::auth::{Role, SessionUser};
     use crate::{build_app, state::AppState};
-    use super::live_assistant_reply;
+    use super::{live_assistant_reply, try_local_deterministic_dispatch};
+    #[test]
+    fn maestro_resolve_calculo_sem_runtime_llm() {
+        let outcome = try_local_deterministic_dispatch("quanto é 20% de 50", None)
+            .expect("cálculo determinístico");
+        assert_eq!(outcome.reply, "20% de 50 é 10.");
+        assert_eq!(outcome.llm["provider"], "local_deterministic");
+        assert_eq!(outcome.llm["toolsEnabled"], false);
+        assert_eq!(outcome.cascade_tier, "local_fast");
+        assert_eq!(outcome.route["actionKind"], "alexa_calculo");
+    }
+
+    #[test]
+    fn maestro_nao_intercepta_calculo_que_nao_consegue_resolver() {
+        assert!(try_local_deterministic_dispatch("calcule uma coisa impossível", None).is_none());
+    }
+
     const SESSION: &str = "sess-ana";
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE assistant_sessions (
