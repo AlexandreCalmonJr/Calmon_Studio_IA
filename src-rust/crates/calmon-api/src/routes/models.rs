@@ -186,6 +186,57 @@ pub const HARDWARE_PROFILE_NAMESPACE: &str = "hardware_profile";
 const AGENTS_LIST_NAMESPACE: &str = "agents_list";
 // URL local padrão do Ollama (`normalizeOllamaProfileUrl`).
 const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
+/// Resolve o runtime de chat a partir da credencial padrão do cofre do usuário.
+pub(crate) async fn resolve_chat_runtime(
+    state: &AppState,
+    owner_user_id: &str,
+    requested_model: Option<&str>,
+) -> Option<AssistantRuntime> {
+    let owner = owner_user_id.to_owned();
+    let path = state.storage.as_deref()?.path().to_path_buf();
+    let key = vault_key().ok()?;
+    let record = tokio::task::spawn_blocking(move || {
+        let repo = ModelsRepository::read_only(path).ok()?;
+        repo.get_default_encrypted_provider_vault_record(&owner)
+            .ok()
+            .flatten()
+    })
+    .await
+    .ok()
+    .flatten();
+
+    let credential = record
+        .as_ref()
+        .and_then(|record| normalize_provider_id(&record.provider)
+            .and_then(|provider| credential_from_record(provider, record, &key)))
+        .or_else(|| {
+            EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
+                get_env_provider_credential(provider).map(|credential| ResolvedCredential {
+                    provider: (*provider).to_owned(),
+                    api_key: credential.api_key,
+                    base_url: credential.base_url,
+                    model: credential.model,
+                })
+            })
+        })?;
+
+    let requested = requested_model.map(str::trim).filter(|model| {
+        !model.is_empty()
+            && !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
+    });
+    let model = requested
+        .map(str::to_owned)
+        .unwrap_or(credential.model);
+    let client = OpenAiClient::builder(credential.base_url, credential.api_key)
+        .build()
+        .ok()?;
+    Some(AssistantRuntime {
+        client,
+        model,
+        max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
+    })
+}
+
 pub fn router(state: AppState) -> Router<AppState> {
     // Leituras do cofre sempre; escritas só com o lease do domínio `models`
     // (CALMON_RUST_WRITES=models), como no Express sob flag.
