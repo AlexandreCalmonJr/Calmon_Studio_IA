@@ -347,19 +347,6 @@ pub(crate) async fn resolve_chat_runtime(
         Some((credential, model))
     })?;
 
-    let requested = requested.filter(|model| {
-        !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
-            && !calmon_storage::is_gemini_model_id(model)
-    });
-    let model = requested
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            record
-                .as_ref()
-                .map(|record| automatic_model_for_agent(record, agent_role))
-                .filter(|model| !model.is_empty())
-                .unwrap_or(credential.model)
-        });
     let client = OpenAiClient::builder(credential.base_url, credential.api_key)
         .build()
         .ok()?;
