@@ -247,6 +247,10 @@ pub struct ToolLoopResult {
     pub steps: usize,
     /// Ferramentas executadas (ou sintetizadas como erro), na ordem.
     pub tool_results: Vec<ToolResultRecord>,
+    /// Modelo efetivamente usado após eventual failover.
+    pub model_used: String,
+    /// Indica se uma conexão alternativa assumiu antes do primeiro stream.
+    pub fallback_occurred: bool,
 }
 
 /// Executa o ciclo rodada → ferramentas → rodada até a resposta final,
@@ -267,6 +271,8 @@ where
     let mut text = String::new();
     let mut steps = 0;
     let mut active_client = client.clone();
+    let mut model_used = request.model.clone().unwrap_or_default();
+    let mut fallback_occurred = false;
 
     for step in 0..max_steps {
         if options
@@ -296,6 +302,8 @@ where
                     match fallback_client.stream_chat(fallback_request).await {
                         Ok(stream) => {
                             active_client = fallback_client.clone();
+                            model_used = fallback_model.clone();
+                            fallback_occurred = true;
                             request = request.model(fallback_model.clone());
                             connected = Some(stream);
                             break;
@@ -358,6 +366,8 @@ where
         usage,
         steps,
         tool_results,
+        model_used,
+        fallback_occurred,
     })
 }
 
