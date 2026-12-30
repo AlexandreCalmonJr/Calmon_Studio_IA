@@ -445,3 +445,16 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Limitações ainda abertas: a seleção por agente/role e por capacidade ainda não está ligada ao HybridRouter; apenas a conexão padrão do usuário é consumida pelo chat geral. Conexões não padrão e múltiplas chaves do mesmo provedor ainda não são escolhidas automaticamente. O Live ainda usa caminho próprio. O endpoint Ollama local foi conectado por tag de modelo, mas a URL ainda vem de variável de ambiente e não do perfil de hardware persistido.
 - A compatibilidade de tools/function calling, streaming, JSON estruturado, visão e limites por modelo ainda precisa ser homologada individualmente; uma sonda `/models` bem-sucedida não certifica essas capacidades.
 - Nenhum build, teste, Clippy, formatação ou chamada real a provedores foi executado.
+
+
+### Etapa C.13 — seleção entre conexões ativas do cofre (2026-12-30)
+
+- O repositório de modelos agora oferece leitura dos registros cifrados de todas as conexões ativas pertencentes ao usuário autenticado, ordenadas com a conexão padrão primeiro. A consulta não retorna dados de outros proprietários.
+- O resolver do chat considera todas as conexões ativas cujo protocolo é OpenAI-compatible; cada credencial é decifrada apenas no backend. Conexões não padrão e múltiplas chaves do mesmo provedor passam a participar da seleção.
+- Em modo automático, cada conexão propõe um modelo habilitado (preferencial) ou detectado; sem inventário, usa o modelo padrão daquela conexão. A pontuação por papel compara os modelos e usa a conexão padrão apenas como desempate, além de favorecer ligeiramente modelos explicitamente habilitados.
+- Quando o usuário escolhe um modelo explicitamente, o router prioriza a conexão que o anunciou ou o tem como modelo padrão; se não houver correspondência, pode usar a conexão padrão ativa. Não há tentativa cega de enviar um ID arbitrário a todos os provedores.
+- Se nenhuma conexão utilizável do cofre for encontrada, permanece o fallback para credenciais de ambiente OpenAI-compatible.
+- A seleção atual ainda é heurística. Não compara preços, cotas restantes, latência histórica, disponibilidade em tempo real nem capacidades certificadas (tools, JSON schema, visão, áudio e contexto). Também não implementa retry/failover após erro de inferência; essa é a próxima etapa.
+- O Live/Maestro ainda precisa consumir o mesmo resolver em todos os caminhos de inferência, inclusive intents determinísticos e tarefas de mídia.
+- Adicionado teste de storage para a leitura de conexões ativas e isolamento por proprietário. O teste foi escrito, mas não executado.
+- Nenhum build, teste, Clippy, fmt ou chamada real a provedores foi executado.
