@@ -134,6 +134,15 @@ impl AgentPackageDirectoryStage {
 }
 
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
+impl Drop for AgentPackageDirectoryStage {
+    fn drop(&mut self) {
+        if self.stage.exists() {
+            let _ = std::fs::remove_dir_all(&self.stage);
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
 fn agent_fs_error(path: &Path, source: std::io::Error) -> StorageError {
     StorageError::Io { path: path.to_path_buf(), source }
 }
