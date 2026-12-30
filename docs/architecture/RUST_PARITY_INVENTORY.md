@@ -148,11 +148,11 @@ Nenhum endpoint será marcado como `PARIDADE` apenas por existir uma função/ro
 | `POST /auth/login` | Registrada apenas com `auth_writer` | Não registrada |
 | `POST /auth/bootstrap/exchange` | Registrada apenas com `auth_writer` | Não registrada; além disso, token de bootstrap gerado no boot antigo não é compartilhado |
 | `POST /auth/local` | Registrada apenas com `auth_writer` | Não registrada |
-| `GET /auth/profiles` | Depende de `X-Calmon-Auth-Users` / projeção de estado | Sem projeção do processo antigo, handler retorna 503 |
+| `GET /auth/profiles` | Consulta `auth_users` + snapshot `user_profiles` pelo SQLite READ-ONLY | Disponível sem headers internos quando storage está configurado |
 | `POST /auth/register-personal` | Registrada apenas com `auth_writer` | Não registrada |
 | `POST /auth/logout` | Registrada apenas com `auth_writer` | Não registrada |
 | `POST /auth/change-password` | Registrada apenas com `auth_writer` | Não registrada |
-| `GET /auth/users` | Depende de header interno com usuários | Sem projeção, retorna 503; exige sessão/admin |
+| `GET /auth/users` | Consulta `auth_users` pelo SQLite READ-ONLY | Disponível sem header interno; exige sessão/admin |
 | `POST /auth/users` | Registrada apenas com `auth_writer` | Não registrada |
 | `PUT /auth/users/:username/password` | Registrada apenas com `auth_writer` | Não registrada |
 | `PATCH /auth/users/:username/status` | Registrada apenas com `auth_writer` | Não registrada |
@@ -161,9 +161,9 @@ Nenhum endpoint será marcado como `PARIDADE` apenas por existir uma função/ro
 | `GET /auth/local-security/challenge` | Registrada apenas com `auth_writer`; desafio em memória | Não registrada |
 | `POST /auth/local-security/setup` | Registrada apenas com `auth_writer` | Não registrada |
 | `POST /auth/local-security/unlock` | Registrada apenas com `auth_writer` | Não registrada |
-| `GET /user/profile` | Depende de header interno de perfil | Sem projeção, retorna 503 |
+| `GET /user/profile` | Consulta o snapshot `user_profiles` pelo SQLite READ-ONLY | Disponível sem header interno; usa perfil padrão se não houver entrada |
 | `POST /user/profile` | Registrada apenas com `auth_writer` | Não registrada |
-| `GET /learning/progress` | Depende de header interno de progresso | Sem projeção, retorna 503 |
+| `GET /learning/progress` | Consulta o snapshot `learning_progress` pelo SQLite READ-ONLY | Disponível sem header interno; usa progresso vazio se não houver entrada |
 | `POST /learning/progress` | Registrada apenas com `auth_writer` | Não registrada |
 
 A classificação é derivada dos comentários e da montagem condicional em `routes/auth.rs`, não de testes executados nesta etapa.
@@ -171,7 +171,7 @@ A classificação é derivada dos comentários e da montagem condicional em `rou
 ### 9.2 Bloqueios confirmados
 
 1. **Login e mutações desligados:** `AppState::from_env` cria `auth_writer` apenas se `CALMON_RUST_WRITES` incluir `auth`. O launcher nativo força essa variável vazia; portanto, login, logout, bootstrap, troca de senha e gravações de perfil não são registrados.
-2. **Projeções internas ainda necessárias:** leituras de usuários, perfis e progresso esperam headers internos preenchidos no fluxo de compatibilidade. Em standalone, não há processo que forneça esses headers. O handler devolve 503, não 501, porque a rota existe e falha ao obter estado.
+2. **Leituras locais independentes implementadas nesta branch:** GET /auth/profiles, GET /auth/users, GET /user/profile e GET /learning/progress agora consultam auth_users e os snapshots user_profiles/learning_progress diretamente pela conexão SQLite READ-ONLY. Esses quatro handlers não dependem mais de projeções por headers. A validação ainda é estática; testes adicionados não foram executados.
 3. **Bootstrap não compartilhado:** o comentário do router informa que o token gerado no boot do processo antigo não chega ao Axum. A troca só aceita o token de ambiente.
 4. **Desafio local efêmero:** o challenge de segurança local fica em memória do processo. Isso é aceitável durante a vida do processo, mas deve ser validado para uso único, expiração e reinício.
 6. **Single-user não significa desprotegido:** mesmo sem tela de login obrigatória, a sessão local, CSRF, proteção de origem e operações sensíveis precisam continuar corretas.
@@ -273,7 +273,7 @@ A lista descreve a capacidade de configuração, não paridade comprovada. A fla
 
 ### 10.7 Próximo passo técnico
 
-A próxima auditoria deve seguir para **chat, assistant e brain**, cruzando cada rota com os repositórios `ChatRepository`, `AssistantRepository`, `BrainRepository`, filas duráveis, snapshots, estado volátil e dependências do worker Python. Depois disso, desenhar a camada de inicialização de persistência nativa e só então planejar a ativação gradual dos writers.
+Concluir a autonomia de autenticação: integrar o writer auth ao runtime nativo somente após revisar bootstrap, sessão, criação do primeiro usuário e migração de credenciais; depois auditar as rotas de chat, assistant e brain, cruzando repositórios, filas duráveis, snapshots, estado volátil e dependências do worker Python.
 
 **Limites desta entrega:** leitura estática dos arquivos da branch; sem compilação, `cargo fmt`, `cargo test` ou `cargo clippy`; sem banco real; sem alteração de rotas, writers ou dados.
 
