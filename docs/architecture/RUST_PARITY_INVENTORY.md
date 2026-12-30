@@ -168,15 +168,20 @@ Nenhum endpoint será marcado como `PARIDADE` apenas por existir uma função/ro
 
 A classificação é derivada dos comentários e da montagem condicional em `routes/auth.rs`, não de testes executados nesta etapa.
 
-### 9.2 Bloqueios confirmados
+### 9.2 Progresso desta branch
+
+- `GET /auth/profiles`, `GET /auth/users`, `GET /user/profile` e `GET /learning/progress` consultam agora `auth_users` e os snapshots `user_profiles`/`learning_progress` diretamente pela conexão SQLite READ-ONLY.
+- Esses quatro handlers não dependem mais de projeções por headers. Foram adicionados testes com banco temporário, mas ainda não foram executados.
+- O filtro legado de usernames com prefixo `fb_` foi removido; o nome de usuário é tratado como dado local, sem semântica de provedor.
+
+### 9.3 Bloqueios confirmados
 
 1. **Login e mutações desligados:** `AppState::from_env` cria `auth_writer` apenas se `CALMON_RUST_WRITES` incluir `auth`. O launcher nativo força essa variável vazia; portanto, login, logout, bootstrap, troca de senha e gravações de perfil não são registrados.
-2. **Leituras locais independentes implementadas nesta branch:** GET /auth/profiles, GET /auth/users, GET /user/profile e GET /learning/progress agora consultam auth_users e os snapshots user_profiles/learning_progress diretamente pela conexão SQLite READ-ONLY. Esses quatro handlers não dependem mais de projeções por headers. A validação ainda é estática; testes adicionados não foram executados.
-3. **Bootstrap não compartilhado:** o comentário do router informa que o token gerado no boot do processo antigo não chega ao Axum. A troca só aceita o token de ambiente.
-4. **Desafio local efêmero:** o challenge de segurança local fica em memória do processo. Isso é aceitável durante a vida do processo, mas deve ser validado para uso único, expiração e reinício.
-6. **Single-user não significa desprotegido:** mesmo sem tela de login obrigatória, a sessão local, CSRF, proteção de origem e operações sensíveis precisam continuar corretas.
+2. **Bootstrap não compartilhado:** o comentário do router informa que o token gerado no boot do processo antigo não chega ao Axum. A troca só aceita o token de ambiente.
+3. **Desafio local efêmero:** o challenge de segurança local fica em memória do processo. Isso é aceitável durante a vida do processo, mas deve ser validado para uso único, expiração e reinício.
+4. **Single-user não significa desprotegido:** mesmo sem tela de login obrigatória, a sessão local, CSRF, proteção de origem e operações sensíveis precisam continuar corretas.
 
-### 9.3 Decisão recomendada
+### 9.4 Decisão recomendada
 
 Não habilitar `auth` writer como correção rápida. Primeiro separar a autenticação local em três capacidades explícitas:
 
