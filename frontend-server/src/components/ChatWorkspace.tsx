@@ -29,6 +29,7 @@ import { NavSectionId } from './SidebarNav';
 import { OrbAvatar } from './OrbAvatar';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ArtifactPreview } from './ArtifactPreview';
+import { AssistantTimersPanel } from './AssistantTimersPanel';
 
 export interface ChatTab {
   id: string;
@@ -464,6 +465,7 @@ export function ChatWorkspace({
             <LayoutPanelLeft className="w-3.5 h-3.5 stroke-[1.7] text-[#6E6A63]" />
             <span>Workspace</span>
           </button>
+          <AssistantTimersPanel />
 
           <div className="relative" data-popover-root="settings">
             <button
