@@ -22,6 +22,8 @@ export const INTEGRATIONS_CATALOG: readonly IntegrationEntry[] = [
   { id: 'anthropic', name: 'Anthropic', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
   { id: 'groq', name: 'Groq', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
   { id: 'openrouter', name: 'OpenRouter', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
+  { id: 'nvidia-nim', name: 'NVIDIA NIM', category: 'Modelos & IA', location: 'Chaves & Provedores › NVIDIA NIM', surface: 'novo', note: 'Endpoints de inferência NVIDIA com catálogo de múltiplos modelos.' },
+  { id: 'custom-openai-compatible', name: 'APIs personalizadas OpenAI-compatible', category: 'Modelos & IA', location: 'Chaves & Provedores › Personalizado', surface: 'novo', note: 'Endpoints HTTPS próprios, Mistral, Cloudflare e gateways compatíveis.' },
   { id: 'xai', name: 'xAI', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
   { id: 'deepseek', name: 'DeepSeek', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
   { id: 'huggingface', name: 'Hugging Face', category: 'Modelos & IA', location: 'Hardware & Modelos › Disponíveis para baixar', surface: 'ambos' },
