@@ -7215,6 +7215,10 @@ mod tests {
                 [slug, owner, name, subdir.as_str(), active],
             )
             .unwrap();
+        let workspace_dir = fixture._dir.path().join("workspaces").join(slug);
+        std::fs::create_dir_all(&workspace_dir).unwrap();
+        let workspace_db = rusqlite::Connection::open(workspace_dir.join("state.db")).unwrap();
+        workspace_db.execute_batch(calmon_storage::WORKSPACE_SQLITE_DDL).unwrap();
     }
     /// App com escritor `brain` e a raiz de workspaces do fixture (o lease
     /// devolvido precisa viver até o fim do teste).
@@ -7238,8 +7242,9 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn get_workspaces_sem_escritor_responde_503() {
-        let (state, _fixture) = brain_app().await;
+    async fn get_workspaces_funciona_sem_escritor() {
+        let (state, fixture) = brain_app().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
         let response = send(
             state,
             Method::GET,
@@ -7248,11 +7253,12 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(response.json["code"], "service_unavailable");
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["activeSlug"], "default");
+        assert_eq!(response.json["workspaces"][0]["slug"], "default");
     }
     #[tokio::test]
-    async fn get_workspaces_lista_e_abre_o_ativo_sob_lease() {
+    async fn get_workspaces_lista_e_abre_o_ativo_em_read_only() {
         let (state, fixture, _lease) = workspace_state().await;
         seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
         let response = send(
