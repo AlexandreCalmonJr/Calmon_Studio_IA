@@ -234,6 +234,25 @@ fn workspace_schema_is_complete(db: &Connection) -> Result<bool, rusqlite::Error
     if !fts_sql.as_deref().is_some_and(|sql| sql.to_ascii_lowercase().contains("using fts5")) {
         return Ok(false);
     }
+    let mut fts_info = db.prepare("PRAGMA table_info(\"memory_chunks_fts\")")?;
+    let fts_columns = fts_info.query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<std::collections::HashSet<_>, _>>()?;
+    if !["chunk_id","workspace_slug","source_ref","heading","content"]
+        .iter().all(|column| fts_columns.contains(*column)) {
+        return Ok(false);
+    }
+    for (index, expected) in [
+        ("idx_memory_entries_scope", &["workspace_slug","scope","updated_at"][..]),
+        ("idx_memory_chunks_source", &["workspace_slug","source_type","source_ref"][..]),
+    ] {
+        let sql = format!("PRAGMA index_info(\"{}\")", index);
+        let mut info = db.prepare(&sql)?;
+        let columns = info.query_map([], |row| row.get::<_, String>(2))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if columns.iter().map(String::as_str).ne(expected.iter().copied()) {
+            return Ok(false);
+        }
+    }
     Ok(true)
 }
 
