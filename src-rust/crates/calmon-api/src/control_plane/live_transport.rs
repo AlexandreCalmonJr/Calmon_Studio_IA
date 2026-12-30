@@ -494,6 +494,8 @@ pub struct LiveAssistantReply {
     pub pending_approval: Option<Value>,
     /// Card estruturado (ex.: clima).
     pub card: Option<Value>,
+    /// Plano e pareceres dos especialistas chamados neste turno.
+    pub orchestration: Option<Value>,
 }
 
 /// Executa um turno textual do assistente.
