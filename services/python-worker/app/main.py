@@ -102,6 +102,11 @@ class IngestRequest(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class DeleteRequest(BaseModel):
+    workspace_slug: str = Field(default="default", min_length=1, max_length=64)
+    source_ref: str = Field(min_length=1, max_length=255)
+
+
 class QueryRequest(BaseModel):
     workspace_slug: str = Field(default="default", min_length=1, max_length=64)
     query: str = Field(min_length=1, max_length=2_000)
@@ -143,6 +148,14 @@ def rag_ingest(payload: IngestRequest) -> dict[str, Any]:
         source_ref=payload.source_ref,
         content=payload.content,
         metadata=payload.metadata,
+    )
+
+
+@app.post("/rag/delete", dependencies=[Depends(verify_internal_token)])
+def rag_delete(payload: DeleteRequest) -> dict[str, Any]:
+    return store.delete_document(
+        workspace_slug=payload.workspace_slug,
+        source_ref=payload.source_ref,
     )
 
 
