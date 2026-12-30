@@ -1178,6 +1178,7 @@ async fn upload_document(
 // 4. `POST /knowledge/index-folder` sob lease (disco + path guard).
 async fn index_folder(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Value>, KnowledgeError> {
     let body = json_body(body)?;
@@ -1200,6 +1201,7 @@ async fn index_folder(
     .await
     .map_err(|_| ApiError::internal("Tarefa de leitura da pasta falhou."))??;
     let indexed_count = files.len();
+    let rag_files = files.clone();
     run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let docs: Vec<Value> = files
@@ -1209,10 +1211,42 @@ async fn index_folder(
         repo.replace_documents(&docs, &now)
     })
     .await?;
+
+    // O SQLite/Rust é a fonte documental principal. Depois do commit, espelha
+    // cada arquivo no índice vetorial Python sem desfazer a indexação principal
+    // quando o Worker estiver indisponível.
+    let config = state.python_worker.as_deref().cloned()
+        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
+    let mut rag_indexed_count = 0usize;
+    for file in rag_files {
+        let source_ref = js_slice(&file.rel_name, 140);
+        let payload = json!({
+            "workspace_slug": PYTHON_RAG_WORKSPACE,
+            "source_ref": source_ref,
+            "content": file.content,
+            "metadata": {
+                "category": file.category,
+                "owner_user_id": session.username,
+            },
+        });
+        if calmon_services::python_worker::call_worker_route(
+            &config,
+            "/rag/ingest",
+            "POST",
+            Some(&payload),
+            Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
+        ).await.is_some() {
+            rag_indexed_count += 1;
+        }
+    }
+    let rag_failed_count = indexed_count.saturating_sub(rag_indexed_count);
     Ok(Json(json!({
         "status": "indexed",
         "folder": raw_folder,
         "indexed_count": indexed_count,
+        "rag_indexed": rag_failed_count == 0,
+        "rag_indexed_count": rag_indexed_count,
+        "rag_failed_count": rag_failed_count,
     })))
 }
 // 12. `PUT /brain/settings` sob lease (flags do Node via header interno).
