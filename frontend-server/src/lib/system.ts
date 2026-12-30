@@ -143,13 +143,20 @@ export interface RouteMetric {
 export interface SystemMetrics {
   uptime_seconds: number;
   python_sidecar: SidecarStatus | null;
-  python_worker_metrics: { calls?: number; failures?: number; lastError?: string | null } | null;
+  python_worker_metrics: {
+    calls?: number;
+    failures?: number;
+    avgLatencyMs?: number;
+    maxLatencyMs?: number;
+    lastError?: string | null;
+  } | null;
   python_worker_queue: {
     max_workers?: number;
     queued?: number;
     running?: number;
     completed?: number;
     failed?: number;
+    tracked_jobs?: number;
   } | null;
   route_metrics: RouteMetric[];
   sqlite_read_latency: { overallP95Ms: number } | null;
