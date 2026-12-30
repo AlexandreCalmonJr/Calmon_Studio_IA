@@ -98,6 +98,11 @@ pub fn run_migrations(
         [],
         |row| row.get(0),
     )?;
+    if count > 0 && current < 12 {
+        return Err(StorageError::InvalidPath(
+            "Migrações pendentes em banco existente: execução bloqueada até backup verificado integrado ao fluxo.".into(),
+        ));
+    }
     if count > 0 && user_version != current {
         return Err(StorageError::InvalidPath(format!(
             "user_version ({user_version}) diverge da versão do ledger ({current}); reconciliação explícita necessária."
