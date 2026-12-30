@@ -500,6 +500,7 @@ class OpenClawVectorStore:
                         "chunk_id": cid,
                         "source_ref": str((meta or {}).get("source_ref", "MEMORY.md")),
                         "heading": str((meta or {}).get("heading", "Geral")),
+                        "category": str((meta or {}).get("category", "geral")),
                         "snippet": doc[:480],
                         "score": similarity,
                     }
