@@ -284,7 +284,7 @@ export function ProviderKeysPanel() {
                                   key={name}
                                   tone={value === 'supported' ? 'success' : value === 'unsupported' ? 'warning' : 'neutral'}
                                 >
-                                  {name.replaceAll('_', ' ')}: {capabilityLabel(value)}
+                                  {name.replace(/_/g, ' ')}: {capabilityLabel(value)}
                                 </Badge>
                               ))}
                             </div>
