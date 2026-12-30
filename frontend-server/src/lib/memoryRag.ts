@@ -1,9 +1,6 @@
 /**
- * Contrato do Segundo Cérebro (`/brain/*`) e da recuperação RAG local
- * (`/knowledge/*`) usados na aba Conhecimento › Memória & RAG.
- *
- * O backend (`server/routes/knowledgeRouter.ts`) devolve a memória completa
- * (inclusive `embedding`); aqui tipamos só os campos que a tela consome.
+ * Contratos do Segundo Cérebro Rust e da recuperação RAG executada pelo Worker Python.
+ * O frontend fala apenas com o Axum; o token interno do Worker nunca chega ao browser.
  */
 import { apiJson } from './api';
 
@@ -126,14 +123,30 @@ export const saveAutoDistill = (enabled: boolean): Promise<{ auto_distill_enable
     body: JSON.stringify({ auto_distill_enabled: enabled }),
   });
 
-export const searchKnowledgeIndex = (
+interface PythonRagQueryResponse {
+  hits?: Array<{
+    source_ref?: string;
+    heading?: string;
+    snippet?: string;
+    score?: number;
+  }>;
+}
+
+export const searchKnowledgeIndex = async (
   query: string,
   limit = 10
-): Promise<KnowledgeSearchHit[]> =>
-  apiJson<KnowledgeSearchHit[]>('/knowledge/search', {
+): Promise<KnowledgeSearchHit[]> => {
+  const response = await apiJson<PythonRagQueryResponse>('/knowledge/rag/query', {
     method: 'POST',
     body: JSON.stringify({ query, limit }),
   });
+  return (response.hits ?? []).map((hit) => ({
+    doc_name: hit.source_ref || 'Documento',
+    category: hit.heading || 'RAG Python',
+    score: typeof hit.score === 'number' ? hit.score : 0,
+    snippet: hit.snippet || '',
+  }));
+};
 
 export const fetchIndexedDocuments = (): Promise<KnowledgeDocumentSummary[]> =>
   apiJson<KnowledgeDocumentSummary[]>('/knowledge/documents');
