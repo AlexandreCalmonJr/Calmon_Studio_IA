@@ -3020,6 +3020,7 @@ mod tests {
         metrics.record_command("ok", 30.0);
         metrics.record_command("error", 500.0);
         metrics.record_rate_limited("assistant/command");
+        metrics.record_inference("test-model", 125.0, true, true);
         metrics.stream_started();
         let response = send(
             state,
@@ -3045,6 +3046,7 @@ mod tests {
                 "rateLimitedTotal",
                 "streamActive",
                 "prometheus",
+                "providerTelemetry",
             ]
         );
         assert_eq!(response.json["commandTotal"], json!({"ok": 2, "error": 1}));
@@ -3057,6 +3059,9 @@ mod tests {
             json!({"assistant/command": 1})
         );
         assert_eq!(response.json["streamActive"], 1);
+        assert_eq!(response.json["providerTelemetry"]["sample_count"], 1);
+        assert_eq!(response.json["providerTelemetry"]["fallback_total"], 1);
+        assert_eq!(response.json["providerTelemetry"]["models"]["test-model"]["requests"], 1);
         assert_eq!(
             response.json["prometheus"],
             concat!(
