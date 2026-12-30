@@ -254,4 +254,7 @@ As três rotas do domínio Intelligence passaram a obter dados de negócio diret
 **Resultado estático:** as rotas Intelligence não dependem mais de headers internos de estado ou de metadados do processo. Ainda falta executar a validação de compilação/contrato na etapa final. Nenhuma escrita ou migração foi ativada. 
 ### Etapa B.5 — leituras Brain sem writer
 
-As rotas `GET /brain/workspaces`, `GET /brain/memory/markdown` e `GET /brain/memory/entries` foram conectadas à abertura SQLite read-only. O acesso verifica o dono do workspace e exige que o `state.db` já exista; não cria diretórios, schema ou Markdown. As mutações permanecem protegidas pelo writer. Validação Rust continua reservada à etapa final.
+As rotas `GET /brain/workspaces`, `GET /brain/memory/markdown` e `GET /brain/memory/entries` foram conectadas à abertura SQLite read-only. O acesso verifica o dono do workspace e exige que o `state.db` já exista; não cria diretórios, schema ou Markdown. As mutações permanecem protegidas pelo writer. Validação Rust continua reservada à etapa final. 
+### Etapa B.6 — Brain schema/info read-only
+
+`GET /brain/schema` e `GET /brain/info` agora consultam o workspace com conexão SQLite read-only e não exigem `brain_writer`. A leitura não inicializa workspaces. Os testes correspondentes foram ajustados; permanecem pendentes de execução na validação final.
