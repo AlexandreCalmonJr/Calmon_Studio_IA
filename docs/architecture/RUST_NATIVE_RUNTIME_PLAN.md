@@ -199,3 +199,12 @@ Implementada na branch, ainda sem validação de compilação ou execução:
 ## 9. Próxima implementação recomendada
 
 A Etapa B já tem o primeiro corte de código na branch: o Axum sobe sem upstream, separa 501 (caminho não implementado) de 405 (verbo não permitido) e não tenta proxy. O próximo trabalho é construir a matriz de paridade por rota e serviço, começando pelos domínios ainda dependentes de estado em memória, autenticação/projeções internas, escrita SQLite, WebSocket e integrações Python. A retirada dos artefatos de runtime antigos e a ativação padrão continuam bloqueadas até essa matriz e os testes finais.
+
+
+## Atualização — backend Rust-only e portabilidade do schema SQLite (30/12/2026)
+
+O commit `e507e696376562eaef34efbbfc11fc19701d1249` removeu `server.ts` e a árvore `server/` do código ativo e adicionou módulos Rust para os pontos de entrada ainda não implementados. Isso elimina a antiga implementação Express da árvore atual, mas **não significa que o runtime desktop esteja pronto**: o launcher Tauri ainda contém o caminho legado de sidecar Node e o caminho Rust nativo permanece opt-in. A retirada definitiva desse caminho depende da paridade e do empacotamento nativo.
+
+A cadeia histórica de migrações foi recuperada somente como fonte de compatibilidade do commit pai `a2a423342112d2df6fa2636143ef8e2092f04cca`; nenhum código Node foi restaurado ao runtime. As migrações SQL v1–v5 foram portadas sem alteração para `src-rust/crates/calmon-storage/src/schema_v1_v5.rs`. O checksum das migrações SQL simples foi ajustado para o envelope `calmon-migrations-v1` usado pelo registro histórico.
+
+**Ainda pendente:** portar as operações condicionais v6–v10, o reconhecimento de schema por versão, a baseline por migração, o backup verificável e a integração controlada no startup Rust. Nenhuma migração foi executada e nenhum banco real foi aberto para escrita. O writer `auth` permanece desabilitado.
