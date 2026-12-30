@@ -1394,7 +1394,7 @@ impl AuthSessionManager {
         user: &UserAccount,
         is_https: bool,
     ) -> Result<LoginResult, AuthSessionError> {
-        let created = self.create_session_for_user(user, is_https).await;
+        let created = self.create_session_for_user(user, is_https).await?;
         Ok(LoginResult {
             status: "authenticated",
             user_id: user.username.clone(),
@@ -1747,21 +1747,19 @@ impl AuthSessionManager {
             .unwrap_or(("", stored.as_str()));
         target.salt = salt.to_owned();
         target.password_hash = hash.to_owned();
+        if let Some(store) = &self.store {
+            let now_iso = self.clock.now_iso();
+            store.upsert_auth_user_and_revoke_sessions(
+                &target,
+                &now_iso,
+                Some(&principal.session_id),
+            ).await?;
+        }
         {
             let mut users = lock(&self.users);
             upsert_user(&mut users, target.clone());
         }
-
         self.revoke_user_sessions(&target.username, Some(&principal.session_id));
-        if let Some(store) = &self.store {
-            if let Err(error) = store
-                .delete_auth_sessions_by_user(&target.username, Some(&principal.session_id))
-                .await
-            {
-                tracing::warn!(%error, "falha ao revogar sessões do alvo (não bloqueia)");
-            }
-        }
-        self.persist_all_users().await?;
         Ok(target)
     }
 
@@ -2350,7 +2348,7 @@ mod tests {
             .await
             .unwrap();
 
-        let cleared = manager.logout(Some(&login.session_token), false).await;
+        let cleared = manager.logout(Some(&login.session_token), false).await.unwrap();
         assert_eq!(
             cleared,
             vec![
@@ -2370,7 +2368,7 @@ mod tests {
             .is_none());
 
         // Sem sessão o cookie também é limpo (o Node sempre responde assim).
-        let cleared = manager.logout(None, true).await;
+        let cleared = manager.logout(None, true).await.unwrap();
         assert_eq!(
             cleared[0],
             "calmon_session=; Path=/; HttpOnly; Max-Age=0; SameSite=None; Secure; Partitioned"
