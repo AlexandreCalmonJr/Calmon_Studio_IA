@@ -2266,14 +2266,16 @@ pub(crate) async fn run_assistant_command(
             role: primary_role.to_owned(),
             ..Default::default()
         });
-    let search_tool_grants = if matches!(
+    let mut search_tool_grants =
+        crate::control_plane::agent_tool_policy::active_skill_allowed_tools(
+            &turn.runtime.skills_used,
+        );
+    if matches!(
         primary_role,
         "calmon_master" | "maestro" | "research" | "researcher" | "research_analyst" | "news_analyst"
     ) {
-        vec!["web_search".to_owned()]
-    } else {
-        Vec::new()
-    };
+        search_tool_grants.push("web_search".to_owned());
+    }
     let agent_tool_policy = crate::control_plane::agent_tool_policy::build_agent_tool_policy(
         &agent_policy_source,
         Some(ctx.role),
