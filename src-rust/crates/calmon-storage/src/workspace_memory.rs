@@ -223,6 +223,14 @@ fn workspace_schema_is_complete(db: &Connection) -> Result<bool, rusqlite::Error
         )?;
         if !exists { return Ok(false); }
     }
+    let fts_sql: Option<String> = db.query_row(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='memory_chunks_fts'",
+        [],
+        |row| row.get(0),
+    ).optional()?;
+    if !fts_sql.as_deref().is_some_and(|sql| sql.to_ascii_lowercase().contains("using fts5")) {
+        return Ok(false);
+    }
     Ok(true)
 }
 
@@ -824,7 +832,17 @@ impl WorkspaceMemoryStore {
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
                 | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if schema_version != 1 {
+            return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
+                format!(
+                    "Workspace {} não foi migrado para o schema v1; inicialização de escrita bloqueada.",
+                    db_path.display()
+                ),
+            )));
+        }
+        conn.execute_batch("PRAGMA query_only = ON;")?;
         Ok(Self {
             slug,
             workspace_dir,
