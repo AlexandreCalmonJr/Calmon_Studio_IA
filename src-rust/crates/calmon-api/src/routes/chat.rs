@@ -2826,7 +2826,7 @@ async fn run_chat_stream_task(
     let latency_ms = (run_started.elapsed().as_millis() as i64).max(1);
     let prompt_chars = js_len(&prompt) + js_len(&turn.runtime.system_instruction) + history_chars;
     let telemetry = estimate_inference_telemetry(InferenceTelemetryInput {
-        model: model.clone(),
+        model: effective_model.clone(),
         provider: Some("openai_compatible".to_owned()),
         prompt_chars,
         completion_chars: js_len(&result.text),
@@ -2843,15 +2843,15 @@ async fn run_chat_stream_task(
             run_id: run_id.clone(),
             step_index: step_cursor,
             kind: "model".to_owned(),
-            title: format!("Inferência · {model}"),
+            title: format!("Inferência · {effective_model}"),
             status: Some("completed".to_owned()),
             duration_ms: Some(latency_ms),
             input_summary: Some("Modo CLOUD (openai_compatible)".to_owned()),
             output_summary: Some(js_slice(&result.text, 320)),
             checkpoint_payload: Some(serde_json::json!({
-                "model_used": &model,
+                "model_used": &effective_model,
                 "requested_model": &requested_model,
-                "fallback_occurred": false,
+                "fallback_occurred": result.fallback_occurred,
                 "provider": "openai_compatible",
                 "sources_count": 0,
             })),
