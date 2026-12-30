@@ -164,7 +164,7 @@ pub async fn search(
                 .header("x-api-key", api_key)
                 .json(&json!({
                     "query": query,
-                    "type": "lite",
+                    "type": "auto",
                     "numResults": max,
                     "moderation": true,
                     "contents": { "highlights": true }
