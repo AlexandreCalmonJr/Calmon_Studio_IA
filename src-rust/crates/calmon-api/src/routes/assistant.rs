@@ -143,6 +143,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/assistant/mobile/action-card", post(action_card))
         .route("/api/v1/assistant/notifications", get(notifications_list))
         .route("/api/v1/assistant/timers", get(timers_list))
+        .route("/api/v1/assistant/timers", post(timer_create))
+        .route("/api/v1/assistant/timers/{id}", axum::routing::delete(timer_cancel))
+        .route("/api/v1/assistant/timers/dispatch", post(timer_dispatch))
         .route("/api/v1/assistant/automations", get(automations_list))
         .route("/api/v1/assistant/automations/runs", get(automation_runs))
         .route("/api/v1/assistant/automations/outbox", get(outbox_list));
@@ -150,8 +153,6 @@ pub fn router(state: AppState) -> Router<AppState> {
         routes = routes
             .route("/api/v1/assistant/brain/restore", post(brain_restore))
             .route("/api/v1/assistant/offline/sync", post(offline_sync))
-            .route("/api/v1/assistant/timers", post(timer_create))
-            .route("/api/v1/assistant/timers/{id}", axum::routing::delete(timer_cancel))
             .route(
                 "/api/v1/assistant/notifications/ack",
                 post(notifications_ack),
@@ -576,6 +577,67 @@ async fn volume_clamp(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, As
 async fn lock_command() -> Json<Value> {
     Json(build_lock_workstation_command())
 }
+// Resolve comandos de timer pelo Maestro e grava somente no domínio assistant.
+async fn create_timer_from_prompt(
+    state: &AppState,
+    session: &SessionUser,
+    prompt: &str,
+) -> Result<Option<Value>, String> {
+    use crate::control_plane::orchestration::{route_maestro_command, MaestroActionKind};
+    let route = route_maestro_command(prompt);
+    if route.action_kind != MaestroActionKind::AlexaTimer {
+        return Ok(None);
+    }
+    let minutes = route.timer_minutes.unwrap_or(25).clamp(1, 180);
+    if state.assistant_writer.is_none() {
+        return Err(
+            "O armazenamento de timers ainda está bloqueado até a validação e ativação segura do escritor SQLite."
+                .to_owned(),
+        );
+    }
+    let now_ms = system_now_ms();
+    let created_at = format_iso_ms(now_ms);
+    let scheduled_for = format_iso_ms(now_ms.saturating_add(minutes.saturating_mul(60_000)));
+    let owner = session.username.clone();
+    let timer = run_write(state, move |repo| {
+        repo.create_timer(&owner, minutes.saturating_mul(60), &scheduled_for, &created_at)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok(Some(json!({
+        "handled": true,
+        "reply": format!("Timer de {minutes} minutos iniciado. Avisarei quando terminar."),
+        "timer": timer,
+        "route": serde_json::to_value(route).unwrap_or(Value::Null),
+    })))
+}
+
+async fn timer_dispatch(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, AssistantError> {
+    let value = parse_json_body(&headers, &body)?;
+    let prompt = value.get("prompt").and_then(Value::as_str).unwrap_or_default();
+    if prompt.trim().is_empty() || prompt.len() > 8_000 {
+        return Err(AssistantError::wrapped(
+            StatusCode::BAD_REQUEST,
+            "error",
+            "invalid_timer_prompt",
+        ));
+    }
+    match create_timer_from_prompt(&state, &session, prompt).await {
+        Ok(Some(result)) => Ok(Json(result)),
+        Ok(None) => Ok(Json(json!({ "handled": false }))),
+        Err(message) => Err(AssistantError::wrapped(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "error",
+            &message,
+        )),
+    }
+}
+
 // Timers persistidos em assistant_intent_notifications.
 async fn timers_list(
     State(state): State<AppState>,
