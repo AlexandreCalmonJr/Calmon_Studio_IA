@@ -53,6 +53,16 @@ struct MetricsInner {
     tokens_total: u64,
     tool_calls_total: OrderedCounter,
     errors_total: OrderedCounter,
+    inference_samples: VecDeque<InferenceSample>,
+}
+
+/// Amostra de execução sem prompt, resposta ou credenciais.
+#[derive(Debug, Clone)]
+struct InferenceSample {
+    model: String,
+    latency_ms: f64,
+    success: bool,
+    fallback: bool,
 }
 
 /// Registro de métricas do assistente (substitui as variáveis do módulo Node).
@@ -115,6 +125,63 @@ impl AssistantMetrics {
     /// Chamada de ferramenta por nome.
     pub fn record_tool_call(&self, tool: &str) {
         self.with(|inner| inner.tool_calls_total.bump(tool));
+    }
+
+    /// Registra telemetria agregável sem conteúdo do usuário ou segredo.
+    pub fn record_inference(
+        &self,
+        model: &str,
+        latency_ms: f64,
+        success: bool,
+        fallback: bool,
+    ) {
+        let model = model.trim();
+        if model.is_empty() || !latency_ms.is_finite() || latency_ms < 0.0 {
+            return;
+        }
+        self.with(|inner| {
+            inner.inference_samples.push_back(InferenceSample {
+                model: model.chars().take(160).collect(),
+                latency_ms,
+                success,
+                fallback,
+            });
+            while inner.inference_samples.len() > MAX_SAMPLES {
+                inner.inference_samples.pop_front();
+            }
+        });
+    }
+
+    /// Snapshot de telemetria por modelo, limitado às últimas 500 execuções.
+    pub fn provider_snapshot(&self) -> Value {
+        self.with(|inner| {
+            let mut by_model: std::collections::BTreeMap<String, Vec<&InferenceSample>> =
+                std::collections::BTreeMap::new();
+            for sample in &inner.inference_samples {
+                by_model.entry(sample.model.clone()).or_default().push(sample);
+            }
+            let models = by_model.into_iter().map(|(model, samples)| {
+                let mut latencies = samples.iter().map(|sample| sample.latency_ms).collect::<Vec<_>>();
+                latencies.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+                let requests = samples.len() as u64;
+                let failures = samples.iter().filter(|sample| !sample.success).count() as u64;
+                let fallbacks = samples.iter().filter(|sample| sample.fallback).count() as u64;
+                (model, json!({
+                    "requests": requests,
+                    "failures": failures,
+                    "fallbacks": fallbacks,
+                    "latency_ms": {
+                        "p50": percentile(&latencies, 0.5),
+                        "p95": percentile(&latencies, 0.95),
+                    }
+                }))
+            }).collect::<Map<String, Value>>();
+            json!({
+                "sample_count": inner.inference_samples.len(),
+                "fallback_total": inner.inference_samples.iter().filter(|sample| sample.fallback).count(),
+                "models": models,
+            })
+        })
     }
 
     /// Erro por origem (`tool:<nome>`, `assistant_loop` ou rota).
@@ -254,6 +321,25 @@ fn metric_number(value: Option<&Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn telemetria_por_modelo_agrega_latencia_falhas_e_failover_sem_payload() {
+        let metrics = AssistantMetrics::new();
+        metrics.record_inference("model-a", 100.0, true, false);
+        metrics.record_inference("model-a", 300.0, true, true);
+        metrics.record_inference("model-b", 500.0, false, false);
+        let snapshot = metrics.provider_snapshot();
+        assert_eq!(snapshot["sample_count"], 3);
+        assert_eq!(snapshot["fallback_total"], 1);
+        assert_eq!(snapshot["models"]["model-a"]["requests"], 2);
+        assert_eq!(snapshot["models"]["model-a"]["fallbacks"], 1);
+        assert_eq!(snapshot["models"]["model-a"]["latency_ms"]["p50"], 100);
+        assert_eq!(snapshot["models"]["model-a"]["latency_ms"]["p95"], 300);
+        assert_eq!(snapshot["models"]["model-b"]["failures"], 1);
+        assert!(snapshot.get("prompt").is_none());
+        assert!(snapshot.get("response").is_none());
+    }
 
     #[test]
     fn comandos_contam_por_status_e_calculam_p50_p95() {
@@ -398,6 +484,7 @@ mod tests {
         assert_eq!(metrics.snapshot()["commandDurationMs"]["count"], 0);
         assert_eq!(metrics.tokens_total(), 0);
         assert!(metrics.tool_calls_total().is_empty());
+        assert_eq!(metrics.provider_snapshot()["sample_count"], 0);
         assert!(metrics.errors_total().is_empty());
     }
 }
