@@ -3562,10 +3562,10 @@ async fn agent_stream(
         send(serde_json::json!({
             "type": "final",
             "summary": text,
-            "model": model,
-            "model_used": model,
+            "model": effective_model,
+            "model_used": effective_model,
             "requested_model": requested_model,
-            "fallback_occurred": false,
+            "fallback_occurred": result.fallback_occurred,
             "routing_note": "Inferência OpenAI-compatible executada pelo runtime Rust.",
             "skills_used": turn.runtime.skills_used,
             "execution_mode": "CLOUD",
