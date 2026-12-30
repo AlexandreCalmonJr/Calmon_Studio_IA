@@ -1787,13 +1787,10 @@ async fn prepare_chat_stream(
             selected_agents.push(agent.role.clone());
         }
     }
-    let runtime = state
-        .assistant_loop
-        .clone()
-        .ok_or_else(|| ApiError::service_unavailable("Runtime do assistente não configurado."))?;
+    // A escolha do provedor é feita por turno pelo cofre/HybridRouter.
+    // Preparar contexto não pode exigir runtime global carregado por ENV.
     let requested_model = turn.runtime.resolved_model.requested_model.clone();
-    let model =
-        crate::control_plane::assistant_loop::runtime_model_for(&requested_model, &runtime.model);
+    let model = requested_model.clone();
     Ok(PreparedChatStream {
         input: input.clone(),
         attachments,
