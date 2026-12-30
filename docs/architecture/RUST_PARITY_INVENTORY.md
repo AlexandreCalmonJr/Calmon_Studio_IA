@@ -780,3 +780,101 @@ As leituras de status, matriz, Sentinela e permissões ainda podem exigir:
 **Decisão:** não ativar writers de models/integrations/security em conjunto. Primeiro fechar o provisionamento do segredo mestre, persistência de estado, remoção de headers e auditoria. O cofre criptográfico é uma boa base, mas não representa por si só um cofre desktop completo.
 
 **Limites desta entrega:** leitura estática dos routers, repositórios, cofre e criptografia; sem chamadas reais a provedores/OAuth, sem provisionamento de segredo mestre, sem teste DPAPI/Keychain/libsecret, sem alteração de credenciais, sem compilação e sem acesso a banco real.
+
+
+## 16. Auditoria detalhada 8 — voz, mídia, controle remoto e sandbox
+
+**Resultado:** voz local tem integração Rust/Python e persistência de perfis/transcrições; mídia permanece majoritariamente fora do Rust; controle remoto tem handlers locais, mas parte significativa é específica de Windows; e o sandbox possui allowlist/isolamento, porém seu contrato ainda inclui Node como ferramenta e imagem padrão.
+
+### 16.1 Voz e Companion
+
+**Persistência confirmada**
+
+- `app_state_snapshots['push_bridge_config']`: configuração de push.
+- `paired_devices`: dispositivos pareados/revogados.
+- `voice_profiles` e `voice_transcripts`: dados novos, isolados por `owner_user_id`.
+- `CompanionState`: código de pareamento, sessão de pareamento, pushes recentes e estado transitório em memória.
+
+**Capacidades Rust**
+
+- TTS e STT locais pelo worker Python FastAPI (`/tts`, `/voice/transcribe`).
+- Perfis de voz e transcrições com CRUD persistente.
+- Pairing/heartbeat e parte do companion; confirmação de pareamento grava `paired_devices` sob writer `voice`.
+- Preview e empacotamento ZIP de projeto Android.
+
+**Bloqueios**
+
+1. Briefing, push config, companion state, devices e script ainda dependem de headers com projeções de estado.
+2. Comandos pendentes do companion continuam adiados; o estado `remoteCommands` não foi incorporado ao `CompanionState`.
+3. O fluxo `POST /voice/converse` está adiado por depender de inferência híbrida e estado antigo.
+4. A cascata de TTS/STT de nuvem não foi portada; o caminho nativo é worker local/Kokoro. Isso é compatível com local-first, mas precisa de fallback claro quando o worker estiver indisponível.
+5. O launcher nativo precisa incluir e resolver corretamente o worker, modelos, executáveis e diretório de dados no Windows e Linux.
+6. O heartbeat e o pareamento usam estado transitório; definir expiração, revogação, recuperação e limite de dispositivos após reinício.
+
+### 16.2 Mídia e planilhas
+
+- O router Rust atual registra apenas `GET /spreadsheets` e `GET /media/videos/:jobId`.
+- As duas leituras recebem `spreadsheetStore`, presets e video jobs por headers internos.
+- Geração/download/exclusão de planilhas, busca YouTube/Deezer, galeria de assets, geração de imagens/vídeos e downloads binários permanecem fora do caminho Rust.
+- Os estados `spreadsheetStore`, `videoJobStore`, `imageGallery` e `assetOwners` não possuem repositório durável Rust neste recorte.
+
+**Decisão:** módulo de mídia não está pronto para standalone. Antes de portar, definir persistência de jobs, fila, estado, cancelamento, arquivo final, metadados, cota, storage e retenção. Não simular paridade com respostas vazias nem depender de headers de objetos grandes/base64.
+
+### 16.3 Controle remoto e operações no host
+
+**Capacidades implementadas no código**
+
+- HostControl para mouse, teclado, texto, clipboard e operações de sistema permitidas.
+- Upload para diretório de Downloads confinado.
+- Screen peek por script fixo com timeout.
+- Wake-on-LAN por UDP.
+- System actions com allowlist, aprovação persistida em `app_state_snapshots['approvals']`, auditoria e consumo da aprovação antes da execução.
+- Rate limit por sessão e exigência de papel admin.
+
+**Limitações de plataforma**
+
+- O código documenta o backend Win32 para mouse/teclado/clipboard e operações nativas; em sistemas não Windows várias operações respondem explicitamente como indisponíveis.
+- Screen peek depende de PowerShell fixo.
+- O alvo do produto inclui Windows e Linux; portanto, o controle remoto não tem paridade cross-platform. Linux exige backend próprio (X11/Wayland/portals/clipboard) e política de permissões por sessão gráfica.
+- O launcher nativo atual não ativa writer `remote-control`; rotas protegidas por lease não estão disponíveis por padrão.
+- Notificações, ring e battery são eventos best-effort; se não houver cliente conectado, são perdidos por desenho.
+
+**Aprovações:** o sistema remoto usa snapshot persistido e writer `remote-control`; o gateway geral usa `ApprovalStore` em memória. São caminhos diferentes e devem ser consolidados ou claramente separados para não criar duas fontes de verdade de aprovação.
+
+### 16.4 Sandbox e execução de comandos
+
+**Proteções implementadas**
+
+- Allowlist de binários e subcomandos Git de leitura.
+- Limites de argumentos, validação de caminhos, bloqueio de path traversal e caminhos protegidos.
+- Timeout e limites de stdout/stderr.
+- Driver local confinado e driver Docker efêmero.
+- Docker com rede desabilitada, filesystem read-only, cap-drop, no-new-privileges, limite de processos, memória/CPU e usuário sem privilégios.
+- A sessão de sandbox pode ser persistida pelo domínio de runs quando chamada pela rota que usa o writer adequado.
+
+**Incompatibilidade com o objetivo de runtime sem Node**
+
+- A allowlist local ainda inclui o executável `node`.
+- A imagem Docker padrão é `node:22-alpine`.
+- Isso não torna Node o backend, mas preserva Node como ferramenta de execução dentro do sandbox. Se a meta final for que o produto não dependa de Node nem mesmo para tarefas opcionais, remover essa capacidade e trocar a imagem por uma base mínima Rust/Python ou imagem definida pelo usuário.
+- O caminho `docker_ephemeral` requer Docker instalado e daemon acessível; não pode ser o único sandbox em instalações leves. O modo local confinado precisa ser a opção de zero setup, com capacidades mais restritas.
+
+**Riscos adicionais**
+
+1. O modo local executa processos no usuário do desktop; allowlist não equivale a isolamento de sistema operacional. Operações com risco maior devem usar Docker ou aprovação humana.
+2. Validar symlinks, junctions, hardlinks, cwd, permissões e race conditions em Windows/Linux.
+3. Definir limites globais de processos e tarefas simultâneas para não esgotar CPU/RAM.
+4. Garantir kill de árvore de processos e filhos no timeout/shutdown.
+5. Persistir estado de execução e resultado antes/depois de ações sensíveis; o sandbox por si só não cria trilha de auditoria completa.
+
+### 16.5 Decisões antes de ativar
+
+- Manter voz local como serviço Python especializado, com health/readiness, timeout, restart e fallback documentados.
+- Remover headers internos do companion e persistir estado que precisa sobreviver a restart; deixar telemetria efêmera em memória.
+- Não ativar mídia até existir storage durável para jobs e artefatos.
+- Criar abstração HostControl com implementações Windows e Linux, sem expor API que falhe silenciosamente.
+- Separar ações administrativas, comandos de sandbox e capacidades do Control Plane, com aprovação e auditoria unificadas.
+- Definir se Node é removido também da allowlist e da imagem Docker do sandbox; o backend do desktop não deve depender dele.
+- Preservar modo local confinado para instalação leve; Docker é recurso opcional, não requisito para iniciar o app.
+
+**Limites desta entrega:** leitura estática dos routers, repositórios e abstrações de runtime; sem executar áudio, TTS/STT, upload, captura de tela, input remoto, WOL, sandbox, Docker ou processos reais; sem compilação e sem acesso a banco real.
