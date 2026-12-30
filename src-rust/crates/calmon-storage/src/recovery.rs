@@ -513,7 +513,7 @@ fn quarantine_files_at(
                 return Err(StorageError::Backup {
                     path: path.to_path_buf(),
                     detail: format!(
-                        "falha ao mover para quarentena ({source}); não foi possível restaurar                      todos os arquivos já movidos: {}",
+                        "falha ao mover para quarentena ({source}); não foi possível restaurar todos os arquivos já movidos: {}",
                         restore_failures.join("; ")
                     ),
                 });
@@ -535,7 +535,7 @@ mod tests {
 
     use super::{
         backup_verified, fingerprint, inspect_integrity, open_with_quarantine, open_writable,
-        quarantine_files, sidecar, verify_backup,
+        quarantine_files, quarantine_files_at, sidecar, verify_backup,
     };
     use crate::StorageError;
 
