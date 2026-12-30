@@ -709,7 +709,11 @@ async fn local_security_enabled(pool: Option<&SqlitePool>) -> Result<bool, AuthR
             "Configuração de segurança local inválida; auto-login bloqueado.",
         )));
     }
-    Ok(value.get("enabled").is_some_and(js_truthy))
+    value.get("enabled").and_then(Value::as_bool).ok_or_else(|| {
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Configuração de segurança local inválida; auto-login bloqueado.",
+        ))
+    })
 }
 // Corpo de `GET /auth/local-security` a partir do snapshot (`ls || {enabled:
 // false, method: 'none'}`; `||` = truthiness do JS em cada campo).
