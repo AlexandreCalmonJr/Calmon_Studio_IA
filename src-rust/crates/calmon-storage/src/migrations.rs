@@ -150,9 +150,16 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
         return Err(StorageError::InvalidPath("Ledger vazio em banco que já contém schema; baseline explícito obrigatório.".into()));
     }
     if count > 0 && current < 12 {
-        return Err(StorageError::InvalidPath(
-            "Migrações pendentes em banco existente: execução bloqueada até backup verificado integrado ao fluxo.".into(),
-        ));
+        let mode: String = tx.query_row(
+            "SELECT mode FROM calmon_schema_migrations WHERE version=?1",
+            [current],
+            |row| row.get(0),
+        )?;
+        if mode != "baseline" {
+            return Err(StorageError::InvalidPath(
+                "Banco existente com migrações pendentes precisa de baseline registrada após backup verificado.".into(),
+            ));
+        }
     }
     if count > 0 && user_version != current {
         return Err(StorageError::InvalidPath(format!("user_version ({user_version}) diverge do ledger ({current}).")));
@@ -209,9 +216,20 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
     Ok(report)
 }
 
-/// Registra schema existente sem executar DDL/DML. Exige decisão explícita.
-#[cfg(any(test, feature = "writer"))]
+/// Baseline direta disponível apenas nos testes. Em runtime, use o fluxo
+/// que exige backup verificado.
+#[cfg(test)]
 pub fn baseline_existing_schema(
+    conn: &mut Connection,
+    version: i64,
+    name: &str,
+    schema_fingerprint: &str,
+) -> Result<(), StorageError> {
+    baseline_existing_schema_inner(conn, version, name, schema_fingerprint)
+}
+
+/// Registra schema existente sem executar DDL/DML. Exige decisão explícita.
+fn baseline_existing_schema_inner(
     conn: &mut Connection,
     version: i64,
     name: &str,
@@ -301,7 +319,7 @@ pub fn baseline_product_schema_after_backup(
         });
     }
     let schema_fingerprint = format!("fnv1a64:{:016x}", current.schema_digest);
-    baseline_existing_schema(conn, version, name, &schema_fingerprint)
+    baseline_existing_schema_inner(conn, version, name, &schema_fingerprint)
 }
 
 fn validate(migrations: &[Migration]) -> Result<(), StorageError> {
