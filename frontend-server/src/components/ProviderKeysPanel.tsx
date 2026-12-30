@@ -367,6 +367,7 @@ export function ProviderKeysPanel() {
                   value={provider}
                   onChange={(event) => {
                     setProvider(event.target.value);
+                    setApiKey('');
                     setBaseUrl('');
                     setDefaultModel('');
                   }}
