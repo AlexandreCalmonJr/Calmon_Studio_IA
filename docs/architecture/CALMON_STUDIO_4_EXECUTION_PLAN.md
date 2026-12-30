@@ -292,3 +292,32 @@ O launcher nativo define explicitamente `CALMON_RUST_WRITES` com os 21 domínios
 - O próximo trabalho da Fase 0 é fechar a matriz de dependências/rotas ainda não cruzadas e os fallbacks que continuam pertencendo ao Express.
 - A retirada de Node do pacote e a ativação do runtime nativo por padrão ficam reservadas à Fase 6, depois da paridade.
 - Nenhum build, teste, formatação, Clippy, migração ou acesso a banco real foi executado.
+
+
+### Fase 0 — fallback HTTP e dependência Node no bundle (2026-12-30)
+
+#### Comportamento de rotas no Axum standalone
+Inspecionados `frontdoor/proxy.rs` e `frontdoor/mod.rs`:
+- `CALMON_AXUM_STANDALONE=1` configura `upstream=None`: não existe proxy para Express.
+- Caminho sem rota registrada retorna **501** com `code=route_not_implemented` e `runtime=rust`.
+- Caminho registrado com método HTTP não suportado retorna **405** com `code=method_not_allowed`.
+- Respostas locais 401/403/400/404 são preservadas; não são mascaradas pelo fallback.
+- No modo frontdoor de compatibilidade, o Express recebe caminhos sem rota Rust; também pode receber respostas locais 503, exceto erros de coordenação de escrita `writer_busy` e `writer_lease_error`, que não são repetidos. Para métodos com corpo, replay depende de Content-Length conhecido e limite de 24 MiB.
+- Logo, **501 no standalone é o marcador explícito de funcionalidade ainda não migrada**. Não tratar endpoint existente com handler stub/retorno vazio como paridade.
+
+#### Node ainda empacotado
+A revisão de `scripts/desktop/prepare-sidecar.mjs` e `src-tauri/tauri.conf.json` confirma:
+- O script sempre copia `process.execPath` para `binaries/calmon-node-<triple>`.
+- Também exige/copia `dist-server/server.standalone.mjs` para `resources/server.mjs`.
+- O Tauri declara ambos como artefatos do bundle: `calmon-node` em `externalBin` e `server.mjs` em `resources`.
+- O mesmo bundle inclui `calmon-api`, runtime Python, código do Python Worker e blueprints.
+- O caminho nativo não inicia Node em execução, mas **o processo de preparação e o bundle ainda incluem Node e o servidor Express**. Portanto, a meta "eliminar Node do produto final" ainda não foi atingida.
+- O uso de Node no script de preparação é build-time; não precisa ser eliminado apenas por princípio. A remoção relevante é do runtime/artefato final. O build do frontend pode continuar usando ferramentas Node se isso for necessário.
+
+#### Pendências finais da Fase 0
+1. Cruzar o inventário de telas/ações ativas do frontend oficial com os 501/stubs e com os handlers Rust já registrados.
+2. Marcar cada capacidade como PARIDADE, PARCIAL, AUSENTE, BLOQUEADO ou NÃO APLICÁVEL, sem inferir paridade pela existência da rota.
+3. Identificar os últimos pontos de chamada direta ao Express/Node no frontend e no desktop.
+4. Fechar a lista de itens que precisam ser migrados na Fase 1–5 antes de retirar `calmon-node` e `server.mjs` do bundle na Fase 6.
+
+Nenhuma alteração de código de runtime nesta rodada; apenas documentação da auditoria. Nenhum build, teste, formatação, Clippy ou acesso a banco real foi executado.
