@@ -112,7 +112,7 @@ impl ProductMigration {
         for statement in self.sql { db.execute_batch(statement)?; }
         for item in self.guarded_indexes {
             if !table_exists(db, item.table)? { continue; }
-            if !item.columns.is_empty() && !has_columns(db, item.table, item.columns)? { continue; }
+            if let Some(columns) = item.columns { if !has_columns(db, item.table, columns)? { continue; } }
             db.execute_batch(item.sql)?;
         }
         for item in self.added_columns {
