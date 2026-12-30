@@ -30,6 +30,16 @@ struct SearchBody {
     language: Option<String>,
 }
 
+fn keyless_tavily() -> crate::routes::models::WebSearchCredential {
+    crate::routes::models::WebSearchCredential {
+        key_id: "tavily-keyless".to_owned(),
+        provider: "tavily".to_owned(),
+        api_key: String::new(),
+        base_url: "https://api.tavily.com".to_owned(),
+        is_default: false,
+    }
+}
+
 fn search_client() -> Result<reqwest::Client, ApiError> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
@@ -55,7 +65,8 @@ async fn list_providers(
     Extension(session): Extension<SessionUser>,
 ) -> Result<Json<Value>, ApiError> {
     let credentials = crate::routes::models::web_search_credentials(&state, &session.username).await?;
-    let providers = credentials
+    let has_tavily_key = credentials.iter().any(|credential| credential.provider == "tavily");
+    let mut providers = credentials
         .into_iter()
         .map(|credential| {
             let name = match credential.provider.as_str() {
@@ -69,9 +80,19 @@ async fn list_providers(
                 "name": name,
                 "active": true,
                 "is_default": credential.is_default,
+                "keyless": false,
             })
         })
         .collect::<Vec<_>>();
+    if !has_tavily_key {
+        providers.push(json!({
+            "provider": "tavily",
+            "name": "Tavily Search (acesso gratuito sem chave)",
+            "active": true,
+            "is_default": false,
+            "keyless": true,
+        }));
+    }
     Ok(Json(json!({ "providers": providers })))
 }
 
@@ -93,9 +114,11 @@ async fn search_web(
             return Err(ApiError::bad_request("invalid_search_provider", "Provedor de busca inválido."));
         }
         credentials.into_iter().find(|item| item.provider == provider)
+            .or_else(|| (provider == "tavily").then(keyless_tavily))
+    } else if credentials.is_empty() {
+        Some(keyless_tavily())
     } else {
-        let mut available = credentials.into_iter();
-        let ordered = available.by_ref().collect::<Vec<_>>();
+        let ordered = credentials;
         ordered.iter().find(|item| item.is_default).cloned().or_else(|| ordered.into_iter().next())
     }
     .ok_or_else(|| ApiError::service_unavailable(
