@@ -84,6 +84,8 @@ pub struct BackupReport {
     pub quick_check: String,
     pub integrity_check: String,
     pub tables: BTreeMap<String, i64>,
+    /// Fingerprint da origem capturado antes do VACUUM INTO; ausente em verify_backup isolado.
+    pub source_fingerprint: Option<DatabaseFingerprint>,
 }
 
 /// Resultado da abertura com quarentena.
@@ -126,7 +128,7 @@ pub fn fingerprint(path: impl AsRef<Path>) -> Result<DatabaseFingerprint, Storag
     fingerprint_connection(&conn)
 }
 
-fn fingerprint_connection(conn: &Connection) -> Result<DatabaseFingerprint, StorageError> {
+pub(crate) fn fingerprint_connection(conn: &Connection) -> Result<DatabaseFingerprint, StorageError> {
     let user_version = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let mut schema_hash = FNV_OFFSET_BASIS;
     {
@@ -212,6 +214,7 @@ pub fn verify_backup(path: impl AsRef<Path>) -> Result<BackupReport, StorageErro
         quick_check: integrity.quick_check,
         integrity_check: integrity.integrity_check,
         tables,
+        source_fingerprint: None,
     })
 }
 
@@ -256,7 +259,7 @@ pub fn backup_verified(
     let literal = dest.to_string_lossy().replace('\'', "''");
     source.execute_batch(&format!("VACUUM INTO '{literal}'"))?;
 
-    let report = verify_backup(dest)?;
+    let mut report = verify_backup(dest)?;
     let backup_fingerprint = fingerprint(dest)?;
     if source_fingerprint != backup_fingerprint {
         return Err(StorageError::Backup {
@@ -264,6 +267,7 @@ pub fn backup_verified(
             detail: "fingerprint do backup difere da origem; backup preservado para inspeção e migração cancelada".to_owned(),
         });
     }
+    report.source_fingerprint = Some(source_fingerprint);
     Ok(report)
 }
 
