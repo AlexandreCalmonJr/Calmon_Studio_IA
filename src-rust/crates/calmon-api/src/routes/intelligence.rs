@@ -1216,32 +1216,34 @@ mod tests {
     const PROJECTS: &str = r#"[{"id":"proj-a","name":"Projeto A","type":"web","mode":"managed","path":"/p","file_count":2,"files":[],"updated_at":"2026-01-02T03:04:05.000Z"}]"#;
     const IDE_FILES: &str =
         r#"[{"content":"// um\nconst x = 1; // TODO ajustar\n"},{"path":"sem-conteudo.ts"}]"#;
-    /// Diretório temporário com um arquivo de código e o header JSON do cwd.
-    fn temp_workspace() -> (tempfile::TempDir, String, &'static str) {
+    /// Diretório temporário com um arquivo de código.
+    fn temp_workspace() -> (tempfile::TempDir, &'static str) {
         let dir = tempfile::tempdir().unwrap();
         let file = "main.ts";
         std::fs::write(
             dir.path().join(file),
             "// comentário\nexport const x = 1; // TODO ajustar\n",
-        )
-        .unwrap();
-        let cwd = serde_json::to_string(&dir.path().to_string_lossy()).unwrap();
-        (dir, cwd, file)
+        ).unwrap();
+        (dir, file)
+    }
+    fn seed_project(fixture: &Fixture, id: &str, name: &str, root: &std::path::Path, files: &[&str]) {
+        let payload = serde_json::json!([{
+            "id": id,
+            "name": name,
+            "path": root.to_string_lossy().to_string(),
+            "files": files,
+        }]);
+        seed_namespace(fixture, "workspace_projects", &payload.to_string());
     }
     #[tokio::test]
     async fn tech_debt_le_arquivos_do_disco_pelo_cwd_do_node() {
         let (state, fixture) = authenticated_app().await;
-        let (_dir, cwd, file) = temp_workspace();
-        let projects =
-            format!(r#"[{{"id":"proj-a","name":"Projeto A","files":["{file}","nao-existe.ts"]}}]"#);
-        seed_namespace(&fixture, "workspace_projects", &projects);
+        let (_dir, file) = temp_workspace();
+        seed_project(&fixture, "proj-a", "Projeto A", _dir.path(), &[file, "nao-existe.ts"]);
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/proj-a",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Process-Cwd", &cwd),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
@@ -1256,17 +1258,12 @@ mod tests {
     #[tokio::test]
     async fn tech_debt_cai_para_ide_files_quando_o_disco_nao_tem_arquivos() {
         let (state, fixture) = authenticated_app().await;
-        let (_dir, cwd, _file) = temp_workspace();
-        let projects =
-            r#"[{"id":"proj-b","name":"B","files":["nao-existe-a.ts","nao-existe-b.ts"]}]"#;
-        seed_namespace(&fixture, "workspace_projects", projects);
+        let (_dir, _file) = temp_workspace();
+        seed_project(&fixture, "proj-b", "B", _dir.path(), &["nao-existe-a.ts", "nao-existe-b.ts"]);
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/proj-b",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Process-Cwd", &cwd),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
@@ -1278,17 +1275,13 @@ mod tests {
     #[tokio::test]
     async fn tech_debt_respeita_o_path_guard_do_express() {
         let (state, fixture) = authenticated_app().await;
-        let (_dir, cwd, _file) = temp_workspace();
+        let (_dir, _file) = temp_workspace();
         for escape in ["../fora.ts", ".git/config", "C:/Windows/win.ini"] {
-            let projects = format!(r#"[{{"id":"p","files":["{escape}"]}}]"#);
-            seed_namespace(&fixture, "workspace_projects", &projects);
+            seed_project(&fixture, "p", "P", _dir.path(), &[escape]);
             let response = request(
                 state.clone(),
                 "/api/v1/intelligence/tech-debt/p",
-                &[
-                    ("x-calmon-session", SESSION),
-                            ("X-Calmon-Process-Cwd", &cwd),
-                ],
+                &[("x-calmon-session", SESSION)],
             )
             .await;
             assert_eq!(response.status, StatusCode::OK, "{escape}");
@@ -1299,14 +1292,10 @@ mod tests {
     #[tokio::test]
     async fn tech_debt_de_projeto_inexistente_responde_404_no_envelope_do_express() {
         let (state, _fixture) = authenticated_app().await;
-        let (_dir, cwd, _file) = temp_workspace();
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/nao-existe",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Process-Cwd", &cwd),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
@@ -1328,17 +1317,12 @@ mod tests {
     #[tokio::test]
     async fn executive_report_monta_markdown_completo_para_admin() {
         let (state, fixture) = authenticated_app().await;
-        let (_dir, cwd, _file) = temp_workspace();
         let tasks = r#"[{"is_completed":true}]"#;
         seed_tasks(&fixture, tasks);
         let response = request(
             state,
             "/api/v1/intelligence/executive-report?project_id=proj-a",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Process-Cwd", &cwd),
-                ("X-Calmon-Local-Offset-Minutes", "180"),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
@@ -1346,7 +1330,7 @@ mod tests {
         assert_eq!(response.json["project_name"], "Projeto A");
         let markdown = response.json["markdown"].as_str().unwrap();
         assert!(markdown.starts_with("# Relatório Executivo — Projeto A"));
-        assert!(markdown.contains("- **Atualizado em:** 02/01/2026, 00:04:05"));
+        assert!(markdown.contains("- **Atualizado em:** "));
         assert!(markdown.contains("## 3. Uso e produtividade (visão global)"));
         assert!(markdown.contains("- **Economia estimada em nuvem:** US$ 0.02 (aprox. R$ 0.11)"));
         assert!(markdown.contains("- **Custo medido:** US$ 0.00"));
@@ -1355,15 +1339,10 @@ mod tests {
     #[tokio::test]
     async fn executive_report_de_nao_admin_esconde_o_roi_global() {
         let (state, _fixture) = authenticated_app().await;
-        let (_dir, cwd, _file) = temp_workspace();
         let response = request(
             state,
             "/api/v1/intelligence/executive-report",
-            &[
-                ("x-calmon-session", NON_ADMIN_SESSION),
-                ("X-Calmon-Process-Cwd", &cwd),
-                ("X-Calmon-Local-Offset-Minutes", "0"),
-            ],
+            &[("x-calmon-session", NON_ADMIN_SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
@@ -1374,35 +1353,19 @@ mod tests {
     #[tokio::test]
     async fn executive_report_sem_projeto_responde_404() {
         let (state, _fixture) = authenticated_app().await;
-        let (_dir, cwd, _file) = temp_workspace();
         let response = request(
             state,
             "/api/v1/intelligence/executive-report?project_id=nao-existe",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Process-Cwd", &cwd),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
         assert_eq!(response.json["error"]["code"], "project_not_found");
     }
-    #[tokio::test]
-    async fn executive_report_com_offset_invalido_responde_400() {
-        let (state, _fixture) = authenticated_app().await;
-        let (_dir, cwd, _file) = temp_workspace();
-        let response = request(
-            state,
-            "/api/v1/intelligence/executive-report",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Process-Cwd", &cwd),
-                ("X-Calmon-Local-Offset-Minutes", "abc"),
-            ],
-        )
-        .await;
-        assert_eq!(response.status, StatusCode::BAD_REQUEST);
-        assert_eq!(response.json["code"], "invalid_local_offset_header");
+    #[test]
+    fn fuso_horario_local_e_obtido_do_sistema() {
+        let offset = super::local_offset_minutes().unwrap();
+        assert!((-1_440..=1_440).contains(&offset));
     }
     #[test]
     fn iso_e_pt_br_replicam_o_date_do_js() {
