@@ -594,7 +594,13 @@ export function VoiceAudioStudioPage() {
             </p>
             <p className="m-0 mt-2 flex items-center gap-1 text-[10.5px] text-[#6E6A63]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#B8B2A6]" aria-hidden="true" />
-              {localModels?.piperConfigured ? 'Piper configurado' : 'Pronto para provedores do servidor'}
+              {localStatus.stt_faster_whisper === 'modelo_carregado'
+                ? 'STT local pronto'
+                : localStatus.stt_faster_whisper === 'instalado_nao_validado'
+                  ? 'A primeira transcrição validará os pesos locais'
+                  : localModels?.piperConfigured
+                    ? 'Piper configurado para síntese'
+                    : 'Fallback do navegador, se disponível'}
             </p>
           </div>
         </div>
