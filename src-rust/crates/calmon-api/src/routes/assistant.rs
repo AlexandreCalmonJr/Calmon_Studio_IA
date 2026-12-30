@@ -2083,7 +2083,7 @@ async fn dispatch_local_maestro_intent(
             || normalized.contains("adicionar à lista");
         let kind = if is_list_item { "list_item" } else { "reminder" };
         let content_re = regex::Regex::new(
-            r"(?i)(?:me\s+lembra(?:r)?\s+de|lembre-me\s+de|lembra-me\s+de|anotar|adicionar\s+(?:na|à)\s+lista(?:\s+de\s+compras)?)\s+(.+)$"
+            r"(?i)(?:me\s+lembra(?:r)?\s+de|lembre-me\s+de|lembra-me\s+de|anotar|lista\s+de\s+compras|adicionar\s+(?:na|à|a)\s+lista(?:\s+de\s+compras)?)\s+(.+)$"
         ).map_err(|error| error.to_string())?;
         let body = content_re
             .captures(prompt)
