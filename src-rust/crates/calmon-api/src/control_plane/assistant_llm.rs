@@ -747,6 +747,7 @@ mod tests {
                 .expect("cliente"),
             model: "test-model".to_owned(),
             max_steps: 4,
+            fallback_clients: Vec::new(),
         }
     }
 
