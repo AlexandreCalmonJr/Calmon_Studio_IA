@@ -72,7 +72,7 @@ async fn initialize_production(app: AppHandle) {
     // exclusivos do backend antigo. O modo padrão permanece inalterado até
     // a paridade funcional e a validação final serem aprovadas.
     if std::env::var(NATIVE_RUST_RUNTIME_ENV).ok().as_deref() == Some("1") {
-        initialize_native_production(app, app_data, resource_dir).await;
+        initialize_native_production(app.clone(), app_data, resource_dir).await;
         return;
     }
 
