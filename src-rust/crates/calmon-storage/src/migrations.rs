@@ -203,6 +203,11 @@ pub fn run_product_migrations(
             "Ledger vazio em banco existente/versionado: baseline após backup verificado é obrigatória.".into(),
         ));
     }
+    if !recorded.is_empty() && !recorded.contains_key(&1) {
+        return Err(StorageError::InvalidPath(
+            "Ledger de banco existente não contém a migração inicial v1; adoção recusada.".into(),
+        ));
+    }
 
     let mut expected = HashMap::<i64, (String, String)>::new();
     for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
