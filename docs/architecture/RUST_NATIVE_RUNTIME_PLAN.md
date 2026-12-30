@@ -149,6 +149,20 @@ A execução local dos testes Rust fica para a etapa final, conforme decisão de
 
 Até essa etapa, mudanças de código não devem ser descritas como compiladas ou testadas.
 
-## 8. Próxima implementação recomendada
+## 8. Progresso da implementação
 
-Começar pela Etapa A sem remover o caminho atual: criar um contrato de runtime backend genérico no Tauri e adaptar o ciclo de vida para representar o processo Rust nativo. A mudança deve ser isolada, manter o modo atual disponível e só depois permitir habilitar o runtime nativo em uma etapa posterior.
+A primeira fatia da Etapa A foi adicionada à branch:
+
+- `CALMON_NATIVE_RUST_RUNTIME=1` seleciona o caminho opt-in no Tauri em builds de produção.
+- O Tauri resolve `calmon-api` sem procurar `calmon-node` ou `server.mjs`.
+- O Tauri inicia somente o processo Axum, injeta porta loopback, diretórios de dados e recursos Python, e aguarda `/readyz`.
+- O processo é guardado pelo mesmo ciclo de vida gerenciado e encerrado quando o desktop fecha.
+- O caminho antigo continua sendo o padrão; o modo nativo não foi ativado por default.
+- O modo nativo força `CALMON_RUST_WRITES` vazio neste estágio. A abertura de SQLite continua sujeita às capacidades atuais do Axum, sem habilitar escrita geral.
+- O empacotamento ainda inclui Node e `server.mjs`; esta fatia evita iniciá-los, mas ainda não os remove do instalador.
+
+**Não validado:** compilação, testes Rust, inicialização real e resolução do binário em Windows/Linux. Esses itens permanecem na validação final.
+
+## 9. Próxima implementação recomendada
+
+A próxima fatia é a Etapa B: desacoplar o roteador Axum de um upstream obrigatório, classificar rotas ainda não migradas e fazer com que o modo nativo devolva respostas explícitas para capacidades ausentes. Em paralelo, deve ser levantada a matriz de dependências de cada domínio antes de habilitar qualquer escrita ou alterar o empacotamento.
