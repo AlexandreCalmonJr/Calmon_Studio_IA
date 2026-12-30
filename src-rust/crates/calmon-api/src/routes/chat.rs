@@ -101,14 +101,6 @@ use crate::control_plane::turn_context::{
 use crate::error::ApiError;
 use crate::routes::control_plane::tool_context;
 use crate::state::AppState;
-// `X-Calmon-Tasks-List` (projeção de `serverState.tasksList`).
-const TASKS_HEADER: &str = "x-calmon-tasks-list";
-// `X-Calmon-Chat-Tasks` (tasks da sessão pedida em `GET /chat/sessions/:id`).
-const SESSION_TASKS_HEADER: &str = "x-calmon-chat-tasks";
-// Teto do estado de `tasksList`.
-pub const MAX_TASKS_HEADER_BYTES: usize = 32_768;
-// Teto das tarefas de uma sessão.
-pub const MAX_SESSION_TASKS_HEADER_BYTES: usize = 8_192;
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.chat_writer.is_some();
     let mut session_routes = Router::new()
@@ -345,52 +337,6 @@ pub(crate) fn query_js_string(pairs: &[(String, String)], key: &str) -> String {
         _ => values.join(","),
     }
 }
-// ------------------------------------------------------------------ headers
-// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade);
-// não ASCII ou acima do teto → 400.
-fn state_header<'a>(
-    headers: &'a HeaderMap,
-    name: &str,
-    max_bytes: usize,
-    invalid_code: &'static str,
-) -> Result<&'a str, ChatError> {
-    let value = headers.get(name).ok_or_else(|| {
-        ApiError::service_unavailable(format!(
-            "Estado indisponível: header interno {name} ausente. O Node é a fonte da verdade nesta fase."
-        ))
-    })?;
-    let raw = value.to_str().map_err(|_| {
-        ApiError::bad_request(invalid_code, format!("Header {name} inválido (não ASCII)."))
-    })?;
-    if raw.len() > max_bytes {
-        return Err(ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} excede {max_bytes} bytes."),
-        )
-        .into());
-    }
-    Ok(raw)
-}
-fn parse_tasks_header(
-    raw: &str,
-    name: &str,
-    invalid_code: &'static str,
-) -> Result<Vec<Value>, ChatError> {
-    let parsed: Value = serde_json::from_str(raw).map_err(|_| {
-        ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} deve ser um array JSON."),
-        )
-    })?;
-    match parsed {
-        Value::Array(items) => Ok(items),
-        _ => Err(ApiError::bad_request(
-            invalid_code,
-            format!("Header {name} deve ser um array JSON."),
-        )
-        .into()),
-    }
-}
 // ------------------------------------------------------------------ validação de corpo
 // Valida o corpo como um objeto estrito no espírito do Zod (`parseBody`).
 pub(crate) fn strict_object(
@@ -493,64 +439,38 @@ async fn get_session(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
     Path(session_id): Path<String>,
-    headers: HeaderMap,
 ) -> Result<Json<Value>, ChatError> {
     let owner = session.username;
     let detail = {
         let session_id = session_id.clone();
-        run_read(&state, move |repo| {
-            repo.get_chat_session_for_user(&session_id, &owner)
-        })
-        .await?
+        let owner = owner.clone();
+        run_read(&state, move |repo| repo.get_chat_session_for_user(&session_id, &owner)).await?
     };
     let Some(detail) = detail else {
         let has_messages = run_read(&state, {
             let session_id = session_id.clone();
             move |repo| repo.has_relational_messages(&session_id)
-        })
-        .await?;
+        }).await?;
         if has_messages {
-            return Err(ChatError::Detail {
-                status: StatusCode::NOT_FOUND,
-                detail: "Sessão não encontrada.".to_owned(),
-            });
+            return Err(ChatError::Detail { status: StatusCode::NOT_FOUND, detail: "Sessão não encontrada.".to_owned() });
         }
         return Ok(Json(serde_json::json!({
-            "session_id": session_id,
-            "title": "Nova conversa",
-            "pinned": false,
-            "folder_id": null,
-            "studio_project_id": null,
-            "settings": {},
-            "tasks": [],
-            "messages": [],
+            "session_id": session_id, "title": "Nova conversa", "pinned": false,
+            "folder_id": null, "studio_project_id": null, "settings": {},
+            "tasks": [], "messages": [],
         })));
     };
-    let tasks_raw = state_header(
-        &headers,
-        SESSION_TASKS_HEADER,
-        MAX_SESSION_TASKS_HEADER_BYTES,
-        "invalid_chat_tasks_header",
-    )?;
-    let tasks = parse_tasks_header(tasks_raw, SESSION_TASKS_HEADER, "invalid_chat_tasks_header")?;
+    let tasks = run_read(&state, {
+        let session_id = session_id.clone();
+        let owner = owner.clone();
+        move |repo| repo.list_task_payloads_for_session(&session_id, &owner, 100)
+    }).await?;
     let mut out = Map::new();
-    out.insert(
-        "session_id".to_owned(),
-        Value::String(detail.record.session_id),
-    );
+    out.insert("session_id".to_owned(), Value::String(detail.record.session_id));
     out.insert("title".to_owned(), Value::String(detail.record.title));
     out.insert("pinned".to_owned(), Value::Bool(detail.record.pinned));
-    out.insert(
-        "folder_id".to_owned(),
-        detail.record.folder_id.map_or(Value::Null, Value::String),
-    );
-    out.insert(
-        "studio_project_id".to_owned(),
-        detail
-            .record
-            .studio_project_id
-            .map_or(Value::Null, Value::String),
-    );
+    out.insert("folder_id".to_owned(), detail.record.folder_id.map_or(Value::Null, Value::String));
+    out.insert("studio_project_id".to_owned(), detail.record.studio_project_id.map_or(Value::Null, Value::String));
     out.insert("settings".to_owned(), detail.record.settings);
     out.insert("tasks".to_owned(), Value::Array(tasks));
     out.insert("messages".to_owned(), Value::Array(detail.messages));
@@ -601,40 +521,9 @@ async fn export_session(
         .into_response()),
     }
 }
-// 19. `GET /tasks`: projeção de `tasksList`. Usa o header interno quando o
-// proxy o injeta e, no frontdoor, lê a tabela `app_tasks` do SQLite.
-async fn list_tasks(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ChatError> {
-    if headers.contains_key(TASKS_HEADER) {
-        let raw = state_header(
-            &headers,
-            TASKS_HEADER,
-            MAX_TASKS_HEADER_BYTES,
-            "invalid_tasks_header",
-        )?;
-        let tasks = parse_tasks_header(raw, TASKS_HEADER, "invalid_tasks_header")?;
-        return Ok(Json(Value::Array(map_tasks_list(&tasks))));
-    }
-    let storage = state.storage.as_deref().ok_or_else(|| {
-        ChatError::Api(ApiError::service_unavailable(
-            "Storage SQLite não configurado para tasks.",
-        ))
-    })?;
-    let rows = storage
-        .fetch_all(
-            "SELECT payload_json FROM app_tasks ORDER BY created_at DESC LIMIT 250",
-            &[],
-        )
-        .await
-        .map_err(|_| ChatError::Api(ApiError::internal("Falha ao ler app_tasks do SQLite.")))?;
-    use sqlx::Row;
-    let tasks: Vec<Value> = rows
-        .iter()
-        .filter_map(|row| row.get::<Option<String>, _>("payload_json"))
-        .filter_map(|raw| serde_json::from_str::<Value>(&raw).ok())
-        .collect();
+// 19. `GET /tasks`: projeção derivada diretamente do SQLite.
+async fn list_tasks(State(state): State<AppState>) -> Result<Json<Value>, ChatError> {
+    let tasks = run_read(&state, |repo| repo.list_task_payloads(250)).await?;
     Ok(Json(Value::Array(map_tasks_list(&tasks))))
 }
 // ------------------------------------------------------------------ escritas
