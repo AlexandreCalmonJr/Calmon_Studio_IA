@@ -112,8 +112,23 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
                 })
                 .await
                 .map_err(|error| format!("Leitura do cofre de busca falhou: {error}"))??;
-                let chosen = credentials.iter().find(|item| item.3)
+                let chosen = credentials
+                    .iter()
+                    .find(|item| item.3)
                     .or_else(|| credentials.first())
+                    .cloned()
+                    .or_else(|| {
+                        if requested_provider.as_deref().map_or(true, |provider| provider == "tavily") {
+                            Some((
+                                "tavily".to_owned(),
+                                String::new(),
+                                "https://api.tavily.com".to_owned(),
+                                false,
+                            ))
+                        } else {
+                            None
+                        }
+                    })
                     .ok_or_else(|| "Nenhum provedor de busca ativo foi encontrado no cofre.".to_owned())?;
                 let client = reqwest::Client::builder()
                     .timeout(std::time::Duration::from_secs(20))
