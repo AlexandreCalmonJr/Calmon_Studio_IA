@@ -131,7 +131,6 @@ pub fn run_migrations(
 /// baseline explícitos. Esta função não é chamada automaticamente no startup.
 #[cfg(any(test, feature = "writer"))]
 pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<MigrationReport, StorageError> {
-    use crate::product_migrations_v6_v12::PRODUCT_SCHEMA_MIGRATIONS_V6_V12;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let ledger_exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='calmon_schema_migrations')", [], |row| row.get(0)
@@ -150,12 +149,12 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
         return Err(StorageError::InvalidPath("Ledger vazio em banco que já contém schema; baseline explícito obrigatório.".into()));
     }
     if count > 0 && current < 12 {
-        let mode: String = tx.query_row(
-            "SELECT mode FROM calmon_schema_migrations WHERE version=?1",
+        let (mode, baseline_fingerprint): (String, String) = tx.query_row(
+            "SELECT mode, checksum FROM calmon_schema_migrations WHERE version=?1",
             [current],
             |row| row.get(0),
         )?;
-        if mode != "baseline" {
+        if mode != "baseline" || !baseline_fingerprint.starts_with("fnv1a64:") {
             return Err(StorageError::InvalidPath(
                 "Banco existente com migrações pendentes precisa de baseline registrada após backup verificado.".into(),
             ));
