@@ -164,6 +164,12 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
     connection = sqlite3.connect(str(db_path), timeout=5.0)
     try:
         connection.execute("PRAGMA busy_timeout=5000")
+        quick_check = connection.execute("PRAGMA quick_check(1)").fetchone()
+        integrity_check = connection.execute("PRAGMA integrity_check(1)").fetchone()
+        if not quick_check or str(quick_check[0]).lower() != "ok":
+            raise RuntimeError(f"RAG SQLite quick_check falhou: {quick_check}")
+        if not integrity_check or str(integrity_check[0]).lower() != "ok":
+            raise RuntimeError(f"RAG SQLite integrity_check falhou: {integrity_check}")
         user_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
         if user_version > RAG_SQLITE_SCHEMA_VERSION:
             raise RuntimeError(
