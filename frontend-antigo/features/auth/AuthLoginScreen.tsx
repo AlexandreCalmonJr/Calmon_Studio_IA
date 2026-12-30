@@ -415,7 +415,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
         )}
         <Button
           type="submit"
-          disabled={busy || googleBusy}
+          disabled={busy}
           variant="primary"
           size="lg"
           block
