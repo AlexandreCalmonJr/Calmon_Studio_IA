@@ -134,3 +134,40 @@ Começar pela Fase 0. Não implementar outra funcionalidade isolada antes de fec
 Extrair os endpoints realmente consumidos por `frontend-server` e cruzá-los com as rotas registradas em Axum. Para cada divergência, registrar o arquivo consumidor, método/caminho, handler, condição de disponibilidade e status. Nenhuma implementação de funcionalidade nova antes desse cruzamento.
 
 **Validação:** somente leitura estática. Não houve build, teste, formatação, Clippy, execução de migrações ou acesso a bancos reais.
+
+
+### Fase 0 — cruzamento inicial de contratos (2026-12-30)
+
+**Estado:** parcial; a extração endpoint por endpoint ainda não terminou.
+
+#### Consumidores do frontend confirmados
+A inspeção estática dos módulos `frontend-server/src/lib` confirmou consumidores para:
+- Chat: `/chat/stream`, sessões, busca, runs, tarefas.
+- Agentes: catálogo, CRUD, configuração, rotas de modelo, referências, memórias, versões, rollback, package/restore/import, playground e delegação.
+- Brain/Knowledge: schema/info, memórias, busca, scheduler, sandbox, MCP, upload/indexação, RAG ingest/query/delete.
+- Modelos/cofre: inventário, detecção, arena, vault, hybrid config, capabilities e teste de chave.
+- Integrações: catálogo, conectores, context sets, OAuth, webhooks e histórico GitHub.
+- Workspace/arquivos: projetos, importação, abertura de pastas, leitura/escrita, export ZIP, preview e Git history.
+- Mídia/office: assets, imagens, vídeos, apresentações, spreadsheets, roundtable.
+- Sistema/segurança: health, resources, sidecar, onboarding, métricas, logs, backup, approvals, audit, Sentinel, permissões e local security.
+- Voz/Live: engines, modelos locais, TTS/STT, perfis/transcrições, sessões Live e WebSocket.
+- Artefatos Python: status e geração de spreadsheet, slides, PDF, imagem, animação, notebook, gráfico, dashboard, documento e vídeo.
+
+#### Rotas Rust observadas
+Os routers de `assistant.rs`, `auth.rs`, `agents.rs`, `brain.rs`, `chat.rs`, `knowledge.rs`, `models.rs`, `integrations.rs`, `media.rs`, `maestro.rs`, `presentations.rs`, `python_artifacts_router.rs`, `remote_control.rs`, `security.rs` e `system.rs` contêm registros Axum para seus domínios. Isso não prova que todos os contratos do frontend estejam cobertos: métodos, flags, autenticação, payloads e semântica ainda precisam ser cruzados.
+
+#### Divergências e riscos a investigar
+1. O frontend `media.ts` consome `GET /media/assets`, `POST /media/images`, `POST /media/videos`, consulta job e arquivo de vídeo. O arquivo `routes/media.rs` inspecionado expõe apenas `GET /spreadsheets` e `GET /media/videos/{jobId}`. Pode haver rotas complementares em `studios.rs` ou outro router; não classificar como ausente antes de verificar todos os módulos.
+2. O frontend `ontology.ts` consome `/ontology/status` e `/ontology/extract`; `ontology_router.rs` ainda precisa de inspeção completa para verificar se está montado no `build_app`.
+3. O frontend `personalChannels.ts` consome `/assistant/channels`; `personal_channels_router.rs` precisa ser cruzado com o registro efetivo do router principal.
+4. `live.ts` utiliza WebSocket `/ws`, enquanto `liveSessions.ts` usa `/control-plane/live/*`; validar que ambos estão disponíveis no modo standalone e que o mesmo fluxo não depende do frontdoor legado.
+5. O frontend `weather.ts` usa fetch próprio, não o helper autenticado `apiFetch`; confirmar se é um serviço público externo intencional ou dependência residual.
+6. Os arquivos frontend contêm contratos que não aparecem em literal simples, pois usam helpers, interpolação e endpoints relativos; a busca textual atual é apenas inventário inicial, não contagem final.
+
+#### Regra de classificação aplicada
+Nenhum endpoint foi marcado como **AUSENTE** apenas porque não apareceu no primeiro router inspecionado. A classificação final exige inspeção de todos os routers montados e do método/handler correspondente.
+
+#### Próxima ação
+Inspecionar `routes/mod.rs` e a montagem de `build_app`, todos os routers restantes (`studios`, `workflows`, `voice`, `web_search`, `workspace`, `notebooks`, `packs`, `brand_kits`, `studio_extensions`, `sync`, `control_plane`, `intelligence`, `ontology_router`, `personal_channels_router`) e então fechar a matriz por método + caminho + handler + flag + consumidor.
+
+**Validação:** revisão estática apenas. Não houve build, testes, migrações ou acesso a bancos reais.
