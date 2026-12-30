@@ -1698,6 +1698,7 @@ fn credential_from_record(
 }
 /// Credencial de busca resolvida do cofre, limitada ao usuário autenticado.
 pub(crate) struct WebSearchCredential {
+    pub key_id: String,
     pub provider: String,
     pub api_key: String,
     pub base_url: String,
@@ -1733,6 +1734,7 @@ pub(crate) async fn web_search_credentials(
                 continue;
             }
             credentials.push(WebSearchCredential {
+                key_id: record.key_id,
                 provider: record.provider,
                 api_key,
                 base_url: if record.base_url.trim().is_empty() {
