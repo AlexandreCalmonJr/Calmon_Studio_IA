@@ -599,3 +599,13 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - A abertura de Calculadora, Bloco de Notas e Explorador permanece Windows-only nos comandos Tauri existentes. Spotify/Google usam opener do sistema; VS Code depende de `code` estar disponível no PATH.
 - O evento é emitido após intent explícito do usuário; não há execução arbitrária nem ferramenta aberta a prompts remotos. Não foi adicionado diálogo extra de confirmação.
 - Não foram executados builds, `cargo check`, `cargo fmt`, testes Rust, TypeScript ou runtime. Implementação estática pendente de homologação.
+
+### Etapa C.27 — Controles locais de mídia do Maestro (2026-12-30)
+
+- O Dispatcher Rust compartilha o caminho IA Studio/Live e agora encaminha intents locais explícitos de mídia pelo evento realtime `assistant_desktop_action`.
+- Ações permitidas: próxima faixa (`next`), faixa anterior (`prev`) e reproduzir/pausar (`play_pause`).
+- O frontend aplica allowlist adicional e `desktopActions.ts` rejeita qualquer tecla fora do enum fechado antes do IPC Tauri.
+- O comando Tauri `media_key` mantém validação nativa e scripts PowerShell fixos; não há shell ou argumentos livres.
+- Pedidos de catálogo/streaming, como “tocar música X”, não são convertidos em tecla de mídia. Permanecem no fluxo do assistente até existir integração real com o serviço.
+- A implementação nativa atual de teclas de mídia retorna indisponível fora do Windows; Linux requer backend de mídia próprio (por exemplo, MPRIS) antes de declarar paridade.
+- Os testes de roteamento foram ampliados para pausa, próxima faixa e faixa anterior. Não foram executados builds, testes ou validação em runtime nesta etapa.
