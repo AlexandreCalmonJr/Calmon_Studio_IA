@@ -192,6 +192,30 @@ pub(crate) async fn resolve_chat_runtime(
     owner_user_id: &str,
     requested_model: Option<&str>,
 ) -> Option<AssistantRuntime> {
+    let requested = requested_model.map(str::trim).filter(|model| !model.is_empty());
+    // Ollama expõe a API OpenAI-compatible em /v1. Tags locais como qwen3:4b
+    // não devem passar pelo cofre nem exigir credencial de nuvem.
+    if let Some(model) = requested.filter(|model| model.contains(':') && !model.contains('/')) {
+        let base = std::env::var("OLLAMA_OPENAI_BASE_URL")
+            .ok()
+            .or_else(|| std::env::var("OLLAMA_BASE_URL").ok())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "http://127.0.0.1:11434/v1".to_owned());
+        let base = if base.trim_end_matches('/').ends_with("/v1") {
+            base.trim_end_matches('/').to_owned()
+        } else {
+            format!("{}/v1", base.trim_end_matches('/'))
+        };
+        let client = OpenAiClient::builder(base, "ollama".to_owned())
+            .build()
+            .ok()?;
+        return Some(AssistantRuntime {
+            client,
+            model: model.to_owned(),
+            max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
+        });
+    }
+
     let owner = owner_user_id.to_owned();
     let path = state.storage.as_deref()?.path().to_path_buf();
     let key = vault_key().ok()?;
@@ -226,13 +250,9 @@ pub(crate) async fn resolve_chat_runtime(
             })
         })?;
 
-    let requested = requested_model.map(str::trim).filter(|model| {
-        !model.is_empty()
-            && !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
+    let requested = requested.filter(|model| {
+        !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
             && !calmon_storage::is_gemini_model_id(model)
-            // Modelos Ollama usam tags como qwen3:4b; ainda não devem ser
-            // enviados para um endpoint remoto OpenAI-compatible.
-            && !(model.contains(':') && !model.contains('/'))
     });
     let model = requested
         .map(str::to_owned)
