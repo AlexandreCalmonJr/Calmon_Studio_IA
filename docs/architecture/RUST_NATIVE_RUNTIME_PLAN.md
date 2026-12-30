@@ -67,11 +67,12 @@ Não haverá proxy obrigatório para um servidor Node. Rotas ainda não migradas
 Implementada na branch de trabalho, ainda sem ativação como padrão:
 
 - `CALMON_AXUM_STANDALONE=1` permite criar `FrontdoorConfig` sem destino upstream.
-- O fallback global e o fallback de método não encaminham requisições nesse modo.
-- Uma rota não registrada responde `501` com `code=route_not_implemented` e `runtime=rust`.
+- O fallback global não encaminha requisições nesse modo: caminho sem handler responde `501` com `code=route_not_implemented` e `runtime=rust`.
+- O fallback de método foi separado: um caminho registrado com verbo não suportado responde `405` com `code=method_not_allowed`, sem ser classificado como rota ausente.
 - Respostas locais `503` permanecem locais; não são repetidas contra um serviço externo.
-- O caminho de WebSocket não tenta abrir túnel externo quando não existe upstream. A implementação nativa só é usada quando habilitada explicitamente.
+- O caminho de WebSocket não tenta abrir túnel externo quando não existe upstream. A implementação nativa só é usada quando habilitada explicitamente; no runtime nativo atual, `/ws` permanece em `501` até a ativação e validação da implementação WS nativa.
 - O modo de compatibilidade com upstream permanece disponível para transição e regressão.
+- O processo Axum nativo recebe `CALMON_AXUM_STANDALONE=1`; `CALMON_AXUM_FRONTDOOR=0` não desativa o modo standalone, pois a configuração standalone é independente.
 
 Limite atual: `501` identifica rotas não implementadas, mas não representa um inventário completo de rotas ainda ausentes. A matriz de paridade por domínio e método precisa ser reconciliada antes de remover o caminho legado ou ativar standalone por padrão. O runtime também ainda não está liberado para produção: escritores, autenticação/estado e serviços auxiliares precisam passar pelas etapas seguintes.
 
@@ -178,4 +179,4 @@ A primeira fatia da Etapa A foi adicionada à branch:
 
 ## 9. Próxima implementação recomendada
 
-A próxima fatia é a Etapa B: desacoplar o roteador Axum de um upstream obrigatório, classificar rotas ainda não migradas e fazer com que o modo nativo devolva respostas explícitas para capacidades ausentes. Em paralelo, deve ser levantada a matriz de dependências de cada domínio antes de habilitar qualquer escrita ou alterar o empacotamento.
+A Etapa B já tem o primeiro corte de código na branch: o Axum sobe sem upstream, separa 501 (caminho não implementado) de 405 (verbo não permitido) e não tenta proxy. O próximo trabalho é construir a matriz de paridade por rota e serviço, começando pelos domínios ainda dependentes de estado em memória, autenticação/projeções internas, escrita SQLite, WebSocket e integrações Python. A retirada dos artefatos de runtime antigos e a ativação padrão continuam bloqueadas até essa matriz e os testes finais.
