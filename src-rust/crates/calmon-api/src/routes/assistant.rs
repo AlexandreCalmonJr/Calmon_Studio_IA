@@ -2515,6 +2515,7 @@ pub(crate) async fn live_assistant_reply(
     session: &SessionUser,
     prompt: &str,
     session_id: &str,
+    history: &[Value],
 ) -> Result<crate::control_plane::live_transport::LiveAssistantReply, String> {
     // No frontdoor, os comandos do Studio e as intenções pessoais (notícias,
     // busca web, gastos, e-mail, mídia...) vivem no motor do Express. Quando
@@ -2533,7 +2534,7 @@ pub(crate) async fn live_assistant_reply(
         prompt: prompt.to_owned(),
         rows: None,
         spotify_token: None,
-        history: None,
+        history: Some(Value::Array(history.to_vec())),
         session_id: Some(session_id.to_owned()),
         assistant_name: None,
     };
