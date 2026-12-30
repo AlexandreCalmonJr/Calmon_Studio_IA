@@ -1285,6 +1285,11 @@ fn sync_vault_cookie(
             continue;
         };
         let meta = external_provider(provider);
+        // Chaves de pesquisa são consumidas exclusivamente pelo serviço web
+        // search e não entram no cookie legado de provedores LLM.
+        if meta.is_some_and(|meta| meta.protocol == "web_search") {
+            continue;
+        }
         let entry = CookieVaultEntry {
             provider: provider.to_owned(),
             api_key: plain_key,
