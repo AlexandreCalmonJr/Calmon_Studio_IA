@@ -461,7 +461,8 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/models/hybrid-config/test",
             post(test_hybrid_config),
         )
-        .route("/api/v1/models/vault/{keyId}/test", post(test_vault_key));
+        .route("/api/v1/models/vault/{keyId}/test", post(test_vault_key))
+        .route("/api/v1/models/vault/{keyId}/capabilities", get(vault_key_capabilities));
     if state.models_writer.is_some() {
         vault_routes = vault_routes
             .route("/api/v1/models/vault", post(create_vault_key))
@@ -1139,6 +1140,33 @@ fn normalize_hardware_profile(raw: &Value) -> Value {
     })
 }
 // `GET /api/v1/models/vault` (metadados do cofre, sem decifrar nada).
+/// Retorna evidências de capacidade apenas da conexão pertencente à sessão.
+async fn vault_key_capabilities(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(key_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = session.username.clone();
+    let evidence = run_models_read(&state, move |repo| {
+        repo.list_provider_model_capability_evidence(&owner)
+            .map_err(|error| ApiError::internal(storage_error(error).to_string()))
+    })
+    .await?;
+    let models = evidence
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.get("key_id").and_then(Value::as_str) == Some(key_id.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    Ok(Json(serde_json::json!({
+        "schema_version": evidence.get("schema_version").cloned().unwrap_or(Value::from(1)),
+        "key_id": key_id,
+        "models": models,
+    })))
+}
+
 async fn list_vault_keys(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
