@@ -2029,6 +2029,78 @@ fn try_local_deterministic_dispatch(
     })
 }
 
+/// Despachador determinístico compartilhado pelo IA Studio e pelo Modo Live.
+/// Toda intenção que ainda não possui executor nativo retorna None e segue para
+/// a orquestração do assistente, sem declarar sucesso artificialmente.
+async fn dispatch_local_maestro_intent(
+    state: &AppState,
+    session: &SessionUser,
+    prompt: &str,
+    stream_events: Option<&mpsc::UnboundedSender<Value>>,
+) -> Result<Option<AssistantCommandOutcome>, String> {
+    use crate::control_plane::maestro_engine::{route_maestro_command, MaestroActionKind};
+
+    if let Some(outcome) = try_local_deterministic_dispatch(prompt, stream_events) {
+        return Ok(Some(outcome));
+    }
+
+    let route = route_maestro_command(prompt);
+    if route.action_kind != MaestroActionKind::AlexaTimer {
+        return Ok(None);
+    }
+
+    let minutes = route.timer_minutes.unwrap_or(25).clamp(1, 180);
+    let duration_seconds = parse_timer_duration_seconds(prompt, minutes);
+    if state.assistant_writer.is_none() {
+        return Err(
+            "Timer persistente indisponível: o escritor SQLite do domínio assistant ainda não foi habilitado após a validação das migrações."
+                .to_owned(),
+        );
+    }
+
+    let now_ms = system_now_ms();
+    let created_at = format_iso_ms(now_ms);
+    let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
+    let owner = session.username.clone();
+    let timer = run_write(state, move |repo| {
+        repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+
+    let reply = format!(
+        "Timer de {} iniciado. Avisarei quando terminar.",
+        format_timer_duration(duration_seconds)
+    );
+    if let Some(sender) = stream_events {
+        let _ = sender.send(json!({"type":"token","chunk":reply}));
+    }
+
+    Ok(Some(AssistantCommandOutcome {
+        route: serde_json::to_value(route).unwrap_or(Value::Null),
+        cascade_tier: "local_fast".to_owned(),
+        orchestration: json!({
+            "mode": "single",
+            "summary": "Timer persistido localmente pelo Maestro.",
+            "agents": [],
+            "steps": ["Gravar prazo UTC no SQLite sob lease do domínio assistant."],
+            "deliverable": null,
+        }),
+        reply,
+        llm: json!({
+            "provider": "local_deterministic",
+            "model": "persistent-timer",
+            "latencyMs": 0,
+            "toolsEnabled": false,
+            "toolsUnavailableReason": "deterministic_local_dispatch",
+            "toolCalls": null,
+            "timerId": timer.get("id").cloned().unwrap_or(Value::Null),
+            "scheduledFor": timer.get("scheduled_for").cloned().unwrap_or(Value::Null),
+        }),
+        timer_seconds: Some(duration_seconds),
+    }))
+}
+
 impl AssistantCommandOutcome {
     /// Objeto da resposta, na ordem do Node (`route`, `cascadeTier`, `reply`, ...).
     fn payload(&self) -> Map<String, Value> {
@@ -2067,63 +2139,16 @@ pub(crate) async fn run_assistant_command(
     };
     use crate::control_plane::orchestration::{
         is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
-        route_maestro_command, MaestroActionKind, PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
+        PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
     };
     use crate::control_plane::turn_context::{
         build_turn_context, BuildTurnContextInput, HistoryMessage,
     };
 
-    if let Some(outcome) = try_local_deterministic_dispatch(&input.prompt, stream_events.as_ref()) {
+    if let Some(outcome) =
+        dispatch_local_maestro_intent(state, session, &input.prompt, stream_events.as_ref()).await?
+    {
         return Ok(outcome);
-    }
-
-    let timer_route = route_maestro_command(&input.prompt);
-    if timer_route.action_kind == MaestroActionKind::AlexaTimer {
-        let minutes = timer_route.timer_minutes.unwrap_or(25).clamp(1, 180);
-        let duration_seconds = parse_timer_duration_seconds(&input.prompt, minutes);
-        if state.assistant_writer.is_none() {
-            return Err(
-                "Timer persistente indisponível: o escritor SQLite do domínio assistant ainda não foi habilitado após a validação das migrações."
-                    .to_owned(),
-            );
-        }
-        let now_ms = system_now_ms();
-        let created_at = format_iso_ms(now_ms);
-        let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
-        let owner = session.username.clone();
-        let timer = run_write(state, move |repo| {
-            repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
-        })
-        .await
-        .map_err(|error| error.to_string())?;
-        let seconds = duration_seconds;
-        let reply = format!("Timer de {} iniciado. Avisarei quando terminar.", format_timer_duration(duration_seconds));
-        if let Some(sender) = stream_events.as_ref() {
-            let _ = sender.send(json!({"type":"token","chunk":reply}));
-        }
-        return Ok(AssistantCommandOutcome {
-            route: serde_json::to_value(timer_route).unwrap_or(Value::Null),
-            cascade_tier: "local_fast".to_owned(),
-            orchestration: json!({
-                "mode": "single",
-                "summary": "Timer persistido localmente pelo Maestro.",
-                "agents": [],
-                "steps": ["Gravar prazo UTC no SQLite sob lease do domínio assistant."],
-                "deliverable": null,
-            }),
-            reply,
-            llm: json!({
-                "provider": "local_deterministic",
-                "model": "persistent-timer",
-                "latencyMs": 0,
-                "toolsEnabled": false,
-                "toolsUnavailableReason": "deterministic_local_dispatch",
-                "toolCalls": null,
-                "timerId": timer.get("id").cloned().unwrap_or(Value::Null),
-                "scheduledFor": timer.get("scheduled_for").cloned().unwrap_or(Value::Null),
-            }),
-            timer_seconds: Some(seconds),
-        });
     }
 
     let owner = session.username.clone();
