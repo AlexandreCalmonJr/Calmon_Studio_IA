@@ -364,26 +364,6 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Adicionado teste de storage para staging, preservação de arquivos não gerenciados e rollback do espelho. Testes/build/fmt/clippy não foram executados nesta etapa.
 - Limitação operacional: SQLite e filesystem não oferecem uma transação distribuída contra queda abrupta do processo/energia. A operação compensa falhas detectadas em runtime; a reconciliação após crash e validação em Windows/Linux permanecem parte da homologação, sem declarar atomicidade distribuída.
 
-
-### Etapa C.6 — métricas do Worker Python (2026-12-30)
-
-- O cliente HTTP Rust em `calmon-services::python_worker` agrega chamadas, falhas, latência média/máxima e última falha genérica.
-- O snapshot não expõe URL, token, payload ou corpo de resposta.
-- `GET /system/metrics` consulta o endpoint autenticado real `GET /jobs/stats` do FastAPI e publica workers máximos, fila, execução, concluídos e falhas.
-- Se o Worker estiver indisponível ou a resposta não respeitar o contrato, `python_worker_queue` permanece `null`; não há valores simulados.
-- A consulta de fila também é uma chamada do cliente e entra nos contadores de chamadas/latência.
-- No transporte stdio, a fila HTTP não existe e permanece `null`; o endpoint não tenta consultar uma porta HTTP paralela.
-- O p95 de leitura SQLite permanece `null`: ainda não há instrumentação de leituras que permita calcular essa distribuição sem inventar uma estimativa.
-- Não foram executados builds, testes, fmt ou clippy nesta etapa.
-
-### Etapa C.7 — arquivos do Workspace no runtime standalone (2026-12-30)
-
-- `GET /workspace/projects` agora usa o snapshot SQLite `workspace_projects` quando o header transitório do Express não existe.
-- `GET /workspace/projects/:id/file` mantém a precedência do mapa transitório quando recebido; no runtime nativo, usa os projetos persistidos e lê o arquivo físico com as mesmas validações de caminho e bloqueios de segredos.
-- O caminho frontdoor continua compatível com os headers internos existentes.
-- `POST /workspace/projects/:id/files/write` já usa `WorkspaceRepository` e permanece condicionado ao writer `workspace`.
-- Não foram executados builds, testes, fmt ou clippy nesta etapa.
-
 ### Etapa C.5 — métricas nativas do runtime Axum (2026-12-30)
 
 - Registrado GET /api/v1/system/metrics sob a mesma cadeia de sessão, CSRF/Origin e troca de senha das demais leituras de sistema.
@@ -394,3 +374,5 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - O contrato TypeScript do frontend-server passou a aceitar python_worker_metrics null; a interface identifica o runtime Axum e apresenta campos não medidos como indisponíveis.
 - Não houve alteração em frontend-antigo.
 - Revisão estática apenas. Build, testes Rust/TypeScript, fmt e clippy não foram executados. O painel deve ser homologado pelo usuário no runtime nativo e no modo compatibilidade.
+
+
