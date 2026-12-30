@@ -161,7 +161,7 @@ pub struct SpawnInvocation {
     pub args: Vec<String>,
     /// Diretório de trabalho.
     pub cwd: PathBuf,
-    /// Variáveis adicionais (o executor real herda o ambiente do processo).
+    /// Ambiente mínimo allowlisted; não transportar segredos do backend ao Worker.
     pub env: Vec<(String, String)>,
 }
 
@@ -179,6 +179,35 @@ pub trait HealthProbe: Send + Sync {
         url: &'a str,
         timeout: Duration,
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+}
+
+// O Worker recebe somente variáveis de plataforma/recursos explicitamente
+// permitidas. Segredos de sessão, Vault, OAuth e providers nunca são herdados.
+const WORKER_ENV_ALLOWLIST: &[&str] = &[
+    "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP",
+    "SYSTEMROOT", "WINDIR", "PROGRAMDATA", "COMSPEC", "PATHEXT",
+    "LANG", "LC_ALL", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+    "DBUS_SESSION_BUS_ADDRESS", "HF_HOME", "HUGGINGFACE_HUB_CACHE",
+    "TRANSFORMERS_CACHE", "TORCH_HOME", "CUDA_VISIBLE_DEVICES",
+    "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS", "FFMPEG_BINARY", "ESPEAK_DATA_PATH",
+];
+
+fn worker_environment(
+    source: impl IntoIterator<Item = (String, String)>,
+    token: &str,
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = source
+        .into_iter()
+        .filter(|(key, _)| {
+            WORKER_ENV_ALLOWLIST.contains(&key.to_ascii_uppercase().as_str())
+        })
+        .collect();
+    env.push(("PYTHONUNBUFFERED".to_owned(), "1".to_owned()));
+    env.push(("INTERNAL_WORKER_TOKEN".to_owned(), token.to_owned()));
+    env
 }
 
 // ---------------------------------------------------------- implementações
@@ -219,6 +248,7 @@ impl ProcessSpawner for StdProcessSpawner {
     fn spawn(&self, invocation: &SpawnInvocation) -> Result<Box<dyn SidecarProcess>, String> {
         let mut command = Command::new(&invocation.program);
         command
+            .env_clear()
             .args(&invocation.args)
             .current_dir(&invocation.cwd)
             .stdin(Stdio::null())
@@ -834,10 +864,7 @@ impl PythonSupervisor {
             program,
             args,
             cwd,
-            env: vec![
-                ("PYTHONUNBUFFERED".to_owned(), "1".to_owned()),
-                ("INTERNAL_WORKER_TOKEN".to_owned(), token),
-            ],
+            env: worker_environment(std::env::vars(), &token),
         };
 
         match self.inner.spawner.spawn(&invocation) {
@@ -1310,6 +1337,26 @@ mod tests {
         assert_eq!(parse_sidecar_port("url-invalida", 8123), 8123);
         assert_eq!(parse_sidecar_port("http://[::1]:8100", 1), 8100);
         assert_eq!(parse_sidecar_port("http://[::1]", 8001), 8001);
+    }
+
+    #[test]
+    fn worker_recebe_ambiente_allowlisted_sem_segredos_do_backend() {
+        let env = super::worker_environment(
+            vec![
+                ("PATH".to_owned(), "/usr/bin".to_owned()),
+                ("KEYVAULT_MASTER_KEY".to_owned(), "secret-master".to_owned()),
+                ("JWT_SECRET".to_owned(), "secret-jwt".to_owned()),
+                ("OPENAI_API_KEY".to_owned(), "secret-provider".to_owned()),
+                ("HOME".to_owned(), "/home/test".to_owned()),
+            ],
+            "worker-token",
+        );
+        assert!(env.contains(&("PATH".to_owned(), "/usr/bin".to_owned())));
+        assert!(env.contains(&("HOME".to_owned(), "/home/test".to_owned())));
+        assert!(env.contains(&("INTERNAL_WORKER_TOKEN".to_owned(), "worker-token".to_owned())));
+        assert!(env.iter().all(|(key, _)| !matches!(
+            key.as_str(), "KEYVAULT_MASTER_KEY" | "JWT_SECRET" | "OPENAI_API_KEY"
+        )));
     }
 
     #[tokio::test]
