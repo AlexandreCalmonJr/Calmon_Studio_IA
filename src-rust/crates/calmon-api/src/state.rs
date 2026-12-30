@@ -55,6 +55,87 @@ fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
         workflows: DomainWriter::from_env("workflows", coordinator).map(Arc::new),
     };
     let domains = crate::control_plane::domains::register(&mut gateway, agents, writers);
+
+    // Busca web fica no mesmo gateway de ferramentas dos agentes. A chave é
+    // decifrada sob demanda e limitada ao proprietário do ToolContext.
+    let search_db_path = db_path.clone();
+    let web_search_handler: crate::control_plane::gateway::CapabilityHandler =
+        Arc::new(move |input, capability| {
+            let db_path = search_db_path.clone();
+            Box::pin(async move {
+                let query = input.get("query").and_then(serde_json::Value::as_str)
+                    .unwrap_or("").trim().to_owned();
+                if query.is_empty() || query.chars().count() > 600 {
+                    return Err("A consulta deve conter entre 1 e 600 caracteres.".to_owned());
+                }
+                let requested_provider = input.get("provider")
+                    .and_then(serde_json::Value::as_str).map(str::to_owned);
+                let owner = capability.tool.user_id.clone();
+                let key = calmon_storage::vault_key_from_env()
+                    .map_err(|_| "Cofre sem segredo mestre configurado.".to_owned())?;
+                let credentials = tokio::task::spawn_blocking(move || {
+                    let repo = calmon_storage::ModelsRepository::read_only(db_path)
+                        .map_err(|error| error.to_string())?;
+                    let records = repo.list_active_encrypted_provider_vault_records(&owner)
+                        .map_err(|error| error.to_string())?;
+                    let mut credentials = Vec::new();
+                    for record in records {
+                        let Some(meta) = calmon_storage::external_provider(&record.provider) else {
+                            continue;
+                        };
+                        if meta.protocol != "web_search" {
+                            continue;
+                        }
+                        if requested_provider.as_deref().is_some_and(|wanted| wanted != record.provider) {
+                            continue;
+                        }
+                        let Ok(api_key) = calmon_storage::decrypt_provider_secret(&record.encrypted_api_key, &key) else {
+                            continue;
+                        };
+                        if api_key.trim().is_empty() {
+                            continue;
+                        }
+                        credentials.push((
+                            record.provider,
+                            api_key,
+                            if record.base_url.trim().is_empty() {
+                                meta.default_base_url.to_owned()
+                            } else {
+                                record.base_url
+                            },
+                            record.is_default,
+                        ));
+                    }
+                    Ok::<_, String>(credentials)
+                })
+                .await
+                .map_err(|error| format!("Leitura do cofre de busca falhou: {error}"))??;
+                let chosen = credentials.iter().find(|item| item.3)
+                    .or_else(|| credentials.first())
+                    .ok_or_else(|| "Nenhum provedor de busca ativo foi encontrado no cofre.".to_owned())?;
+                let client = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(20))
+                    .connect_timeout(std::time::Duration::from_secs(5))
+                    .user_agent("CalmonStudio/4.0 WebSearch")
+                    .build()
+                    .map_err(|error| format!("Cliente de busca indisponível: {error}"))?;
+                let result = calmon_services::web_search::search(
+                    &client,
+                    &chosen.0,
+                    &chosen.2,
+                    &chosen.1,
+                    &calmon_services::web_search::WebSearchRequest {
+                        query,
+                        max_results: input.get("max_results").and_then(serde_json::Value::as_u64).map(|value| value as usize),
+                        topic: input.get("topic").and_then(serde_json::Value::as_str).map(str::to_owned),
+                        country: input.get("country").and_then(serde_json::Value::as_str).map(str::to_owned),
+                        language: input.get("language").and_then(serde_json::Value::as_str).map(str::to_owned),
+                    },
+                ).await?;
+                serde_json::to_value(result).map_err(|error| error.to_string())
+            })
+        });
+    gateway.register_handler("web.search", web_search_handler);
     (Arc::new(gateway), domains)
 }
 
