@@ -2173,6 +2173,7 @@ async fn dispatch_local_maestro_intent(
     }
     if route.action_kind == MaestroActionKind::AlexaVolume
         || route.action_kind == MaestroActionKind::AlexaApp
+        || route.action_kind == MaestroActionKind::AlexaMidia
     {
         let normalized = prompt.to_lowercase();
         let action = if route.action_kind == MaestroActionKind::AlexaVolume {
@@ -2192,7 +2193,7 @@ async fn dispatch_local_maestro_intent(
                 return Err("Informe se deseja aumentar, diminuir ou silenciar o volume.".to_owned());
             };
             json!({"type": "volume", "direction": direction})
-        } else {
+        } else if route.action_kind == MaestroActionKind::AlexaApp {
             let target = if normalized.contains("calculadora") {
                 "calc.exe"
             } else if normalized.contains("bloco de notas") || normalized.contains("notepad") {
@@ -2209,6 +2210,25 @@ async fn dispatch_local_maestro_intent(
                 return Err("Aplicativo não reconhecido. Posso abrir Calculadora, Bloco de Notas, Explorador, VS Code, Spotify ou Google.".to_owned());
             };
             json!({"type": "openApp", "target": target})
+        } else {
+            let key = if ["proxima musica", "próxima música", "proxima faixa", "próxima faixa", "pular musica", "pular faixa", "avancar musica", "faixa seguinte"]
+                .iter().any(|term| normalized.contains(term))
+            {
+                "next"
+            } else if ["musica anterior", "música anterior", "faixa anterior", "voltar musica", "voltar faixa"]
+                .iter().any(|term| normalized.contains(term))
+            {
+                "prev"
+            } else if ["pausar", "pausa", "continuar", "retomar", "play pause", "play/pause", "parar musica", "parar música"]
+                .iter().any(|term| normalized.contains(term))
+            {
+                "play_pause"
+            } else {
+                // Pedidos como "tocar música X" precisam de integração com
+                // catálogo/serviço de streaming; não devem virar play/pause.
+                return Ok(None);
+            };
+            json!({"type": "mediaKey", "key": key})
         };
 
         if !state.native_ws && state.event_bridge.is_none() {
@@ -2238,6 +2258,14 @@ async fn dispatch_local_maestro_intent(
                 _ => "silenciar",
             };
             format!("Comando para {label} o volume encaminhado ao desktop.")
+        } else if action["type"] == "mediaKey" {
+            let key = action["key"].as_str().unwrap_or_default();
+            let label = match key {
+                "next" => "avançar para a próxima faixa",
+                "prev" => "voltar para a faixa anterior",
+                _ => "reproduzir/pausar",
+            };
+            format!("Comando para {label} encaminhado ao desktop.")
         } else {
             format!(
                 "Comando para abrir {} encaminhado ao desktop.",
