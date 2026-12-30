@@ -253,7 +253,7 @@ pub struct ToolLoopResult {
 /// o limite de passos ou um erro/cancelamento.
 pub async fn run_tool_loop<E>(
     client: &OpenAiClient,
-    request: ChatRequest,
+    mut request: ChatRequest,
     executor: &E,
     options: ToolLoopOptions,
 ) -> Result<ToolLoopResult, ToolLoopError>
@@ -296,6 +296,7 @@ where
                     match fallback_client.stream_chat(fallback_request).await {
                         Ok(stream) => {
                             active_client = fallback_client;
+                            request = request.model(fallback_model.clone());
                             connected = Some(stream);
                             break;
                         }
