@@ -172,8 +172,12 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
             }
         }
     }
+    if count == 0 && (user_version != 0 || user_tables != 0) {
+        return Err(StorageError::InvalidPath("Ledger vazio em banco que já contém schema; baseline explícito obrigatório.".into()));
+    }
     let mut report = MigrationReport::default();
-    for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5.iter().filter(|m| m.version > current) {
+    for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
+        if migration.version <= current { continue; }
         tx.execute_batch(migration.sql)?;
         tx.execute(
             "INSERT INTO calmon_schema_migrations(version,name,checksum,mode) VALUES(?1,?2,?3,'applied')",
