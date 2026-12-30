@@ -40,7 +40,7 @@
 
 ## 8. `src/services/security/` — Segurança, Auth e Criptografia no Cliente
 - `accountScope.ts` — Isolamento de chaves em `localStorage` por conta (`getAccountStorageKey`).
-- `firebase.ts` — Inicialização Firebase Auth + Firestore e helpers de perfil/família.
+- Identidade e perfil — API local e armazenamento com escopo de perfil; não há sincronização Firebase/Firestore.
 - `secureVaultCrypto.ts` — Web Crypto API (`AES-GCM` 256-bit) + `scrubLegacyPlaintextApiKeys`.
 - `sentinelSecurity.ts` (+ `.test.ts`) — `scanAndRedactPii`, `inspectThreatArtifact`, `evaluateAgentFolderPermission`, `buildSimpleUnifiedDiff`.
 - `userProfile.ts` — Leitura/escrita do perfil de usuário por conta.
