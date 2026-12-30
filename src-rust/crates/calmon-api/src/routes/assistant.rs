@@ -1927,7 +1927,7 @@ pub(crate) async fn run_assistant_command(
         None,
     );
     let history = Value::Array(turn.runtime.history.iter().map(|item| {
-        serde_json::json!({"role": item.role, "content": item.content})
+        serde_json::json!({"role": item.role.as_str(), "content": item.content.as_str()})
     }).collect());
     let system_extra = turn.runtime.system_instruction.clone();
     let metrics = state.assistant_metrics.clone();
@@ -1976,13 +1976,22 @@ pub(crate) async fn run_assistant_command(
         enable_tools: true,
         external_tools_enabled: std::env::var("ASSISTANT_EXTERNAL_TOOLS")
             .ok()
-            .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .map(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes"
+                )
+            })
             .unwrap_or(false),
         provider_tool_capable: true,
         provider_label: Some("openai_compatible"),
         on_token: Some(on_token),
         on_tool_step: Some(on_tool_step),
-    }).await.ok_or_else(|| "O provedor não retornou uma resposta válida (falha, timeout ou resposta vazia).".to_owned())?;
+    })
+    .await
+    .ok_or_else(|| {
+        "O provedor não retornou uma resposta válida (falha, timeout ou resposta vazia).".to_owned()
+    })?;
 
     let llm = serde_json::json!({
         "provider": result.provider,
