@@ -1366,3 +1366,15 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - Timer ainda não é iniciado: a classificação `alexa_timer` não foi tratada como execução real porque falta um serviço persistente de timers/notificações.
 - Volume, abertura de aplicativos e ações do SO também continuam fora deste despacho; exigem integração nativa, autorização e confirmação.
 - Testes de unidade foram adicionados, mas não executados. Sem build/fmt/clippy.
+
+
+### 24. Assistant Timer — persistência e integração no frontend-server
+
+- Persistência no esquema existente `assistant_intent_notifications`, com prazo UTC, owner, estado e marcador de entrega.
+- Operações Rust: criar, listar, cancelar e reclamar timers vencidos; a reclamação usa transação para impedir disparos duplicados.
+- Despacho do Maestro disponível por `POST /assistant/timers/dispatch`; comandos do chat no `frontend-server` consultam esse endpoint antes do preflight LLM.
+- Painel `AssistantTimersPanel` no AI Studio oferece timers rápidos, contagem regressiva, cancelamento e restauração da lista após reinício.
+- Eventos de conclusão são publicados no WebSocket nativo e atualizam o Centro de Notificações.
+- `frontend-antigo` foi restaurado ao conteúdo anterior; não integra esta funcionalidade.
+- **Bloqueio atual:** `CALMON_NATIVE_RUST_RUNTIME=1` mantém `CALMON_RUST_WRITES` vazio. As rotas de escrita respondem 503 até o writer e o fluxo de migração do banco serem liberados após validação. Nenhum banco real foi alterado.
+- Testes adicionados, ainda não executados; compilação e validação final pendentes.
