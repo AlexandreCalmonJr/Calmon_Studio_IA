@@ -918,7 +918,7 @@ impl WorkspaceMemoryStore {
         }
         conn.execute_batch(WORKSPACE_SQLITE_PRAGMAS)?;
         let tx = conn.transaction()?;
-        tx.execute_batch(WORKSPACE_SQLITE_DDL)?;
+        tx.execute_batch(WORKSPACE_SQLITE_SCHEMA_DDL)?;
         if !database_existed {
             tx.pragma_update(None, "user_version", 1)?;
         }
