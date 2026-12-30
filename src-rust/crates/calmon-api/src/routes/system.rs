@@ -4,7 +4,7 @@
 // |---|---|---|---|---|
 // | 1 | `GET /system/health` | pública | kill-switch via header | **migrada** |
 // | 2 | `GET /system/health/details` | sessão | auto-relato do processo Node: `BOOT_TIME`, `process.version`, métricas em memória do cliente do worker e `route_metrics` (só `platform`/`arch` e os headers de flags têm equivalente) | adiada (estado do processo Node) |
-// | 3 | `GET /system/metrics` | sessão | uptime Axum, agregados HTTP por rota e estado do supervisor Python; métricas do cliente/queue Worker e p95 SQLite indisponíveis (`null`) | **migrada parcialmente** |
+// | 3 | `GET /system/metrics` | sessão | uptime Axum, agregados HTTP por rota, métricas do cliente Rust e fila real do Worker; p95 SQLite indisponível (`null`) | **migrada parcialmente** |
 // | 4 | `GET /system/sidecar` | sessão | supervisor Rust quando injetado; senão estado via header | **migrada** |
 // | 5 | `POST /system/sidecar/start` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
 // | 6 | `POST /system/sidecar/stop` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
@@ -50,9 +50,8 @@
 // Rotas que ainda dependem do processo Node ou de fontes não portadas:
 // - `health/details`: `BOOT_TIME`, `process.version` e métricas em memória do
 //   cliente HTTP do Worker não têm fonte equivalente completa no Axum.
-// - `metrics`: uptime e route_metrics agora são nativos; os contadores do
-//   cliente HTTP/queue do Worker e o benchmark p95 SQLite continuam null até
-//   existir instrumentação nativa específica.
+// - `metrics`: uptime/route_metrics e cliente HTTP/fila do Worker são nativos;
+//   o benchmark p95 SQLite continua null até existir instrumentação específica.
 // - `server-logs` e `server-logs/clear`: `serverState.serverLogs` é um buffer
 //   em memória mutado por todas as rotas do Express; o Axum não o possui (o
 //   `stream` migrado só faz keepalive).
