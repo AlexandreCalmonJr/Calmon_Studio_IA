@@ -1327,7 +1327,13 @@ async fn resume_run(
     let task_state = state.clone();
     let task = tokio::spawn(async move {
         let started = Instant::now();
-        let continuation = match task_state.assistant_loop.clone() {
+        let runtime = crate::routes::models::resolve_chat_runtime(
+            &task_state,
+            &session.username,
+            Some(&preparation.run.model_used),
+        )
+        .await;
+        let continuation = match runtime {
             None => ContinuationResult {
                 output: runs_engine::local_replay_output(
                     &preparation.run,
