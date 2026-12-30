@@ -1553,6 +1553,16 @@ fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsErr
     let memory = read_required("MEMORY.md", MAX_MEMORY_CHARS)?;
     let skill = read_required("SKILL.md", MAX_SKILL_CHARS)?;
     let references_dir = canonical_dir.join("references");
+    if let Ok(meta) = std::fs::symlink_metadata(&references_dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(AgentsError::detail(StatusCode::UNPROCESSABLE_ENTITY, "Diretório references do blueprint é inválido."));
+        }
+        let resolved = std::fs::canonicalize(&references_dir)
+            .map_err(|error| ApiError::internal(format!("Falha ao resolver diretório references: {error}")))?;
+        if !resolved.starts_with(&canonical_dir) {
+            return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Diretório references fora do blueprint."));
+        }
+    }
     let mut references = Vec::new();
     let mut total_bytes = 0usize;
     match std::fs::read_dir(&references_dir) {
