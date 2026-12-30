@@ -394,9 +394,24 @@ pub(crate) async fn resolve_chat_runtime(
             .then_with(|| right.1.cmp(&left.1))
             .then_with(|| left.2.cmp(right.2))
     });
-    let selected = vault_candidates.into_iter().next().map(|(_, _, _, credential, model)| (credential, model));
+    // Constrói somente clientes elegíveis pela política de custo acima.
+    // No modo automático, até dois backups são mantidos; escolha manual não
+    // troca de provedor/modelo sem uma nova escolha explícita do usuário.
+    let mut resolved_clients = Vec::new();
+    for (_, _, _, credential, model) in vault_candidates {
+        if let Ok(client) = OpenAiClient::builder(credential.base_url, credential.api_key).build() {
+            resolved_clients.push((client, model));
+        }
+    }
 
-    let (credential, model) = selected.unwrap_or_else(|| {
+    let (client, model, fallback_clients) = if let Some((client, model)) = resolved_clients.first().cloned() {
+        let fallbacks = if explicit.is_none() {
+            resolved_clients.into_iter().skip(1).take(2).collect()
+        } else {
+            Vec::new()
+        };
+        (client, model, fallbacks)
+    } else {
         let credential = EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
             external_provider(provider)
                 .filter(|meta| meta.protocol == "openai_compatible")?;
@@ -408,16 +423,17 @@ pub(crate) async fn resolve_chat_runtime(
             })
         })?;
         let model = explicit.map(str::to_owned).unwrap_or_else(|| credential.model.clone());
-        Some((credential, model))
-    })?;
+        let client = OpenAiClient::builder(credential.base_url, credential.api_key)
+            .build()
+            .ok()?;
+        (client, model, Vec::new())
+    };
 
-    let client = OpenAiClient::builder(credential.base_url, credential.api_key)
-        .build()
-        .ok()?;
     Some(std::sync::Arc::new(AssistantRuntime {
         client,
         model,
         max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
+        fallback_clients,
     }))
 }
 
