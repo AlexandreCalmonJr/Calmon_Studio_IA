@@ -100,7 +100,10 @@ pub use migrations::baseline_existing_schema;
 pub use migrations::run_product_migrations;
 #[cfg(any(test, feature = "writer"))]
 pub use migrations::baseline_product_schema_after_backup;
-pub use product_migrations_v6_v12::{AddedColumn, GuardedIndex, ProductMigration, Retention, PRODUCT_SCHEMA_MIGRATIONS_V6_V12};
+pub use product_migrations_v6_v12::{
+    AddedColumn, GuardedIndex, ProductMigration, Retention,
+    PRODUCT_SCHEMA_MIGRATION_V13, PRODUCT_SCHEMA_MIGRATIONS_V6_V12,
+};
 pub use maestro::{
     build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
     js_to_fixed, maestro_playbooks, match_semantic_cache, normalize_cache_text, semantic_cache_id,
