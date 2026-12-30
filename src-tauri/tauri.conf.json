@@ -39,6 +39,14 @@
       "resources/python": "python",
       "resources/services/python-worker": "services/python-worker"
     },
+    "linux": {
+      "deb": {
+        "depends": ["libsecret-tools"]
+      },
+      "rpm": {
+        "depends": ["libsecret"]
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
