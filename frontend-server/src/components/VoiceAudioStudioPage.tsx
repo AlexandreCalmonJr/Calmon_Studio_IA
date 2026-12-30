@@ -577,10 +577,18 @@ export function VoiceAudioStudioPage() {
               <Headphones className="h-3 w-3" aria-hidden="true" /> Motor de Transcrição
             </p>
             <p className="m-0 mt-1 text-[13.5px] font-semibold text-[#1E1D1B]">
-              {loading ? 'Consultando…' : localStatus.python_sidecar === 'online' ? 'Worker Python online' : 'Whisper / provedores do servidor'}
+              {loading
+                ? 'Consultando…'
+                : localStatus.stt_faster_whisper === 'modelo_carregado'
+                  ? 'Faster-Whisper carregado'
+                  : localStatus.stt_faster_whisper === 'instalado_nao_validado'
+                    ? 'Faster-Whisper instalado · modelo não validado'
+                    : localStatus.stt_faster_whisper === 'nao_instalado'
+                      ? 'Faster-Whisper não instalado'
+                      : 'Worker Python indisponível'}
             </p>
             <p className="m-0 mt-0.5 text-[10.5px] text-[#8C877E]">
-              Kokoro: {localStatus.kokoro_local ?? 'n/d'} • Piper: {localStatus.piper_local ?? 'n/d'}
+              Whisper: {localStatus.stt_model ?? 'base'} • Kokoro: {localStatus.kokoro_local ?? 'n/d'} • Piper: {localStatus.piper_local ?? 'n/d'}
             </p>
             <p className="m-0 mt-2 flex items-center gap-1 text-[10.5px] text-[#6E6A63]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#B8B2A6]" aria-hidden="true" />
