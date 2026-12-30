@@ -493,7 +493,7 @@ pub fn route_maestro_command(prompt: &str) -> MaestroRouteDecision {
     }
 
     if regex_matches!(
-        r"\b(lembrete|lembre|lembra|lista de compras|adicionar na lista|anotar|me lembra)\b",
+        r"\b(lembrete|lembre|lembra|lista de compras|adicionar (?:na|a) lista|anotar|me lembra)\b",
         norm
     ) {
         return base_decision(
