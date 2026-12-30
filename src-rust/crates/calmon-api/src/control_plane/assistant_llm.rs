@@ -441,6 +441,7 @@ pub async fn generate_assistant_reply(
     let mut loop_options = ToolLoopOptions::new()
         .max_steps(runtime.max_steps)
         .known_tools(known_tools)
+        .fallbacks(runtime.fallback_clients.clone())
         .on_text(on_text);
     if let Some(cancel) = input.cancel.clone() {
         loop_options = loop_options.cancel(cancel);
