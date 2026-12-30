@@ -710,6 +710,90 @@ impl AssistantRepository {
         }))
     }
 
+    /// Cria um lembrete ou item de lista pertencente ao usuário atual.
+    /// Itens agendados só são exibidos como notificação depois de reclamados pelo daemon.
+    pub fn create_assistant_item(
+        &self,
+        user_id: &str,
+        kind: &str,
+        title: &str,
+        body: &str,
+        scheduled_for: Option<&str>,
+        created_at: &str,
+    ) -> Result<Value, StorageError> {
+        if !matches!(kind, "reminder" | "list_item") {
+            return Err(StorageError::Validation("tipo de item do assistente inválido".to_owned()));
+        }
+        let owner = js_slice(user_id, 64);
+        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let title = title.trim();
+        let body = body.trim();
+        if title.is_empty() || title.chars().count() > 120 || body.is_empty() || body.chars().count() > 2_000 {
+            return Err(StorageError::Validation("título ou conteúdo do item inválido".to_owned()));
+        }
+        let id = format!("item_{}", uuid_slice(&self.conn)?);
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.conn.execute(
+            "INSERT INTO assistant_intent_notifications
+             (id, user_id, kind, title, body, source_type, source_id, dedupe_key,
+              status, scheduled_for, created_at, delivered_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?3, ?1, NULL, 'unread', ?6, ?7, ?8)",
+            params![id, owner, kind, title, body, scheduled_for, created_at, if scheduled_for.is_none() { Some(created_at) } else { None }],
+        )?;
+        tx.commit()?;
+        Ok(serde_json::json!({
+            "id": id,
+            "userId": owner,
+            "kind": kind,
+            "title": title,
+            "body": body,
+            "status": "unread",
+            "scheduled_for": scheduled_for,
+            "created_at": created_at,
+            "delivered_at": if scheduled_for.is_none() { Some(created_at) } else { None },
+        }))
+    }
+
+    /// Reclama lembretes agendados vencidos de forma idempotente.
+    pub fn claim_due_reminders(&self, now_iso: &str) -> Result<Vec<Value>, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let due = {
+            let mut statement = self.conn.prepare_cached(
+                "SELECT id, user_id, title, body, scheduled_for
+                 FROM assistant_intent_notifications
+                 WHERE kind = 'reminder' AND status = 'unread'
+                   AND delivered_at IS NULL AND scheduled_for IS NOT NULL
+                   AND scheduled_for <= ?1
+                 ORDER BY scheduled_for ASC LIMIT 100",
+            )?;
+            let rows = statement.query_map([now_iso], |row| {
+                Ok(serde_json::json!({
+                    "id": row.get::<_, String>(0)?,
+                    "userId": row.get::<_, String>(1)?,
+                    "title": row.get::<_, String>(2)?,
+                    "body": row.get::<_, String>(3)?,
+                    "scheduled_for": row.get::<_, String>(4)?,
+                }))
+            })?;
+            let mut out = Vec::new();
+            for row in rows { out.push(row?); }
+            out
+        };
+        for reminder in &due {
+            if let Some(id) = reminder.get("id").and_then(Value::as_str) {
+                self.conn.execute(
+                    "UPDATE assistant_intent_notifications
+                     SET delivered_at = ?1
+                     WHERE id = ?2 AND kind = 'reminder' AND status = 'unread'
+                       AND delivered_at IS NULL",
+                    params![now_iso, id],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(due)
+    }
+
     /// Lista timers ainda ativos ou concluídos que não foram reconhecidos.
     pub fn list_timers(&self, user_id: &str) -> Result<Vec<Value>, StorageError> {
         let table_exists: bool = self.conn.query_row(
