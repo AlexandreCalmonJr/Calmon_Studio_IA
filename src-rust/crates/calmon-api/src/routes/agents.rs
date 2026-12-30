@@ -1611,6 +1611,18 @@ fn agent_package_workspace_dir(state: &AppState, owner: &str, role: &str) -> Res
     Ok(data_root.join("workspaces").join(format!("u_{owner_key}")).join(format!("agent_{}", read_package_role(role)?)))
 }
 
+fn agent_package_hash(soul: &str, memory: &str, skill: &str) -> String {
+    let normalize = |value: &str| {
+        calmon_storage::js_trim(&value.replace("\r\n", "\n").replace('\r', '\n')).to_owned()
+    };
+    let digest = Sha256::digest(format!(
+        "{}\n---\n{}\n---\n{}",
+        normalize(soul), normalize(memory), normalize(skill)
+    ).as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
 fn audit_detail(action: &str, role: &str, fields: Value) -> String {
     serde_json::json!({ "action": action, "agent_role": role, "metadata": fields }).to_string()
 }
@@ -1669,6 +1681,7 @@ async fn restore_agent_package(
         "blueprint_version": AGENT_BLUEPRINT_VERSION,
         "sections": sections.clone(),
         "references_preserved": references.len(),
+        "package_hash": agent_package_hash(&soul, &memory, &skill),
         "forced": force
     }));
     let owner_for_write = session.username.clone();
@@ -1751,6 +1764,7 @@ async fn save_agent_package(
     let detail = audit_detail("agent_package.updated", &role, serde_json::json!({
         "sections": ["soul", "memory", "skill"],
         "references_count": references.len(),
+        "package_hash": agent_package_hash(&soul, &memory, &skill),
         "bytes": soul.len() + memory.len() + skill.len()
     }));
     let owner_for_write = actor.clone();
@@ -2440,6 +2454,7 @@ async fn import_agent_package(
     let detail = audit_detail("agent_package.imported", &role, serde_json::json!({
         "files": file_names.len(),
         "references_count": reference_values.len(),
+        "package_hash": agent_package_hash(&soul, &memory, &skill),
         "bytes": soul.len() + memory.len() + skill.len()
     }));
     let owner_for_write = owner.clone();
