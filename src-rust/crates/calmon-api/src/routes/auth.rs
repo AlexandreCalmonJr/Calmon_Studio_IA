@@ -362,7 +362,7 @@ fn auth_session_config() -> AuthSessionConfig {
 // Gerenciador por requisição: as Maps do Node viram estado local hidratado do
 // SQLite (a fonte durável) antes de cada operação sob lease.
 async fn new_auth_manager(pool: SqlitePool) -> Result<AuthSessionManager, AuthRouteError> {
-    let manager = AuthSessionManager::new(
+    let manager = AuthSessionManager::new_without_generated_bootstrap_token(
         auth_session_config(),
         Arc::new(SystemClock),
         Arc::new(OsIdSource),
