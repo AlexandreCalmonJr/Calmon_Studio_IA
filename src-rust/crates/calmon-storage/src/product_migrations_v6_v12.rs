@@ -12,7 +12,8 @@ use sha2::{Digest, Sha256};
 pub struct GuardedIndex {
     pub table: &'static str,
     pub index: &'static str,
-    pub columns: &'static [&'static str],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<&'static [&'static str]>,
     pub sql: &'static str,
 }
 
@@ -75,7 +76,7 @@ impl ProductMigration {
             6 => {
                 for item in self.guarded_indexes {
                     if !table_exists(db, item.table)? { continue; }
-                    if !item.columns.is_empty() && !has_columns(db, item.table, item.columns)? { continue; }
+                    if let Some(columns) = item.columns { if !has_columns(db, item.table, columns)? { continue; } }
                     if !index_exists(db, item.index)? { return Ok(false); }
                 }
                 Ok(true)
@@ -154,9 +155,9 @@ fn legacy_schema_version(db: &Connection, version: i64) -> Result<Option<i64>, r
 }
 
 const V6_INDEXES: &[GuardedIndex] = &[
-    GuardedIndex { table:"chat_messages", index:"idx_chat_messages_session_created", columns:&["session_id","created_at"], sql:"CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created ON chat_messages(session_id, created_at);" },
-    GuardedIndex { table:"memories", index:"idx_memories_layer_created", columns:&[], sql:"CREATE INDEX IF NOT EXISTS idx_memories_layer_created ON memories(layer, created_at);" },
-    GuardedIndex { table:"agent_runs", index:"idx_durable_runs_owner_created", columns:&["owner_user_id","created_at"], sql:"CREATE INDEX IF NOT EXISTS idx_durable_runs_owner_created ON agent_runs(owner_user_id, created_at);" },
+    GuardedIndex { table:"chat_messages", index:"idx_chat_messages_session_created", columns:Some(&["session_id","created_at"]), sql:"CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created ON chat_messages(session_id, created_at);" },
+    GuardedIndex { table:"memories", index:"idx_memories_layer_created", columns:None, sql:"CREATE INDEX IF NOT EXISTS idx_memories_layer_created ON memories(layer, created_at);" },
+    GuardedIndex { table:"agent_runs", index:"idx_durable_runs_owner_created", columns:Some(&["owner_user_id","created_at"]), sql:"CREATE INDEX IF NOT EXISTS idx_durable_runs_owner_created ON agent_runs(owner_user_id, created_at);" },
 ];
 const V8_COLUMNS: &[AddedColumn] = &[
     AddedColumn { table:"provider_vault_keys", column:"detected_models_json", definition:"TEXT NOT NULL DEFAULT '[]'" },
