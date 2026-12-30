@@ -365,6 +365,14 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Limitação operacional: SQLite e filesystem não oferecem uma transação distribuída contra queda abrupta do processo/energia. A operação compensa falhas detectadas em runtime; a reconciliação após crash e validação em Windows/Linux permanecem parte da homologação, sem declarar atomicidade distribuída.
 
 
+### Etapa C.7 — arquivos do Workspace no runtime standalone (2026-12-30)
+
+- `GET /workspace/projects` agora usa o snapshot SQLite `workspace_projects` quando o header transitório do Express não existe.
+- `GET /workspace/projects/:id/file` mantém a precedência do mapa transitório quando recebido; no runtime nativo, usa os projetos persistidos e lê o arquivo físico com as mesmas validações de caminho e bloqueios de segredos.
+- O caminho frontdoor continua compatível com os headers internos existentes.
+- `POST /workspace/projects/:id/files/write` já usa `WorkspaceRepository` e permanece condicionado ao writer `workspace`.
+- Não foram executados builds, testes, fmt ou clippy nesta etapa.
+
 ### Etapa C.6 — métricas do Worker Python (2026-12-30)
 
 - O cliente HTTP Rust em `calmon-services::python_worker` agrega chamadas, falhas, latência média/máxima e última falha genérica.
