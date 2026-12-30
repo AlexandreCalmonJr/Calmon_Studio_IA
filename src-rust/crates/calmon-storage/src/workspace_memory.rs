@@ -103,6 +103,129 @@ pub const WORKSPACE_SQLITE_TABLES: [&str; 4] = [
 /// DDL do SQLite de cada perfil (`WORKSPACE_SQLITE_DDL` de `models.ts`).
 ///
 /// Idempotente (`IF NOT EXISTS`): é executado a cada abertura, como no Node.
+
+/// Migra os bancos de workspace existentes sob o lease global do diretório
+/// de dados. Schema v1 é aditivo (CREATE IF NOT EXISTS); bancos desconhecidos
+/// ou versões futuras são recusados sem alteração.
+#[cfg(feature = "writer")]
+pub(crate) fn migrate_workspace_databases(
+    workspaces_root: &Path,
+    backups_root: &Path,
+) -> Result<Vec<PathBuf>, crate::StorageError> {
+    use rusqlite::OpenFlags;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    if !workspaces_root.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut migrated = Vec::new();
+    let entries = fs::read_dir(workspaces_root).map_err(|source| crate::StorageError::Io {
+        path: workspaces_root.to_path_buf(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| crate::StorageError::Io {
+            path: workspaces_root.to_path_buf(),
+            source,
+        })?;
+        let file_type = entry.file_type().map_err(|source| crate::StorageError::Io {
+            path: entry.path(),
+            source,
+        })?;
+        if !file_type.is_dir() { continue; }
+        let db_path = entry.path().join(DB_FILENAME);
+        if !db_path.is_file() { continue; }
+
+        let mut conn = Connection::open_with_flags(
+            &db_path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version > 1 {
+            return Err(crate::StorageError::InvalidPath(format!(
+                "Workspace {} usa schema v{version}, mais novo que o suportado (v1).",
+                db_path.display()
+            )));
+        }
+        let table_count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )?;
+        let complete_before = workspace_schema_is_complete(&conn)?;
+        if version == 1 {
+            if !complete_before {
+                return Err(crate::StorageError::InvalidPath(format!(
+                    "Workspace {} declara schema v1, mas faltam tabelas/índices; backup e reparo manual necessários.",
+                    db_path.display()
+                )));
+            }
+            continue;
+        }
+
+        if table_count > 0 {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            let slug = entry.file_name().to_string_lossy().replace(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_', "_");
+            let backup_dir = backups_root.join("workspaces");
+            fs::create_dir_all(&backup_dir).map_err(|source| crate::StorageError::Io {
+                path: backup_dir.clone(),
+                source,
+            })?;
+            let backup_path = backup_dir.join(format!("{}-pre-v1-{stamp}-{}.db", slug, std::process::id()));
+            crate::backup_verified(&conn, &backup_path)?;
+        }
+
+        if !complete_before {
+            conn.execute_batch(WORKSPACE_SQLITE_DDL)?;
+        }
+        if !workspace_schema_is_complete(&conn)? {
+            return Err(crate::StorageError::InvalidPath(format!(
+                "Workspace {} não corresponde ao schema v1 após migração; backup preservado.",
+                db_path.display()
+            )));
+        }
+        conn.pragma_update(None, "user_version", 1)?;
+        migrated.push(db_path);
+    }
+    Ok(migrated)
+}
+
+fn workspace_schema_is_complete(db: &Connection) -> Result<bool, rusqlite::Error> {
+    let required: &[(&str, &[&str])] = &[
+        ("memory_entries", &["id","workspace_slug","scope","title","content","source","tags_json","confidence","created_at","updated_at"]),
+        ("markdown_memory_files", &["workspace_slug","filename","content_hash","size_bytes","synced_at"]),
+        ("memory_chunks", &["chunk_id","workspace_slug","source_type","source_ref","heading","content","content_hash","token_estimate","updated_at"]),
+        ("memory_embeddings", &["chunk_id","model","dimensions","vector_blob","content_hash","updated_at"]),
+    ];
+    for (table, columns) in required {
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |row| row.get(0),
+        )?;
+        if !exists { return Ok(false); }
+        let sql = format!("PRAGMA table_info(\"{}\")", table);
+        let mut statement = db.prepare(&sql)?;
+        let names = statement.query_map([], |row| row.get::<_, String>(1))?
+            .collect::<Result<std::collections::HashSet<_>, _>>()?;
+        if !columns.iter().all(|column| names.contains(*column)) { return Ok(false); }
+    }
+    for object in ["memory_chunks_fts","idx_memory_entries_scope","idx_memory_chunks_source"] {
+        let kind = if object.ends_with("_fts") { "table" } else { "index" };
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type=?1 AND name=?2)",
+            rusqlite::params![kind, object],
+            |row| row.get(0),
+        )?;
+        if !exists { return Ok(false); }
+    }
+    Ok(true)
+}
+
 pub const WORKSPACE_SQLITE_DDL: &str = r#"
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
