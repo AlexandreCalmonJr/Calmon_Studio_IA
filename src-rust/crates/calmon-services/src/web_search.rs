@@ -86,7 +86,8 @@ fn valid_result_url(raw: &str) -> bool {
 fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchItem> {
     let source_items = match provider {
         "brave" => body
-            .pointer("/web/results")
+            .pointer("/grounding/generic")
+            .or_else(|| body.pointer("/web/results"))
             .or_else(|| body.get("results"))
             .and_then(Value::as_array),
         "tavily" | "exa" => body.get("results").and_then(Value::as_array),
@@ -101,7 +102,15 @@ fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchIte
         }
         let title = bounded_text(item.get("title"), 500);
         let snippet = match provider {
-            "brave" => bounded_text(item.get("description"), 2_000),
+            "brave" => item
+                .get("snippets")
+                .and_then(Value::as_array)
+                .map(|values| values.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| bounded_text(item.get("description"), 2_000))
+                .chars()
+                .take(2_000)
+                .collect(),
             "tavily" => bounded_text(item.get("content"), 2_000),
             "exa" => item
                 .get("highlights")
@@ -112,17 +121,27 @@ fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchIte
                 .unwrap_or_else(|| bounded_text(item.get("text"), 2_000)),
             _ => String::new(),
         };
+        let source_metadata = body
+            .get("sources")
+            .and_then(Value::as_object)
+            .and_then(|sources| sources.get(&url));
         let published_date = match provider {
-            "brave" => item.get("page_age").or_else(|| item.get("published")),
+            "brave" => source_metadata
+                .and_then(|metadata| metadata.get("age"))
+                .and_then(Value::as_array)
+                .and_then(|ages| ages.get(1))
+                .or_else(|| item.get("page_age"))
+                .or_else(|| item.get("published")),
             "tavily" => item.get("published_date"),
             "exa" => item.get("publishedDate"),
             _ => None,
         }
         .and_then(Value::as_str)
         .map(|value| value.chars().take(80).collect());
-        let source = item
-            .pointer("/meta_url/hostname")
+        let source = source_metadata
+            .and_then(|metadata| metadata.get("hostname"))
             .and_then(Value::as_str)
+            .or_else(|| item.pointer("/meta_url/hostname").and_then(Value::as_str))
             .or_else(|| item.get("author").and_then(Value::as_str))
             .map(|value| value.chars().take(160).collect());
         items.push(WebSearchItem {
@@ -163,17 +182,30 @@ pub async fn search(
     let base = base_url.trim_end_matches('/');
     let response = match provider {
         "brave" => {
-            let endpoint = if input.topic.as_deref() == Some("news") {
-                "news/search"
+            let (endpoint, is_news) = if input.topic.as_deref() == Some("news") {
+                ("news/search", true)
             } else {
-                "web/search"
+                // LLM Context retorna conteúdo pré-extraído, otimizado para
+                // grounding de agentes, em vez de snippets curtos de SERP.
+                ("llm/context", false)
             };
             let url = format!("{base}/res/v1/{endpoint}");
             let mut request = client
                 .get(url)
                 .header("X-Subscription-Token", api_key)
-                .header("Accept", "application/json")
-                .query(&[("q", query), ("count", &max.to_string())]);
+                .header("Accept", "application/json");
+            if is_news {
+                request = request.query(&[("q", query), ("count", &max.to_string())]);
+            } else {
+                request = request.query(&[
+                    ("q", query),
+                    ("maximum_number_of_urls", &max.to_string()),
+                    ("maximum_number_of_tokens", "4096".to_owned().as_str()),
+                    ("context_threshold_mode", "balanced"),
+                    ("enable_source_metadata", "true"),
+                    ("safesearch", "moderate"),
+                ]);
+            }
             if let Some(country) = input.country.as_deref().filter(|v| v.len() == 2) {
                 request = request.query(&[("country", country)]);
             }
