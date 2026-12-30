@@ -715,6 +715,42 @@ async fn local_security_enabled(pool: Option<&SqlitePool>) -> Result<bool, AuthR
         ))
     })
 }
+async fn load_local_security_read_only(storage: &ReadOnlyDb) -> Result<Value, AuthRouteError> {
+    let row = storage
+        .fetch_optional(
+            LOAD_STATE_NAMESPACE_SQL,
+            &[calmon_storage::Param::Text(LOCAL_SECURITY_NAMESPACE.to_owned())],
+        )
+        .await
+        .map_err(|err| {
+            tracing::warn!(error = %err, "falha ao ler segurança local em modo read-only");
+            AuthRouteError::Api(ApiError::service_unavailable(
+                "Não foi possível verificar a segurança local.",
+            ))
+        })?;
+    let Some(row) = row else {
+        return Ok(json!({ "enabled": false, "method": "none" }));
+    };
+    let payload: String = row.try_get("payload_json").map_err(|err| {
+        tracing::warn!(error = %err, "payload de segurança local inválido");
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Configuração de segurança local inválida.",
+        ))
+    })?;
+    let value: Value = serde_json::from_str(&payload).map_err(|err| {
+        tracing::warn!(error = %err, "JSON de segurança local inválido");
+        AuthRouteError::Api(ApiError::service_unavailable(
+            "Configuração de segurança local inválida.",
+        ))
+    })?;
+    if value.get("enabled").and_then(Value::as_bool).is_none() {
+        return Err(AuthRouteError::Api(ApiError::service_unavailable(
+            "Configuração de segurança local inválida.",
+        )));
+    }
+    Ok(value)
+}
+
 // Corpo de `GET /auth/local-security` a partir do snapshot (`ls || {enabled:
 // false, method: 'none'}`; `||` = truthiness do JS em cada campo).
 fn local_security_status_body(ls: &Value) -> Value {
@@ -1030,7 +1066,7 @@ async fn local_security_status(
             "Storage SQLite não configurado para autenticação.",
         ))
     })?;
-    let ls = load_namespace_read_only(storage, LOCAL_SECURITY_NAMESPACE).await?;
+    let ls = load_local_security_read_only(storage).await?;
     Ok(Json(local_security_status_body(&ls)))
 }
 // 18. `GET /auth/local-security/challenge`: emite o desafio de uso único.
