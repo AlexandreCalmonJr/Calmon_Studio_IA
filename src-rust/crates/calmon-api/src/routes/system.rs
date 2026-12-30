@@ -1187,8 +1187,7 @@ pub async fn collect_route_metrics(request: Request, next: Next) -> Response {
     response
 }
 
-/// GET /system/metrics: publica apenas medições efetivamente disponíveis
-/// neste processo. Métricas ainda pertencentes ao Worker/SQLite retornam null.
+/// GET /system/metrics: agrega métricas locais e consulta a fila real do Worker.
 async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
     let uptime_seconds = RUNTIME_STARTED
         .get_or_init(Instant::now)
@@ -1220,11 +1219,31 @@ async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
         .python_supervisor
         .as_ref()
         .map(|supervisor| sidecar_status_response(supervisor.status()));
+
+    let worker_config = state
+        .python_worker
+        .as_ref()
+        .map(|config| (**config).clone())
+        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
+    let worker = calmon_services::python_worker::PythonWorker::new(worker_config);
+    let python_worker_queue = worker.jobs_stats().await.and_then(|stats| {
+        Some(json!({
+            "max_workers": stats.get("max_workers")?.as_u64()?,
+            "queued": stats.get("queued")?.as_u64()?,
+            "running": stats.get("running")?.as_u64()?,
+            "completed": stats.get("completed")?.as_u64()?,
+            "failed": stats.get("failed")?.as_u64()?,
+            "tracked_jobs": stats.get("tracked_jobs").and_then(Value::as_u64),
+        }))
+    });
+    let python_worker_metrics =
+        calmon_services::python_worker::python_worker_metrics_snapshot();
+
     Json(json!({
         "uptime_seconds": uptime_seconds,
         "python_sidecar": python_sidecar,
-        "python_worker_metrics": null,
-        "python_worker_queue": null,
+        "python_worker_metrics": python_worker_metrics,
+        "python_worker_queue": python_worker_queue,
         "route_metrics": route_metrics,
         "sqlite_read_latency": null,
     }))
