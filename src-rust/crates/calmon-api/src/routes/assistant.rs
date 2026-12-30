@@ -1974,7 +1974,10 @@ pub(crate) async fn run_assistant_command(
         timeout_ms: None,
         cancel: None,
         enable_tools: true,
-        external_tools_enabled: true,
+        external_tools_enabled: std::env::var("ASSISTANT_EXTERNAL_TOOLS")
+            .ok()
+            .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false),
         provider_tool_capable: true,
         provider_label: Some("openai_compatible"),
         on_token: Some(on_token),
