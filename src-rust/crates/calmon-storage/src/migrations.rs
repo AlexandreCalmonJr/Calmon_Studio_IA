@@ -3,7 +3,7 @@
 //! A infraestrutura não presume o schema legado. Bancos existentes exigem
 //! baseline explícito após inventário e backup verificado.
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
 use crate::StorageError;
 
@@ -134,7 +134,7 @@ fn verify_ledger(conn: &Connection) -> Result<(), StorageError> {
 #[cfg(test)]
 mod tests {
     use super::{baseline_existing_schema, run_migrations, Migration};
-    use rusqlite::{Connection, OptionalExtension};
+    use rusqlite::Connection;
 
     #[test]
     fn applies_migration_and_records_checksum() {
