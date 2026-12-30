@@ -199,8 +199,10 @@ pub async fn search(
                 "include_raw_content": false,
                 "safe_search": true
             });
-            if let Some(country) = input.country.as_deref() {
-                payload["country"] = json!(country);
+            if topic == "general" {
+                if let Some(country) = input.country.as_deref() {
+                    payload["country"] = json!(country);
+                }
             }
             if let Some(language) = input.language.as_deref() {
                 payload["language"] = json!(language);
