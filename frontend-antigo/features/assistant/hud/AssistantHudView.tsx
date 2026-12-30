@@ -233,7 +233,6 @@ export interface MaestroHudResponse {
     latencyMs?: number;
     toolsUnavailable?: boolean;
     toolsUnavailableReason?: 'provider_not_tool_capable' | 'tools_disabled_by_flag';
-    timerId?: string;
   };
   timerSeconds?: number;
   routineTargetTab?: string;
@@ -429,7 +428,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [activeFolder, setActiveFolder] = useState<NotebookFolder | null>(null);
   const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
   const [pomodoroRunning, setPomodoroRunning] = useState(false);
-  const [pomodoroTimerId, setPomodoroTimerId] = useState<string | null>(null);
   const [micPrivacyLocked, setMicPrivacyLocked] = useState(() => {
     try {
       return localStorage.getItem(getAccountStorageKey('calmon_mic_privacy_locked')) === '1';
@@ -811,15 +809,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   );
 
   const deliverHudNotification = useCallback(
-    (notification: { id?: string; title?: string; body?: string; kind?: string }) => {
+    (notification: { id?: string; title?: string; body?: string }) => {
       const id = String(notification.id || '');
       if (!id || seenNotificationIdsRef.current.has(id)) return;
       seenNotificationIdsRef.current.add(id);
-      if (notification.kind === 'timer') {
-        setPomodoroTimerId((current) => (current === id ? null : current));
-        setPomodoroRunning(false);
-        setPomodoroSeconds(0);
-      }
       const title = String(notification.title || 'Calmon');
       const body = String(notification.body || '').trim();
       if (body) {
@@ -842,66 +835,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     try {
       const response = await apiFetch(`${API_BASE}/assistant/notifications?status=unread&limit=50`);
       if (!response.ok) return;
-      const result = (await response.json()) as { notifications?: Array<{ id: string; title: string; body: string; kind?: string }> };
+      const result = (await response.json()) as { notifications?: Array<{ id: string; title: string; body: string }> };
       result.notifications?.forEach(deliverHudNotification);
     } catch {
       // A conexão pode estar offline; a próxima consulta recupera notificações persistidas.
     }
   }, [deliverHudNotification]);
-
-  const createPersistedTimer = useCallback(async (seconds: number) => {
-    const safeSeconds = Math.floor(seconds);
-    if (!Number.isFinite(safeSeconds) || safeSeconds < 1 || safeSeconds > 10_800) return null;
-    try {
-      const response = await apiFetch(`${API_BASE}/assistant/timers`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seconds: safeSeconds }),
-      });
-      if (!response.ok) return null;
-      const result = (await response.json()) as { timer?: { id?: string } };
-      return typeof result.timer?.id === 'string' ? result.timer.id : null;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const cancelPersistedTimer = useCallback(async () => {
-    const id = pomodoroTimerId;
-    setPomodoroTimerId(null);
-    if (!id) return;
-    try {
-      await apiFetch(`${API_BASE}/assistant/timers/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    } catch {
-      // A expiração no servidor continua protegida pelo prazo persistido.
-    }
-  }, [pomodoroTimerId]);
-
-  useEffect(() => {
-    let active = true;
-    void apiFetch(`${API_BASE}/assistant/timers`)
-      .then(async (response) => {
-        if (!response.ok) return null;
-        return (await response.json()) as {
-          timers?: Array<{ id: string; scheduled_for: string; delivered_at?: string | null }>;
-        };
-      })
-      .then((result) => {
-        if (!active || !result?.timers?.length) return;
-        const timer = result.timers.find((item) => !item.delivered_at);
-        if (!timer) return;
-        const deadline = Date.parse(timer.scheduled_for);
-        const remaining = Math.ceil((deadline - Date.now()) / 1000);
-        if (!Number.isFinite(remaining) || remaining <= 0) return;
-        setPomodoroTimerId(timer.id);
-        setPomodoroSeconds(remaining);
-        setPomodoroRunning(true);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     const unsubscribe = subscribecalmonRealtime((event) => {
@@ -1736,7 +1675,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             if (result.professorLesson) setProfessorLesson(result.professorLesson);
             if (result.timerSeconds && result.timerSeconds > 0) {
               setPomodoroSeconds(result.timerSeconds);
-              setPomodoroTimerId(result.llm?.timerId || null);
               setPomodoroRunning(true);
             }
             if (result.routineTargetTab) {
@@ -2454,10 +2392,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 type="button"
                 className="calmon-hud-chip"
                 onClick={() => {
-                  void cancelPersistedTimer();
                   setPomodoroSeconds(25 * 60);
                   setPomodoroRunning(true);
-                  void createPersistedTimer(25 * 60).then(setPomodoroTimerId);
                   setLiveAssistantCaption('Sessão Pomodoro de 25 minutos iniciada. Bom foco!');
                   setCardStage((prev) =>
                     stageCardToCenter(prev, {
@@ -2682,15 +2618,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     <button
                       type="button"
                       className="calmon-hud-chip"
-                      onClick={() => {
-                        if (pomodoroRunning) {
-                          setPomodoroRunning(false);
-                          void cancelPersistedTimer();
-                        } else {
-                          setPomodoroRunning(true);
-                          void createPersistedTimer(pomodoroSeconds).then(setPomodoroTimerId);
-                        }
-                      }}
+                      onClick={() => setPomodoroRunning((r) => !r)}
                     >
                       {pomodoroRunning ? 'Pausar' : 'Iniciar'}
                     </button>
@@ -2700,7 +2628,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                       onClick={() => {
                         setPomodoroRunning(false);
                         setPomodoroSeconds(25 * 60);
-                        void cancelPersistedTimer();
                       }}
                     >
                       Reiniciar
