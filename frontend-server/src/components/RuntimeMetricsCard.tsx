@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, RefreshCw } from 'lucide-react';
-import { fetchSystemMetrics, type SystemMetrics } from '../lib/system';
+import { fetchAssistantMetrics, fetchSystemMetrics, type AssistantProviderTelemetry, type SystemMetrics } from '../lib/system';
 import {
   Alert,
   Badge,
@@ -63,13 +63,24 @@ function Metric({
 /** Métricas disponíveis do runtime Rust: latência e erros HTTP por rota. */
 export function RuntimeMetricsCard() {
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
+  const [providerTelemetry, setProviderTelemetry] = useState<AssistantProviderTelemetry | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setMetrics(await fetchSystemMetrics());
+      const [runtimeResult, assistantResult] = await Promise.allSettled([
+        fetchSystemMetrics(),
+        fetchAssistantMetrics(),
+      ]);
+      if (runtimeResult.status === 'rejected') throw runtimeResult.reason;
+      setMetrics(runtimeResult.value);
+      setProviderTelemetry(
+        assistantResult.status === 'fulfilled'
+          ? assistantResult.value.providerTelemetry ?? null
+          : null
+      );
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao carregar métricas.');
@@ -222,6 +233,51 @@ export function RuntimeMetricsCard() {
               </Table>
             </TableWrap>
           </div>
+
+          {providerTelemetry ? (
+            <div>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="m-0 text-[12px] font-semibold text-[#1E1D1B]">Inferência por modelo</p>
+                <span className="text-[10.5px] text-[#8C877E]">
+                  {providerTelemetry.sample_count} amostra(s) · {providerTelemetry.fallback_total} failover(s) · últimas 500 execuções
+                </span>
+              </div>
+              <TableWrap className="rounded-xl border border-[#EAE6DF]">
+                <Table>
+                  <TableHead>
+                    <TableRow>
+                      <Th>Modelo</Th>
+                      <Th className="text-right">Pedidos</Th>
+                      <Th className="text-right">Falhas</Th>
+                      <Th className="text-right">Failover</Th>
+                      <Th className="text-right">p50</Th>
+                      <Th className="text-right">p95</Th>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {Object.entries(providerTelemetry.models).length === 0 ? (
+                      <TableRow>
+                        <Td colSpan={6} className="text-[#8C877E]">
+                          Ainda não há execuções de inferência medidas.
+                        </Td>
+                      </TableRow>
+                    ) : (
+                      Object.entries(providerTelemetry.models).map(([model, item]) => (
+                        <TableRow key={model}>
+                          <Td className="max-w-[220px] truncate font-mono text-[11px]">{model}</Td>
+                          <Td className="text-right">{item.requests}</Td>
+                          <Td className="text-right">{item.failures}</Td>
+                          <Td className="text-right">{item.fallbacks}</Td>
+                          <Td className="text-right">{formatLatency(item.latency_ms.p50)}</Td>
+                          <Td className="text-right">{formatLatency(item.latency_ms.p95)}</Td>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </TableWrap>
+            </div>
+          ) : null}
 
           {worker && ((worker.failures ?? 0) > 0 || worker.lastError) ? (
             <Alert tone="warning" title="Worker Python">
