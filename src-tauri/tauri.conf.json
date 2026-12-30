@@ -36,6 +36,7 @@
     ],
     "resources": {
       "resources/server.mjs": "server.mjs",
+      "agent-blueprints": "agent-blueprints",
       "resources/python": "python",
       "resources/services/python-worker": "services/python-worker"
     },
