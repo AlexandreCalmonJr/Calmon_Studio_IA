@@ -579,3 +579,14 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - Intenções sem executor nativo continuam retornando `None` e seguem para o pipeline LLM/ferramentas; o dispatcher não afirma sucesso para ações ainda não implementadas.
 - O dispatcher ainda cobre somente cálculo/conversão e timer. Volume, aplicativos, listas/lembretes, pesquisa de domínio, mídia, workspace, automações, IoT e administração continuam pendentes de executores próprios e suas políticas de autorização.
 - Não foram executados `cargo fmt`, `cargo check`, testes, builds ou testes de runtime. Implementação estática, ainda não homologada.
+### Etapa C.25 — execução local de lembretes e itens de lista (2026-12-30)
+
+- `AssistantRepository::create_assistant_item` grava itens `reminder` e `list_item` na tabela `assistant_intent_notifications`, sob transação SQLite e com `user_id` explícito.
+- O dispatcher `dispatch_local_maestro_intent` reconhece `AlexaLista`, extrai conteúdo com limites de tamanho e persiste o item sem chamada LLM.
+- Itens de lista e lembretes sem prazo ficam disponíveis imediatamente no Centro de Notificações; lembretes com prazo relativo em segundos/minutos/horas ficam ocultos até o vencimento.
+- O daemon do domínio assistant reclama lembretes vencidos de forma idempotente (`claim_due_reminders`) e emite `assistant_notification` para o usuário dono, reutilizando o fluxo realtime existente dos timers.
+- O parser de prazo é deliberadamente limitado a expressões relativas `em N segundos/minutos/horas` ou `daqui a N ...`; datas de calendário, recorrência e edição/exclusão de itens ainda não estão cobertas.
+- A interface existente já consome `kind`, `title` e `body` genericamente; não foi necessário alterar o frontend nesta fatia.
+- Foram adicionados testes de storage para isolamento por usuário, visibilidade de item imediato e disparo único de lembrete agendado. Os testes não foram executados.
+- Volume e abertura de aplicativos continuam na fronteira Tauri IPC. O servidor Axum não executa comandos de sistema arbitrários nem pode invocar diretamente comandos IPC da janela; a ponte UI/Tauri permanece uma etapa separada.
+- Não foram executados `cargo fmt`, `cargo check`, builds ou testes. Implementação estática, ainda não homologada.
