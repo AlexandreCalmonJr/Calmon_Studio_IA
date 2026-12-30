@@ -1415,7 +1415,8 @@ async fn local_login(
             .ok_or_else(|| {
                 plain_error(StatusCode::SERVICE_UNAVAILABLE, "Conta local indisponível.")
             })?;
-        let created = manager.create_session_for_user(&admin, is_https).await;
+        let created = manager.create_session_for_user(&admin, is_https).await
+            .map_err(unexpected_auth_error)?;
         Ok(AuthResponse::ok(json!({
             "status": "authenticated",
             "user_id": admin.username,
@@ -1544,7 +1545,8 @@ async fn register_personal(
                 ),
                 other => unexpected_auth_error(other),
             })?;
-        let created = manager.create_session_for_user(&account, is_https).await;
+        let created = manager.create_session_for_user(&account, is_https).await
+            .map_err(unexpected_auth_error)?;
         // persistAllUsersAndProfiles: Map de perfis + Map de progresso (mesmo
         // que vazias, como `Array.from(map.entries())`).
         let mut profiles = map_entries(&load_namespace(pool, USER_PROFILES_NAMESPACE).await?);
@@ -1783,7 +1785,8 @@ async fn local_security_unlock(
             .ok_or_else(|| {
                 plain_error(StatusCode::SERVICE_UNAVAILABLE, "Conta local indisponível.")
             })?;
-        let created = manager.create_session_for_user(&admin, is_https).await;
+        let created = manager.create_session_for_user(&admin, is_https).await
+            .map_err(unexpected_auth_error)?;
         Ok(AuthResponse::ok(json!({
             "status": "unlocked",
             "user_id": admin.username,
@@ -1802,7 +1805,8 @@ async fn logout(
     let is_https = is_https(&headers);
     let session_id = crate::auth::session_credential(&headers);
     run_auth_write(&state, move |manager| async move {
-        let cookies = manager.logout(session_id.as_deref(), is_https).await;
+        let cookies = manager.logout(session_id.as_deref(), is_https).await
+            .map_err(unexpected_auth_error)?;
         Ok(AuthResponse::ok(json!({ "status": "logged_out" })).with_cookies(cookies))
     })
     .await
