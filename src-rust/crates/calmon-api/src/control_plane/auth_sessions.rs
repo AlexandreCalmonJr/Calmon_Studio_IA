@@ -1032,6 +1032,21 @@ pub struct AuthSessionManager {
 }
 
 impl AuthSessionManager {
+    /// Runtime Axum request-scoped: não gera token de bootstrap efêmero que
+    /// seria perdido ao fim da requisição. Bootstrap só é aceito quando um token
+    /// explícito foi configurado no ambiente; o primeiro uso local continua pelo
+    /// fluxo loopback `/auth/local`.
+    pub fn new_without_generated_bootstrap_token(
+        config: AuthSessionConfig,
+        clock: Arc<dyn Clock>,
+        ids: Arc<dyn IdSource>,
+        store: Option<SqliteAuthRepository>,
+    ) -> Result<Self, AuthSessionError> {
+        let manager = Self::new(config, clock, ids, store)?;
+        *lock(&manager.generated_bootstrap_token) = None;
+        Ok(manager)
+    }
+
     /// Monta o gerenciador com as contas `admin`/`dev` e os tokens do boot.
     ///
     /// Senhas ausentes são geradas (base64url, 18 bytes) e marcam
