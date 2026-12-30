@@ -1039,6 +1039,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn politica_vazia_do_agente_nao_expoe_tools_e_bloqueia_chamada_forjada() {
+        let fake = spawn_fake(vec![tool_round("test_echo"), text_round("Sem permissão.")]).await;
+        let runtime = test_runtime(fake.base_url.clone());
+        let policy = crate::control_plane::agent_tool_policy::AgentToolPolicy {
+            agent_role: "research".to_owned(),
+            agent_name: "Research".to_owned(),
+            allowed_tools: Vec::new(),
+            read_only: true,
+            autonomy: AutonomyLevel::ReadOnly,
+            user_role: ActorRole::Admin,
+        };
+        let result = generate_assistant_reply(GenerateAssistantReplyInput {
+            gateway: Some(gateway()),
+            external_tools_enabled: true,
+            agent_tool_policy: Some(&policy),
+            ..GenerateAssistantReplyInput::new(&runtime, ctx(), "pesquise")
+        })
+        .await
+        .expect("resposta final");
+        let captured = fake.stop();
+
+        assert!(!result.tools_enabled);
+        assert_eq!(
+            result.tools_unavailable_reason,
+            Some(ToolUnavailableReason::AgentPolicyNoTools)
+        );
+        assert!(captured[0].get("tools").is_none());
+        assert_eq!(result.text, "Sem permissão.");
+    }
+
+    #[tokio::test]
     async fn tools_desabilitadas_pela_flag_nao_declaram() {
         let fake = spawn_fake(vec![text_round("ok")]).await;
         let runtime = test_runtime(fake.base_url.clone());
