@@ -2578,7 +2578,10 @@ async fn save_session_provider_key(
     };
     let mut model_probe_warning: Option<String> = None;
     let mut model_probe_evidence: Option<Value> = None;
-    if !default_model.is_empty() && default_model != stored_model {
+    if meta.protocol == "openai_compatible"
+        && !default_model.is_empty()
+        && default_model != stored_model
+    {
         let mut probe_key = raw_key.clone();
         if probe_key.is_empty() {
             let owner = owner.clone();
