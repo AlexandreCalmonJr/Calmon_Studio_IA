@@ -1,4 +1,4 @@
-//! Estado compartilhado do backend local (endpoint, status e processo filho).
+//! Estado compartilhado do backend local (endpoint, status e processo gerenciado).
 
 use std::sync::{Mutex, MutexGuard};
 
