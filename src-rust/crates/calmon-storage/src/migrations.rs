@@ -148,6 +148,30 @@ pub fn run_product_migrations(conn: &mut Connection, now_ms: i64) -> Result<Migr
     if count > 0 && user_version != current {
         return Err(StorageError::InvalidPath(format!("user_version ({user_version}) diverge do ledger ({current}).")));
     }
+    // Não permite que código novo altere silenciosamente migrações já aplicadas.
+    for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5 {
+        let stored: Option<(String, String)> = tx.query_row(
+            "SELECT checksum, mode FROM calmon_schema_migrations WHERE version=?1",
+            [migration.version], |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional()?;
+        if let Some((checksum, mode)) = stored {
+            if mode == "applied" && checksum != migration.checksum() {
+                return Err(StorageError::InvalidPath(format!("Checksum divergente na migração {}.", migration.version)));
+            }
+        }
+    }
+    for migration in PRODUCT_MIGRATIONS_V6_V12 {
+        let stored: Option<(String, String)> = tx.query_row(
+            "SELECT checksum, mode FROM calmon_schema_migrations WHERE version=?1",
+            [migration.version], |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional()?;
+        if let Some((checksum, mode)) = stored {
+            let expected = migration.checksum().map_err(|error| StorageError::InvalidPath(error.to_string()))?;
+            if mode == "applied" && checksum != expected {
+                return Err(StorageError::InvalidPath(format!("Checksum divergente na migração {}.", migration.version)));
+            }
+        }
+    }
     let mut report = MigrationReport::default();
     for migration in PRODUCT_SCHEMA_MIGRATIONS_V1_V5.iter().filter(|m| m.version > current) {
         tx.execute_batch(migration.sql)?;
