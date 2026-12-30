@@ -2967,7 +2967,7 @@ mod tests {
             display_name: String::new(),
             must_change_password: false,
         };
-        let reply = live_assistant_reply(&state, &session, "Oi", "live_1")
+        let reply = live_assistant_reply(&state, &session, "Oi", "live_1", &[])
             .await
             .expect("resposta do núcleo");
         server.abort();
