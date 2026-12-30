@@ -79,6 +79,7 @@ use calmon_storage::{
 };
 use regex::Regex;
 use serde::Deserialize;
+use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use crate::auth::{
@@ -172,6 +173,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/agents/{role}/skills", put(update_agent_skills))
         .route("/api/v1/agents/{role}/config", put(update_agent_config))
         .route("/api/v1/agents/{role}/package", get(get_agent_package).put(save_agent_package))
+        .route("/api/v1/agents/{role}/package/restore", post(restore_agent_package))
         .route("/api/v1/agents/{role}", axum::routing::delete(delete_agent))
         .route("/api/v1/agents/{role}/rollback", post(rollback_agent));
     if state.agents_writer.is_some() {
@@ -1399,6 +1401,142 @@ async fn update_agent_config(
     }).await?;
     Ok(Json(response))
 }
+const AGENT_BLUEPRINT_VERSION: i64 = 1;
+
+struct AgentBlueprintPackage {
+    soul: String,
+    memory: String,
+    skill: String,
+    references: Vec<Value>,
+}
+
+fn agent_blueprints_root() -> Result<PathBuf, AgentsError> {
+    let mut candidates = Vec::new();
+    if let Ok(raw) = std::env::var("CALMON_AGENT_BLUEPRINTS_DIR") {
+        if !raw.trim().is_empty() {
+            candidates.push(PathBuf::from(raw));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("agent-blueprints"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            candidates.push(parent.join("agent-blueprints"));
+        }
+    }
+    for candidate in candidates {
+        if candidate.is_dir() {
+            return std::fs::canonicalize(&candidate).map_err(|error| {
+                ApiError::internal(format!("Não foi possível resolver a biblioteca de blueprints: {error}")).into()
+            });
+        }
+    }
+    Err(AgentsError::Api(ApiError::service_unavailable(
+        "Biblioteca de blueprints não encontrada. Verifique CALMON_AGENT_BLUEPRINTS_DIR."
+    )))
+}
+
+fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsError> {
+    let root = agent_blueprints_root()?;
+    let role = read_package_role(role)?;
+    let dir = root.join(&role);
+    let meta = std::fs::symlink_metadata(&dir).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            AgentsError::detail(StatusCode::NOT_FOUND, "Blueprint não encontrado para este especialista.")
+        } else {
+            ApiError::internal(format!("Falha ao inspecionar blueprint: {error}")).into()
+        }
+    })?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(AgentsError::detail(StatusCode::NOT_FOUND, "Blueprint não encontrado para este especialista."));
+    }
+    let canonical_dir = std::fs::canonicalize(&dir)
+        .map_err(|error| ApiError::internal(format!("Falha ao resolver blueprint: {error}")))?;
+    if !canonical_dir.starts_with(&root) {
+        return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Blueprint fora da biblioteca permitida."));
+    }
+    let read_required = |name: &str, limit: usize| -> Result<String, AgentsError> {
+        let path = canonical_dir.join(name);
+        let meta = std::fs::symlink_metadata(&path)
+            .map_err(|error| AgentsError::detail(StatusCode::NOT_FOUND, format!("Blueprint sem {name}: {error}")))?;
+        if meta.file_type().is_symlink() || !meta.is_file() || meta.len() as usize > limit {
+            return Err(AgentsError::detail(StatusCode::UNPROCESSABLE_ENTITY, format!("Arquivo {name} do blueprint é inválido ou excede o limite.")));
+        }
+        let canonical = std::fs::canonicalize(&path)
+            .map_err(|error| ApiError::internal(format!("Falha ao resolver {name}: {error}")))?;
+        if !canonical.starts_with(&canonical_dir) {
+            return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Arquivo do blueprint fora da pasta permitida."));
+        }
+        std::fs::read_to_string(canonical)
+            .map_err(|error| ApiError::internal(format!("Falha ao ler {name} do blueprint: {error}")).into())
+    };
+    let soul = read_required("SOUL.md", MAX_SOUL_CHARS)?;
+    let memory = read_required("MEMORY.md", MAX_MEMORY_CHARS)?;
+    let skill = read_required("SKILL.md", MAX_SKILL_CHARS)?;
+    let references_dir = canonical_dir.join("references");
+    let mut references = Vec::new();
+    let mut total_bytes = 0usize;
+    match std::fs::read_dir(&references_dir) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry.map_err(|error| ApiError::internal(format!("Falha ao listar referências do blueprint: {error}")))?;
+                let path = entry.path();
+                let file_type = entry.file_type().map_err(|error| ApiError::internal(format!("Falha ao inspecionar referência do blueprint: {error}")))?;
+                if file_type.is_symlink() {
+                    return Err(AgentsError::detail(StatusCode::UNPROCESSABLE_ENTITY, "Blueprint contém referência por link simbólico."));
+                }
+                if !file_type.is_file() || path.extension().and_then(|value| value.to_str()) != Some("md") {
+                    continue;
+                }
+                let filename = entry.file_name().to_string_lossy().into_owned();
+                let relative = format!("references/{filename}");
+                let Some(normalized) = normalize_reference_path(&relative) else { continue; };
+                let metadata = std::fs::metadata(&path).map_err(|error| ApiError::internal(format!("Falha ao ler metadados da referência: {error}")))?;
+                if metadata.len() > MAX_REFERENCE_BYTES as u64 {
+                    return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, format!("Referência {filename} excede 256 KB.")));
+                }
+                total_bytes = total_bytes.saturating_add(metadata.len() as usize);
+                if total_bytes > MAX_PACKAGE_REFERENCES_BYTES || references.len() >= MAX_PACKAGE_REFERENCES {
+                    return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Blueprint excede o limite total de referências."));
+                }
+                let canonical = std::fs::canonicalize(&path)
+                    .map_err(|error| ApiError::internal(format!("Falha ao resolver referência: {error}")))?;
+                if !canonical.starts_with(&canonical_dir) {
+                    return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Referência do blueprint fora da pasta permitida."));
+                }
+                let content = std::fs::read_to_string(canonical)
+                    .map_err(|error| ApiError::internal(format!("Falha ao ler referência {filename}: {error}")))?;
+                references.push(serde_json::json!({
+                    "path": normalized,
+                    "title": reference_title_from_markdown(&content),
+                    "when_to_load": reference_when_to_load_from_markdown(&content),
+                    "content_markdown": content,
+                }));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(ApiError::internal(format!("Falha ao abrir referências do blueprint: {error}")).into()),
+    }
+    references.sort_by(|left, right| left["path"].as_str().cmp(&right["path"].as_str()));
+    Ok(AgentBlueprintPackage { soul, memory, skill, references })
+}
+
+fn agent_package_workspace_dir(state: &AppState, owner: &str, role: &str) -> Result<PathBuf, AgentsError> {
+    let db_path = storage_path(state)?;
+    let data_dir = db_path.parent().ok_or_else(|| ApiError::internal("Diretório de dados SQLite inválido."))?;
+    let data_root = std::fs::canonicalize(data_dir)
+        .map_err(|error| ApiError::internal(format!("Diretório de dados indisponível: {error}")))?;
+    let normalized_owner = calmon_storage::normalize_owner_user_id(owner);
+    let digest = Sha256::digest(normalized_owner.as_bytes());
+    let owner_key: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(data_root.join("workspaces").join(format!("u_{owner_key}")).join(format!("agent_{}", read_package_role(role)?)))
+}
+
+fn audit_detail(action: &str, role: &str, fields: Value) -> String {
+    serde_json::json!({ "action": action, "agent_role": role, "metadata": fields }).to_string()
+}
+
 // 18. Leitura do pacote local: não semeia blueprint nem altera o banco.
 async fn get_agent_package(
     State(state): State<AppState>,
