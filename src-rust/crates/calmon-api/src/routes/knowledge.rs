@@ -235,16 +235,16 @@ async fn rag_query(
         ));
     }
 
-        let pending = flush_rag_outbox(&state, 100).await.map_err(|_| {
-            ApiError::service_unavailable("Não foi possível verificar a consistência da fila RAG.")
-        })?;
-        if pending.iter().any(|event| {
-            event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
-        }) {
-            return Err(ApiError::service_unavailable(
-                "A indexação RAG deste usuário está pendente; a consulta foi bloqueada para evitar resultados desatualizados.",
-            ));
-        }
+    let pending = flush_rag_outbox(&state, 100).await.map_err(|_| {
+        ApiError::service_unavailable("Não foi possível verificar a consistência da fila RAG.")
+    })?;
+    if pending.iter().any(|event| {
+        event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+    }) {
+        return Err(ApiError::service_unavailable(
+            "A indexação RAG deste usuário está pendente; a consulta foi bloqueada para evitar resultados desatualizados.",
+        ));
+    }
     let payload = json!({
         "workspace_slug": workspace,
         "query": query,
