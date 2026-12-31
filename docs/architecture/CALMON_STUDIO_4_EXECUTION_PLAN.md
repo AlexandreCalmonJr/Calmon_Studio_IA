@@ -1,6 +1,6 @@
 # Plano de execução focado — Calmon Studio IA 4.0
 
-> **Precedência documental (31/12/2026):** as atualizações mais recentes das Fases 3 e 4 prevalecem sobre apontamentos históricos. O RAG tem outbox v3; o Worker tem runtime Python pinado, token protegido, readiness pós-spawn, monitor de saúde e encerramento de descendentes por process group (Unix), parent-death signal (Linux) e Job Object monitorado (Windows). Tudo permanece implementado/revisado estaticamente, sem homologação por execução.
+> **Precedência documental (31/12/2026):** as atualizações mais recentes das Fases 3 e 4 prevalecem sobre apontamentos históricos. O RAG tem outbox transacional no SQLite canônico do Knowledge e outbox v3 no Worker para reconciliação com Chroma; o Worker tem runtime Python pinado, token protegido, readiness pós-spawn, monitor de saúde e encerramento de descendentes por process group (Unix), parent-death signal (Linux) e Job Object monitorado (Windows). Tudo permanece implementado/revisado estaticamente, sem homologação por execução.
 
 
 **Data:** 2026-12-30  
@@ -90,12 +90,13 @@ Próximos requisitos técnicos obrigatórios:
 5. **Projeções de agentes:** `agent_versions`, `agent-routes` e `agent_memories` agora leem seus namespaces SQLite no standalone quando os headers internos não chegam; o filtro por proprietário continua aplicado às rotas e memórias.
 6. **Python Worker multiplataforma:** a sincronização OpenClaw deixou de comparar caminhos com separador literal `/`; usa `Path.relative_to` após resolução canônica e recusa symlinks nos arquivos permitidos. Isso corrige o caso Windows documentado e mantém confinamento em Windows/Linux.
 7. **Cobertura adicionada:** testes de unidade para o namespace RAG por proprietário e teste Python para sincronização OpenClaw e bloqueio de symlink. Foram adicionados, mas não executados.
+8. **Outbox Rust Knowledge → Worker RAG:** uploads, index-text, index-folder e exclusões agora registram a operação vetorial no namespace `knowledge_rag_outbox` dentro da mesma transação que altera o snapshot canônico `knowledge_docs`. O Worker é uma projeção; se estiver indisponível, a tarefa permanece no SQLite principal. A fila coalesce operações pendentes por proprietário/origem, registra tentativas/erros, confirma ACK somente após resposta HTTP bem-sucedida e é drenada antes de consultas RAG. O frontend oficial deixou de fazer uma segunda chamada de ingestão/exclusão após os endpoints principais. O Worker mantém sua própria outbox v3 SQLite → Chroma, em duas etapas idempotentes. Teste de regressão da fila foi adicionado, não executado.
 
 #### Pendências para concluir a Fase 3
 - Auditar os handlers restantes de memória/workspace que ainda exigem headers internos (incluindo project_file, export e projeções de notebook) e migrar leituras para snapshots/repos sem remover compatibilidade do proxy.
 - Revisar as projeções de agentes ainda não cobertas por SQLite (catálogo/core e outros snapshots), além de garantir consistência de versões e rollback.
 - Verificar o ciclo completo de criação, ativação, abertura, escrita, indexação, exportação e recuperação de workspace; confirmar owner e slug em todas as consultas.
-- Unificar a fonte de verdade Knowledge SQLite + RAG Python: reconciliação de falhas parciais, reindexação idempotente, exclusão de fontes obsoletas e recuperação quando o Worker fica indisponível. O SQLite permanece fonte documental principal.
+- Completar a drenagem da outbox Rust em startup/rotina supervisionada (hoje ela é retomada nas operações de upload, indexação, exclusão e consulta RAG); garantir que filas antigas sejam drenadas sem depender de uma nova ação do usuário. O Worker continua responsável por reconciliar sua outbox v3 com Chroma.
 - Resolver identidade de documentos sem colisão entre upload, index-text e pastas diferentes; não excluir entradas antigas sem migração/backup.
 - Validar as três camadas Markdown, entradas estruturadas e chunks/embeddings, incluindo consistência após reinício e indisponibilidade do Worker.
 - Auditar blueprints e pacotes de agentes: manifest/versionamento, restauração, import/export, referências físicas, rollback, auditoria transacional e proteção de symlink/path traversal.
