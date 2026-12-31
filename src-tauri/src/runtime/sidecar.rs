@@ -979,6 +979,22 @@ fn spawn_managed(
     let mut command = std::process::Command::new(binary);
     command.args(args);
     #[cfg(unix)] { use std::os::unix::process::CommandExt; command.process_group(0); }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let expected_parent = std::process::id() as libc::pid_t;
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != expected_parent {
+                    libc::raise(libc::SIGTERM);
+                }
+                Ok(())
+            });
+        }
+    }
     for (key, value) in env_pairs {
         command.env(key, value);
     }
