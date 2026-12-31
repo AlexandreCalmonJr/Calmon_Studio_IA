@@ -181,39 +181,94 @@ fn set_field(record: &mut Value, key: &str, value: Value) {
 }
 // 1. `GET /integrations`: espelha o map do Express, sincronizando o
 // `connected` do Hugging Face com `providerConnectivity`.
-async fn list_integrations(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let mut connectors = array_header(
-        &headers,
-        INTEGRATION_CONNECTORS_HEADER,
-        MAX_INTEGRATION_CONNECTORS_HEADER_BYTES,
-        "invalid_integration_connectors_header",
-    )?;
-    let hf_raw = headers.get(HF_CONNECTED_HEADER).ok_or_else(|| {
-        ApiError::service_unavailable(
-            "Estado indisponível: header interno x-calmon-hf-connected ausente.",
-        )
-    })?;
-    let hf_connected = match hf_raw.to_str().ok() {
-        Some("1") => true,
-        Some("0") => false,
-        _ => {
-            return Err(ApiError::bad_request(
-                "invalid_hf_connected_header",
-                "Header x-calmon-hf-connected deve ser 0 ou 1.",
+async fn list_integrations(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let has_legacy_projection = headers.contains_key(INTEGRATION_CONNECTORS_HEADER)
+        || headers.contains_key(HF_CONNECTED_HEADER)
+        || headers.contains_key(CONTEXT_SETS_HEADER);
+
+    let (mut connectors, context_sets, hf_connected) = if has_legacy_projection {
+        // Durante o proxy, os três valores precisam chegar juntos. Um header
+        // parcial não deve misturar snapshots de épocas diferentes.
+        let connectors = array_header(
+            &headers,
+            INTEGRATION_CONNECTORS_HEADER,
+            MAX_INTEGRATION_CONNECTORS_HEADER_BYTES,
+            "invalid_integration_connectors_header",
+        )?;
+        let hf_raw = headers.get(HF_CONNECTED_HEADER).ok_or_else(|| {
+            ApiError::service_unavailable(
+                "Estado indisponível: header interno x-calmon-hf-connected ausente.",
+            )
+        })?;
+        let hf_connected = match hf_raw.to_str().ok() {
+            Some("1") => true,
+            Some("0") => false,
+            _ => {
+                return Err(ApiError::bad_request(
+                    "invalid_hf_connected_header",
+                    "Header x-calmon-hf-connected deve ser 0 ou 1.",
+                ))
+            }
+        };
+        let context_sets = array_header(
+            &headers,
+            CONTEXT_SETS_HEADER,
+            MAX_CONTEXT_SETS_HEADER_BYTES,
+            "invalid_context_sets_header",
+        )?;
+        (connectors, context_sets, Some(hf_connected))
+    } else {
+        let path = state
+            .storage
+            .as_deref()
+            .map(|storage| storage.path().to_path_buf())
+            .ok_or_else(|| {
+                ApiError::service_unavailable(
+                    "Storage SQLite não configurado para integrações.",
+                )
+            })?;
+        let loaded = tokio::task::spawn_blocking(move || {
+            let repo = IntegrationsRepository::read_only(path)
+                .map_err(|error| error.to_string())?;
+            let connectors = repo
+                .load_connectors()
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| "Snapshot integration_connectors ausente.".to_owned())?;
+            let context_sets = repo
+                .load_context_sets()
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| "Snapshot context_sets ausente.".to_owned())?;
+            let hf_connected = connectors
+                .iter()
+                .find(|connector| {
+                    connector.get("id").and_then(Value::as_str) == Some("huggingface")
+                })
+                .and_then(|connector| connector.get("connected"))
+                .and_then(Value::as_bool);
+            Ok::<_, String>((connectors, context_sets, hf_connected))
+        })
+        .await
+        .map_err(|error| {
+            ApiError::internal(format!("Leitura de integrações foi interrompida: {error}"))
+        })?
+        .map_err(|error| {
+            ApiError::service_unavailable(format!(
+                "Snapshots de integrações indisponíveis: {error}"
             ))
-        }
+        })?;
+        loaded
     };
-    for connector in &mut connectors {
-        if connector.get("id").and_then(Value::as_str) == Some("huggingface") {
-            set_field(connector, "connected", Value::Bool(hf_connected));
+
+    if let Some(hf_connected) = hf_connected {
+        for connector in &mut connectors {
+            if connector.get("id").and_then(Value::as_str) == Some("huggingface") {
+                set_field(connector, "connected", Value::Bool(hf_connected));
+            }
         }
     }
-    let context_sets = array_header(
-        &headers,
-        CONTEXT_SETS_HEADER,
-        MAX_CONTEXT_SETS_HEADER_BYTES,
-        "invalid_context_sets_header",
-    )?;
     let mut out = Map::new();
     out.insert("connectors".to_owned(), Value::Array(connectors));
     out.insert("context_sets".to_owned(), Value::Array(context_sets));
