@@ -104,7 +104,7 @@ Inventário e implementação da cadeia SQLite registrados em [SQLITE_REAL_SCHEM
 2. Baseline do banco principal: reconhecimento v1–v13, checksums históricos e baseline múltipla após backup verificado implementados.
 3. Runner principal: compatibilidade com ledger TypeScript e reconciliação de `user_version` implementadas; bootstrap com backup e lease global integrado ao startup nativo via `CALMON_SQLITE_AUTO_MIGRATE=1`.
 4. Workspaces: migrador v1 com backup verificado e versão por `PRAGMA user_version` integrado ao bootstrap.
-5. Python RAG: schema v1, backup pela SQLite Online Backup API e validação no startup do Worker implementados.
+5. Python RAG: schema v3 com outbox durável, backup pela SQLite Online Backup API e validação no startup do Worker implementados estaticamente; migração não executada em banco real.
 6. Chroma: permanece sob migrações internas da biblioteca; backup exige worker parado.
 7. Escritores de domínio: continuam desligados; serão ativados separadamente após paridade funcional.
 
