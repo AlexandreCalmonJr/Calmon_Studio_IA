@@ -155,20 +155,22 @@ async fn list_projects(
     Ok(Json(Value::Array(projects)))
 }
 async fn project_memory(
+    State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let raw = state_header(
-        &headers,
-        PROJECT_MEMORIES_HEADER,
-        MAX_PROJECT_MEMORIES_HEADER_BYTES,
-        "invalid_project_memories_header",
-    )?;
-    let entries = parse_array(
-        raw,
-        PROJECT_MEMORIES_HEADER,
-        "invalid_project_memories_header",
-    )?;
+    let entries = match headers.get(PROJECT_MEMORIES_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                PROJECT_MEMORIES_HEADER,
+                MAX_PROJECT_MEMORIES_HEADER_BYTES,
+                "invalid_project_memories_header",
+            )?;
+            parse_array(raw, PROJECT_MEMORIES_HEADER, "invalid_project_memories_header")?
+        }
+        None => load_project_memories_from_storage(&state).await?,
+    };
     for entry in entries {
         if let Value::Array(pair) = entry {
             if pair.first().and_then(Value::as_str) == Some(id.as_str()) {
@@ -184,17 +186,18 @@ async fn git_history(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let raw = state_header(
-        &headers,
-        IDE_CHECKPOINTS_HEADER,
-        MAX_IDE_CHECKPOINTS_HEADER_BYTES,
-        "invalid_ide_checkpoints_header",
-    )?;
-    let checkpoints = parse_array(
-        raw,
-        IDE_CHECKPOINTS_HEADER,
-        "invalid_ide_checkpoints_header",
-    )?;
+    let checkpoints = match headers.get(IDE_CHECKPOINTS_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                IDE_CHECKPOINTS_HEADER,
+                MAX_IDE_CHECKPOINTS_HEADER_BYTES,
+                "invalid_ide_checkpoints_header",
+            )?;
+            parse_array(raw, IDE_CHECKPOINTS_HEADER, "invalid_ide_checkpoints_header")?
+        }
+        None => load_workspace_checkpoints_from_storage(&state).await?,
+    };
     let commits: Vec<Value> = checkpoints
         .iter()
         .take(12)
@@ -269,6 +272,48 @@ async fn load_workspace_projects_from_storage(state: &AppState) -> Result<Vec<Va
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de workspace falhou: {err}")))?
     .map_err(|err| ApiError::internal(format!("Falha ao ler os projetos do workspace: {err}")))
 }
+async fn load_project_memories_from_storage(state: &AppState) -> Result<Vec<Value>, ApiError> {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para memórias do workspace.")
+    })?;
+    let path = storage.path().to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+        let repo = WorkspaceRepository::read_only(path)?;
+        Ok(repo.load_memories()?.into_iter().map(|(key, value)| json!([key, value])).collect())
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de memórias falhou: {err}")))?
+    .map_err(|err| ApiError::internal(format!("Falha ao ler memórias do workspace: {err}")))
+}
+
+async fn load_workspace_checkpoints_from_storage(state: &AppState) -> Result<Vec<Value>, ApiError> {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para checkpoints do workspace.")
+    })?;
+    let path = storage.path().to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+        let repo = WorkspaceRepository::read_only(path)?;
+        repo.load_checkpoints()
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de checkpoints falhou: {err}")))?
+    .map_err(|err| ApiError::internal(format!("Falha ao ler checkpoints do workspace: {err}")))
+}
+
+async fn load_workspace_ide_files_from_storage(state: &AppState) -> Result<Vec<Value>, ApiError> {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para arquivos da IDE.")
+    })?;
+    let path = storage.path().to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+        let repo = WorkspaceRepository::read_only(path)?;
+        repo.load_ide_files()
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura dos arquivos IDE falhou: {err}")))?
+    .map_err(|err| ApiError::internal(format!("Falha ao ler arquivos IDE: {err}")))
+}
+
 async fn open_folder(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -315,25 +360,31 @@ async fn ide_workspace(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let files_raw = state_header(
-        &headers,
-        IDE_FILES_HEADER,
-        MAX_IDE_FILES_HEADER_BYTES,
-        "invalid_ide_files_header",
-    )?;
-    let checkpoints_raw = state_header(
-        &headers,
-        IDE_CHECKPOINTS_HEADER,
-        MAX_IDE_CHECKPOINTS_HEADER_BYTES,
-        "invalid_ide_checkpoints_header",
-    )?;
+    let files = match headers.get(IDE_FILES_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                IDE_FILES_HEADER,
+                MAX_IDE_FILES_HEADER_BYTES,
+                "invalid_ide_files_header",
+            )?;
+            parse_array(raw, IDE_FILES_HEADER, "invalid_ide_files_header")?
+        }
+        None => load_workspace_ide_files_from_storage(&state).await?,
+    };
+    let checkpoints = match headers.get(IDE_CHECKPOINTS_HEADER) {
+        Some(_) => {
+            let raw = state_header(
+                &headers,
+                IDE_CHECKPOINTS_HEADER,
+                MAX_IDE_CHECKPOINTS_HEADER_BYTES,
+                "invalid_ide_checkpoints_header",
+            )?;
+            parse_array(raw, IDE_CHECKPOINTS_HEADER, "invalid_ide_checkpoints_header")?
+        }
+        None => load_workspace_checkpoints_from_storage(&state).await?,
+    };
     let vault_locked = vault_locked_value(&state, &headers).await?;
-    let files = parse_array(files_raw, IDE_FILES_HEADER, "invalid_ide_files_header")?;
-    let checkpoints = parse_array(
-        checkpoints_raw,
-        IDE_CHECKPOINTS_HEADER,
-        "invalid_ide_checkpoints_header",
-    )?;
     Ok(Json(json!({
         "files": files,
         "checkpoints": checkpoints.into_iter().take(25).collect::<Vec<_>>(),
