@@ -1,20 +1,15 @@
 #!/usr/bin/env node
 /**
- * Prepara os artefatos do sidecar Node + runtime Python para o bundle Tauri 2.
+ * Prepara o backend Rust/Axum e o runtime Python para o bundle Tauri 2.
  *
- * - Copia o `node` atual para `src-tauri/binaries/calmon-node-<target-triple>[.exe]`
- *   (externalBin: o Tauri instala o binário ao lado do executável do app).
- * - Copia o Axum (`src-rust/target/release/calmon-api[.exe]`) para
- *   `src-tauri/binaries/calmon-api-<target-triple>[.exe]` (externalBin da Fase 4b).
- * - Copia o servidor standalone para `src-tauri/resources/server.mjs`
- *   (resources: o Tauri instala em `resource_dir()`).
+ * - Copia somente o Axum (`src-rust/target/release/calmon-api[.exe]`) para
+ *   `src-tauri/binaries/calmon-api-<target-triple>[.exe]` (externalBin único do backend).
  * - Baixa o Python standalone 3.12 (python-build-standalone, Windows/Linux x64/ARM64) para
  *   `src-tauri/resources/python/` (gitignored, empacotado como recurso).
  *
  * Idempotente: arquivos já atualizados são ignorados e o runtime Python só é
  * baixado/extraído quando o marcador não confere (tamanho + sha256 pinados).
- * Gere o servidor antes com `npm run build:server:standalone` e o Axum com
- * `cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml`.
+ * Gere o Axum com `cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml`.
  *
  * Runtime Python: `CALMON_SKIP_PYTHON_RUNTIME=1` pula o passo;
  * `CALMON_PYTHON_RUNTIME_ARCHIVE` usa um .tar.gz local; `CALMON_PYTHON_RUNTIME_URL`
@@ -364,12 +359,9 @@ function installBundledPythonWorker() {
 }
 
 const triple = hostTriple();
-const nodeSource = process.execPath;
 const executableExtension = process.platform === 'win32' ? '.exe' : '';
-const nodeDestination = path.join(tauriDir, 'binaries', `calmon-node-${triple}${executableExtension}`);
 
-// Fase 4b: o Axum é empacotado como externalBin ao lado do Node. O binário vem
-// do workspace src-rust (build release próprio, fora do cargo do shell).
+// O Axum é o único backend empacotado. O binário vem do workspace src-rust.
 const axumSource = path.join(
   repoRoot,
   'src-rust',
@@ -383,32 +375,7 @@ const axumDestination = path.join(
   `calmon-api-${triple}${executableExtension}`
 );
 
-const serverSource = path.join(repoRoot, 'dist-server', 'server.standalone.mjs');
-const serverDestination = path.join(tauriDir, 'resources', 'server.mjs');
-
-if (!copyIfChanged(nodeSource, nodeDestination, 'node embarcado')) {
-  process.exit(1);
-}
-
-if (!existsSync(axumSource)) {
-  console.error(
-    `[prepare-sidecar] binário Axum ausente: ${axumSource}\n` +
-      `[prepare-sidecar] rode antes: cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml`
-  );
-  process.exit(1);
-}
-if (!copyIfChanged(axumSource, axumDestination, 'Axum (calmon-api)')) {
-  process.exit(1);
-}
-
-if (!existsSync(serverSource)) {
-  console.error(
-    `[prepare-sidecar] servidor standalone ausente: ${serverSource}\n` +
-      `[prepare-sidecar] rode antes: npm run build:server:standalone`
-  );
-  process.exit(1);
-}
-if (!copyIfChanged(serverSource, serverDestination, 'servidor standalone')) {
+if (!copyIfChanged(axumSource, axumDestination, 'backend Rust/Axum')) {
   process.exit(1);
 }
 
@@ -432,8 +399,8 @@ try {
 
 console.log(
   `[prepare-sidecar] pronto para ${triple}: ` +
-    `externalBin=${path.relative(repoRoot, nodeDestination)} + ${path.relative(repoRoot, axumDestination)} ` +
-    `resource=${path.relative(repoRoot, serverDestination)} + ${path.relative(repoRoot, pythonDestination)}`
+    `externalBin=${path.relative(repoRoot, axumDestination)} ` +
+    `resource=${path.relative(repoRoot, pythonDestination)}`
 );
 
 if (!pythonReady) process.exitCode = 1;
