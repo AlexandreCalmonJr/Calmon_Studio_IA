@@ -1519,7 +1519,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 |---|---|---|
 | Chat: POST /chat, POST /chat/stream, sessões, busca, export, runs e tasks | Rotas nativas existem; sessões e operações mutáveis dependem de writer; runtime de IA, streaming e alguns artefatos ainda dependem de configuração/serviços | PARCIAL |
 | Modelos/cofre: inventário, hardware, provider keys, vault e hybrid config | Rotas de inventário/cofre existem; escritas dependem de models_writer; hardware e conectividade ainda usam headers/projeções do processo legado em partes | PARCIAL |
-| Hugging Face: GET /models/huggingface/search, POST /models/huggingface/install | Frontend chama ambos, mas o router Rust só registra /models/huggingface/curated; busca, SSE/download e provisionamento Ollama não estão implementados nativamente | AUSENTE |
+| Hugging Face: GET /models/huggingface/search, POST /models/huggingface/install | Busca GET agora consulta API pública HF, filtra GGUF e aplica limites; POST install/SSE ainda não está registrado nem integrado ao Ollama | PARCIAL |
 | Integrações: GET /integrations, PUT /integrations/:id, context sets e GitHub history | Rotas existem; leitura usa headers internos para estado dos conectores; escrita é condicionada a integrations_writer; não prova execução standalone dos conectores | PARCIAL |
 | Notebooks: folders, sources, upload, deliverables e query | CRUD e consulta SQLite existem; fetch de links e extração completa de alguns tipos ainda ficam no proxy/Express; escrita depende de notebooks_writer | PARCIAL |
 | Workflows/office: list, generate, CRUD, run, cancel e office state | GET /workflows agora lê saved_workflows/workflow_runs diretamente do SQLite; office state ainda usa headers do Express; CRUD e execução dependem de workflows_writer e runtime de execução | PARCIAL |
@@ -1534,7 +1534,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 
 ### Lacunas prioritárias encontradas
 
-1. Ausência real de rotas: personal channels, Hugging Face search/install e operações principais de Media. Ontology agora tem adapter HTTP, mas depende do sidecar local e ainda não está homologado.
+1. Ausência real de rotas: personal channels, Hugging Face install/SSE e operações principais de Media. A busca Hugging Face e o adapter Ontology estão implementados estaticamente, mas ainda sem homologação.
 2. Dependência de estado Express: integrations, workflows/office, partes de models/hardware, system diagnostics e media metadata continuam recebendo dados por headers internos.
 3. Escritas condicionais: notebooks, workflows, presentations, remote-control, integrations, models, voice e studios/extensions só ficam nativas quando seus writers/leases estão habilitados. Isso precisa ser tratado no perfil final do runtime, não confundido com cobertura automática.
 4. Dependências especializadas: Worker Python e modelos locais para voz/artefatos; runtimes/provedores externos para IA e geração; realtime/WS para remote-control.
@@ -1629,3 +1629,16 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 **Commits desta implementação:** `8f83ee2d`, `4d0d03cb`, `1595dd12`.
 
 **Personal Channels permanece AUSENTE:** inspeção confirmou que o frontend exige GET/PUT/DELETE/test para Google, WhatsApp e Telegram. Não foi identificada tabela/repositório próprio no schema Rust atual; não será reutilizado `provider_vault_keys` para armazenar credenciais de canais com semântica incompatível. A implementação exige schema versionado, cifra autenticada, merge parcial, mascaramento, env fallback e validadores reais por provedor.
+### Fase 5C — Hugging Face search (31/12/2026)
+
+**Implementado na branch, sem compilação ou homologação:**
+- `GET /api/v1/models/huggingface/search` foi registrado no router `models` com sessão, CSRF e password-change guard herdados do router.
+- Consulta fixa `https://huggingface.co/api/models`; o cliente não pode fornecer URL de destino.
+- Busca filtra modelos GGUF e ordena por downloads; `q` é obrigatório (até 200 bytes) e `limit` fica entre 1 e 30 (default 10).
+- Resultado é normalizado para `id`, `modelId`, `model_tag` (`hf.co/{id}`), `display_name`, `name`, `downloads`, `likes`, `pipeline_tag` e `tags`, conforme `HfModel` do frontend-server.
+- Timeout de conexão 3 s, timeout total 8 s, redirects desabilitados e resposta limitada a 2 MiB.
+- Não depende de token HF para modelos públicos. Repositórios privados/restritos não são prometidos por esta implementação.
+- **Não implementado:** POST `/models/huggingface/install`, streaming SSE e integração com `/api/pull` do Ollama. A instalação precisa resolver a URL local configurada, validar a referência HF, exigir autorização adequada e transmitir progresso real.
+- Nenhum teste/build foi executado.
+
+**Classificação:** PARCIAL — busca implementada estaticamente; instalação continua AUSENTE.
