@@ -30,7 +30,7 @@ use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
@@ -820,11 +820,11 @@ struct ProcessTreeGuard {
 impl ProcessTreeGuard {
     fn attach(child: &Child) -> Result<Self, String> {
         #[cfg(unix)] {
-            let process_group = i32::try_from(child.id()).map_err(|_| "PID inválido para process group".to_owned())?;
+            let pid = child.id().ok_or_else(|| "PID do backend indisponível para process group".to_owned())?;
+            let process_group = i32::try_from(pid).map_err(|_| "PID inválido para process group".to_owned())?;
             Ok(Self { process_group })
         }
         #[cfg(windows)] {
-            use std::os::windows::io::AsRawHandle;
             use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
             use windows_sys::Win32::System::JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
@@ -832,8 +832,8 @@ impl ProcessTreeGuard {
                 SetInformationJobObject, TerminateJobObject,
             };
             use windows_sys::Win32::System::Threading::{
-                DuplicateHandle, GetCurrentProcess, WaitForSingleObject, DUPLICATE_SAME_ACCESS,
-                INFINITE,
+                DuplicateHandle, GetCurrentProcess, OpenProcess, WaitForSingleObject,
+                DUPLICATE_SAME_ACCESS, INFINITE, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
             };
 
             let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
@@ -855,10 +855,16 @@ impl ProcessTreeGuard {
                 unsafe { CloseHandle(job) };
                 return Err(format!("SetInformationJobObject falhou ({error})"));
             }
-            let process = child.as_raw_handle() as HANDLE;
-            if unsafe { AssignProcessToJobObject(job, process) } == 0 {
+            let pid = child.id().ok_or_else(|| "PID do backend indisponível para Job Object".to_owned())?;
+            let process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
+            if process.is_null() {
                 let error = unsafe { GetLastError() };
                 unsafe { CloseHandle(job) };
+                return Err(format!("OpenProcess falhou ({error})"));
+            }
+            if unsafe { AssignProcessToJobObject(job, process) } == 0 {
+                let error = unsafe { GetLastError() };
+                unsafe { CloseHandle(process); CloseHandle(job); }
                 return Err(format!("AssignProcessToJobObject falhou ({error})"));
             }
 
@@ -871,6 +877,7 @@ impl ProcessTreeGuard {
             let duplicate_process = unsafe {
                 DuplicateHandle(current, process, current, &mut monitor_process, 0, 0, DUPLICATE_SAME_ACCESS)
             };
+            unsafe { CloseHandle(process); }
             let duplicate_job = duplicate_process != 0 && unsafe {
                 DuplicateHandle(current, job, current, &mut monitor_job, 0, 0, DUPLICATE_SAME_ACCESS)
             } != 0;
