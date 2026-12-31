@@ -754,3 +754,13 @@ Gates ainda abertos:
 - Worker: validar individualmente capacidades de embeddings, RAG, voz, STT e artefatos; health geral não prova disponibilidade funcional de cada uma.
 
 Fases 3 e 4 permanecem parciais. Não foram executados testes ou builds.
+
+
+## Atualização de prioridade — Worker Python Windows/Linux (31/12/2026)
+
+- O preparador de sidecar agora seleciona CPython standalone 3.12.16 por plataforma e valida tamanho + SHA-256 dos assets oficiais pinados: Windows x64/ARM64 e Linux x64/ARM64.
+- O executável Python é resolvido por plataforma e recebe o perfil `requirements-core.txt` no pacote quando disponível. O código do Worker é incluído em `resources/services/python-worker`; o launcher nativo injeta `CALMON_PYTHON_BIN` quando encontra o runtime empacotado.
+- Isso corrige a ausência de runtime Python que existia nos bundles Linux e a limitação de arquitetura Windows x64. Não remove Node do pacote nem do fluxo de build; Node continua ferramenta de build e ainda há tarefas de migração do runtime legado.
+- **Não validado:** extração dos quatro assets, instalação de wheels, ABI/glibc, execução do Uvicorn, readiness e shutdown em cada plataforma. Nenhum build ou teste foi executado.
+- **Bloqueio prioritário:** confirmar ACL herdada/efetiva do diretório e arquivo `.worker-token` no Windows e aplicar restrição explícita se a ACL real não limitar acesso ao usuário/SYSTEM/Administradores autorizados.
+- Modelos de embeddings, STT/TTS e perfil Python completo permanecem opcionais e fora do critério de fechamento do Worker core.
