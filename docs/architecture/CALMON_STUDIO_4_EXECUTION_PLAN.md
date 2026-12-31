@@ -1216,3 +1216,20 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 - POST /system/onboarding/complete e POST /system/kill-switch também resolvem o estado inicial do SQLite quando não recebem o header completo, evitando exigir o processo Express para ler as flags antes da escrita.
 - As mutações continuam sob security_writer/lease e persistência transacional. Testes para fallback, defaults e headers inválidos foram atualizados/adicionados, mas não executados.
 - Permanecem pendentes: server-logs/clear, diagnostics-bundle e outros campos de system que ainda só existem em memória; não foram substituídos por valores inventados.
+
+
+### Fechamento documental da auditoria — Fase 5 (31/12/2026)
+
+**Decisão de escopo:** o usuário determinou que não sejam implementadas funcionalidades novas por enquanto. Esta rodada conclui a consolidação da auditoria estática e da documentação da Fase 5, não a paridade funcional.
+
+- A matriz foi revalidada contra os contratos em `frontend-server/src/lib` e os routers Rust atuais.
+- Ontology e Personal Channels permanecem **AUSENTES**: os módulos Rust têm routers vazios e handlers stub que não correspondem aos contratos do frontend.
+- Hugging Face search/install permanecem **AUSENTES** no Axum; somente curated está registrado.
+- Media permanece **AUSENTE/PARCIAL**: o router nativo registra listagem de planilhas e consulta de metadados de job de vídeo via headers internos, não os contratos centrais de galeria, geração, arquivo binário e exclusão.
+- Workflows e System tiveram avanços standalone em leituras SQLite, mas Office state, logs e diagnósticos continuam com dependências legadas.
+- Integrations, Models/Hardware, Notebooks, Studios/Extensions, Presentations, Voice, Remote Control e Chat permanecem **PARCIAIS** por dependências de estado, writers/leases, Worker, provedores, Tauri ou realtime.
+- A classificação detalhada e os contratos críticos estão em `docs/architecture/RUST_PARITY_INVENTORY.md`.
+
+**Estado oficial:** Fase 5 — **AUDITORIA DOCUMENTAL CONSOLIDADA; PARIDADE FUNCIONAL NÃO CONCLUÍDA**. Os lotes 5B–5D continuam pendentes de implementação, e 5E depende de fechar os contratos e comprovar a cobertura. Não marcar Fase 5 como concluída para fins de liberação do runtime.
+
+**Restrições mantidas:** nenhum código/frontend/router/banco/empacotamento foi alterado nesta rodada; nenhum build, teste, typecheck, lint, `cargo fmt`, Clippy ou homologação foi executado. Não remover Node enquanto houver contratos do frontend oficial sem paridade nativa.
