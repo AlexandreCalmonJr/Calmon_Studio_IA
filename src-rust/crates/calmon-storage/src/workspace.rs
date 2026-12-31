@@ -960,6 +960,7 @@ CREATE TABLE app_state_snapshots (
         assert_eq!(saved["status"], "saved");
         assert_eq!(saved["checkpoint"]["id"], "chk_fixo");
         assert_eq!(saved["file"]["language"], "typescript");
+        assert_eq!(saved["file"]["project_id"], "p1");
 
         let error = repo
             .write_project_file(WriteProjectFileInput {
