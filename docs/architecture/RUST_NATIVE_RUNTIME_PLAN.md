@@ -739,3 +739,18 @@ No domínio Workspace, export ZIP já usa associação explícita `project_id` e
 No domínio RAG, resultados Chroma são validados contra IDs do SQLite antes de serem devolvidos; isso impede hits obsoletos, mas ainda falta outbox durável e reconciliação após falha/reinício. SQLite permanece a fonte documental canônica.
 
 **Gate de saída:** Fases 3 e 4 continuam parciais até fechar identidade de origem/outbox, ciclo de agentes e referências, ACL/process recovery e distribuição de capacidades Python. Nenhuma homologação foi executada.
+
+
+## Atualização — continuação das Fases 3 e 4 (31/12/2026)
+
+O supervisor agora aguarda o término efetivo do processo Python após kill antes de liberar o slot de execução e iniciar backoff/restart. Se o processo não terminar dentro do timeout, o estado passa a Degraded e um segundo Worker não é iniciado. Foi adicionado teste de regressão para esse caminho, ainda não executado.
+
+O armazenamento de pacotes de agentes já dispõe de transação SQLite, staging/rename de diretório, auditoria e rollback do diretório quando o commit falha; esse item deixa de ser pendência de implementação estática, permanecendo a validação operacional multiplataforma.
+
+Gates ainda abertos:
+- RAG: outbox durável e reconciliação automática/reconstrução do Chroma a partir do SQLite.
+- Workspace: migração não destrutiva para arquivos legados sem `project_id`.
+- Worker: ACL Windows explícita e homologação de encerramento/restart/readiness em Windows/Linux.
+- Worker: validar individualmente capacidades de embeddings, RAG, voz, STT e artefatos; health geral não prova disponibilidade funcional de cada uma.
+
+Fases 3 e 4 permanecem parciais. Não foram executados testes ou builds.
