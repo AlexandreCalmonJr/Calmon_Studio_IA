@@ -1268,6 +1268,7 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 - O NDJSON do Ollama é convertido em eventos SSE com mensagem, status e progresso calculado de `completed/total`. Falhas do Ollama são emitidas como `status=error`.
 - `frontend-server/src/lib/models.ts` agora lança erro ao receber `status=error` e falha se o servidor não fornecer body de stream; assim o painel não deve marcar uma instalação falha como concluída.
 - Foram adicionados testes unitários de normalização da referência HF e do shape de busca; não executados.
-- Commits: `a4ab5b20`, `a090a34e`, `d24f582e`, `b9d48a57`, `4f05694e`.
+- O harness `scripts/contract/axum-models.mjs` foi atualizado para verificar validação 400 sem iniciar downloads nem consumir a API externa; o script não foi executado.
+- Commits: `a4ab5b20`, `a090a34e`, `d24f582e`, `b9d48a57`, `4f05694e`, `986dd9a1`.
 
 **Estado:** PARCIAL, sem homologação. Permanecem pendentes validação de downloads longos, desconexão/cancelamento, compatibilidade entre versões Ollama e modelos/quantizações, além de suporte a repositórios privados/restritos.
