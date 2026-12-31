@@ -7,8 +7,8 @@ A auditoria específica está em `docs/architecture/ASSISTANT_NATIVE_PARITY_AUDI
 
 Estado: **EM ANDAMENTO — implementação estática parcial; não homologada.**
 
-- RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado.
-- Indexação de pastas: a referência RAG preserva o caminho relativo completo. O snapshot SQLite mantém upsert por nome e não substitui o catálogo inteiro; colisões entre origens com mesmo nome ainda precisam de identidade composta.
+- RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado. O SQLite é a fonte canônica e a outbox v2 registra ingestão/exclusão na mesma transação, com reconciliação idempotente para Chroma e fallback lexical.
+- Indexação de pastas: a referência RAG preserva o caminho relativo completo. Colisões entre origens com mesmo nome continuam como risco conhecido e foram estacionadas até haver evidência de colisão que justifique migração de identidade sem perda de dados.
 - Workspace: leituras de memórias de projeto, histórico/checkpoints, arquivos IDE e preview agora recorrem aos snapshots SQLite no modo standalone, mantendo headers quando enviados pelo proxy.
 - Agentes: versões, rotas por proprietário e memórias por chave composta dono+papel agora têm fallback para snapshots SQLite no standalone.
 - Worker: sincronização de arquivos OpenClaw usa confinamento por caminho relativo canônico e recusa symlinks, sem depender de separador POSIX.
@@ -1677,3 +1677,23 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 - **Health:** endpoint expõe flags de storage/Chroma/embeddings/voz/STT/artefatos; flags não comprovam que cada operação está funcional.
 
 **Classificação atual:** Fase 3 PARCIAL; Fase 4 PARCIAL. Sem build, teste, typecheck, lint, formatação ou homologação nesta rodada.
+
+
+## Corte de prioridade das Fases 3 e 4 — 31/12/2026
+
+### Fase 3 — RAG
+
+- Implementado estaticamente: schema RAG v2 com `openclaw_rag_outbox`; backup verificado antes da migração; backfill das origens existentes; evento de upsert/delete gravado junto com a mutação do catálogo SQLite; replay idempotente no Chroma; retry com contador/erro; lote limitado a 10 origens por chamada.
+- A consulta continua validando hits Chroma contra IDs canônicos SQLite e usa ranking lexical quando não há hits vetoriais válidos.
+- A outbox não prova que o Chroma esteja instalado: sem Chroma, os eventos permanecem pendentes e a consulta lexical continua disponível. A reconstrução vetorial ocorre quando o backend Chroma estiver disponível.
+- Testes de migração v1→v2, preservação de conteúdo, backfill e schema inconsistente foram adicionados/atualizados; não executados.
+- Arquivos legados sem `project_id` permanecem bloqueados para exportação; isso é proteção intencional, não migração concluída. A identidade composta de fontes e a federação sem estado Express ficam estacionadas, sem alteração de dados.
+
+### Fase 4 — Worker empacotado
+
+- `prepare-sidecar.mjs` passou a declarar CPython 3.12.16 com tamanho/SHA-256 pinados para Windows x64/ARM64 e Linux x64/ARM64, e instala o perfil `requirements-core.txt` no runtime correspondente quando presente.
+- O supervisor Rust continua responsável por readiness, monitoramento e encerramento; o provisionamento do token ainda não tem ACL Windows explicitamente verificada.
+- **Bloqueio prioritário restante:** revisar a proteção efetiva do diretório/arquivo do token no Windows e homologar instalação, dependências, readiness e shutdown em Windows/Linux. Não declarar o Worker empacotado operacional sem essas evidências.
+- Modelos grandes, perfil Python completo e health funcional de capacidades opcionais foram estacionados; não são requisito para fechar o Worker core.
+
+Nenhum build, teste, typecheck, lint, `cargo fmt` ou Clippy foi executado nesta atualização.
