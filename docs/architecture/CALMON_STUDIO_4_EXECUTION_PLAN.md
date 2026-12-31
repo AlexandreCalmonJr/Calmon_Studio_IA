@@ -1157,3 +1157,23 @@ As fases 3–6 não serão marcadas como concluídas nesta revisão porque os bl
 ### Exportação Workspace — decisão de segurança (31/12/2026)
 
 A correção da exportação não será feita inferindo propriedade de arquivo a partir de nomes ou incluindo arquivos sem associação verificável. O snapshot legado `IDE_FILES_NAMESPACE` não demonstra, por si só, uma chave de projeto/owner uniforme. A exportação precisa de uma regra explícita e compatível com os registros existentes (project id ou prefixo de raiz validado), acompanhada de migração não destrutiva dos dados legados. Até isso ser implementado, a exportação permanece bloqueada para declaração de paridade; não foi alterada nesta rodada para evitar exportar arquivos de outro projeto.
+
+### Atualização de implementação — Worker e exportação Workspace (31/12/2026)
+
+**Implementado nesta rodada, sem homologação:**
+- Token compartilhado Rust/Python criado com operação exclusiva/atômica (create_new no Rust e O_CREAT|O_EXCL no Python), evitando sobrescrita quando duas instâncias inicializam simultaneamente.
+- Token POSIX nasce com modo 0600; leitura e criação rejeitam symlink. Falha de entropia criptográfica, gravação ou leitura concorrente bloqueia a inicialização em vez de emitir token efêmero.
+- O supervisor injeta PYTHON_WORKER_DATA_DIR com o diretório associado ao token Rust, alinhando token, SQLite, Chroma e dados do Worker no mesmo diretório de dados da aplicação.
+- O monitor mantém a observação de término do processo e limita health check HTTP a uma sonda a cada 5 segundos (readiness continua com polling de 250 ms e timeout de 20 s).
+- Foram adicionados testes para token privado/symlink no Rust e token vazio/symlink no Python. Nenhum teste foi executado.
+
+**Limitações ainda abertas:**
+- Windows: o token herda ACL do diretório de dados; ACL explícita/restrita ainda precisa ser provisionada e verificada no empacotamento.
+- A resolução de Python, módulos, modelos e binários auxiliares em instalação empacotada Windows/Linux ainda não foi fechada.
+- O Worker ainda não foi validado por execução real, incluindo corrida entre processos, reinício, health e permissões.
+
+**Exportação Workspace — investigação concluída, implementação bloqueada por integridade:**
+- O contrato do frontend-server envia apenas folder_path e name na importação.
+- O projeto guarda files como lista de caminhos; o snapshot global ide_files guarda objetos com path, content e metadados, sem uma associação uniforme project_id.
+- A escrita de arquivo recebe o id do projeto para validar a raiz, mas os objetos persistidos no snapshot não registram esse id; caminhos iguais podem colidir entre projetos.
+- Não é seguro filtrar por prefixo/nome nem exportar todo o namespace. A implementação deve primeiro introduzir associação explícita e compatibilidade/migração não destrutiva para dados legados. Até lá, export ZIP continua bloqueado para declaração de paridade; nenhum dado será descartado ou associado por inferência.
