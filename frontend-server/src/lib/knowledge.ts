@@ -23,6 +23,7 @@ export interface KnowledgeUploadResponse extends KnowledgeDocument {
   document?: KnowledgeDocument;
   /** Indica se o documento também foi enviado ao índice vetorial do Worker Python. */
   rag_indexed?: boolean;
+  vector_sync_pending?: boolean;
 }
 
 export const fetchKnowledgeDocuments = (): Promise<KnowledgeDocument[]> =>
@@ -44,6 +45,7 @@ export interface IndexFolderResponse {
   rag_indexed?: boolean;
   rag_indexed_count?: number;
   rag_failed_count?: number;
+  vector_sync_pending?: boolean;
 }
 
 /** Indexa os arquivos de texto de uma pasta relativa ao workspace do servidor. */
