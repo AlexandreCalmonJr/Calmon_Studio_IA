@@ -46,5 +46,6 @@
 - IA Studio e Live usam o mesmo pipeline Rust para comando, contexto, privacidade, seleção de modelo e gateway.
 - O Live não consulta mais `/api/v1/assistant/intent` no Express; a ponte foi removida do caminho nativo.
 - Despacho local existente: cálculo/conversão, timer, lembretes/listas, volume, abertura de aplicativos por allowlist e controles básicos de mídia.
-- Paridade integral permanece bloqueada pela persistência de aprovações/undo/auditoria do Control Plane, suporte local de IA em modo air-gapped, envelope estruturado completo do Live e conectores de domínio ainda não integrados ao Axum.
+- O modo air-gapped agora aceita somente runtime local Ollama explicitamente resolvido, bloqueia runtime externo e desabilita tool-calling; sem runtime local, falha fechado. Seleção automática e homologação continuam pendentes.
+- Paridade integral permanece bloqueada pela persistência de aprovações/undo/auditoria do Control Plane, envelope estruturado completo do Live e conectores de domínio ainda não integrados ao Axum.
 - Testes, builds e homologação não foram executados.
