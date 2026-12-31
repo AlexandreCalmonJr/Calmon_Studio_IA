@@ -63,7 +63,7 @@ def test_existing_complete_rag_schema_is_backed_up_before_adoption(tmp_path) -> 
     backups = list((tmp_path / "backups" / "python-rag").glob("*.db"))
     assert len(backups) == 1
     with sqlite3.connect(db_path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
         assert connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='openclaw_rag_outbox'"
         ).fetchone()[0] == "openclaw_rag_outbox"
@@ -110,14 +110,14 @@ def test_v1_rag_schema_migrates_to_v2_after_verified_backup(tmp_path) -> None:
     backups = list((tmp_path / "backups" / "python-rag").glob("*.db"))
     assert len(backups) == 1
     with sqlite3.connect(db_path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
         columns = {
             row[1]
             for row in connection.execute("PRAGMA table_info(openclaw_rag_outbox)")
         }
         assert {
             "id", "workspace_slug", "source_ref", "operation",
-            "created_at", "attempts", "last_error",
+            "created_at", "attempts", "last_error", "metadata_json",
         }.issubset(columns)
         assert connection.execute(
             "SELECT content FROM openclaw_rag_documents WHERE id='doc-1'"
@@ -141,3 +141,45 @@ def test_declared_v2_without_outbox_is_rejected_without_repairing(tmp_path) -> N
         assert connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='openclaw_rag_outbox'"
         ).fetchone() is None
+
+
+def test_v2_rag_outbox_adds_metadata_column_without_losing_pending_events(tmp_path) -> None:
+    db_path = tmp_path / "brain_rag.db"
+    _create_complete_rag_schema(db_path)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE openclaw_rag_outbox (
+                id VARCHAR(32) PRIMARY KEY,
+                workspace_slug VARCHAR(64) NOT NULL,
+                source_ref VARCHAR(255) NOT NULL,
+                operation VARCHAR(16) NOT NULL,
+                created_at DATETIME NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX ix_openclaw_rag_outbox_created_at "
+            "ON openclaw_rag_outbox(created_at)"
+        )
+        connection.execute(
+            "INSERT INTO openclaw_rag_outbox "
+            "(id,workspace_slug,source_ref,operation,created_at,attempts) "
+            "VALUES ('event-1','default','MEMORY.md','upsert','2026-12-31',2)"
+        )
+        connection.execute("PRAGMA user_version=2")
+
+    _prepare_rag_sqlite_schema(db_path)
+
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(openclaw_rag_outbox)")
+        }
+        assert "metadata_json" in columns
+        assert connection.execute(
+            "SELECT attempts, metadata_json FROM openclaw_rag_outbox WHERE id='event-1'"
+        ).fetchone() == (2, None)
