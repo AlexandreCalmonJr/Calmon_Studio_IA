@@ -91,10 +91,31 @@ pub fn normalize_worker_url(raw: &str) -> String {
     with_scheme.trim_end_matches('/').to_owned()
 }
 
+fn metadata_is_link_or_reparse(metadata: &std::fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        return metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Aplica permissões privadas ao diretório que contém o token.
 /// No Windows, a DACL permite acesso completo somente ao proprietário,
 /// SYSTEM e Administradores locais; em Unix, restringe para 0700.
 pub fn secure_worker_token_directory(path: &Path) -> std::io::Result<()> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata_is_link_or_reparse(&metadata) || !metadata.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Diretório do token não pode ser symlink, junction ou reparse point.",
+        ));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -107,6 +128,13 @@ pub fn secure_worker_token_directory(path: &Path) -> std::io::Result<()> {
 
 /// Aplica permissões privadas ao arquivo persistente do token.
 pub fn secure_worker_token_file(path: &Path) -> std::io::Result<()> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata_is_link_or_reparse(&metadata) || !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Arquivo do token não pode ser symlink, junction ou reparse point.",
+        ));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -209,12 +237,12 @@ pub fn read_worker_token(app_root: &Path) -> Option<String> {
     let brain_dir = parent.parent()?;
     for directory in [brain_dir, parent] {
         let metadata = std::fs::symlink_metadata(directory).ok()?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        if metadata_is_link_or_reparse(&metadata) || !metadata.is_dir() {
             return None;
         }
     }
     let metadata = std::fs::symlink_metadata(&path).ok()?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if metadata_is_link_or_reparse(&metadata) || !metadata.is_file() {
         return None;
     }
     secure_worker_token_directory(brain_dir).ok()?;
