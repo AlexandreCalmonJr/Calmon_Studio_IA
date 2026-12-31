@@ -632,3 +632,20 @@ Revisão estática dos consumidores em `frontend-server/src/lib` contra os route
 - O processo Python Worker recebe ambiente limpo e allowlist operacional, incluindo diretório de dados e token interno; segredos de Vault, sessão e API keys não são herdados.
 - Nenhuma execução de build, teste, formatação ou Clippy foi feita. Testes de rollback transacional, lockout persistente de PIN/password-login, snapshot local corrompido e filtragem de ambiente foram adicionados, mas aguardam execução autorizada.
 - Biometria/face permanece caminho legado sem verificação criptográfica WebAuthn completa; não é uma capacidade segura homologada do frontend oficial.
+
+
+### Gate de liberação — Fases 3, 4 e 6 (31/12/2026)
+
+O caminho Tauri→Axum nativo está implementado como opção controlada, mas ainda não pode substituir o runtime de produção. O pacote declara externalBin `calmon-node` e `calmon-api`, além de `server.mjs`; a inicialização padrão continua no Node. O caminho nativo injeta 21 writers e habilita migração automática SQLite, por isso ativá-lo como padrão sem homologar fixtures de migração, leases, rollback e schemas seria inseguro.
+
+O Worker Python tem supervisor Rust, backoff e monitor de saída, mas a implementação atual muda o estado para Running após spawn, sem aguardar um health/readiness bem-sucedido do processo recém-criado. A sonda HTTP é usada para detectar Worker externo já saudável, não como handshake pós-spawn nem como monitor periódico de saúde da aplicação. O token precisa de provisionamento único e persistente: o fallback Python que gera token efêmero em falha de I/O pode divergir do token lido pelo cliente Rust.
+
+**Critérios antes de remover Node do bundle:**
+- Fases 2–5 sem bloqueios de paridade relevantes e com testes de contrato aprovados.
+- Worker Python com readiness pós-spawn, health periódico, restart sem duplicação, shutdown confirmado e token persistente compartilhado.
+- Recursos Python/modelos opcionais empacotados e resolvidos em Windows/Linux, sem download silencioso.
+- Fixtures de banco temporário aprovadas para todas as migrações, writers e rollback; nenhum banco real alterado durante a homologação.
+- Smoke tests Tauri→Axum→Python, primeiro uso, cofre, sessão, logs, encerramento e reinstalação aprovados.
+- Só depois remover `calmon-node` e `server.mjs` do `tauri.conf.json`; Node permanece apenas em build-time do Vite/TypeScript se necessário.
+
+**Estado:** BLOQUEADO PARA DISTRIBUIÇÃO RUST-ONLY. A opção nativa permanece disponível para validação controlada; não declarar runtime final pronto. Nenhum teste/build/fmt/Clippy foi executado nesta atualização.
