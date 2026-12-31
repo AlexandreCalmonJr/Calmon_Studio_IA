@@ -630,6 +630,128 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa de escrita de knowledge falhou: {err}")))?
     .map_err(|err| KnowledgeError::Api(err.into_api_error(domain)))
 }
+
+/// Lê a fila de projeção RAG do mesmo SQLite canônico, sem depender do Worker.
+async fn read_rag_outbox(state: &AppState) -> Result<Vec<Value>, KnowledgeError> {
+    let Some(writer) = state.knowledge_writer.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let path = writer.db_path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        KnowledgeRepository::read_only(path)?.load_rag_outbox()
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Leitura da fila RAG falhou: {err}")))?
+    .map_err(storage_error)
+}
+
+/// Entrega operações pendentes ao Worker e confirma cada uma sob o lease
+/// Knowledge. Falha de rede conserva a operação para uma próxima tentativa.
+async fn flush_rag_outbox(
+    state: &AppState,
+    limit: usize,
+) -> Result<Vec<Value>, KnowledgeError> {
+    if state.knowledge_writer.is_none() {
+        return Ok(Vec::new());
+    }
+    let pending = read_rag_outbox(state).await?;
+    if pending.is_empty() {
+        return Ok(pending);
+    }
+    let config = state.python_worker.as_deref().cloned()
+        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
+    for event in pending.iter().take(limit.max(1).min(100)) {
+        let id = event.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+        let operation = event.get("operation").and_then(Value::as_str).unwrap_or("");
+        let workspace_slug = event.get("workspace_slug").and_then(Value::as_str).unwrap_or("");
+        let source_ref = event.get("source_ref").and_then(Value::as_str).unwrap_or("");
+        let endpoint = match operation {
+            "upsert" => "/rag/ingest",
+            "delete" => "/rag/delete",
+            _ => "",
+        };
+        let payload = if operation == "upsert" {
+            json!({
+                "workspace_slug": workspace_slug,
+                "source_ref": source_ref,
+                "content": event.get("content").and_then(Value::as_str).unwrap_or(""),
+                "metadata": event.get("metadata").cloned().unwrap_or_else(|| json!({})),
+            })
+        } else {
+            json!({
+                "workspace_slug": workspace_slug,
+                "source_ref": source_ref,
+            })
+        };
+        let invalid = id.is_empty()
+            || workspace_slug.is_empty()
+            || source_ref.is_empty()
+            || endpoint.is_empty()
+            || (operation == "upsert" && payload.get("content").and_then(Value::as_str).unwrap_or("").is_empty());
+        if invalid {
+            let event_id = id.clone();
+            let _ = run_knowledge_write(state, move |repo| {
+                let now = repo.now_iso()?;
+                repo.mark_rag_outbox_event_failed(&event_id, "Evento RAG inválido; operação preservada.", &now)?;
+                Ok(())
+            }).await;
+            break;
+        }
+        let delivered = calmon_services::python_worker::call_worker_route(
+            &config,
+            endpoint,
+            "POST",
+            Some(&payload),
+            Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
+        ).await.is_some();
+        let event_id = id.clone();
+        if delivered {
+            if let Err(error) = run_knowledge_write(state, move |repo| {
+                let now = repo.now_iso()?;
+                repo.ack_rag_outbox_event(&event_id, &now)?;
+                Ok(())
+            }).await {
+                tracing::warn!(event_id, error = ?error, "Worker aceitou evento RAG, mas o ACK SQLite falhou; a entrega será repetida idempotentemente");
+                break;
+            }
+        } else {
+            let event_id = id;
+            let _ = run_knowledge_write(state, move |repo| {
+                let now = repo.now_iso()?;
+                repo.mark_rag_outbox_event_failed(
+                    &event_id,
+                    "Worker Python indisponível ou rejeitou a operação.",
+                    &now,
+                )?;
+                Ok(())
+            }).await;
+            break;
+        }
+    }
+    read_rag_outbox(state).await
+}
+
+fn rag_upsert_event(owner: &str, doc: &Value) -> Value {
+    json!({
+        "operation": "upsert",
+        "workspace_slug": rag_workspace_for_owner(owner),
+        "source_ref": doc.get("name").and_then(Value::as_str).unwrap_or(""),
+        "content": doc.get("content").and_then(Value::as_str).unwrap_or(""),
+        "metadata": {
+            "category": doc.get("category").and_then(Value::as_str).unwrap_or("geral"),
+            "owner_user_id": owner,
+        },
+    })
+}
+
+fn rag_delete_event(owner: &str, source_ref: &str) -> Value {
+    json!({
+        "operation": "delete",
+        "workspace_slug": rag_workspace_for_owner(owner),
+        "source_ref": source_ref,
+    })
+}
+
 fn body_value(body: Option<Json<Value>>) -> Value {
     body.map(|Json(value)| value).unwrap_or(Value::Null)
 }
