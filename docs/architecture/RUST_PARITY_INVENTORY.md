@@ -1519,7 +1519,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 |---|---|---|
 | Chat: POST /chat, POST /chat/stream, sessões, busca, export, runs e tasks | Rotas nativas existem; sessões e operações mutáveis dependem de writer; runtime de IA, streaming e alguns artefatos ainda dependem de configuração/serviços | PARCIAL |
 | Modelos/cofre: inventário, hardware, provider keys, vault e hybrid config | Rotas de inventário/cofre existem; escritas dependem de models_writer; hardware e conectividade ainda usam headers/projeções do processo legado em partes | PARCIAL |
-| Hugging Face: GET /models/huggingface/search, POST /models/huggingface/install | Busca GET agora consulta API pública HF, filtra GGUF e aplica limites; POST install/SSE ainda não está registrado nem integrado ao Ollama | PARCIAL |
+| Hugging Face: GET /models/huggingface/search, POST /models/huggingface/install | Busca consulta API pública e filtra GGUF; install exige admin/developer, resolve Ollama do perfil ativo e transmite eventos SSE reais de /api/pull. Sem homologação | PARCIAL |
 | Integrações: GET /integrations, PUT /integrations/:id, context sets e GitHub history | Rotas existem; leitura usa headers internos para estado dos conectores; escrita é condicionada a integrations_writer; não prova execução standalone dos conectores | PARCIAL |
 | Notebooks: folders, sources, upload, deliverables e query | CRUD e consulta SQLite existem; fetch de links e extração completa de alguns tipos ainda ficam no proxy/Express; escrita depende de notebooks_writer | PARCIAL |
 | Workflows/office: list, generate, CRUD, run, cancel e office state | GET /workflows agora lê saved_workflows/workflow_runs diretamente do SQLite; office state ainda usa headers do Express; CRUD e execução dependem de workflows_writer e runtime de execução | PARCIAL |
@@ -1534,7 +1534,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 
 ### Lacunas prioritárias encontradas
 
-1. Ausência real de rotas: personal channels, Hugging Face install/SSE e operações principais de Media. A busca Hugging Face e o adapter Ontology estão implementados estaticamente, mas ainda sem homologação.
+1. Ausência real de rotas: personal channels e operações principais de Media. Ontology e Hugging Face search/install têm handlers nativos, mas dependem de sidecar/provedores externos e ainda não foram homologados.
 2. Dependência de estado Express: integrations, workflows/office, partes de models/hardware, system diagnostics e media metadata continuam recebendo dados por headers internos.
 3. Escritas condicionais: notebooks, workflows, presentations, remote-control, integrations, models, voice e studios/extensions só ficam nativas quando seus writers/leases estão habilitados. Isso precisa ser tratado no perfil final do runtime, não confundido com cobertura automática.
 4. Dependências especializadas: Worker Python e modelos locais para voz/artefatos; runtimes/provedores externos para IA e geração; realtime/WS para remote-control.
@@ -1638,7 +1638,7 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 - Resultado é normalizado para `id`, `modelId`, `model_tag` (`hf.co/{id}`), `display_name`, `name`, `downloads`, `likes`, `pipeline_tag` e `tags`, conforme `HfModel` do frontend-server.
 - Timeout de conexão 3 s, timeout total 8 s, redirects desabilitados e resposta limitada a 2 MiB.
 - Não depende de token HF para modelos públicos. Repositórios privados/restritos não são prometidos por esta implementação.
-- **Não implementado:** POST `/models/huggingface/install`, streaming SSE e integração com `/api/pull` do Ollama. A instalação precisa resolver a URL local configurada, validar a referência HF, exigir autorização adequada e transmitir progresso real.
+- POST `/models/huggingface/install` agora exige papel admin/developer, valida a referência HF (`owner/repository` ou `hf.co/owner/repository`), resolve a URL do Ollama a partir do perfil ativo/estado persistido e chama `/api/pull` com stream ativado. O Axum converte NDJSON do Ollama em SSE com mensagem/progresso e sinaliza falhas; o frontend agora propaga `status=error` em vez de declarar sucesso.
 - Nenhum teste/build foi executado.
 
-**Classificação:** PARCIAL — busca implementada estaticamente; instalação continua AUSENTE.
+**Classificação:** PARCIAL — busca e instalação/SSE implementadas estaticamente; dependência do Ollama local, compatibilidade do modelo e homologação continuam abertas.
