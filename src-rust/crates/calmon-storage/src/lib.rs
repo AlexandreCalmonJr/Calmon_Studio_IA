@@ -90,6 +90,7 @@ pub use knowledge::{
     distill_conversation_to_memory, embedding_value, js_number, json_number, parse_namespace_array,
     search_brain_memories, search_knowledge_documents, tokenize_semantic_text, DistillInput,
     KnowledgeRepository, MemoryOwner, MemorySearchOptions, BRAIN_MEMORIES_NAMESPACE,
+    KNOWLEDGE_RAG_OUTBOX_NAMESPACE,
     EMBEDDING_DIMS, KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES,
     SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
