@@ -509,7 +509,9 @@ class OpenClawVectorStore:
 
         self._ensure_storage()
         texts = [c["text"] for c in chunks]
-        embeddings = self.embed_texts(texts)
+        # Com SQLite ativo, a outbox fará o embedding durante a reconciliação;
+        # evita calcular vetores antes do commit e repetir o trabalho.
+        embeddings = self.embed_texts(texts) if self._session_factory is None else []
         now = datetime.now(timezone.utc)
         ids: list[str] = []
         metadatas: list[dict[str, Any]] = []
@@ -558,7 +560,10 @@ class OpenClawVectorStore:
                 session.commit()
             self._reconcile_pending()
 
-        collection = self._collection_for(workspace_slug)
+        try:
+            collection = self._collection_for(workspace_slug)
+        except Exception:
+            collection = None
         if collection is not None and self._session_factory is None:
             collection.delete(where={"source_ref": source_ref})
             collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
@@ -598,7 +603,10 @@ class OpenClawVectorStore:
                 session.commit()
             self._reconcile_pending()
 
-        collection = self._collection_for(workspace_slug)
+        try:
+            collection = self._collection_for(workspace_slug)
+        except Exception:
+            collection = None
         if collection is not None and self._session_factory is None:
             collection.delete(where={"source_ref": source_ref})
 
@@ -694,7 +702,10 @@ class OpenClawVectorStore:
     ) -> list[dict[str, Any]]:
         limit = max(1, min(20, top_k))
         self._ensure_storage()
-        collection = self._collection_for(workspace_slug)
+        try:
+            collection = self._collection_for(workspace_slug)
+        except Exception:
+            collection = None
 
         # SQLite é o catálogo documental canônico. Chroma pode ficar
         # temporariamente atrás após uma falha entre o commit SQL e o upsert
