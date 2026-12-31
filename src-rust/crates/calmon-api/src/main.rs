@@ -79,6 +79,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         supervisor.autostart().await;
     }
 
+    // Retoma automaticamente a projeção SQLite → Chroma após o Worker ficar pronto.
+    calmon_api::routes::knowledge::autostart_rag_outbox(&state);
+
     // Daemon 24/7 do agendador: sobe só no processo dono das escritas do
     // Cérebro (o Express desliga o dele no mesmo cenário, em brainRouter.ts).
     calmon_api::routes::brain::autostart_scheduler_daemon(&state);
