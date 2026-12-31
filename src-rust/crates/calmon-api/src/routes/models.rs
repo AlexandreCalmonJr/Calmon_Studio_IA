@@ -327,9 +327,19 @@ fn automatic_model_for_agent(
                 capability_evidence, &record.key_id, model, "tools", "unsupported",
             )
     });
+    let default_model = record.default_model.trim();
+    let is_default_model = |model: &str| {
+        !default_model.is_empty() && model.eq_ignore_ascii_case(default_model)
+    };
     candidates.sort_by(|left, right| {
-        has_verified_text_generation(capability_evidence, &record.key_id, right)
-            .cmp(&has_verified_text_generation(capability_evidence, &record.key_id, left))
+        // O modelo padrão escolhido pelo usuário tem prioridade no modo auto;
+        // a heurística só decide quando não há um padrão válido na conexão.
+        is_default_model(right)
+            .cmp(&is_default_model(left))
+            .then_with(|| {
+                has_verified_text_generation(capability_evidence, &record.key_id, right)
+                    .cmp(&has_verified_text_generation(capability_evidence, &record.key_id, left))
+            })
             .then_with(|| automatic_model_score(right, agent_role)
                 .cmp(&automatic_model_score(left, agent_role)))
             .then_with(|| left.cmp(right))

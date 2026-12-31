@@ -377,7 +377,7 @@ fn os_secret_store_read() -> Result<Option<String>, SidecarError> {
     let value = String::from_utf8(lookup.stdout).map_err(|err| {
         SidecarError::Secrets(format!("Secret Service retornou dados não UTF-8: {err}"))
     })?;
-    Ok(Some(value.trim_end_matches(['\\r', '\\n']).to_owned()))
+    Ok(Some(value.trim_end_matches(['\r', '\n']).to_owned()))
 }
 
 #[cfg(target_os = "linux")]
@@ -813,16 +813,22 @@ impl ProcessTreeGuard {
             Ok(Self { process_group })
         }
         #[cfg(windows)] {
-            use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
+            use windows_sys::Win32::Foundation::{
+                CloseHandle, DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, HANDLE,
+            };
             use windows_sys::Win32::System::JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
                 JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
                 SetInformationJobObject, TerminateJobObject,
             };
             use windows_sys::Win32::System::Threading::{
-                DuplicateHandle, GetCurrentProcess, OpenProcess, WaitForSingleObject,
-                DUPLICATE_SAME_ACCESS, INFINITE, PROCESS_SET_QUOTA, PROCESS_TERMINATE, SYNCHRONIZE,
+                GetCurrentProcess, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SET_QUOTA,
+                PROCESS_TERMINATE,
             };
+            // SYNCHRONIZE (0x00100000) não é exportado por windows-sys 0.61 em
+            // Win32::System::Threading; o handle de processo precisa desse direito
+            // para ser observado por WaitForSingleObject.
+            const SYNCHRONIZE: u32 = 0x0010_0000;
 
             let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if job.is_null() {
@@ -834,7 +840,7 @@ impl ProcessTreeGuard {
                 SetInformationJobObject(
                     job,
                     JobObjectExtendedLimitInformation,
-                    (&limits as *const _).cast(),
+                    (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
                 )
             };
@@ -912,7 +918,13 @@ impl ProcessTreeGuard {
     }
 }
 #[cfg(windows)] impl Drop for ProcessTreeGuard {
-    fn drop(&mut self) { unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1); let _ = windows_sys::Win32::Foundation::CloseHandle(self.job); } }
+    fn drop(&mut self) {
+        let job = self.job as windows_sys::Win32::Foundation::HANDLE;
+        unsafe {
+            let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(job, 1);
+            let _ = windows_sys::Win32::Foundation::CloseHandle(job);
+        }
+    }
 }
 
 struct ManagedChild {

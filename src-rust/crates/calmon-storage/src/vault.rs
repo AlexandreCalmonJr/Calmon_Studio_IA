@@ -606,7 +606,7 @@ impl VaultRepository {
             ));
         }
         self.conn.execute(
-            "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3) \\
+            "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT(namespace) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at",
             params![namespace, serialized, now],
         )?;

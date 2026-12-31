@@ -3374,7 +3374,12 @@ async fn preflight(
     // Sem runtime Rust de IA, o preflight local não conhece o cofre nem o
     // provedor resolvido pelo Node. No frontdoor devolvemos 503 para o dispatch
     // cair no Express (que tem a chave mestra do cofre e o motor híbrido).
-    if state.frontdoor.is_some() && state.assistant_loop.is_none() {
+    if state
+        .frontdoor
+        .as_ref()
+        .is_some_and(|frontdoor| frontdoor.upstream.is_some())
+        && state.assistant_loop.is_none()
+    {
         return Err(ApiError::service_unavailable(
             "Preflight de IA atendido pelo Express interno (runtime Rust desligado).",
         )

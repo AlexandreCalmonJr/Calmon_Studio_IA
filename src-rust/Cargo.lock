@@ -200,8 +200,10 @@ dependencies = [
  "httparse",
  "hyper",
  "hyper-util",
+ "libc",
  "regex",
  "reqwest",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",
@@ -238,6 +240,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1237,6 +1240,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",

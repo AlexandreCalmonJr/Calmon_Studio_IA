@@ -368,7 +368,8 @@ CREATE INDEX IF NOT EXISTS idx_app_tasks_created ON app_tasks(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_coding_messages_session ON coding_session_messages(session_id, id ASC);
 CREATE INDEX IF NOT EXISTS idx_agent_history_role_session ON agent_conversation_history(agent_role, session_id, id ASC);
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions(user_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_knowledge_docs_category ON knowledge_documents(category, indexed_at DESC);"###;
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_category ON knowledge_documents(category, indexed_at DESC);
+"###;
 
 pub const SCHEMA_V2_SQL: &str = r###"
 CREATE TABLE IF NOT EXISTS auth_users (
@@ -393,7 +394,8 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_username ON auth_sessions(username);
-CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);"###;
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
+"###;
 
 pub const SCHEMA_V3_SQL: &str = r###"
 CREATE TABLE IF NOT EXISTS agent_runs (
@@ -500,7 +502,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_run_steps_run_idx ON agent_run_steps(run_id
 CREATE INDEX IF NOT EXISTS idx_run_artifacts_run ON run_artifacts(run_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sandbox_sessions_user ON sandbox_sessions(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_enabled ON scheduled_jobs(enabled, next_run_at);
-CREATE INDEX IF NOT EXISTS idx_channel_bindings_provider ON channel_bindings(provider, external_chat_id);"###;
+CREATE INDEX IF NOT EXISTS idx_channel_bindings_provider ON channel_bindings(provider, external_chat_id);
+"###;
 
 pub const SCHEMA_V4_SQL: &str = r###"
 CREATE TABLE IF NOT EXISTS chat_folders (
@@ -581,7 +584,8 @@ CREATE INDEX IF NOT EXISTS idx_studio_projects_owner ON studio_projects(owner_us
 CREATE INDEX IF NOT EXISTS idx_studio_project_docs_project ON studio_project_documents(project_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_prompt_templates_owner ON prompt_templates(owner_user_id, usage_count DESC);
 CREATE INDEX IF NOT EXISTS idx_prompt_versions_prompt ON prompt_versions(prompt_id, version_number DESC);
-CREATE INDEX IF NOT EXISTS idx_artifact_versions_lookup ON artifact_versions(artifact_id, owner_user_id, version_number DESC);"###;
+CREATE INDEX IF NOT EXISTS idx_artifact_versions_lookup ON artifact_versions(artifact_id, owner_user_id, version_number DESC);
+"###;
 
 pub const SCHEMA_V5_SQL: &str = r###"
 CREATE TABLE IF NOT EXISTS studio_project_chunks (
@@ -629,7 +633,8 @@ CREATE TABLE IF NOT EXISTS studio_module_usage (
 CREATE INDEX IF NOT EXISTS idx_studio_project_chunks_project ON studio_project_chunks(project_id, owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_studio_project_chunks_doc ON studio_project_chunks(doc_id);
 CREATE INDEX IF NOT EXISTS idx_usage_ledger_owner_created ON usage_ledger(owner_user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_studio_module_usage_owner ON studio_module_usage(owner_user_id, is_favorite DESC, open_count DESC);"###;
+CREATE INDEX IF NOT EXISTS idx_studio_module_usage_owner ON studio_module_usage(owner_user_id, is_favorite DESC, open_count DESC);
+"###;
 
 pub const PRODUCT_SCHEMA_MIGRATIONS_V1_V5: &[Migration] = &[
     Migration { version: 1, name: "001_initial_schema", sql: SCHEMA_V1_SQL },
