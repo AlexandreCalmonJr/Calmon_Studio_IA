@@ -94,6 +94,8 @@ Próximos requisitos técnicos obrigatórios:
 
 **Atualização de implementação (31/12/2026):** a retomada automática da outbox Rust→Worker foi implementada no entrypoint Axum. O supervisor inicia o Worker antes da rotina; a primeira reconciliação aguarda 3 segundos e depois repete a cada 15 segundos. Cada ciclo processa até 50 eventos. A operação é best-effort, não bloqueia o startup e conserva eventos não confirmados no SQLite. Nenhum teste/build foi executado.
 
+**Atualização de integridade RAG (31/12/2026):** removido o fallback que enviava ingestão/exclusão diretamente ao Worker quando `knowledge_writer` estava desabilitado. Agora ingestão, exclusão e consulta RAG retornam 503 explicativo sem o escritor durável, evitando que o índice vetorial se torne uma fonte paralela sem registro no catálogo SQLite. A consulta também exige verificação da outbox. A retomada automática no startup foi implementada na atualização anterior. Sem build/test/homologação.
+
 #### Pendências para concluir a Fase 3
 - Auditar os handlers restantes de memória/workspace que ainda exigem headers internos (incluindo project_file, export e projeções de notebook) e migrar leituras para snapshots/repos sem remover compatibilidade do proxy.
 - Revisar as projeções de agentes ainda não cobertas por SQLite (catálogo/core e outros snapshots), além de garantir consistência de versões e rollback.
