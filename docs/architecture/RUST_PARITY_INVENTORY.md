@@ -1423,3 +1423,14 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - **Modo air-gapped:** agora só permite runtime identificado como modelo local Ollama (tag com `:` e sem `/`), bloqueia runtime externo e desabilita tool-calling; sem runtime local, falha fechado. Seleção automática e homologação continuam pendentes.
 - **Pendências:** persistência/recuperação de aprovações, undo e auditoria; envelope Live completo; conectores de domínio ausentes; confirmação ACK/erro de ações desktop; homologação do caminho air-gapped.
 - A Fase 2 permanece **PARCIAL** até o fechamento ou reclassificação autorizada desses itens. Não houve build/teste/format/Clippy ou execução de banco real.
+
+
+## Atualização complementar — Fases 3, 4 e 6 (31/12/2026)
+
+**Fase 3 — PARCIAL.** Revisão estática confirmou fallback SQLite para leitura de arquivo/export Workspace, leitura standalone de projeções de agentes, exportação de pacote por repositórios e rotas Notebook com sessão/owner e writers condicionais. Permanecem sem prova de fechamento: autorização por owner no ciclo Workspace completo, identidade composta de documentos, reconciliação SQLite↔RAG/Chroma em falhas parciais, restauração/rollback de pacotes e ciclo integrado de reinício.
+
+**Fase 4 — PARCIAL.** FastAPI, token interno fail-closed, supervisor Rust, backoff, monitor de processo e endpoints especializados existem. O supervisor ainda marca o filho como Running imediatamente após spawn, sem aguardar readiness do novo processo; não há prova de probe contínuo de aplicação. O token Python pode ficar efêmero quando o arquivo não pode ser persistido, divergindo do cliente Rust. STT/TTS e embeddings são opcionais e dependem de modelos/recursos locais. Faltam handshake pós-spawn, token provisioning único, diagnóstico por capacidade, empacotamento reproduzível e testes de contrato Windows/Linux.
+
+**Fase 6 — BLOQUEADA PARA DEFAULT RUST-ONLY.** O caminho Tauri→Axum nativo existe, resolve o binário Rust, prepara segredos/dados/log e aguarda readiness. Porém o Tauri ainda empacota `calmon-node` e `server.mjs`, e produção continua escolhendo Node por padrão. O caminho nativo ativa 21 writers e migração automática SQLite; não deve ser tornado padrão antes de homologar schemas, leases, rollback, fases 2–5 e Worker. Node pode permanecer somente como ferramenta de build do frontend, mas o runtime final ainda não foi liberado.
+
+Nenhuma alteração de código, build, teste, formatação, Clippy, migração ou banco real foi executada nesta atualização documental.
