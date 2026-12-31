@@ -1400,5 +1400,6 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 - O dispatcher local existente cobre cálculo/conversão, timer, lembretes/listas, volume, abertura de aplicativos por allowlist e controles básicos de mídia.
 - O resultado de desambiguação do Maestro é propagado no envelope Live.
 - O pipeline principal continua aplicando política de privacidade, contexto multiagente, HybridRouter e ToolGateway.
-- **Pendências:** persistência/recuperação de aprovações, undo e auditoria; execução de IA local no modo air-gapped; envelope Live completo; conectores de domínio ausentes; confirmação ACK/erro de ações desktop.
+- **Modo air-gapped:** agora só permite runtime identificado como modelo local Ollama (tag com `:` e sem `/`), bloqueia runtime externo e desabilita tool-calling; sem runtime local, falha fechado. Seleção automática e homologação continuam pendentes.
+- **Pendências:** persistência/recuperação de aprovações, undo e auditoria; envelope Live completo; conectores de domínio ausentes; confirmação ACK/erro de ações desktop; homologação do caminho air-gapped.
 - A Fase 2 permanece **PARCIAL** até o fechamento ou reclassificação autorizada desses itens. Não houve build/teste/format/Clippy ou execução de banco real.
