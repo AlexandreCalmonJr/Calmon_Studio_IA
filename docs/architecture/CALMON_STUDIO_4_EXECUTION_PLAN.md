@@ -1332,11 +1332,11 @@ A revisão do código atualiza a classificação de alguns itens antes descritos
 
 ### Fase 3 — prioridade implementada: consistência durável do RAG
 
-- O schema do banco RAG evoluiu de v1 para v2 com a tabela `openclaw_rag_outbox`.
+- O schema do banco RAG evoluiu de v1/v2 para v3 com a tabela `openclaw_rag_outbox`.
 - Ingestão e exclusão agora gravam a alteração do catálogo SQLite e o evento de sincronização na mesma transação SQL.
 - A reconciliação aplica operações idempotentes ao Chroma: limpa os vetores antigos da origem, lê o estado canônico atual do SQLite, reindexa os chunks existentes e só remove o evento da outbox depois da escrita vetorial.
 - Falhas mantêm o evento pendente, incrementam tentativas e registram erro limitado; o processamento é limitado a 10 origens por chamada para evitar um lote de reindexação sem limite.
-- A migração v1→v2 exige backup SQLite verificado antes de criar a outbox e enfileira as origens já existentes para reconstrução do índice. O catálogo SQLite permanece a fonte canônica e a busca lexical continua como fallback.
+- A migração v1/v2→v3 exige backup SQLite verificado antes de criar a outbox e enfileira as origens já existentes para reconstrução do índice. O catálogo SQLite permanece a fonte canônica e a busca lexical continua como fallback.
 - Testes de migração, preservação dos documentos, backfill da outbox e rejeição de schema inconsistente foram adicionados/atualizados, mas **não foram executados**.
 
 **Estacionados, sem bloquear a prioridade atual:** identidade composta de `source_ref` entre origens distintas (risco a reavaliar com evidência de colisão); migração automática de arquivos Workspace legados sem `project_id` (continua fail-closed para não associar/exportar arquivos errados); recuperação da federação de assistentes sem estado Express. Não inferir vínculos nem reescrever dados antigos automaticamente.
