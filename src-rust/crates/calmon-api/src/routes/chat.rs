@@ -1332,6 +1332,7 @@ async fn resume_run(
             &session.username,
             Some(&preparation.run.model_used),
             Some(preparation.run.agent_role.as_str()),
+            false,
         )
         .await;
         let continuation = match runtime {
@@ -1372,6 +1373,7 @@ async fn resume_run(
                     None,
                 );
                 let history: Vec<ChatMessage> = Vec::new();
+                let fallback_clients = runtime.fallback_clients.clone();
                 let options = AssistantLoopOptions {
                     model: Some(model.clone()),
                     max_steps: 1,
@@ -1869,6 +1871,7 @@ async fn chat_stream(
         &session.username,
         Some(prepared.requested_model.as_str()),
         Some(prepared.turn.agent.role.as_str()),
+        false,
     )
     .await
     else {
@@ -3392,6 +3395,7 @@ async fn preflight(
         &owner,
         None,
         Some("maestro"),
+        false,
     )
     .await;
     let ready = runtime.is_some();
