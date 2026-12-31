@@ -1360,3 +1360,22 @@ A revisão do código atualiza a classificação de alguns itens antes descritos
 - Fase 3 só precisa fechar, nesta rodada de prioridade, consistência SQLite↔Chroma, preservação/isolamento do Workspace e operações centrais de agentes. Pendências legadas sem migração segura ficam documentadas e protegidas por fail-closed.
 - Fase 4 precisa fechar runtime empacotado Windows/Linux, token protegido, readiness, recuperação e encerramento. Modelos e capacidades opcionais não bloqueiam o Worker core.
 - A implementação estática não equivale a homologação. Testes, builds e validação real Windows/Linux continuam separados e dependem de autorização.
+
+## Atualização de continuidade — Fases 3 e 4 (31/12/2026)
+
+### Fase 4 — proteção do token e resolução Python no frontdoor
+
+- O cliente Rust agora endurece o caminho existente antes de ler o token: rejeita symlinks nos diretórios .calmon-brain/python-worker e no arquivo .worker-token; se a proteção não puder ser aplicada, não lê o segredo.
+- Windows: DACL explícita e protegida no diretório e no arquivo, com acesso completo limitado ao proprietário, SYSTEM e Administradores locais. A política do diretório propaga ACL privada para novos filhos. O uso de SetNamedSecurityInfoW e conversão SDDL fica isolado em módulo Windows; qualquer erro falha fechado.
+- POSIX: .calmon-brain e python-worker recebem modo 0700; o arquivo recebe 0600. O provisionamento aplica a proteção antes de aceitar o token recém-criado.
+- O teste de provisionamento existente agora também verifica os modos 0700 dos diretórios em Unix; o teste não foi executado. Em Windows, o mesmo fluxo passa pela API de ACL e precisa de execução em CI/Windows para comprovação.
+- Foi corrigido um bug real no launcher frontdoor: o caminho anterior procurava apenas resources/python/python.exe, o que deixava Linux sem Python empacotado. A resolução agora é compartilhada com o modo Axum standalone, respeita a configuração Python do usuário e encontra python.exe no Windows ou bin/python3 no Linux.
+- Os dois caminhos de inicialização Axum (frontdoor e standalone) agora usam a mesma função para construir CALMON_PYTHON_BIN/CALMON_PYTHON_HOME.
+
+**O que ainda bloqueia a conclusão da Fase 4:** execução de build/smoke test em Windows e Linux; comprovação da extração dos quatro assets e instalação de requirements-core.txt; readiness, health periódico, encerramento e restart do Worker em cada SO. ACL está implementada estaticamente, não homologada operacionalmente.
+
+### Escopo atual
+
+- Fase 3: outbox RAG v3 e reconciliação durável permanecem implementadas estaticamente; migração de arquivos Workspace sem project_id e identidade composta de fontes continuam estacionadas por risco de associação incorreta/perda de dados.
+- Fase 4: proteção explícita do token e seleção do Python Linux no frontdoor foram implementadas nesta atualização. Modelos opcionais, STT/TTS e health profundo de capacidades não bloqueiam o Worker core.
+- Nenhum build, teste, lint, typecheck, cargo fmt ou Clippy foi executado. A homologação continua dependente de autorização expressa.
