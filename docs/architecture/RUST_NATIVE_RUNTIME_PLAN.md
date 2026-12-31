@@ -695,3 +695,9 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - Escritas do endpoint files/write persistem project_id e atualizam por project_id + path; leitura project_file aplica o mesmo escopo.
 - Registros legados sem project_id e arquivos gravados por fluxos ainda não associados não são exportados; a rota responde 409 quando o projeto não tem arquivos explicitamente associados.
 - A migração dos registros legados e a paridade dos demais fluxos de escrita continuam pendentes; não há exportação por prefixo inferido.
+
+### Fase 5 — bloqueios concretos para runtime sem Node (31/12/2026)
+
+A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. A revisão encontrou endpoints do frontend sem rota Rust nativa (ontology, personal channels, Hugging Face search/install e operações centrais de Media) e domínios que ainda dependem de headers/estado do Express (integrations, workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
+
+Consequência: não é seguro remover calmon-node nem resources/server.mjs do bundle ainda. Node continua permitido apenas como ferramenta de build do Vite; a remoção do runtime depende de concluir os lotes 5A–5E e de comprovar a execução standalone das capacidades consumidas pelo frontend oficial.
