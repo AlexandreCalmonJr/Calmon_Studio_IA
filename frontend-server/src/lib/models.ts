@@ -151,14 +151,16 @@ export async function installModel(
           .map((line) => line.slice(5).trim())
           .join('\n');
         if (data) {
+          let event: InstallEvent;
           try {
-            const event = JSON.parse(data) as InstallEvent;
-            onEvent(event);
-            if (event.status === 'error') {
-              throw new Error(event.message || 'Ollama não concluiu a instalação do modelo.');
-            }
+            event = JSON.parse(data) as InstallEvent;
           } catch {
             // frame não-JSON: ignora
+            continue;
+          }
+          onEvent(event);
+          if (event.status === 'error') {
+            throw new Error(event.message || 'Ollama não concluiu a instalação do modelo.');
           }
         }
         index = buffer.indexOf('\n\n');
