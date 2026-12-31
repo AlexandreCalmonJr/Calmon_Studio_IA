@@ -14,7 +14,7 @@
 // | 10 | `POST /models/hybrid-config/test` | sessão | probes HTTP de provedores/Ollama | **migrada** |
 // | 11 | `GET /models/huggingface/curated` | sessão | `huggingface_connected` + perfil ativo (headers) | **migrada** |
 // | 12 | `GET /models/huggingface/search` | sessão | rede Hugging Face (API pública, timeout/limite) | migrada |
-// | 13 | `POST /models/huggingface/install` | sessão + admin | SSE + download no Ollama | adiada (download/SSE) |
+// | 13 | `POST /models/huggingface/install` | sessão + admin/developer | SSE + Ollama `/api/pull` | migrada (stream de progresso; sem homologação) |
 // | 14 | `GET /models/agent-recommendations` | sessão | advisor (probe Ollama) via header interno | **migrada** |
 // | 15 | `GET /settings/provider-keys` | sessão | cofre + cookie selado + env; cotas do Node | **migrada** (cotas zeradas) |
 // | 16 | `PUT /settings/provider-keys/:provider` | sessão | cifra chave, grava cofre, sela cookie; probe do modelo no Axum; limite diário no Node | **migrada sob flag** (`models`, lease) |
@@ -36,7 +36,7 @@
 // (`CALMON_RUST_WRITES=models`, lease/epoch do `DomainWriter`) ou apenas leem
 // metadados pelo `ModelsRepository` READ-ONLY. Continuam no Express as rotas
 // que dependem de `serverState` mutável, probes HTTP, IA nativa, SSE ou do PIN
-// da Sentinela (1, 5, 6, 13, 26). A rota 21 só faz `SELECT` de metadados (a
+// da Sentinela (1, 5, 6, 26). A rota 21 só faz `SELECT` de metadados (a
 // coluna `encrypted_api_key` nem é lida).
 // ## Estado via headers internos (o Node segue fonte da verdade)
 // - `GET /models/huggingface/curated`: `X-Calmon-Hf-Connected` (`0|1`) e, se
@@ -5063,8 +5063,38 @@ fn to_fixed_1(value: f64) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::{auto_cloud_candidate_allowed, has_explicit_capability_verdict};
+    use super::{auto_cloud_candidate_allowed, has_explicit_capability_verdict, map_hf_search_result, normalize_hf_model_tag};
     use calmon_storage::EncryptedVaultRecord;
+
+
+    #[test]
+    fn huggingface_model_tags_are_confined_to_hub_references() {
+        assert_eq!(
+            normalize_hf_model_tag("owner/repository"),
+            Some("hf.co/owner/repository".to_owned())
+        );
+        assert_eq!(
+            normalize_hf_model_tag("hf.co/owner/repository:Q4_K_M"),
+            Some("hf.co/owner/repository:Q4_K_M".to_owned())
+        );
+        assert!(normalize_hf_model_tag("https://example.com/model").is_none());
+        assert!(normalize_hf_model_tag("../outside/model").is_none());
+        assert!(normalize_hf_model_tag("owner/repo/extra").is_none());
+    }
+
+    #[test]
+    fn huggingface_search_result_matches_frontend_contract() {
+        let mapped = map_hf_search_result(serde_json::json!({
+            "id": "owner/model-gguf",
+            "downloads": 120,
+            "likes": 7,
+            "pipeline_tag": "text-generation",
+            "tags": ["gguf"]
+        })).unwrap();
+        assert_eq!(mapped["model_tag"], "hf.co/owner/model-gguf");
+        assert_eq!(mapped["display_name"], "owner/model-gguf");
+        assert_eq!(mapped["downloads"], 120);
+    }
 
     #[test]
     fn auto_cloud_cost_policy_requires_explicit_default_or_free_model() {
@@ -5860,8 +5890,6 @@ mod tests {
         for (method, uri) in [
             (Method::PUT, "/api/v1/models/providers"),
             (Method::POST, "/api/v1/models/recommendations/apply"),
-            (Method::GET, "/api/v1/models/huggingface/search"),
-            (Method::POST, "/api/v1/models/huggingface/install"),
             (Method::POST, "/api/v1/models/calmon-ia/provision"),
         ] {
             let response = send(state.clone(), method, uri, &json_headers(vec![]), "{}").await;
