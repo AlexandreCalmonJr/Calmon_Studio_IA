@@ -13,7 +13,7 @@
 // | 9 | `POST /models/hybrid-config` | sessão | grava cofre (cifra) + cookie; devolve a config mutada | **migrada sob flag** (`models`, lease) |
 // | 10 | `POST /models/hybrid-config/test` | sessão | probes HTTP de provedores/Ollama | **migrada** |
 // | 11 | `GET /models/huggingface/curated` | sessão | `huggingface_connected` + perfil ativo (headers) | **migrada** |
-// | 12 | `GET /models/huggingface/search` | sessão | rede Hugging Face | adiada (rede externa) |
+// | 12 | `GET /models/huggingface/search` | sessão | rede Hugging Face (API pública, timeout/limite) | migrada |
 // | 13 | `POST /models/huggingface/install` | sessão + admin | SSE + download no Ollama | adiada (download/SSE) |
 // | 14 | `GET /models/agent-recommendations` | sessão | advisor (probe Ollama) via header interno | **migrada** |
 // | 15 | `GET /settings/provider-keys` | sessão | cofre + cookie selado + env; cotas do Node | **migrada** (cotas zeradas) |
@@ -36,7 +36,7 @@
 // (`CALMON_RUST_WRITES=models`, lease/epoch do `DomainWriter`) ou apenas leem
 // metadados pelo `ModelsRepository` READ-ONLY. Continuam no Express as rotas
 // que dependem de `serverState` mutável, probes HTTP, IA nativa, SSE ou do PIN
-// da Sentinela (1, 5, 6, 12, 13, 26). A rota 21 só faz `SELECT` de metadados (a
+// da Sentinela (1, 5, 6, 13, 26). A rota 21 só faz `SELECT` de metadados (a
 // coluna `encrypted_api_key` nem é lida).
 // ## Estado via headers internos (o Node segue fonte da verdade)
 // - `GET /models/huggingface/curated`: `X-Calmon-Hf-Connected` (`0|1`) e, se
@@ -130,11 +130,12 @@
 use std::time::Instant;
 use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Extension, Json, Path, State};
+use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
+use reqwest::redirect::Policy;
 use axum::Router;
 use calmon_contracts::{
     AgentRecommendationSummary, CuratedHfModel, DetectProviderResponse, JsNumber,
@@ -152,7 +153,9 @@ use calmon_storage::{
     ReadOnlyDb, StorageError, UpsertProviderVaultKeyInput, VaultRepoError, VaultRepository,
     EXTERNAL_PROVIDER_IDS, VAULT_COOKIE_MAX_AGE_SECONDS, VAULT_COOKIE_NAME,
 };
-use serde_json::{Map, Value};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use url::Url;
 use sqlx::Row;
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
@@ -587,6 +590,10 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(curated_huggingface),
         )
         .route(
+            "/api/v1/models/huggingface/search",
+            get(search_huggingface),
+        )
+        .route(
             "/api/v1/models/agent-recommendations",
             get(agent_recommendations),
         )
@@ -685,6 +692,133 @@ async fn detect_provider(
         detected: provider.is_some(),
     }))
 }
+
+// Busca pública de modelos GGUF no Hub; nenhum token é necessário para
+// repositórios públicos. A URL é fixa (não aceita destino do cliente).
+#[derive(Debug, Deserialize)]
+struct HfSearchQuery {
+    q: String,
+    limit: Option<usize>,
+}
+
+fn map_hf_search_result(item: Value) -> Option<Value> {
+    let id = item.get("id").and_then(Value::as_str)?.trim();
+    if id.is_empty() || id.len() > 300 || id.starts_with('/') || id.contains("..") {
+        return None;
+    }
+    let downloads = item.get("downloads").cloned().unwrap_or(Value::Null);
+    let likes = item.get("likes").cloned().unwrap_or(Value::Null);
+    let pipeline_tag = item.get("pipeline_tag").cloned().unwrap_or(Value::Null);
+    let tags = item
+        .get("tags")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Some(json!({
+        "id": id,
+        "modelId": id,
+        "model_tag": format!("hf.co/{id}"),
+        "display_name": id,
+        "name": id,
+        "downloads": downloads,
+        "likes": likes,
+        "pipeline_tag": pipeline_tag,
+        "tags": tags
+    }))
+}
+
+async fn search_huggingface(
+    Query(query): Query<HfSearchQuery>,
+) -> Result<Json<Vec<Value>>, ApiError> {
+    let query_text = query.q.trim();
+    if query_text.is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_hf_query",
+            "Informe um termo para buscar modelos no Hugging Face.",
+        ));
+    }
+    if query_text.len() > 200 {
+        return Err(ApiError::bad_request(
+            "invalid_hf_query",
+            "A busca do Hugging Face aceita até 200 bytes.",
+        ));
+    }
+    let limit = query.limit.unwrap_or(10).clamp(1, 30);
+    let mut url = Url::parse("https://huggingface.co/api/models")
+        .map_err(|_| ApiError::internal("URL fixa do Hugging Face inválida."))?;
+    url.query_pairs_mut()
+        .append_pair("search", query_text)
+        .append_pair("limit", &limit.to_string())
+        .append_pair("sort", "downloads")
+        .append_pair("direction", "-1")
+        .append_pair("filter", "gguf");
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(3))
+        .timeout(std::time::Duration::from_secs(8))
+        .redirect(Policy::none())
+        .build()
+        .map_err(|_| ApiError::internal("Não foi possível preparar o cliente do Hugging Face."))?;
+    let response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| ApiError::service_unavailable("Hugging Face indisponível ou sem resposta dentro do prazo."))?;
+    if !response.status().is_success() {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "huggingface_search_failed",
+            format!("Hugging Face respondeu HTTP {}.", response.status().as_u16()),
+        ));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > 2 * 1024 * 1024)
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "huggingface_response_too_large",
+            "A resposta do Hugging Face excede o limite permitido.",
+        ));
+    }
+    let mut response = response;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "huggingface_response_read_failed", "Falha ao ler a resposta do Hugging Face."))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > 2 * 1024 * 1024 {
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "huggingface_response_too_large",
+                "A resposta do Hugging Face excede o limite permitido.",
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let payload: Value = serde_json::from_slice(&bytes).map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "invalid_huggingface_response",
+            "Hugging Face retornou JSON inválido.",
+        )
+    })?;
+    let items = payload
+        .as_array()
+        .ok_or_else(|| ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "invalid_huggingface_response",
+            "Hugging Face retornou um formato inesperado.",
+        ))?
+        .iter()
+        .filter_map(|item| map_hf_search_result(item.clone()))
+        .take(limit)
+        .collect();
+    Ok(Json(items))
+}
+
 // `GET /api/v1/models/huggingface/curated`.
 async fn curated_huggingface(headers: HeaderMap) -> Result<Json<Vec<CuratedHfModel>>, ApiError> {
     let connected = flag_header(&headers, HF_CONNECTED_HEADER, "invalid_hf_connected_header")?;
