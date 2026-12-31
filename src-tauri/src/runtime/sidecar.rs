@@ -57,6 +57,26 @@ pub const AXUM_BINARY_NAME: &str = "calmon-api";
 /// Opt-in para iniciar o Axum diretamente, sem procurar ou iniciar Node.
 pub const NATIVE_RUST_RUNTIME_ENV: &str = "CALMON_NATIVE_RUST_RUNTIME";
 
+/// Resolve o Python que o backend Axum deve usar. Mantém a precedência das
+/// configurações do usuário e aceita o runtime Tauri empacotado em Windows/Linux.
+fn python_runtime_env_pairs(resource_dir: &Path) -> Vec<(String, String)> {
+    let bundled_python = bundled_python_home(resource_dir);
+    let runtime = resolve(
+        std::env::var(PYTHON_HOME_ENV).ok().as_deref(),
+        std::env::var(PYTHON_BIN_ENV).ok().as_deref(),
+        bundled_python.as_deref(),
+    );
+    let mut pairs = Vec::new();
+    if let Some(binary) = runtime.binary.as_ref() {
+        pairs.push((
+            "CALMON_PYTHON_BIN".to_owned(),
+            binary.to_string_lossy().into_owned(),
+        ));
+    }
+    pairs.extend(runtime.env_pairs());
+    pairs
+}
+
 
 const LEGACY_SECRETS_FILE_NAME: &str = "runtime-secrets.json";
 const SECRET_STORE_TARGET: &str = "com.calmonstudio.hub.runtime-secrets.v1";
@@ -1013,19 +1033,7 @@ pub async fn start_native_backend(
         ("KEYVAULT_MASTER_KEY".to_owned(), options.keyvault_master_key),
     ];
 
-    let bundled_python = bundled_python_home(&options.resource_dir);
-    let python_runtime = resolve(
-        std::env::var(PYTHON_HOME_ENV).ok().as_deref(),
-        std::env::var(PYTHON_BIN_ENV).ok().as_deref(),
-        bundled_python.as_deref(),
-    );
-    if let Some(binary) = python_runtime.binary.as_ref() {
-        env_pairs.push((
-            "CALMON_PYTHON_BIN".to_owned(),
-            binary.to_string_lossy().into_owned(),
-        ));
-    }
-    env_pairs.extend(python_runtime.env_pairs());
+    env_pairs.extend(python_runtime_env_pairs(&options.resource_dir));
 
     let child = spawn_managed(
         &options.axum_binary,
@@ -1144,22 +1152,8 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
                 .to_string_lossy()
                 .into_owned(),
         ));
-        // O frontdoor Rust também é dono do Python Worker. Resolve o
-        // interpretador com a mesma precedência do backend standalone e aceita
-        // o layout Windows (python.exe) ou Linux (bin/python3).
-        let bundled_python = bundled_python_home(resource_dir);
-        let python_runtime = resolve(
-            std::env::var(PYTHON_HOME_ENV).ok().as_deref(),
-            std::env::var(PYTHON_BIN_ENV).ok().as_deref(),
-            bundled_python.as_deref(),
-        );
-        if let Some(binary) = python_runtime.binary.as_ref() {
-            axum_env.push((
-                "CALMON_PYTHON_BIN".to_owned(),
-                binary.to_string_lossy().into_owned(),
-            ));
-        }
-        axum_env.extend(python_runtime.env_pairs());
+        // O frontdoor Rust também é dono do Python Worker.
+        axum_env.extend(python_runtime_env_pairs(resource_dir));
         let axum = match spawn_managed(
             &axum_binary,
             &[],
