@@ -35,8 +35,8 @@
 //! - A resolução completa do runtime Python do Node (`CALMON_PYTHON_HOME` →
 //!   `PYTHON_BIN` → `.venv` → `PATH`) não é portada: aqui valem
 //!   `CALMON_PYTHON_BIN`/`PYTHON_BIN` e o `PATH` do `Command`.
-//! - O probe contínuo por intervalo não é portado: a saúde é checada na subida
-//!   e antes de cada reinício (o estado `/health` do worker é o mesmo).
+//! - A saúde é checada no readiness e periodicamente (5 s) durante a execução;
+//!   a observação de saída do processo permanece mais frequente (25 ms).
 //! - `Child::kill` do std não tem `SIGTERM`: o `stop` força o término e espera
 //!   até 3 s pelo fim (o Node manda `SIGTERM` e escala para `SIGKILL`).
 //! - O token não é publicado em `process.env` (só no ambiente do filho); o
