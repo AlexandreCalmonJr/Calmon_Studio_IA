@@ -165,27 +165,9 @@ async fn rag_ingest(
         })));
     }
 
-    let payload = json!({
-        "workspace_slug": rag_workspace_for_owner(&session.username),
-        "source_ref": name,
-        "content": content,
-        "metadata": {
-            "category": category,
-            "owner_user_id": session.username.clone(),
-        },
-    });
-    let config = state.python_worker.as_deref().cloned()
-        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
-    let result = calmon_services::python_worker::call_worker_route(
-        &config,
-        "/rag/ingest",
-        "POST",
-        Some(&payload),
-        Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
-    ).await.ok_or_else(|| ApiError::service_unavailable(
-        "Worker Python indisponível ou recusou a ingestão RAG.",
-    ))?;
-    Ok(Json(result))
+    Err(ApiError::service_unavailable(
+        "RAG indisponível: o escritor Knowledge não está habilitado. A ingestão exige persistência durável antes da indexação vetorial.",
+    ))
 }
 
 async fn rag_delete(
@@ -227,22 +209,9 @@ async fn rag_delete(
         })));
     }
 
-    let payload = json!({
-        "workspace_slug": rag_workspace_for_owner(&session.username),
-        "source_ref": name,
-    });
-    let config = state.python_worker.as_deref().cloned()
-        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
-    let result = calmon_services::python_worker::call_worker_route(
-        &config,
-        "/rag/delete",
-        "POST",
-        Some(&payload),
-        Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
-    ).await.ok_or_else(|| ApiError::service_unavailable(
-        "Worker Python indisponível ou recusou a remoção do índice RAG.",
-    ))?;
-    Ok(Json(result))
+    Err(ApiError::service_unavailable(
+        "RAG indisponível: o escritor Knowledge não está habilitado. A exclusão exige registro durável antes da atualização vetorial.",
+    ))
 }
 
 async fn rag_query(
@@ -260,7 +229,12 @@ async fn rag_query(
     }
     let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 20);
     let workspace = rag_workspace_for_owner(&session.username);
-    if state.knowledge_writer.is_some() {
+    if state.knowledge_writer.is_none() {
+        return Err(ApiError::service_unavailable(
+            "RAG indisponível: a consulta exige o catálogo Knowledge e a verificação da outbox durável.",
+        ));
+    }
+
         let pending = flush_rag_outbox(&state, 100).await.map_err(|_| {
             ApiError::service_unavailable("Não foi possível verificar a consistência da fila RAG.")
         })?;
