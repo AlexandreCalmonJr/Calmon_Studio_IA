@@ -1177,3 +1177,12 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - O projeto guarda files como lista de caminhos; o snapshot global ide_files guarda objetos com path, content e metadados, sem uma associação uniforme project_id.
 - A escrita de arquivo recebe o id do projeto para validar a raiz, mas os objetos persistidos no snapshot não registram esse id; caminhos iguais podem colidir entre projetos.
 - Não é seguro filtrar por prefixo/nome nem exportar todo o namespace. A implementação deve primeiro introduzir associação explícita e compatibilidade/migração não destrutiva para dados legados. Até lá, export ZIP continua bloqueado para declaração de paridade; nenhum dado será descartado ou associado por inferência.
+
+### Correção de segurança do Workspace — associação explícita (31/12/2026)
+
+- Novos arquivos gravados por POST /workspace/projects/:id/files/write passam a persistir project_id junto de path/content.
+- Atualizações localizam o arquivo pela combinação project_id + path; um arquivo de mesmo caminho pertencente a outro projeto não é sobrescrito.
+- GET /workspace/projects/:id/file usa a mesma associação explícita antes de servir conteúdo do snapshot.
+- export-zip agora exige que o projeto exista e inclui somente registros com project_id exatamente igual ao projeto solicitado. Registros legados sem vínculo não são incluídos; se não houver arquivos associados, a rota responde 409 (project_files_unscoped) em vez de gerar ZIP global ou vazio.
+- Teste de contrato atualizado para provar que um arquivo de outro projeto não entra no ZIP; teste do repositório verifica que a escrita grava project_id. Não executados.
+- Limitação preservada: arquivos legados, ide/apply e outras rotas que ainda criam registros sem project_id precisam de migração/contrato próprio antes de serem exportáveis. Nenhum vínculo foi inferido nem dado legado alterado.
