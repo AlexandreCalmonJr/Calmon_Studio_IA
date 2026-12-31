@@ -680,3 +680,11 @@ Só retirar o sidecar Node/Express depois de fechar as implementações pendente
 ### Exportação Workspace — decisão de segurança (31/12/2026)
 
 A correção da exportação não será feita inferindo propriedade de arquivo a partir de nomes ou incluindo arquivos sem associação verificável. O snapshot legado `IDE_FILES_NAMESPACE` não demonstra, por si só, uma chave de projeto/owner uniforme. A exportação precisa de uma regra explícita e compatível com os registros existentes (project id ou prefixo de raiz validado), acompanhada de migração não destrutiva dos dados legados. Até isso ser implementado, a exportação permanece bloqueada para declaração de paridade; não foi alterada nesta rodada para evitar exportar arquivos de outro projeto.
+
+### Atualização de implementação — Worker (31/12/2026)
+
+- O provisionamento do token passou a usar criação exclusiva atômica no Rust e no Python; token POSIX é criado com modo 0600, symlinks são rejeitados e ausência de entropia/persistência falha fechado.
+- O supervisor injeta PYTHON_WORKER_DATA_DIR apontando para .calmon-brain/python-worker sob a raiz da aplicação, garantindo que o Worker use o mesmo diretório de dados do token Rust.
+- Health check periódico foi limitado a 5 segundos; a observação de saída do processo permanece a cada 25 ms. Readiness: 20 segundos de timeout, sondas a cada 250 ms.
+- Pendente: ACL Windows explícita/restrita, resolução de recursos Python empacotados e homologação Windows/Linux. Os testes adicionados não foram executados.
+- A remoção de Node do bundle continua bloqueada: tauri.conf.json ainda inclui calmon-node, calmon-api e resources/server.mjs; não houve alteração no empacotamento nesta rodada.
