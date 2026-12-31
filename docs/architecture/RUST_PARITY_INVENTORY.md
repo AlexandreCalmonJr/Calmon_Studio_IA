@@ -1434,3 +1434,9 @@ A rota do Assistant agora consulta `route_maestro_command` antes de preparar o r
 **Fase 6 — BLOQUEADA PARA DEFAULT RUST-ONLY.** O caminho Tauri→Axum nativo existe, resolve o binário Rust, prepara segredos/dados/log e aguarda readiness. Porém o Tauri ainda empacota `calmon-node` e `server.mjs`, e produção continua escolhendo Node por padrão. O caminho nativo ativa 21 writers e migração automática SQLite; não deve ser tornado padrão antes de homologar schemas, leases, rollback, fases 2–5 e Worker. Node pode permanecer somente como ferramenta de build do frontend, mas o runtime final ainda não foi liberado.
 
 Nenhuma alteração de código, build, teste, formatação, Clippy, migração ou banco real foi executada nesta atualização documental.
+
+### Fase 4 — endurecimento do token interno (31/12/2026)
+
+- O Worker Python não retorna mais um token efêmero quando falha ao ler/gravar `.worker-token`. Symlink é recusado, gravação é relida e comparada, e erro de persistência interrompe startup.
+- Testes de falha de leitura e gravação adicionados, não executados.
+- Pendências: readiness pós-spawn, health periódico, concorrência de provisionamento, ACL Windows, empacotamento dos recursos Python e validação dos contratos de capacidades opcionais.
