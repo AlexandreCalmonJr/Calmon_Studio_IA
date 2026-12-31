@@ -767,3 +767,11 @@ Fases 3 e 4 permanecem parciais. Não foram executados testes ou builds.
 - **Não validado:** extração dos quatro assets, instalação de wheels, ABI/glibc, execução do Uvicorn, readiness e shutdown em cada plataforma. Nenhum build ou teste foi executado.
 - **Bloqueio prioritário:** confirmar ACL herdada/efetiva do diretório e arquivo `.worker-token` no Windows e aplicar restrição explícita se a ACL real não limitar acesso ao usuário/SYSTEM/Administradores autorizados.
 - Modelos de embeddings, STT/TTS e perfil Python completo permanecem opcionais e fora do critério de fechamento do Worker core.
+
+## Atualização de continuidade — Worker e launcher Windows/Linux (31/12/2026)
+
+- O provisionamento/leitura do token agora endurece .calmon-brain e python-worker, rejeita symlinks e aplica DACL protegida Windows ao diretório e arquivo (proprietário, SYSTEM e Administradores locais). POSIX recebe 0700 nos diretórios e 0600 no arquivo. Falhas de proteção interrompem a leitura/provisionamento.
+- O modo frontdoor não procura mais somente resources/python/python.exe: usa a mesma resolução Python do modo standalone, com python.exe no Windows e bin/python3 no Linux, respeitando CALMON_PYTHON_HOME/PYTHON_BIN do usuário.
+- O teste de provisionamento cobre modos POSIX de diretórios/arquivo e o caminho de ACL será exercitado no Windows; nenhum teste foi executado.
+- **Pendente para fechar:** build e smoke test de pacote Windows/Linux; instalação das dependências core e compatibilidade de wheels/ABI; comprovar readiness, health periódico, encerramento e recuperação do Worker em ambos os sistemas.
+- A implementação das ACLs e a correção de resolução do Python são estáticas até homologação. Não remover Node/runtime legado nesta etapa.
