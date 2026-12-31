@@ -1324,3 +1324,36 @@ A revisão do código atualiza a classificação de alguns itens antes descritos
 - O health endpoint já expõe diagnósticos de storage, Chroma, embeddings, sidecar de voz, STT e artefatos. Isso é inventário de disponibilidade/configuração, não teste funcional de cada capacidade; a validação real permanece na homologação.
 
 **Estado:** Fase 3 PARCIAL; Fase 4 PARCIAL. A implementação não pode ser considerada encerrada enquanto outbox/reconciliação RAG, migração segura dos arquivos legados e ACL Windows permanecerem pendentes. Não houve execução de testes/builds.
+
+
+## Corte de escopo por prioridade — Fases 3 e 4 (31/12/2026)
+
+**Decisão do usuário:** implementar somente o que protege dados, evita falhas reais ou é requisito para o desktop Windows/Linux funcionar. Caprichos, otimizações marginais e capacidades opcionais ficam estacionados. Nenhum build ou teste deve ser executado sem autorização explícita.
+
+### Fase 3 — prioridade implementada: consistência durável do RAG
+
+- O schema do banco RAG evoluiu de v1 para v2 com a tabela `openclaw_rag_outbox`.
+- Ingestão e exclusão agora gravam a alteração do catálogo SQLite e o evento de sincronização na mesma transação SQL.
+- A reconciliação aplica operações idempotentes ao Chroma: limpa os vetores antigos da origem, lê o estado canônico atual do SQLite, reindexa os chunks existentes e só remove o evento da outbox depois da escrita vetorial.
+- Falhas mantêm o evento pendente, incrementam tentativas e registram erro limitado; o processamento é limitado a 10 origens por chamada para evitar um lote de reindexação sem limite.
+- A migração v1→v2 exige backup SQLite verificado antes de criar a outbox e enfileira as origens já existentes para reconstrução do índice. O catálogo SQLite permanece a fonte canônica e a busca lexical continua como fallback.
+- Testes de migração, preservação dos documentos, backfill da outbox e rejeição de schema inconsistente foram adicionados/atualizados, mas **não foram executados**.
+
+**Estacionados, sem bloquear a prioridade atual:** identidade composta de `source_ref` entre origens distintas (risco a reavaliar com evidência de colisão); migração automática de arquivos Workspace legados sem `project_id` (continua fail-closed para não associar/exportar arquivos errados); recuperação da federação de assistentes sem estado Express. Não inferir vínculos nem reescrever dados antigos automaticamente.
+
+### Fase 4 — prioridade implementada: runtime Python empacotável em Windows/Linux
+
+- `scripts/desktop/prepare-sidecar.mjs` agora possui pins de CPython 3.12.16 para Windows x64/ARM64 e Linux x64/ARM64, com tamanho e SHA-256 obtidos dos assets da release oficial `20261215`.
+- O executável Python é resolvido por plataforma; o perfil `requirements-core.txt` é instalado no runtime empacotado quando o artefato existe.
+- O código do Worker continua sendo copiado para os recursos do instalador; o supervisor Rust já recebe `CALMON_PYTHON_BIN` quando o runtime Python é resolvido pelo launcher nativo.
+- Essa alteração remove a limitação de preparação que antes só provisionava Python em Windows x64. **Ainda não comprova** que o pacote inicia ou que as dependências têm wheels/ABI compatíveis em cada plataforma: isso exige build e smoke test autorizados.
+
+**Prioridade ainda aberta:** verificar e, se necessário, restringir a ACL Windows do diretório/arquivo do token do Worker; confirmar o caminho real de recursos e permissões no instalador; validar readiness e shutdown do Worker em Windows e Linux. Não afirmar equivalência de ACL nem funcionamento operacional antes dessa homologação.
+
+**Estacionados:** modelos grandes de embeddings/STT/TTS, perfil Python completo, health checks profundos de cada capacidade opcional e limpeza avançada de artefatos temporários. Só voltam ao escopo se forem requisito de uma funcionalidade central escolhida.
+
+### Critério de encerramento ajustado
+
+- Fase 3 só precisa fechar, nesta rodada de prioridade, consistência SQLite↔Chroma, preservação/isolamento do Workspace e operações centrais de agentes. Pendências legadas sem migração segura ficam documentadas e protegidas por fail-closed.
+- Fase 4 precisa fechar runtime empacotado Windows/Linux, token protegido, readiness, recuperação e encerramento. Modelos e capacidades opcionais não bloqueiam o Worker core.
+- A implementação estática não equivale a homologação. Testes, builds e validação real Windows/Linux continuam separados e dependem de autorização.
