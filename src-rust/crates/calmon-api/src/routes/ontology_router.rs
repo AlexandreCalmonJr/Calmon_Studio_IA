@@ -105,12 +105,7 @@ async fn ontology_status() -> Json<OntologyStatus> {
         }
     };
     let display_url = url.as_str().trim_end_matches('/').to_owned();
-    let result = http_client()
-        .and_then(|client| {
-            // O request é executado abaixo para manter a função assíncrona.
-            Ok(client)
-        });
-    let client = match result {
+    let client = match http_client() {
         Ok(client) => client,
         Err(error) => {
             return Json(OntologyStatus {
