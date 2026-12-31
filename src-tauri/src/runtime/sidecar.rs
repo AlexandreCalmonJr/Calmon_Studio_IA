@@ -30,7 +30,7 @@ use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Child, Stdio};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
@@ -811,53 +811,72 @@ fn shutdown_in_order(targets: &mut [&mut dyn ShutdownTarget], grace: Duration) {
     }
 }
 
-/// Um processo do backend com log próprio.
+/// Escopo de processos descendentes iniciado pelo backend.
+struct ProcessTreeGuard {
+    #[cfg(unix)] process_group: i32,
+    #[cfg(windows)] job: windows_sys::Win32::Foundation::HANDLE,
+    #[cfg(not(any(unix, windows)))] _direct_child_only: (),
+}
+impl ProcessTreeGuard {
+    fn attach(child: &Child) -> Result<Self, String> {
+        #[cfg(unix)] {
+            let process_group = i32::try_from(child.id()).map_err(|_| "PID inválido para process group".to_owned())?;
+            Ok(Self { process_group })
+        }
+        #[cfg(windows)] {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::{GetLastError, HANDLE, CloseHandle};
+            use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, SetInformationJobObject};
+            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if job.is_null() { return Err(format!("CreateJobObjectW falhou ({})", unsafe { GetLastError() })); }
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let configured = unsafe { SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&limits as *const _).cast(), std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32) };
+            if configured == 0 { let error = unsafe { GetLastError() }; unsafe { CloseHandle(job) }; return Err(format!("SetInformationJobObject falhou ({error})")); }
+            if unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) } == 0 { let error = unsafe { GetLastError() }; unsafe { CloseHandle(job) }; return Err(format!("AssignProcessToJobObject falhou ({error})")); }
+            Ok(Self { job })
+        }
+        #[cfg(not(any(unix, windows)))] { let _ = child; Ok(Self { _direct_child_only: () }) }
+    }
+    fn terminate(&self) {
+        #[cfg(unix)] unsafe { let _ = libc::kill(-self.process_group, libc::SIGTERM); }
+        #[cfg(windows)] unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1); }
+    }
+    fn force_kill(&self) {
+        #[cfg(unix)] unsafe { let _ = libc::kill(-self.process_group, libc::SIGKILL); }
+        #[cfg(windows)] unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1); }
+    }
+}
+#[cfg(windows)] impl Drop for ProcessTreeGuard {
+    fn drop(&mut self) { unsafe { let _ = windows_sys::Win32::Foundation::CloseHandle(self.job); } }
+}
+
 struct ManagedChild {
     name: &'static str,
     child: Child,
+    process_tree: ProcessTreeGuard,
     log_path: PathBuf,
 }
-
 impl ShutdownTarget for ManagedChild {
-    /// Sinaliza término, espera até `grace` e força (hard-stop) se necessário.
     fn shutdown_blocking(&mut self, grace: Duration) {
         let pid = self.child.id();
-        log::info!(
-            "Encerrando {} (pid {pid:?}); log em {}.",
-            self.name,
-            self.log_path.display()
-        );
-        if let Err(err) = self.child.start_kill() {
-            log::warn!("Falha ao sinalizar {}: {err}", self.name);
-        }
+        log::info!("Encerrando {} e seus descendentes (pid {pid:?}); log em {}.", self.name, self.log_path.display());
+        self.process_tree.terminate();
         let started = std::time::Instant::now();
         loop {
             match self.child.try_wait() {
-                Ok(Some(status)) => {
-                    log::info!("{} encerrado ({status}).", self.name);
-                    return;
-                }
-                Ok(None) if started.elapsed() < grace => {
-                    std::thread::sleep(Duration::from_millis(100));
-                }
+                Ok(Some(status)) => { self.process_tree.force_kill(); log::info!("{} e seus descendentes encerrados ({status}).", self.name); return; }
+                Ok(None) if started.elapsed() < grace => std::thread::sleep(Duration::from_millis(100)),
                 _ => break,
             }
         }
-        log::warn!("{} não encerrou em {grace:?}; forçando término.", self.name);
+        log::warn!("{} não encerrou em {grace:?}; forçando término do grupo.", self.name);
+        self.process_tree.force_kill();
         let _ = self.child.start_kill();
-        for _ in 0..20 {
-            match self.child.try_wait() {
-                Ok(Some(_)) => return,
-                _ => std::thread::sleep(Duration::from_millis(100)),
-            }
-        }
-        log::error!(
-            "{} pode continuar em execução após o encerramento forçado.",
-            self.name
-        );
+        for _ in 0..20 { match self.child.try_wait() { Ok(Some(_)) => return, _ => std::thread::sleep(Duration::from_millis(100)) } }
+        log::error!("{} pode continuar em execução após o encerramento forçado.", self.name);
     }
 }
-
 /// Backend local em execução: Node/Express e, no modo frontdoor, Axum.
 ///
 /// O encerramento é sempre Node → Axum: o Axum é a porta pública e não deve
@@ -959,6 +978,7 @@ fn spawn_managed(
 
     let mut command = std::process::Command::new(binary);
     command.args(args);
+    #[cfg(unix)] { use std::os::unix::process::CommandExt; command.process_group(0); }
     for (key, value) in env_pairs {
         command.env(key, value);
     }
@@ -983,6 +1003,10 @@ fn spawn_managed(
         ))
     })?;
 
+    let process_tree = match ProcessTreeGuard::attach(&child) {
+        Ok(guard) => guard,
+        Err(error) => { let _ = child.kill(); return Err(SidecarError::Spawn(format!("não foi possível proteger os descendentes de {name}: {error}"))); }
+    };
     if let Some(stdout) = child.stdout.take() {
         spawn_log_pump(stdout, log_path.clone(), "stdout");
     }
@@ -993,6 +1017,7 @@ fn spawn_managed(
     Ok(ManagedChild {
         name,
         child,
+        process_tree,
         log_path,
     })
 }
