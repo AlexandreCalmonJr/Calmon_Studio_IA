@@ -757,15 +757,13 @@ impl ModelCapabilityProbe {
                         && call.get("function").and_then(|function| function.get("arguments"))
                             .and_then(Value::as_str)
                             .and_then(|arguments| serde_json::from_str::<Value>(arguments).ok())
-                            .and_then(|arguments| arguments.get("probe_value"))
-                            .and_then(Value::as_str) == Some("CALMON_TOOL_PROBE_OK")
+                            .is_some_and(|arguments| arguments.get("probe_value").and_then(Value::as_str) == Some("CALMON_TOOL_PROBE_OK"))
                 }),
             Self::StructuredOutput => message
                 .get("content")
                 .and_then(Value::as_str)
                 .and_then(|text| serde_json::from_str::<Value>(text).ok())
-                .and_then(|value| value.get("probe"))
-                .and_then(Value::as_str) == Some("CALMON_JSON_PROBE_OK"),
+                .is_some_and(|value| value.get("probe").and_then(Value::as_str) == Some("CALMON_JSON_PROBE_OK")),
             Self::Vision => message
                 .get("content")
                 .and_then(Value::as_str)
