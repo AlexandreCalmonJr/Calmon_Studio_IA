@@ -8,6 +8,7 @@ use crate::control_plane::assistant_metrics::AssistantMetrics;
 use crate::control_plane::clock::{OsIdSource, SystemClock};
 use crate::control_plane::domains::FirstDomainState;
 use crate::control_plane::gateway::ToolGateway;
+use crate::control_plane::audit::AuditSink;
 use crate::control_plane::realtime::RealtimeHub;
 use crate::control_plane::registry::CapabilityRegistry;
 use crate::event_bridge::{EventBridge, EventBridgeError, InternalToken, RealtimeEvent};
@@ -15,6 +16,28 @@ use crate::frontdoor::FrontdoorConfig;
 use crate::platform::{ClipboardSnapshot, HostControl, NativeHost, SharedClipboard};
 use crate::rate_limit::RateLimiter;
 use crate::writer::DomainWriter;
+
+/// Destino durável da auditoria do Control Plane.
+///
+/// A gravação é síncrona porque o contrato atual de AuditSink também é
+/// síncrono. Ela sempre passa pelo lease do domínio security; falhas não são
+/// convertidas em sucesso silencioso no log operacional.
+struct SqliteControlPlaneAuditSink {
+    writer: Arc<DomainWriter>,
+}
+
+impl AuditSink for SqliteControlPlaneAuditSink {
+    fn append(&self, action: &str, actor: &str, resource: &str, detail: &str) {
+        let result = self.writer.with_lease(|db_path| {
+            let repo = calmon_storage::SecurityRepository::writable(db_path)?;
+            let now = repo.now_iso()?;
+            repo.append_audit_log(action, actor, resource, detail, &now)
+        });
+        if let Err(error) = result {
+            tracing::error!(error = ?error, action, resource, "Falha ao persistir auditoria do Control Plane no SQLite");
+        }
+    }
+}
 
 /// Estado inicial do "ponytail" (mesmo objeto de `serverState.ts`).
 pub fn default_ponytail() -> PonytailState {
@@ -44,6 +67,13 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
         Arc::new(SystemClock),
         Arc::new(OsIdSource),
     );
+    // Auditoria só passa a ser gravada pelo Rust quando o domínio security
+    // está habilitado; caso contrário, o Express continua sendo o escritor.
+    if let Some(writer) = DomainWriter::from_env("security", coordinator.clone()) {
+        gateway.set_audit_sink(Arc::new(SqliteControlPlaneAuditSink {
+            writer: Arc::new(writer),
+        }));
+    }
     let db_path = calmon_storage::database_path_from_env();
     let agents = crate::control_plane::domains::agents::AgentsDomainState {
         db_path: db_path.clone(),
