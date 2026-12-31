@@ -1231,7 +1231,7 @@ async fn index_folder(
         .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
     let mut rag_indexed_count = 0usize;
     for file in rag_files {
-        let source_ref = js_slice(&format!("{}/{}", raw_folder.trim_matches('/'), file.rel_name), 255);
+        let source_ref = js_slice(&file.rel_name, 255);
         let payload = json!({
             "workspace_slug": rag_workspace_for_owner(&session.username),
             "source_ref": source_ref,
