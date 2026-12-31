@@ -1200,3 +1200,11 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 **Outros módulos não podem ser marcados como paridade integral:** integrations, workflows/office, models/hardware, system diagnostics e partes de media continuam dependentes de headers internos/estado Express; notebooks mantém operações de fetch/extração no proxy; diversas escritas dependem de writers/leases habilitados; voice e remote-control dependem de Worker/realtime.
 
 **Próxima implementação:** começar pelas dependências Express que já têm fonte SQLite/repositório, e depois portar rotas ausentes com contratos e armazenamento seguros. Não foram alterados contratos do frontend nem removidos endpoints. Não foram executados builds, testes, typecheck, lint, fmt ou Clippy.
+
+
+### Fase 5A — primeira dependência Express removida (31/12/2026)
+
+- GET /workflows deixou de depender de X-Calmon-Workflows e X-Calmon-Workflow-Runs; lê os snapshots saved_workflows e workflow_runs diretamente do SQLite através de WorkflowsRepository read-only.
+- Preservados o formato de resposta, os templates estáticos e a regra de limit (default 20, clamp 1–60).
+- Testes de contrato ajustados para popular SQLite e consultar sem headers internos; não foram executados.
+- GET /office/state continua parcial porque os status/agendamento da mesa e sessões recentes são estado em memória do Express sem projeção persistida comprovada. A próxima implementação deve criar persistência transacional desses dados, não copiar headers nem criar defaults que apaguem estado.
