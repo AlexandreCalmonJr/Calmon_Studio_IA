@@ -1074,3 +1074,71 @@ Bloqueios para retirar Node com segurança:
 - O token recém-criado é relido e comparado antes de ser aceito. No Windows, não se exige `chmod(0o600)`; no POSIX, falha ao restringir permissões interrompe o provisionamento.
 - Foram adicionados testes para falha de leitura e gravação do token; não executados.
 - Isso elimina uma divergência concreta entre Worker e cliente Rust em instalação sem variável de ambiente. Não fecha o contrato completo: provisionamento concorrente, ACL Windows, supervisor readiness pós-spawn e health periódico ainda precisam de validação/ajustes.
+
+
+## Revisão estática consolidada — escopo sem homologação (31/12/2026)
+
+Esta revisão separa implementação de homologação. Não foram executados testes, builds, typecheck, lint, `cargo fmt`, Clippy, migrações ou acesso a bancos reais.
+
+### Fase 3 — Brain, Knowledge, agentes e Workspace
+
+**Estado: PARCIAL — não encerrar nesta revisão.**
+
+Confirmado no código:
+- As leituras principais de Knowledge e Brain usam SQLite read-only.
+- As rotas RAG recebem sessão e derivam namespace por usuário; o legado `admin` continua no namespace `default`.
+- Workspace possui fallback SQLite para memória, histórico, IDE e preview; export ZIP lê snapshots SQLite.
+- Projeções de versões, rotas e memórias de agentes têm fallback SQLite.
+- Escritas de Knowledge/Workspace/Agents continuam condicionadas aos writers correspondentes.
+
+Bloqueios técnicos encontrados na revisão:
+- `project_file` ainda aceita o snapshot `ideFiles` vindo por header e usa o filesystem como fallback; é necessário consolidar a origem standalone do arquivo e aplicar a mesma regra de owner/projeto nos dois caminhos.
+- `export_zip` lê o namespace global de `IDE_FILES` e monta o ZIP sem demonstrar filtro por projeto/owner em cada arquivo. Antes de declarar paridade, a exportação deve selecionar apenas os artefatos do projeto solicitado e recusar entradas sem associação inequívoca.
+- A ingestão RAG é chamada depois do commit SQLite, mas não existe ainda uma fila/outbox durável que reconcilie falhas e reenvie documentos pendentes. Não declarar sincronização RAG como confiável só porque o endpoint existe.
+- A identidade de Knowledge continua sujeita a colisão por nome em operações de indexação; origem e nome precisam formar uma identidade estável, com migração não destrutiva dos registros legados.
+- A federação de assistentes ainda depende de estado em memória/header do Express e suas mutações estão adiadas. Não é paridade standalone.
+- O ciclo de pacotes/blueprints e referências de agentes ainda precisa de auditoria completa de owner, versão, caminho físico, rollback e auditoria antes de promover o domínio a PARIDADE.
+
+Trabalho de implementação restante (não é teste): corrigir o escopo do export e da leitura de arquivo; introduzir identidade composta/origem de documentos sem apagar legados; criar reconciliação durável SQLite→RAG; migrar ou bloquear explicitamente as capacidades de federação que dependem do Express; fechar o ciclo de integridade/rollback dos pacotes e referências.
+
+### Fase 4 — Python Worker
+
+**Estado: PARCIAL — token endurecido; ciclo de vida ainda incompleto.**
+
+Confirmado:
+- O Worker usa ambiente allowlisted no launcher Rust.
+- O token Python não deve mais degradar para valor efêmero: falhas de leitura/gravação e symlink interrompem o startup; o arquivo gravado é relido e comparado.
+- FastAPI e contratos especializados para RAG/voz/artefatos existem.
+
+Bloqueios técnicos:
+- `PythonSupervisor::spawn_once` marca o processo como `Running` imediatamente após `spawn`, sem aguardar resposta saudável de `GET /health`.
+- O monitor observa saída do processo, mas não faz health check periódico quando o processo continua vivo e a aplicação deixa de responder.
+- A criação concorrente do arquivo de token precisa de provisionamento atômico (criação exclusiva/lock) para evitar duas instâncias gerarem valores diferentes no primeiro arranque.
+- O provisionamento Python usa `Path.is_symlink` e escrita direta; ACLs do Windows e permissões POSIX precisam de tratamento explícito no provisionamento, sem expor o segredo.
+- Modelos de embeddings, STT/TTS e binários auxiliares não estão todos garantidos pelo bundle; a aplicação deve informar capacidade indisponível sem tentar downloads silenciosos.
+
+Trabalho de implementação restante (não é teste): handshake de readiness pós-spawn; health periódico com recuperação sem processos duplicados; provisionamento atômico e permissões do token; resolução dos recursos empacotados em Windows/Linux; diagnóstico granular por capacidade.
+
+### Fase 5 — Paridade dos módulos restantes
+
+**Estado: NÃO CONCLUÍDA — inventário ainda precisa ser reconciliado endpoint por endpoint.**
+
+A seção genérica da fase não é evidência de paridade. A revisão não encontrou base suficiente para declarar concluídos todos os módulos chat, modelos/cofre, integrações, notebooks, workflows, studios/extensões/apresentações, voice/media, remote-control e system/diagnostics. Cada rota deve ser confrontada com o contrato de `frontend-server`, middleware, writer/lease, persistência, erro e dependência externa. Rotas ainda atendidas por proxy/Express devem ser classificadas como PARCIAL ou BLOQUEADO, nunca omitidas.
+
+Trabalho de implementação restante (não é teste): produzir matriz método+caminho por módulo; eliminar chamadas diretas frontend→Express/Worker; portar handlers e persistência faltantes para Axum; fechar contratos e erros; documentar dependências opcionais e diferenças Windows/Linux. Não alterar `frontend-antigo`.
+
+### Fase 6 — Runtime Rust-only e empacotamento
+
+**Estado: BLOQUEADA PARA DISTRIBUIÇÃO RUST-ONLY.**
+
+Confirmado:
+- Tauri tem caminho de inicialização para Axum nativo.
+- `tauri.conf.json` ainda declara `binaries/calmon-node` e `binaries/calmon-api`, e ainda empacota `resources/server.mjs`.
+- O build do frontend continua usando Node/npm em build-time, o que é permitido; o bloqueio é o Node como runtime/sidecar do aplicativo distribuído.
+- O caminho Axum nativo ativa writers e migração SQLite automática. Não mudar o padrão de inicialização nem remover o Node do pacote antes de fechar os bloqueios de persistência e compatibilidade das fases anteriores.
+
+Trabalho de implementação restante (não é teste): tornar Axum o único backend de produção; remover o sidecar Node/Express e o recurso `server.mjs`; ajustar resolução de recursos e diretórios no Tauri; garantir Python Worker empacotado/resolvido; revisar shutdown, logs, atualização e diagnóstico; manter Node apenas em build-time se necessário.
+
+### Regra de encerramento
+
+As fases 3–6 não serão marcadas como concluídas nesta revisão porque os bloqueios acima exigem implementação, não apenas homologação. Depois que forem corrigidos, a única etapa restante deverá ser a Fase 7 de testes/homologação, além de qualquer defeito revelado por ela. Não converter pendências de implementação em “pendências de teste” para aparentar conclusão.
