@@ -821,8 +821,8 @@ async fn save_agent_reference(
     let actor = session.username.clone();
     let role_for_read = role.clone();
     let (core, existing) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
-        let refs = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let refs = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, refs))
     }).await?;
     if core.is_null() {
@@ -887,8 +887,8 @@ async fn delete_agent_reference(
     let actor = session.username.clone();
     let role_for_read = role.clone();
     let (core, existing) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
-        let refs = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let refs = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, refs))
     }).await?;
     if core.is_null() {
@@ -1631,7 +1631,7 @@ fn agent_package_workspace_dir(state: &AppState, owner: &str, role: &str) -> Res
 
 fn agent_package_hash(soul: &str, memory: &str, skill: &str) -> String {
     let normalize = |value: &str| {
-        calmon_storage::js_trim(&value.replace("\r\n", "\n").replace('\r', '\n')).to_owned()
+        calmon_storage::js_trim(&value.replace("\r\n", "\n").replace('\r', "\n")).to_owned()
     };
     let digest = Sha256::digest(format!(
         "{}\n---\n{}\n---\n{}",
@@ -1676,8 +1676,8 @@ async fn restore_agent_package(
     let owner = session.username.clone();
     let role_for_read = role.clone();
     let (existing_core, existing_references) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
-        let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let references = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, references))
     }).await?;
     let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
@@ -1736,8 +1736,8 @@ async fn get_agent_package(
     let owner = session.username;
     let role_for_read = role.clone();
     let (core, references) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
-        let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let references = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, references))
     }).await?;
     let mut view = package_view(&role, None, &core, &references);
@@ -1776,8 +1776,8 @@ async fn save_agent_package(
     let actor = session.username.clone();
     let role_for_read = role.clone();
     let (existing_core, existing_references) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(storage_error)?;
-        let references = repo.list_references(&owner, &role_for_read).map_err(storage_error)?;
+        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let references = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, references))
     }).await?;
     let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
