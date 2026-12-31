@@ -346,16 +346,62 @@ pub(crate) async fn resolve_chat_runtime(
     owner_user_id: &str,
     requested_model: Option<&str>,
     agent_role: Option<&str>,
+    require_local: bool,
 ) -> Option<std::sync::Arc<AssistantRuntime>> {
     let requested = requested_model.map(str::trim).filter(|model| !model.is_empty());
-    // Ollama expõe a API OpenAI-compatible em /v1. Tags locais como qwen3:4b
-    // não devem passar pelo cofre nem exigir credencial de nuvem.
+    // Em Air-Gapped, a origem local é comprovada pelo probe de /api/tags e
+    // pela URL loopback. Nunca confiar apenas no sufixo do nome do modelo.
+    let ollama_base = std::env::var("OLLAMA_BASE_URL")
+        .ok()
+        .or_else(|| std::env::var("OLLAMA_OPENAI_BASE_URL").ok())
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:11434".to_owned());
+    let ollama_url = url::Url::parse(&ollama_base).ok()?;
+    let host = ollama_url.host_str()?;
+    let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1");
+    if require_local {
+        if !loopback || !matches!(ollama_url.scheme(), "http" | "https") {
+            return None;
+        }
+        let probe_client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(2))
+            .timeout(std::time::Duration::from_secs(7))
+            .build()
+            .ok()?;
+        let probe = crate::provider_probe::fetch_ollama_local_models(&probe_client, &ollama_base).await;
+        if !probe.reachable || probe.models.is_empty() {
+            return None;
+        }
+        let selected = requested
+            .filter(|wanted| !matches!(wanted.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini"))
+            .and_then(|wanted| probe.models.iter().find(|candidate| candidate.name.eq_ignore_ascii_case(wanted)))
+            .or_else(|| probe.models.first())?;
+        let model = selected.name.clone();
+        let base = if ollama_base.trim_end_matches('/').ends_with("/v1") {
+            ollama_base.trim_end_matches('/').to_owned()
+        } else {
+            format!("{}/v1", ollama_base.trim_end_matches('/'))
+        };
+        let client = OpenAiClient::builder(base, "ollama".to_owned()).build().ok()?;
+        return Some(std::sync::Arc::new(AssistantRuntime {
+            client,
+            model,
+            max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
+            fallback_clients: Vec::new(),
+            is_local: true,
+        }));
+    }
+    // Tags locais explícitos também são resolvidos apenas no Ollama loopback.
     if let Some(model) = requested.filter(|model| model.contains(':') && !model.contains('/')) {
         let base = std::env::var("OLLAMA_OPENAI_BASE_URL")
             .ok()
             .or_else(|| std::env::var("OLLAMA_BASE_URL").ok())
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "http://127.0.0.1:11434/v1".to_owned());
+        let parsed = url::Url::parse(&base).ok()?;
+        if !matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1")) {
+            return None;
+        }
         let base = if base.trim_end_matches('/').ends_with("/v1") {
             base.trim_end_matches('/').to_owned()
         } else {
@@ -369,6 +415,7 @@ pub(crate) async fn resolve_chat_runtime(
             model: model.to_owned(),
             max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
             fallback_clients: Vec::new(),
+            is_local: true,
         });
     }
 
@@ -473,6 +520,7 @@ pub(crate) async fn resolve_chat_runtime(
         model,
         max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
         fallback_clients,
+        is_local: false,
     }))
 }
 
