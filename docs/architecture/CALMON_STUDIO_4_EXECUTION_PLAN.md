@@ -1301,3 +1301,26 @@ Esta seção prevalece sobre apontamentos anteriores que ainda listavam readines
 - O estado `health` do processo não equivale a disponibilidade de todas as capacidades. A aplicação deve continuar consultando as capabilities específicas antes de habilitar cada recurso.
 
 **Critério de encerramento das duas fases:** implementar os itens restantes que não dependem de homologação; depois executar os testes e validações autorizados. Não declarar as fases operacionalmente concluídas antes disso.
+
+
+## Continuação da implementação — Fases 3 e 4 (31/12/2026)
+
+### Fase 3 — revisão dos itens de agentes e Workspace
+
+A revisão do código atualiza a classificação de alguns itens antes descritos como pendências:
+
+- Pacotes de agentes e referências já possuem operações SQLite sob transação imediata, escopo por proprietário/papel, validação de caminhos e limites de tamanho/quantidade.
+- A importação sincronizada de pacote prepara diretório em staging, preserva arquivos desconhecidos, ativa por rename, grava auditoria na mesma transação e restaura o diretório anterior se o commit SQLite falhar. Há teste de rollback/sincronização no repositório, ainda não executado.
+- Portanto, o ciclo de pacote/referências não deve continuar classificado como ausente. Resta validar contratos de rota, recuperação de falha entre commit e finalização do backup, e comportamento real Windows/Linux.
+- Export ZIP do Workspace continua fail-closed para registros legados sem `project_id`; não foi implementada migração automática porque a origem desses arquivos não pode ser inferida com segurança.
+- RAG continua sem outbox explícita. A filtragem Chroma↔SQLite evita resultados obsoletos, mas não garante reindexação automática de chunks ausentes nem recuperação de vetores após reinício.
+
+### Fase 4 — recuperação de processo
+
+- `handle_exit` agora verifica se o processo ainda está ativo, envia kill e aguarda até `STOP_TIMEOUT` em polling assíncrono antes de liberar a referência do filho e agendar novo spawn.
+- Se o processo não encerrar dentro do prazo, o supervisor permanece em `Degraded`, registra erro e bloqueia novo spawn para evitar dois Workers disputando a porta.
+- Foi adicionado teste unitário para o caminho de encerramento antes do restart. Não executado.
+- ACL explícita do arquivo/diretório de token no Windows continua pendente; no Unix a criação do arquivo aplica modo 0600. Não declarar proteção equivalente no Windows sem ACL explícita ou evidência do diretório de dados privado.
+- O health endpoint já expõe diagnósticos de storage, Chroma, embeddings, sidecar de voz, STT e artefatos. Isso é inventário de disponibilidade/configuração, não teste funcional de cada capacidade; a validação real permanece na homologação.
+
+**Estado:** Fase 3 PARCIAL; Fase 4 PARCIAL. A implementação não pode ser considerada encerrada enquanto outbox/reconciliação RAG, migração segura dos arquivos legados e ACL Windows permanecerem pendentes. Não houve execução de testes/builds.
