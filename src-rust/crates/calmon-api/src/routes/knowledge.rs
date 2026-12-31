@@ -42,6 +42,7 @@ use calmon_storage::{
     ReadOnlyDb, StorageError, BRAIN_MEMORIES_NAMESPACE, LOAD_STATE_SQL, SECURITY_FLAGS_NAMESPACE,
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use serde_json::{json, Map, Value};
 use sqlx::Row;
 use crate::auth::{
@@ -100,8 +101,17 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state, require_session));
     Router::new().merge(session_routes)
 }
-// RAG Python HTTP — o frontend nunca recebe nem envia o token interno do worker.
-const PYTHON_RAG_WORKSPACE: &str = "default";
+// RAG Python HTTP — cada proprietário recebe um namespace isolado.
+// "admin" conserva o namespace legado para não esconder dados já indexados.
+fn rag_workspace_for_owner(owner_user_id: &str) -> String {
+    let owner = owner_user_id.trim();
+    if owner.is_empty() || owner.eq_ignore_ascii_case("admin") {
+        return "default".to_owned();
+    }
+    let digest = Sha256::digest(owner.as_bytes());
+    let suffix: String = digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect();
+    format!("u_{suffix}")
+}
 
 async fn rag_ingest(
     State(state): State<AppState>,
@@ -125,7 +135,7 @@ async fn rag_ingest(
         ));
     }
     let payload = json!({
-        "workspace_slug": PYTHON_RAG_WORKSPACE,
+        "workspace_slug": rag_workspace_for_owner(&session.username),
         "source_ref": name,
         "content": content,
         "metadata": {
@@ -149,6 +159,7 @@ async fn rag_ingest(
 
 async fn rag_delete(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, ApiError> {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
@@ -160,7 +171,7 @@ async fn rag_delete(
         ));
     }
     let payload = json!({
-        "workspace_slug": PYTHON_RAG_WORKSPACE,
+        "workspace_slug": rag_workspace_for_owner(&session.username),
         "source_ref": name,
     });
     let config = state.python_worker.as_deref().cloned()
@@ -179,6 +190,7 @@ async fn rag_delete(
 
 async fn rag_query(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, ApiError> {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
@@ -191,7 +203,7 @@ async fn rag_query(
     }
     let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 20);
     let payload = json!({
-        "workspace_slug": PYTHON_RAG_WORKSPACE,
+        "workspace_slug": rag_workspace_for_owner(&session.username),
         "query": query,
         "top_k": limit,
     });
@@ -1219,9 +1231,9 @@ async fn index_folder(
         .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
     let mut rag_indexed_count = 0usize;
     for file in rag_files {
-        let source_ref = js_slice(&file.rel_name, 140);
+        let source_ref = js_slice(&format!("{}/{}", raw_folder.trim_matches('/'), file.rel_name), 255);
         let payload = json!({
-            "workspace_slug": PYTHON_RAG_WORKSPACE,
+            "workspace_slug": rag_workspace_for_owner(&session.username),
             "source_ref": source_ref,
             "content": file.content,
             "metadata": {
