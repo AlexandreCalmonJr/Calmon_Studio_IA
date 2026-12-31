@@ -833,7 +833,7 @@ impl ProcessTreeGuard {
             };
             use windows_sys::Win32::System::Threading::{
                 DuplicateHandle, GetCurrentProcess, OpenProcess, WaitForSingleObject,
-                DUPLICATE_SAME_ACCESS, INFINITE, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+                DUPLICATE_SAME_ACCESS, INFINITE, PROCESS_SET_QUOTA, PROCESS_TERMINATE, SYNCHRONIZE,
             };
 
             let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
@@ -855,8 +855,14 @@ impl ProcessTreeGuard {
                 unsafe { CloseHandle(job) };
                 return Err(format!("SetInformationJobObject falhou ({error})"));
             }
-            let pid = child.id().ok_or_else(|| "PID do backend indisponível para Job Object".to_owned())?;
-            let process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
+            let pid = match child.id() {
+                Some(pid) => pid,
+                None => {
+                    unsafe { TerminateJobObject(job, 1); CloseHandle(job); }
+                    return Err("PID do backend indisponível para Job Object".to_owned());
+                }
+            };
+            let process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | SYNCHRONIZE, 0, pid) };
             if process.is_null() {
                 let error = unsafe { GetLastError() };
                 unsafe { CloseHandle(job) };
