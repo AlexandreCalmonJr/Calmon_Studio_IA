@@ -633,7 +633,7 @@ class OpenClawVectorStore:
             "chunks_deleted": deleted_chunks,
         }
 
-    def _reconcile_pending(self, limit: int = 50) -> int:
+    def _reconcile_pending(self, limit: int = 10) -> int:
         """Aplica a outbox SQLite no Chroma; operações repetidas são idempotentes."""
         if self._session_factory is None or self._chroma_client is None:
             return 0
