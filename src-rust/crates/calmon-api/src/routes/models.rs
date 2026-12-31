@@ -127,12 +127,14 @@
 // mesma auditoria do Express. Sem a chave mestre
 // (`KEYVAULT_MASTER_KEY`/`JWT_SECRET`) a rota responde 503; o Node cairia num
 // seed efêmero.
+use std::convert::Infallible;
 use std::time::Instant;
 use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use reqwest::redirect::Policy;
@@ -155,10 +157,12 @@ use calmon_storage::{
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use futures_util::stream;
+use tokio::sync::mpsc;
 use url::Url;
 use sqlx::Row;
 use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::control_plane::assistant_loop::AssistantRuntime;
 use crate::error::ApiError;
@@ -594,6 +598,10 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(search_huggingface),
         )
         .route(
+            "/api/v1/models/huggingface/install",
+            post(install_huggingface),
+        )
+        .route(
             "/api/v1/models/agent-recommendations",
             get(agent_recommendations),
         )
@@ -817,6 +825,186 @@ async fn search_huggingface(
         .take(limit)
         .collect();
     Ok(Json(items))
+}
+
+
+fn normalize_hf_model_tag(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    let candidate = if value.starts_with("hf.co/") {
+        value.to_owned()
+    } else {
+        format!("hf.co/{value}")
+    };
+    if candidate.len() > 320 || candidate.contains("..") {
+        return None;
+    }
+    let rest = candidate.strip_prefix("hf.co/")?;
+    let mut parts = rest.split('/');
+    let owner = parts.next()?;
+    let model = parts.next()?;
+    if parts.next().is_some() || owner.is_empty() || model.is_empty() {
+        return None;
+    }
+    let valid_owner = owner
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    let valid_model = model
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'));
+    (valid_owner && valid_model).then_some(candidate)
+}
+
+fn sse_event(value: Value) -> Result<Event, Infallible> {
+    Ok(Event::default().data(value.to_string()))
+}
+
+async fn install_huggingface(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>>, ModelsError> {
+    if !matches!(session.role, Role::Admin | Role::Developer) {
+        return Err(ModelsError::Api(ApiError::forbidden(
+            "A instalação de modelos exige perfil admin ou developer.",
+        )));
+    }
+    let payload: Value = serde_json::from_slice(&body).map_err(|_| {
+        ModelsError::Api(ApiError::bad_request(
+            "invalid_hf_install_payload",
+            "O corpo da instalação precisa ser JSON válido.",
+        ))
+    })?;
+    let raw_tag = payload
+        .get("model_tag")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ModelsError::Api(ApiError::bad_request(
+            "invalid_hf_model_tag",
+            "model_tag é obrigatório.",
+        )))?;
+    let model_tag = normalize_hf_model_tag(raw_tag).ok_or_else(|| {
+        ModelsError::Api(ApiError::bad_request(
+            "invalid_hf_model_tag",
+            "Informe uma referência Hugging Face no formato owner/repository ou hf.co/owner/repository.",
+        ))
+    })?;
+    let display_name = payload
+        .get("display_name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 200)
+        .unwrap_or(&model_tag)
+        .to_owned();
+
+    let ollama_base = active_ollama_url(&state, &headers).await?;
+    let mut ollama_url = Url::parse(&ollama_base).map_err(|_| {
+        ModelsError::Api(ApiError::service_unavailable("URL do Ollama configurada é inválida."))
+    })?;
+    if !matches!(ollama_url.scheme(), "http" | "https")
+        || !ollama_url.username().is_empty()
+        || ollama_url.password().is_some()
+        || ollama_url.query().is_some()
+        || ollama_url.fragment().is_some()
+    {
+        return Err(ModelsError::Api(ApiError::service_unavailable(
+            "URL do Ollama configurada não é válida para instalação.",
+        )));
+    }
+    ollama_url.set_path("/api/pull");
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(3))
+        .timeout(std::time::Duration::from_secs(60 * 60))
+        .redirect(Policy::none())
+        .build()
+        .map_err(|_| ModelsError::Api(ApiError::internal("Não foi possível preparar o cliente Ollama.")))?;
+    let upstream = client
+        .post(ollama_url)
+        .json(&json!({ "model": model_tag, "stream": true }))
+        .send()
+        .await
+        .map_err(|_| ModelsError::Api(ApiError::service_unavailable(
+            "Não foi possível conectar ao Ollama para instalar o modelo.",
+        )))?;
+    if !upstream.status().is_success() {
+        return Err(ModelsError::Api(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "ollama_pull_failed",
+            format!("Ollama respondeu HTTP {} ao iniciar a instalação.", upstream.status().as_u16()),
+        )));
+    }
+
+    let (sender, receiver) = mpsc::channel::<Event>(16);
+    tokio::spawn(async move {
+        let mut response = upstream;
+        let mut pending = Vec::<u8>::new();
+        let mut completed = false;
+        while let Ok(Some(chunk)) = response.chunk().await {
+            pending.extend_from_slice(&chunk);
+            while let Some(newline) = pending.iter().position(|byte| *byte == b'\n') {
+                let mut line = pending.drain(..=newline).collect::<Vec<_>>();
+                line.pop();
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                if line.is_empty() {
+                    continue;
+                }
+                let event: Value = match serde_json::from_slice(&line) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        let _ = sender.send(Event::default().data(json!({
+                            "status": "error",
+                            "message": "Ollama retornou um evento de progresso inválido."
+                        }).to_string())).await;
+                        return;
+                    }
+                };
+                if let Some(error) = event.get("error").and_then(Value::as_str) {
+                    let _ = sender.send(Event::default().data(json!({
+                        "status": "error",
+                        "message": error
+                    }).to_string())).await;
+                    return;
+                }
+                let status = event.get("status").and_then(Value::as_str).unwrap_or("working");
+                let progress = match (
+                    event.get("completed").and_then(Value::as_f64),
+                    event.get("total").and_then(Value::as_f64),
+                ) {
+                    (Some(done), Some(total)) if total > 0.0 => {
+                        Some((done / total * 100.0).clamp(0.0, 100.0))
+                    }
+                    _ => None,
+                };
+                let message = if status == "success" {
+                    format!("{display_name}: instalação concluída.")
+                } else {
+                    format!("{display_name}: {status}")
+                };
+                let outgoing = json!({
+                    "status": if status == "success" { "success" } else { "progress" },
+                    "message": message,
+                    "progress": progress
+                });
+                if sender.send(Event::default().data(outgoing.to_string())).await.is_err() {
+                    return;
+                }
+                if status == "success" {
+                    completed = true;
+                }
+            }
+        }
+        if !completed {
+            let _ = sender.send(Event::default().data(json!({
+                "status": "error",
+                "message": format!("{display_name}: a conexão com Ollama terminou antes da confirmação de sucesso.")
+            }).to_string())).await;
+        }
+    });
+    let events = stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|event| (Ok::<Event, Infallible>(event), receiver))
+    });
+    Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }
 
 // `GET /api/v1/models/huggingface/curated`.
