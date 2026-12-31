@@ -2040,3 +2040,18 @@ mod tests {
         assert_eq!(missing.json["code"], "not_found");
     }
 }
+
+
+#[cfg(test)]
+mod rag_workspace_scope_tests {
+    use super::rag_workspace_for_owner;
+
+    #[test]
+    fn rag_workspace_is_stable_and_separates_owners() {
+        assert_eq!(rag_workspace_for_owner("admin"), "default");
+        assert_eq!(rag_workspace_for_owner(""), "default");
+        assert_eq!(rag_workspace_for_owner("ana"), rag_workspace_for_owner("ana"));
+        assert_ne!(rag_workspace_for_owner("ana"), rag_workspace_for_owner("maria"));
+        assert!(rag_workspace_for_owner("ana").len() <= 64);
+    }
+}
