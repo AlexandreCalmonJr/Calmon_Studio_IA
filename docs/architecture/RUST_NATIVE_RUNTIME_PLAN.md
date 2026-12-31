@@ -777,3 +777,16 @@ Fases 3 e 4 permanecem parciais. Não foram executados testes ou builds.
 - A implementação das ACLs e a correção de resolução do Python são estáticas até homologação. Não remover Node/runtime legado nesta etapa.
 
 - A validação do caminho ocorre antes de create_dir_all; symlinks e reparse points/junctions são recusados para impedir que o provisionamento crie o diretório do token fora da raiz de dados. Teste Unix de regressão adicionado, não executado.
+
+
+## Atualização — runtime desktop Rust-only (31/12/2026)
+
+A decisão foi executada no launcher e no empacotamento Tauri:
+
+1. Produção inicia exclusivamente `calmon-api` via `start_native_backend`; não há fallback automático para Node/Express.
+2. `externalBin` contém somente `calmon-api`; o recurso `server.mjs` foi removido.
+3. O preparador não copia `process.execPath` para `calmon-node`, não requer `dist-server/server.standalone.mjs` e continua preparando CPython + Worker.
+4. O build Tauri não gera mais o bundle standalone Express.
+5. Em desenvolvimento, Vite continua sendo build/dev tooling; Axum deve estar disponível em `127.0.0.1:4310` via `npm run axum:dev` ou URL definida por `CALMON_TAURI_DEV_URL`.
+
+Esta é uma remoção do Node do runtime e do instalador, não uma afirmação de que todos os módulos já possuem paridade Rust. Fases 2–5 seguem parciais. O código ainda contém ferramentas/implementação histórica Express fora do caminho Tauri; elas não são incluídas nem iniciadas pelo aplicativo desktop. Build, testes e smoke tests Windows/Linux continuam pendentes.
