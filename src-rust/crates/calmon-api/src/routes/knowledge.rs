@@ -134,6 +134,37 @@ async fn rag_ingest(
             "O conteúdo excede o limite de 200.000 caracteres do RAG Python.",
         ));
     }
+    if state.knowledge_writer.is_some() {
+        let owner = session.username;
+        let name = name.to_owned();
+        let category = category.to_owned();
+        let content = content.to_owned();
+        run_knowledge_write(&state, move |repo| {
+            let now = repo.now_iso()?;
+            let doc = build_upload_document(&name, &category, &content, &now);
+            let event = rag_upsert_event(&owner, &doc);
+            repo.index_document_with_rag(&doc, &event, &now)?;
+            Ok(())
+        }).await.map_err(|error| match error {
+            KnowledgeError::Api(api) => api,
+            _ => ApiError::internal("Não foi possível registrar a operação RAG no SQLite."),
+        })?;
+        let pending = flush_rag_outbox(&state, 50).await.map_err(|_| {
+            ApiError::service_unavailable("Documento salvo, mas a fila RAG não pôde ser consultada.")
+        })?;
+        let workspace = rag_workspace_for_owner(&session.username);
+        let still_pending = pending.iter().any(|event| {
+            event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+                && event.get("source_ref").and_then(Value::as_str) == Some(name.as_str())
+        });
+        return Ok(Json(json!({
+            "queued": true,
+            "rag_indexed": !still_pending,
+            "vector_sync_pending": still_pending,
+            "source_ref": name,
+        })));
+    }
+
     let payload = json!({
         "workspace_slug": rag_workspace_for_owner(&session.username),
         "source_ref": name,
@@ -170,6 +201,30 @@ async fn rag_delete(
             "Nome do documento é obrigatório para removê-lo do RAG Python.",
         ));
     }
+    if state.knowledge_writer.is_some() {
+        let owner = session.username;
+        let name_owned = name.to_owned();
+        run_knowledge_write(&state, move |repo| {
+            let now = repo.now_iso()?;
+            let event = rag_delete_event(&owner, &name_owned);
+            repo.delete_document_with_rag(&name_owned, &event, &now)
+        }).await.map_err(|error| match error {
+            KnowledgeError::Api(api) => api,
+            _ => ApiError::internal("Não foi possível registrar a exclusão RAG no SQLite."),
+        })?;
+        let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
+        let workspace = rag_workspace_for_owner(&session.username);
+        let still_pending = pending.iter().any(|event| {
+            event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+                && event.get("source_ref").and_then(Value::as_str) == Some(name)
+        });
+        return Ok(Json(json!({
+            "deleted": true,
+            "rag_deleted": !still_pending,
+            "vector_sync_pending": still_pending,
+        })));
+    }
+
     let payload = json!({
         "workspace_slug": rag_workspace_for_owner(&session.username),
         "source_ref": name,
@@ -202,8 +257,21 @@ async fn rag_query(
         ));
     }
     let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 20);
+    let workspace = rag_workspace_for_owner(&session.username);
+    if state.knowledge_writer.is_some() {
+        let pending = flush_rag_outbox(&state, 100).await.map_err(|_| {
+            ApiError::service_unavailable("Não foi possível verificar a consistência da fila RAG.")
+        })?;
+        if pending.iter().any(|event| {
+            event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+        }) {
+            return Err(ApiError::service_unavailable(
+                "A indexação RAG deste usuário está pendente; a consulta foi bloqueada para evitar resultados desatualizados.",
+            ));
+        }
+    }
     let payload = json!({
-        "workspace_slug": rag_workspace_for_owner(&session.username),
+        "workspace_slug": workspace,
         "query": query,
         "top_k": limit,
     });
