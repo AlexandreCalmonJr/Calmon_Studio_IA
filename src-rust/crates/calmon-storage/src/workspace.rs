@@ -478,7 +478,10 @@ impl WorkspaceRepository {
         };
         let previous_content = files
             .iter()
-            .find(|file| matches!(file.get("path"), Some(Value::String(path)) if path == file_path))
+            .find(|file| {
+                matches!(file.get("path"), Some(Value::String(path)) if path == file_path)
+                    && file.get("project_id").and_then(Value::as_str) == Some(project_id)
+            })
             .and_then(|file| file.get("content"))
             .filter(|value| js_truthy(value))
             .cloned()
@@ -486,16 +489,21 @@ impl WorkspaceRepository {
 
         let file = match files
             .iter_mut()
-            .find(|file| matches!(file.get("path"), Some(Value::String(path)) if path == file_path))
+            .find(|file| {
+                matches!(file.get("path"), Some(Value::String(path)) if path == file_path)
+                    && file.get("project_id").and_then(Value::as_str) == Some(project_id)
+            })
         {
             Some(existing) => {
                 let object = existing.as_object_mut().expect("ide file é objeto");
+                object.insert("project_id".to_owned(), Value::String(project_id.to_owned()));
                 object.insert("content".to_owned(), Value::String(content.to_owned()));
                 object.insert("updated_at".to_owned(), Value::String(now.to_owned()));
                 existing.clone()
             }
             None => {
                 let created = json_object(vec![
+                    ("project_id", Value::String(project_id.to_owned())),
                     ("path", Value::String(file_path.to_owned())),
                     (
                         "language",
