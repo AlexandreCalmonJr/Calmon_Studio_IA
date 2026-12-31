@@ -415,8 +415,14 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
         appendLog(`Ação do sistema pedida: ${desktopAction.type}${extras ? ` (${extras})` : ''}.`);
         if (!approval && ['openApp', 'volume', 'mediaKey'].includes(desktopAction.type)) {
           void executeDesktopAction(desktopAction)
-            .then((ran) => {
-              if (!ran) appendLog('Ação nativa disponível somente no app Tauri.');
+            .then((result) => {
+              if (result.status === 'executed') {
+                appendLog('Ação nativa confirmada pelo host Tauri.');
+              } else if (result.status === 'unavailable') {
+                appendLog('Ação não executada: o host Tauri não está disponível.');
+              } else {
+                appendLog(`Ação não confirmada pelo host: ${result.reason}`);
+              }
             })
             .catch((error: unknown) => appendLog(`Ação nativa falhou: ${errorMessage(error)}`));
         } else {
@@ -426,7 +432,7 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
             {
               kind: 'sistema',
               title: 'Ação do sistema',
-              summary: 'Executada pelo app desktop quando disponível.',
+              summary: 'Ação solicitada; execução depende do host desktop e da aprovação aplicável.',
             }
           );
         }
