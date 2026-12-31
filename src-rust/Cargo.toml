@@ -38,6 +38,7 @@ tempfile = "3"
 # com o provedor criptográfico `ring` (já presente no cache do workspace).
 reqwest = { version = "0.13", default-features = false, features = [
     "json",
+    "query",
     "stream",
     "rustls-no-provider",
 ] }
