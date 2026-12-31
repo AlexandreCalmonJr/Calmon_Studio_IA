@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from app.vector_store import OpenClawVectorStore
 
 
@@ -12,7 +14,10 @@ def test_openclaw_sync_is_platform_independent_and_confined(tmp_path: Path) -> N
     (base / "MEMORY.md").write_text("memory", encoding="utf-8")
     outside = tmp_path / "outside.md"
     outside.write_text("must not be read", encoding="utf-8")
-    (base / "USER.md").symlink_to(outside)
+    try:
+        (base / "USER.md").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlink creation is not permitted on this Windows environment")
 
     store = OpenClawVectorStore()
     calls: list[dict[str, object]] = []
