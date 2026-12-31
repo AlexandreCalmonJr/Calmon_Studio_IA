@@ -1707,3 +1707,5 @@ Nenhum build, teste, typecheck, lint, `cargo fmt` ou Clippy foi executado nesta 
 - **Provisionamento:** ensure_worker_token protege os diretórios antes de criar o arquivo e aplica a ACL/modo ao token antes de devolvê-lo. O teste existente verifica também 0700 nos diretórios Unix; não executado.
 - **Launcher:** removida a suposição resources/python/python.exe no modo frontdoor. Frontdoor e Axum standalone agora compartilham a resolução Python, suportando python.exe em Windows e bin/python3 em Linux e mantendo a precedência de CALMON_PYTHON_HOME/PYTHON_BIN do usuário.
 - **Não homologado:** APIs Win32, DACL efetiva, instalação do runtime e wheels, startup/readiness/shutdown/restart Windows/Linux não foram executados. Não classificar a Fase 4 como concluída.
+
+- Complemento: validação prévia dos componentes de diretório antes de create_dir_all; Windows também recusa junction/reparse point por FILE_ATTRIBUTE_REPARSE_POINT. Teste Unix de não-escrita fora da raiz adicionado, não executado.
