@@ -67,20 +67,48 @@ Próximos requisitos técnicos obrigatórios:
 - Validar Air-Gapped em testes: seleção de modelo instalado, modelo explícito ausente, Ollama indisponível, runtime externo e especialistas secundários.
 - Executor e contrato completo para cada conector antes de promover intent a PARIDADE.
 
-**Saída da fase:** cada intent existente com executor real ou bloqueio explícito. A fase não pode ser encerrada enquanto os bloqueios transversais acima estiverem abertos. Não iniciar Fase 3 antes do fechamento.
+**Saída da fase:** cada intent existente com executor real ou bloqueio explícito. A fase não pode ser encerrada enquanto os bloqueios transversais acima estiverem abertos.
+
+**Decisão de sequenciamento (31/12/2026):** por autorização expressa do usuário, a Fase 3 pode avançar enquanto a Fase 2 permanece ABERTA. Isso não representa encerramento, homologação ou reclassificação dos bloqueios da Fase 2. Os itens pendentes permanecem neste plano e deverão ser retomados antes da homologação final.
 
 **Validação:** nenhum build, teste, `cargo fmt`, Clippy, migração ou acesso a banco real foi executado.
 
 ### Fase 3 — Brain, Knowledge, agentes e workspace
-1. Fechar leitura/escrita de memória e workspaces.
-2. Garantir que indexar uma pasta não apague documentos de outras origens.
-3. Unificar busca Knowledge/SQLite com RAG Python conforme o contrato existente.
-4. Validar pacotes/blueprints, referências físicas, versões e auditoria de agentes.
-5. Revisar permissões e ferramentas por agente.
-6. Corrigir rotas de notebooks, arquivos e artefatos que ainda dependam de estado legado.
 
-**Saída:** persistência e contexto consistentes, sem perda de dados.
+**Estado: EM ANDAMENTO — implementação estática parcial; não homologada.**
 
+**Escopo fechado:** memória Markdown e estruturada, workspaces, Knowledge/RAG, agentes, pacotes/blueprints, referências, versões e permissões. Não ampliar para novos módulos nem alterar o design do frontend.
+
+#### Implementações desta rodada (31/12/2026)
+1. **RAG por proprietário:** as rotas Rust de ingestão, exclusão e consulta usam namespace derivado por SHA-256 do usuário autenticado. O usuário legado `admin` mantém o namespace `default`, preservando a visibilidade dos dados RAG já indexados. Exclusão e consulta agora recebem o contexto da sessão, em vez de operar num namespace global sem escopo.
+2. **Identidade de origem:** a indexação de pastas mantém o caminho relativo completo como `source_ref` no RAG. O scanner já inclui a pasta de origem no `rel_name`; a referência usa esse valor sem duplicar o prefixo.
+3. **Preservação de documentos:** `KnowledgeRepository::replace_documents` faz upsert por nome e mantém documentos de outras origens no snapshot. Não é uma substituição integral do catálogo. Colisões de nomes idênticos ainda exigem tratamento/critério de origem explícito antes de ampliar a semântica.
+4. **Workspace standalone:** `project_memory`, `git_history` e `ide_workspace` passam a ler os snapshots SQLite quando os headers internos do Express não estão presentes. O comportamento com headers permanece para compatibilidade do proxy.
+5. **Python Worker multiplataforma:** a sincronização OpenClaw deixou de comparar caminhos com separador literal `/`; usa `Path.relative_to` após resolução canônica e recusa symlinks nos arquivos permitidos. Isso corrige o caso Windows documentado e mantém confinamento em Windows/Linux.
+6. **Cobertura adicionada:** testes de unidade para o namespace RAG por proprietário e teste Python para sincronização OpenClaw e bloqueio de symlink. Foram adicionados, mas não executados.
+
+#### Pendências para concluir a Fase 3
+- Auditar todos os handlers de memória/workspace que ainda exigem headers internos (ex.: preview, IDE, agent versions/routes/memories) e migrar leituras para snapshots/repos sem remover compatibilidade do proxy.
+- Verificar o ciclo completo de criação, ativação, abertura, escrita, indexação, exportação e recuperação de workspace; confirmar owner e slug em todas as consultas.
+- Unificar a fonte de verdade Knowledge SQLite + RAG Python: reconciliação de falhas parciais, reindexação idempotente, exclusão de fontes obsoletas e recuperação quando o Worker fica indisponível. O SQLite permanece fonte documental principal.
+- Resolver identidade de documentos sem colisão entre upload, index-text e pastas diferentes; não excluir entradas antigas sem migração/backup.
+- Validar as três camadas Markdown, entradas estruturadas e chunks/embeddings, incluindo consistência após reinício e indisponibilidade do Worker.
+- Auditar blueprints e pacotes de agentes: manifest/versionamento, restauração, import/export, referências físicas, rollback, auditoria transacional e proteção de symlink/path traversal.
+- Verificar permissões por agente e autorização por proprietário em todas as rotas de memória, referências, tarefas, pacotes e ferramentas.
+- Conferir notebooks e artefatos que ainda usam headers/estado legado, classificando-os sem declarar paridade por presença de rota.
+
+#### Critérios de encerramento
+- Leituras standalone usam SQLite/repositório e não dependem de headers emitidos pelo Express.
+- Escritas continuam sob o writer/lease do domínio e transação; sem writer, falham fechado.
+- RAG é escopado, idempotente e reconciliável; falha do Worker não apaga o registro SQLite.
+- Indexar uma origem nunca remove ou substitui documentos de outra origem por colisão silenciosa.
+- Workspaces e arquivos respeitam owner, path guard, symlink guard e Windows/Linux.
+- Pacotes e referências têm integridade, versão, rollback e auditoria.
+- Testes de contrato/integração adicionados e executados somente na fase de homologação autorizada.
+
+**Saída:** persistência e contexto consistentes, sem perda de dados. A Fase 3 só será marcada como concluída após evidência de todos os critérios; revisão estática não é homologação.
+
+**Validação desta rodada:** revisão estática e alterações de código/documentação apenas. Nenhum build, teste, `cargo fmt`, Clippy, migração ou acesso a banco real foi executado.
 ### Fase 4 — Python Worker e capacidades especializadas
 1. Validar ciclo de vida supervisionado, readiness, shutdown, logs e timeouts.
 2. Conferir os contratos Rust → Python para RAG, embeddings, voz e artefatos.
@@ -117,7 +145,7 @@ Somente após autorização explícita:
 
 ## Execução imediata
 
-Começar pela Fase 0. Não implementar outra funcionalidade isolada antes de fechar a matriz de paridade e os bloqueadores. O inventário será atualizado a cada fase concluída.
+Prosseguir na Fase 3 conforme autorização expressa do usuário, mantendo os bloqueios da Fase 2 registrados e sem reclassificá-la como concluída. Atualizar o inventário e os critérios de paridade a cada rodada. Não executar builds/testes/formatação até autorização explícita.
 
 ## Fase 0 — primeira conferência estática (2026-12-30)
 
