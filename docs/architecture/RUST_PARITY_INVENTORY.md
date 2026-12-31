@@ -1711,3 +1711,13 @@ Nenhum build, teste, typecheck, lint, `cargo fmt` ou Clippy foi executado nesta 
 - **Não homologado:** APIs Win32, DACL efetiva, instalação do runtime e wheels, startup/readiness/shutdown/restart Windows/Linux não foram executados. Não classificar a Fase 4 como concluída.
 
 - Complemento: validação prévia dos componentes de diretório antes de create_dir_all; Windows também recusa junction/reparse point por FILE_ATTRIBUTE_REPARSE_POINT. Teste Unix de não-escrita fora da raiz adicionado, não executado.
+
+
+## Atualização Fase 6 — 31/12/2026: Node removido do runtime Tauri
+
+- O launcher Tauri de produção inicia exclusivamente `calmon-api`; a seleção opt-in `CALMON_NATIVE_RUST_RUNTIME` foi removida do fluxo de inicialização.
+- O bundle declara somente `binaries/calmon-api` em `externalBin`; `resources/server.mjs` não é mais incluído.
+- O preparador de artefatos não copia Node nem exige `dist-server/server.standalone.mjs`; o script de build não gera o bundle Express.
+- Python standalone + Worker continuam sendo recursos do pacote, supervisionados pelo backend Rust.
+- Node/npm permanecem apenas como ferramentas de build/dev/CI do frontend e scripts, conforme a decisão single-user local-first.
+- Estado: remoção estática do runtime e empacotamento implementada; **não homologada**. Fases 2–5 continuam parciais, logo a paridade de módulos no runtime sem Express não está garantida.
