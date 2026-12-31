@@ -40,6 +40,8 @@ use crate::StorageError;
 
 /// Namespace de `serverState.knowledgeDocs` em `app_state_snapshots`.
 pub const KNOWLEDGE_DOCS_NAMESPACE: &str = "knowledge_docs";
+/// Outbox durável que projeta documentos do SQLite canônico no Worker RAG.
+pub const KNOWLEDGE_RAG_OUTBOX_NAMESPACE: &str = "knowledge_rag_outbox";
 /// Namespace de `serverState.brainMemories` em `app_state_snapshots`.
 pub const BRAIN_MEMORIES_NAMESPACE: &str = "brain_memories";
 /// Namespace das flags de segurança (`PUT /brain/settings`).
@@ -295,6 +297,135 @@ impl KnowledgeRepository {
         self.persist_knowledge(&docs, now)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Persiste o documento e a operação vetorial na mesma transação SQLite.
+    /// O Worker é apenas uma projeção; sua indisponibilidade não perde a tarefa.
+    pub fn index_document_with_rag(
+        &self,
+        doc: &Value,
+        rag_event: &Value,
+        now: &str,
+    ) -> Result<Value, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let mut docs = self.load_knowledge_docs()?;
+        let name = doc.get("name").cloned().unwrap_or(Value::Null);
+        docs.retain(|existing| existing.get("name") != Some(&name));
+        docs.insert(0, doc.clone());
+        self.persist_knowledge(&docs, now)?;
+        self.enqueue_rag_events(&[rag_event.clone()], now)?;
+        tx.commit()?;
+        Ok(doc.clone())
+    }
+
+    /// Substitui/atualiza os documentos de uma pasta e agenda os espelhos RAG
+    /// atomicamente com o snapshot documental.
+    pub fn replace_documents_with_rag(
+        &self,
+        incoming: &[Value],
+        rag_events: &[Value],
+        now: &str,
+    ) -> Result<(), StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let mut docs = self.load_knowledge_docs()?;
+        for doc in incoming {
+            let name = doc.get("name").cloned().unwrap_or(Value::Null);
+            docs.retain(|existing| existing.get("name") != Some(&name));
+            docs.insert(0, doc.clone());
+        }
+        self.persist_knowledge(&docs, now)?;
+        self.enqueue_rag_events(rag_events, now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Remove o documento e agenda a exclusão vetorial na mesma transação.
+    pub fn delete_document_with_rag(
+        &self,
+        name: &str,
+        rag_event: &Value,
+        now: &str,
+    ) -> Result<(), StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let mut docs = self.load_knowledge_docs()?;
+        docs.retain(|doc| doc.get("name").and_then(Value::as_str) != Some(name));
+        self.persist_knowledge(&docs, now)?;
+        self.enqueue_rag_events(&[rag_event.clone()], now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Agenda uma operação legada de RAG sem modificar o documento canônico.
+    pub fn queue_rag_event(&self, event: &Value, now: &str) -> Result<(), StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.enqueue_rag_events(&[event.clone()], now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Retorna a fila durável pendente, mais antiga primeiro.
+    pub fn load_rag_outbox(&self) -> Result<Vec<Value>, StorageError> {
+        self.load_namespace_array(KNOWLEDGE_RAG_OUTBOX_NAMESPACE)
+    }
+
+    /// Confirma a entrega de um evento. Repetir o ACK é seguro.
+    pub fn ack_rag_outbox_event(&self, id: &str, now: &str) -> Result<bool, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let mut events = self.load_rag_outbox()?;
+        let before = events.len();
+        events.retain(|event| event.get("id").and_then(Value::as_str) != Some(id));
+        let removed = events.len() != before;
+        if removed {
+            self.save_namespace(KNOWLEDGE_RAG_OUTBOX_NAMESPACE, &Value::Array(events), now)?;
+        }
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    /// Registra falha sem descartar a operação; a próxima chamada poderá tentar
+    /// novamente após reinício ou indisponibilidade temporária do Worker.
+    pub fn mark_rag_outbox_event_failed(
+        &self,
+        id: &str,
+        error: &str,
+        now: &str,
+    ) -> Result<bool, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let mut events = self.load_rag_outbox()?;
+        let mut updated = false;
+        for event in &mut events {
+            if event.get("id").and_then(Value::as_str) == Some(id) {
+                if let Some(map) = event.as_object_mut() {
+                    let attempts = map.get("attempts").and_then(Value::as_u64).unwrap_or(0);
+                    map.insert("attempts".to_owned(), Value::from(attempts.saturating_add(1)));
+                    map.insert("last_error".to_owned(), Value::String(error.chars().take(500).collect()));
+                    map.insert("last_attempt_at".to_owned(), Value::String(now.to_owned()));
+                    updated = true;
+                }
+                break;
+            }
+        }
+        if updated {
+            self.save_namespace(KNOWLEDGE_RAG_OUTBOX_NAMESPACE, &Value::Array(events), now)?;
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    fn enqueue_rag_events(&self, incoming: &[Value], now: &str) -> Result<(), StorageError> {
+        if incoming.is_empty() {
+            return Ok(());
+        }
+        let mut events = self.load_rag_outbox()?;
+        for event in incoming {
+            let mut item = event.as_object().cloned().unwrap_or_default();
+            item.insert("id".to_owned(), Value::String(format!("rag_{}", self.random_hex(12)?)));
+            item.insert("created_at".to_owned(), Value::String(now.to_owned()));
+            item.insert("attempts".to_owned(), Value::from(0));
+            item.insert("last_error".to_owned(), Value::Null);
+            events.push(Value::Object(item));
+        }
+        self.save_namespace(KNOWLEDGE_RAG_OUTBOX_NAMESPACE, &Value::Array(events), now)
     }
 
     /// `persistMemories`: grava as primeiras 300 memórias.
