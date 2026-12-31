@@ -91,6 +91,108 @@ pub fn normalize_worker_url(raw: &str) -> String {
     with_scheme.trim_end_matches('/').to_owned()
 }
 
+/// Aplica permissões privadas ao diretório que contém o token.
+/// No Windows, a DACL permite acesso completo somente ao proprietário,
+/// SYSTEM e Administradores locais; em Unix, restringe para 0700.
+pub fn secure_worker_token_directory(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(windows)]
+    windows_token_acl::apply(path, true)?;
+    Ok(())
+}
+
+/// Aplica permissões privadas ao arquivo persistente do token.
+pub fn secure_worker_token_file(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(windows)]
+    windows_token_acl::apply(path, false)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows_token_acl {
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityDescriptorDacl,
+        SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::{
+        ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        PROTECTED_DACL_SECURITY_INFORMATION,
+    };
+
+    pub(super) fn apply(path: &Path, directory: bool) -> io::Result<()> {
+        let path_w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let sddl = if directory {
+            // OI+CI propagam a política privada para novos filhos.
+            "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+        } else {
+            "D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)"
+        };
+        let sddl_w: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        // SAFETY: strings UTF-16 terminadas em NUL e ponteiro de saída válido.
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl_w.as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut(),
+            )
+        };
+        if converted == 0 || descriptor.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+
+        let mut present = 0;
+        let mut dacl: *mut ACL = null_mut();
+        let mut defaulted = 0;
+        // SAFETY: descriptor foi alocado pela API de conversão e permanece vivo.
+        let dacl_ok = unsafe {
+            GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted)
+        };
+        if dacl_ok == 0 || present == 0 || dacl.is_null() {
+            // SAFETY: descriptor pertence à LocalAlloc usada pela API Win32.
+            unsafe { LocalFree(descriptor as _) };
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "A DACL privada do token não pôde ser construída.",
+            ));
+        }
+
+        // SAFETY: path_w é NUL-terminated; dacl pertence ao descriptor vivo.
+        // PROTECTED impede que ACLs permissivas do diretório pai sejam herdadas.
+        let result = unsafe {
+            SetNamedSecurityInfoW(
+                path_w.as_ptr() as *mut u16,
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                dacl as *const ACL,
+                null(),
+            )
+        };
+        // SAFETY: libera exatamente o descriptor retornado pela conversão.
+        unsafe { LocalFree(descriptor as _) };
+        if result != 0 {
+            return Err(io::Error::from_raw_os_error(result as i32));
+        }
+        Ok(())
+    }
+}
+
 /// `readWorkerToken`: `INTERNAL_WORKER_TOKEN` vence o arquivo compartilhado.
 pub fn read_worker_token(app_root: &Path) -> Option<String> {
     if let Ok(value) = std::env::var("INTERNAL_WORKER_TOKEN") {
@@ -103,12 +205,20 @@ pub fn read_worker_token(app_root: &Path) -> Option<String> {
         .join(".calmon-brain")
         .join("python-worker")
         .join(".worker-token");
-    if std::fs::symlink_metadata(&path)
-        .map(|metadata| metadata.file_type().is_symlink())
-        .unwrap_or(false)
-    {
+    let parent = path.parent()?;
+    let brain_dir = parent.parent()?;
+    for directory in [brain_dir, parent] {
+        let metadata = std::fs::symlink_metadata(directory).ok()?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return None;
+        }
+    }
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
         return None;
     }
+    secure_worker_token_directory(parent).ok()?;
+    secure_worker_token_file(&path).ok()?;
     std::fs::read_to_string(path)
         .ok()
         .map(|value| value.trim().to_owned())
