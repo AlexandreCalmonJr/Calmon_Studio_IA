@@ -2774,16 +2774,24 @@ pub(crate) async fn live_assistant_reply(
         assistant_name: None,
     };
     let outcome = run_assistant_command(state, session, &input, None).await?;
-    let disambiguation = outcome
-        .route
-        .get("disambiguation")
-        .filter(|value| !value.is_null())
-        .cloned();
+    // O envelope Live mantém os campos opcionais do contrato comum. Só
+    // encaminha valores que o resultado do Maestro realmente forneceu; não
+    // sintetiza cards, controles ou aprovações a partir de texto livre.
+    let route_field = |name: &str| {
+        outcome
+            .route
+            .get(name)
+            .filter(|value| !value.is_null())
+            .cloned()
+    };
     Ok(crate::control_plane::live_transport::LiveAssistantReply {
         reply: outcome.reply,
-        disambiguation,
+        control: route_field("control"),
+        disambiguation: route_field("disambiguation"),
+        pending_approval: route_field("pendingApproval")
+            .or_else(|| route_field("pending_approval")),
+        card: route_field("card"),
         orchestration: Some(outcome.orchestration),
-        ..Default::default()
     })
 }
 // Duração em ms inteiros, como `Date.now() - start` do Node.
