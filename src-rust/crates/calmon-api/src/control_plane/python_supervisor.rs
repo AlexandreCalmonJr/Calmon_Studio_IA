@@ -74,6 +74,8 @@ pub const MIN_PROBE_TIMEOUT: Duration = Duration::from_millis(200);
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 /// Intervalo de observação do processo filho.
 const MONITOR_INTERVAL: Duration = Duration::from_millis(25);
+const READINESS_TIMEOUT: Duration = Duration::from_secs(20);
+const READINESS_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// Teto do stderr guardado para as heurísticas de saída (mesmo 4000 do Node).
 const STDERR_TAIL_BYTES: usize = 4_000;
 
@@ -838,6 +840,7 @@ impl PythonSupervisor {
     }
 
     /// Sobe o processo uma vez e passa a observá-lo.
+    /// Sobe o Worker e só publica Running após o endpoint de saúde responder.
     async fn spawn_once(&self) {
         let (program, args, cwd) = {
             let shared = self.shared();
@@ -868,25 +871,8 @@ impl PythonSupervisor {
             env: worker_environment(std::env::vars(), &token),
         };
 
-        match self.inner.spawner.spawn(&invocation) {
-            Ok(process) => {
-                let pid = process.pid();
-                let generation = {
-                    let mut shared = self.shared();
-                    if shared.stopping {
-                        drop(shared);
-                        let _ = process.kill();
-                        return;
-                    }
-                    shared.child = Some(process);
-                    shared.pid = pid;
-                    shared.state = SidecarState::Running;
-                    shared.started_at = Some(now_ms());
-                    shared.generation += 1;
-                    shared.generation
-                };
-                self.spawn_monitor(generation);
-            }
+        let process = match self.inner.spawner.spawn(&invocation) {
+            Ok(process) => process,
             Err(message) => {
                 tracing::warn!(error = %message, "falha ao iniciar o sidecar Python");
                 let mut shared = self.shared();
@@ -894,7 +880,79 @@ impl PythonSupervisor {
                 shared.pid = None;
                 shared.state = SidecarState::Unavailable;
                 shared.unavailable = true;
+                return;
             }
+        };
+
+        let pid = process.pid();
+        let generation = {
+            let mut shared = self.shared();
+            if shared.stopping {
+                drop(shared);
+                let _ = process.kill();
+                return;
+            }
+            shared.child = Some(process);
+            shared.pid = pid;
+            shared.state = SidecarState::Starting;
+            shared.started_at = None;
+            shared.generation += 1;
+            shared.generation
+        };
+
+        let deadline = Instant::now() + READINESS_TIMEOUT;
+        loop {
+            let process_exit = {
+                let shared = self.shared();
+                if shared.generation != generation || shared.stopping {
+                    return;
+                }
+                shared.child.as_ref().map(|child| child.try_wait())
+            };
+            match process_exit {
+                Some(ProcessExit::Exited(code)) => {
+                    self.handle_exit(generation, code).await;
+                    return;
+                }
+                None => return,
+                Some(ProcessExit::Running) => {}
+            }
+
+            if self.probe_health().await {
+                let mut shared = self.shared();
+                if shared.generation != generation || shared.stopping {
+                    return;
+                }
+                if shared.child.as_ref().is_some_and(|child| {
+                    matches!(child.try_wait(), ProcessExit::Running)
+                }) {
+                    shared.state = SidecarState::Running;
+                    shared.started_at = Some(now_ms());
+                    shared.last_error = None;
+                    drop(shared);
+                    self.spawn_monitor(generation);
+                    return;
+                }
+            }
+
+            if Instant::now() >= deadline {
+                {
+                    let mut shared = self.shared();
+                    if shared.generation != generation {
+                        return;
+                    }
+                    shared.last_error = Some(
+                        "Python Worker não respondeu ao health check dentro do prazo de readiness."
+                            .to_owned(),
+                    );
+                    if let Some(child) = shared.child.as_ref() {
+                        let _ = child.kill();
+                    }
+                }
+                self.handle_exit(generation, None).await;
+                return;
+            }
+            tokio::time::sleep(READINESS_POLL_INTERVAL).await;
         }
     }
 
