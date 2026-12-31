@@ -1440,3 +1440,29 @@ Nenhuma alteração de código, build, teste, formatação, Clippy, migração o
 - O Worker Python não retorna mais um token efêmero quando falha ao ler/gravar `.worker-token`. Symlink é recusado, gravação é relida e comparada, e erro de persistência interrompe startup.
 - Testes de falha de leitura e gravação adicionados, não executados.
 - Pendências: readiness pós-spawn, health periódico, concorrência de provisionamento, ACL Windows, empacotamento dos recursos Python e validação dos contratos de capacidades opcionais.
+
+
+## Revisão de implementação — fases 3, 4 e 5 (31/12/2026)
+
+Esta atualização é uma revisão estática do código existente, não homologação. Nenhum teste/build/typecheck/lint/fmt/Clippy ou migração foi executado.
+
+### Fase 3 — PARCIAL
+- Confirmados os fallbacks SQLite para leituras de Workspace e projeções de agentes, além do escopo de namespace RAG por sessão.
+- Bloqueios: export ZIP ainda percorre o namespace global de arquivos IDE sem filtro demonstrado por projeto/owner; `project_file` mantém caminho híbrido header/filesystem; RAG não tem outbox/reconciliação durável após commit SQLite; documentos ainda podem colidir por nome; federação de assistentes depende de estado Express; ciclo de pacotes/referências não tem evidência completa de rollback/owner/versionamento.
+- Não declarar paridade integral até esses pontos serem corrigidos.
+
+### Fase 4 — PARCIAL
+- O provisionamento do token Python falha fechado em erro de I/O, rejeita symlink e verifica a gravação.
+- O supervisor Rust ainda marca `Running` logo após spawn, sem handshake de readiness; não monitora health HTTP periodicamente; token inicial não é provisionado por criação atômica entre processos concorrentes; permissões ACL/Unix e recursos Python empacotados precisam de fechamento.
+- Não declarar Worker previsível em Windows/Linux até completar esses itens.
+
+### Fase 5 — NÃO CONCLUÍDA
+- Ainda não há matriz consolidada método+caminho de todos os módulos do frontend oficial contra Axum.
+- Chat, modelos/cofre, integrações, notebooks, workflows, studios/extensões/apresentações, voice/media, remote-control e system/diagnostics precisam de reconciliação de contratos, auth, writer, persistência e dependências.
+- Proxy/Express não pode ser contado como paridade nativa.
+
+### Fase 6 — BLOQUEADA
+- Tauri ainda empacota `calmon-node`, `calmon-api` e `resources/server.mjs`.
+- O caminho nativo Axum existe, mas ativa writers e migração automática SQLite; não foi promovido a default.
+- Node pode continuar em build-time do Vite, mas não no runtime distribuído.
+- Remoção de Node depende de fechar implementações das fases 2–5, readiness/health do Worker e integração de recursos Windows/Linux.
