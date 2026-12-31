@@ -939,7 +939,10 @@ CREATE TABLE app_state_snapshots (
         let (_db_dir, _db, repo) = test_db().await;
         seed(
             &repo,
-            serde_json::json!([{"id":"p1","path": project_dir.to_string_lossy()}]),
+            serde_json::json!([
+                {"id":"p1","path": project_dir.to_string_lossy()},
+                {"id":"p2","path": project_dir.to_string_lossy()}
+            ]),
             serde_json::json!([]),
             serde_json::json!([]),
             serde_json::json!([]),
@@ -961,6 +964,23 @@ CREATE TABLE app_state_snapshots (
         assert_eq!(saved["checkpoint"]["id"], "chk_fixo");
         assert_eq!(saved["file"]["language"], "typescript");
         assert_eq!(saved["file"]["project_id"], "p1");
+        let second_project_file = repo
+            .write_project_file(WriteProjectFileInput {
+                project_id: "p2",
+                file_path: "src/a.ts",
+                content: "const b = 2;",
+                reason: "outro projeto",
+                agent_name: "ana",
+                vault_locked: false,
+                now: T2,
+                checkpoint_id: Some("chk_p2"),
+            })
+            .unwrap();
+        assert_eq!(second_project_file["file"]["project_id"], "p2");
+        let files = repo.load_ide_files().unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().any(|file| file["project_id"] == "p1" && file["content"] == "const a = 1;"));
+        assert!(files.iter().any(|file| file["project_id"] == "p2" && file["content"] == "const b = 2;"));
 
         let error = repo
             .write_project_file(WriteProjectFileInput {
