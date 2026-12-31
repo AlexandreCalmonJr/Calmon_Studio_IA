@@ -698,7 +698,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 
 ### Fase 5 — bloqueios concretos para runtime sem Node (31/12/2026)
 
-A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. Ontology agora possui adapter HTTP nativo para sidecar loopback, mas segue PARCIAL até empacotamento/validação do sidecar. Permanecem sem rotas nativas Personal Channels, Hugging Face search/install e operações centrais de Media. Outros domínios ainda dependem de headers/estado do Express (workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
+A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. Ontology agora possui adapter HTTP nativo para sidecar loopback, mas segue PARCIAL até empacotamento/validação do sidecar. Permanecem sem rotas nativas Personal Channels, Hugging Face install/SSE e operações centrais de Media. A busca Hugging Face já consulta a API pública pelo Axum. Outros domínios ainda dependem de headers/estado do Express (workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
 
 Consequência: não é seguro remover calmon-node nem resources/server.mjs do bundle ainda. Node continua permitido apenas como ferramenta de build do Vite; a remoção do runtime depende de concluir os lotes 5A–5E e de comprovar a execução standalone das capacidades consumidas pelo frontend oficial.
 
@@ -723,3 +723,8 @@ Consequência: não é seguro remover calmon-node nem resources/server.mjs do bu
 - Sessão, CSRF, password-change guard, timeout, limites de payload/resposta e erros tipados foram implementados.
 - O sidecar continua um executável/serviço local separado; sua inclusão e resolução no bundle Windows/Linux não foram comprovadas. A Fase 5 não está concluída.
 - Testes unitários adicionados, não executados; nenhuma compilação/homologação foi realizada.
+### Fase 5C — Hugging Face search (31/12/2026)
+
+- GET `/api/v1/models/huggingface/search` consulta API pública fixa, filtra GGUF e normaliza o resultado para o frontend-server.
+- A busca aplica sessão/CSRF/password-change guard, timeout, limites de consulta/resposta e não segue redirects.
+- POST install/SSE continua bloqueado até integrar de forma segura com o Ollama local e validar a referência do modelo.
