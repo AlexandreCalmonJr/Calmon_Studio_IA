@@ -23,8 +23,9 @@
 //!   barge-in) para o teste ser determinístico.
 //! - `live.text` chama o mesmo núcleo Rust de `POST /assistant/command`:
 //!   despacho determinístico, privacidade, contexto, HybridRouter e gateway.
-//!   A desambiguação do Maestro é propagada; `control`, `pendingApproval` e
-//!   `card` continuam ausentes enquanto o contrato do núcleo não os produzir.
+//!   Os campos opcionais `control`, `disambiguation`, `pendingApproval` e
+//!   `card` são encaminhados quando o resultado estruturado do Maestro os
+//!   fornece; não são inferidos de texto livre nem fabricados pelo transporte.
 //! - O cookie/cofre do Node não participa: a credencial do worker vem do
 //!   [`crate::state::AppState`] e o usuário é o da sessão WS autenticada.
 //! - `turn_${crypto.randomUUID()}` é gerado a partir do [`IdSource`] injetado
