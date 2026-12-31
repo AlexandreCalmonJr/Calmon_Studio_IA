@@ -135,7 +135,7 @@ async fn rag_ingest(
         ));
     }
     if state.knowledge_writer.is_some() {
-        let owner = session.username;
+        let owner = session.username.clone();
         let name = name.to_owned();
         let category = category.to_owned();
         let content = content.to_owned();
@@ -202,7 +202,7 @@ async fn rag_delete(
         ));
     }
     if state.knowledge_writer.is_some() {
-        let owner = session.username;
+        let owner = session.username.clone();
         let name_owned = name.to_owned();
         run_knowledge_write(&state, move |repo| {
             let now = repo.now_iso()?;
@@ -836,7 +836,7 @@ async fn index_text(
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), KnowledgeError> {
     let body = body_value(body);
-    let owner = session.username;
+    let owner = session.username.clone();
     let created = run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let doc = repo.build_indexed_document(&body, &now);
@@ -864,7 +864,7 @@ async fn delete_document(
     Extension(session): Extension<SessionUser>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, KnowledgeError> {
-    let owner = session.username;
+    let owner = session.username.clone();
     let name_for_write = name.clone();
     run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
@@ -1324,6 +1324,7 @@ fn json_body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, Knowledg
 // 3. `POST /knowledge/upload` sob lease (multipart 5 MB ou JSON 2 MB).
 async fn upload_document(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>), KnowledgeError> {
     let content_type = request
@@ -1394,13 +1395,27 @@ async fn upload_document(
             "Arquivo vazio ou formato de texto não legível para indexação.",
         ));
     }
+    let owner = session.username.clone();
     let created = run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let doc = build_upload_document(&file_name, &category, &content, &now);
-        repo.index_document(&doc, &now)
+        let event = rag_upsert_event(&owner, &doc);
+        repo.index_document_with_rag(&doc, &event, &now)
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(upload_response(&created))))
+    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
+    let name = created.get("name").and_then(Value::as_str).unwrap_or("");
+    let workspace = rag_workspace_for_owner(&session.username);
+    let still_pending = pending.iter().any(|event| {
+        event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+            && event.get("source_ref").and_then(Value::as_str) == Some(name)
+    });
+    let mut response = upload_response(&created);
+    if let Some(map) = response.as_object_mut() {
+        map.insert("rag_indexed".to_owned(), Value::Bool(!still_pending));
+        map.insert("vector_sync_pending".to_owned(), Value::Bool(still_pending));
+    }
+    Ok((StatusCode::CREATED, Json(response)))
 }
 // 4. `POST /knowledge/index-folder` sob lease (disco + path guard).
 async fn index_folder(
