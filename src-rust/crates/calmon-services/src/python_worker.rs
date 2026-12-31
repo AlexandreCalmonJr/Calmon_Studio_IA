@@ -105,6 +105,28 @@ fn metadata_is_link_or_reparse(metadata: &std::fs::Metadata) -> bool {
     false
 }
 
+/// Valida os diretórios do token que já existirem, sem criá-los nem seguir
+/// symlinks/junctions. Usado antes de create_dir_all para evitar escrita fora
+/// da raiz de dados por meio de um componente redirecionado.
+pub fn validate_worker_token_directories(app_root: &Path) -> std::io::Result<()> {
+    let brain_dir = app_root.join(".calmon-brain");
+    let worker_dir = brain_dir.join("python-worker");
+    for directory in [&brain_dir, &worker_dir] {
+        match std::fs::symlink_metadata(directory) {
+            Ok(metadata) if metadata_is_link_or_reparse(&metadata) || !metadata.is_dir() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Caminho do token contém symlink, junction, reparse point ou componente não-diretório.",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 /// Aplica permissões privadas ao diretório que contém o token.
 /// No Windows, a DACL permite acesso completo somente ao proprietário,
 /// SYSTEM e Administradores locais; em Unix, restringe para 0700.
