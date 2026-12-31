@@ -116,8 +116,7 @@ fn workflow_templates() -> Vec<Value> {
     serde_json::from_str(WORKFLOW_TEMPLATES_JSON)
         .expect("WORKFLOW_TEMPLATES_JSON é uma constante JSON válida")
 }
-// Espelha `GET /workflows`: fluxos e as execuções mais recentes do Node +
-// templates estáticos.
+// Lista snapshots persistidos de workflows/execuções + templates estáticos.
 ///
 // `?limit=` reproduz `Number(req.query.limit)` com o clamp do Node
 // (`Math.min(60, Math.max(1, Math.floor(requested)))`, default 20 quando não
@@ -1574,7 +1573,7 @@ mod tests {
         assert_eq!(response.json["templates"][0]["id"], "tpl-morning-briefing");
         assert_eq!(response.json["templates"][4]["id"], "tpl-research-pptx");
     }
-        #[tokio::test]
+    #[tokio::test]
     async fn workflows_aplicam_o_limit_da_query_como_o_express() {
         let (state, fixture) = authenticated_app().await;
         let runs = runs_json(21);
@@ -1613,7 +1612,7 @@ mod tests {
             );
         }
     }
-        #[tokio::test]
+    #[tokio::test]
     async fn cancelamento_marca_a_execucao_ativa_e_responde_200() {
         let (state, _fixture) = authenticated_app().await;
         let guard = state.workflow_runs.begin("wf_ativo");
