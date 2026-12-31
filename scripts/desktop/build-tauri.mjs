@@ -26,9 +26,7 @@ function run(command, args, extraEnv = {}) {
 }
 
 run('npm', ['run', 'build']);
-run('npm', ['run', 'build:server:standalone']);
 run('cargo', ['build', '--release', '-p', 'calmon-api', '--manifest-path', 'src-rust/Cargo.toml']);
 
-const sidecarEnv = process.platform === 'win32' ? {} : { CALMON_SKIP_PYTHON_RUNTIME: '1' };
-run('npm', ['run', 'desktop:tauri:prepare-sidecar'], sidecarEnv);
-run('npm', ['run', 'desktop:tauri:build', '--', '--bundles', bundles], sidecarEnv);
+run('npm', ['run', 'desktop:tauri:prepare-sidecar']);
+run('npm', ['run', 'desktop:tauri:build', '--', '--bundles', bundles]);
