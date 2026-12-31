@@ -48,6 +48,7 @@
 //!   e registrado via `tracing`.
 
 use std::future::Future;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
@@ -74,6 +75,7 @@ pub const MIN_PROBE_TIMEOUT: Duration = Duration::from_millis(200);
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 /// Intervalo de observação do processo filho.
 const MONITOR_INTERVAL: Duration = Duration::from_millis(25);
+const HEALTH_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 const READINESS_TIMEOUT: Duration = Duration::from_secs(20);
 const READINESS_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// Teto do stderr guardado para as heurísticas de saída (mesmo 4000 do Node).
@@ -602,39 +604,67 @@ pub fn worker_token_path(app_root: &Path) -> PathBuf {
 
 /// Garante um token como o `ensureWorkerToken` do Node: ambiente, arquivo ou
 /// um token aleatório novo gravado no arquivo compartilhado.
-pub fn ensure_worker_token(app_root: &Path) -> String {
+pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
     if let Some(existing) = read_worker_token(app_root) {
-        return existing;
+        return Ok(existing);
     }
-    let token = random_token();
     let path = worker_token_path(app_root);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    if std::fs::symlink_metadata(&path)
+        .map(|metadata| metadata.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err("O arquivo de token do Python Worker não pode ser um symlink.".to_owned());
     }
-    if let Err(error) = std::fs::write(&path, format!("{token}\n")) {
-        tracing::warn!(error = %error, "não foi possível gravar o token do worker Python");
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Diretório do token do Python Worker inválido.".to_owned())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("Não foi possível criar o diretório do token do Worker: {error}"))?;
+    let token = random_token()?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    token
-}
-
-/// 32 bytes aleatórios em hex (mesmo formato do `randomBytes(32).toString('hex')`).
-fn random_token() -> String {
-    let mut buffer = [0_u8; 32];
-    if getrandom::getrandom(&mut buffer).is_err() {
-        // Sem entropia do SO: mistura o relógio para não gerar token vazio.
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0)
-            .to_le_bytes();
-        for (index, byte) in buffer.iter_mut().enumerate() {
-            *byte = nanos[index % nanos.len()];
+    match options.open(&path) {
+        Ok(mut file) => {
+            let persisted = (|| -> std::io::Result<()> {
+                file.write_all(format!("{token}\\n").as_bytes())?;
+                file.sync_all()
+            })();
+            if let Err(error) = persisted {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("Não foi possível persistir o token do Worker: {error}"));
+            }
+            Ok(token)
         }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            if std::fs::symlink_metadata(&path)
+                .map(|metadata| metadata.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                return Err("O arquivo de token do Python Worker não pode ser um symlink.".to_owned());
+            }
+            read_worker_token(app_root)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| "O token concorrente do Python Worker não pôde ser lido.".to_owned())
+        }
+        Err(error) => Err(format!("Não foi possível criar o token persistente do Worker: {error}")),
     }
-    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-// ------------------------------------------------------------------ supervisor
+/// 32 bytes aleatórios em hex; falha fechado sem entropia criptográfica do SO.
+fn random_token() -> Result<String, String> {
+    let mut buffer = [0_u8; 32];
+    getrandom::getrandom(&mut buffer)
+        .map_err(|error| format!("Fonte criptográfica de aleatoriedade indisponível: {error}"))?;
+    Ok(buffer.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+// ------------------------------------------------------------------ supervisor// ------------------------------------------------------------------ supervisor
 
 struct Shared {
     state: SidecarState,
@@ -862,13 +892,29 @@ impl PythonSupervisor {
         }
         let token = match self.inner.config.token.clone() {
             Some(token) => token,
-            None => ensure_worker_token(&self.inner.config.app_root),
+            None => match ensure_worker_token(&self.inner.config.app_root) {
+                Ok(token) => token,
+                Err(message) => {
+                    let mut shared = self.shared();
+                    shared.last_error = Some(message);
+                    shared.state = SidecarState::Unavailable;
+                    shared.unavailable = true;
+                    return;
+                }
+            },
         };
+        let mut env = worker_environment(std::env::vars(), &token);
+        env.retain(|(key, _)| key != "PYTHON_WORKER_DATA_DIR");
+        let data_dir = worker_token_path(&self.inner.config.app_root)
+            .parent()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.inner.config.app_root.to_string_lossy().into_owned());
+        env.push(("PYTHON_WORKER_DATA_DIR".to_owned(), data_dir));
         let invocation = SpawnInvocation {
             program,
             args,
             cwd,
-            env: worker_environment(std::env::vars(), &token),
+            env,
         };
 
         let process = match self.inner.spawner.spawn(&invocation) {
@@ -960,6 +1006,7 @@ impl PythonSupervisor {
     fn spawn_monitor(&self, generation: u64) {
         let supervisor = self.clone();
         tokio::spawn(async move {
+            let mut next_health_probe = Instant::now() + HEALTH_CHECK_INTERVAL;
             loop {
                 tokio::time::sleep(MONITOR_INTERVAL).await;
                 let exit = {
@@ -974,6 +1021,10 @@ impl PythonSupervisor {
                 };
                 match exit {
                     ProcessExit::Running => {
+                        if Instant::now() < next_health_probe {
+                            continue;
+                        }
+                        next_health_probe = Instant::now() + HEALTH_CHECK_INTERVAL;
                         if supervisor.probe_health().await {
                             continue;
                         }
