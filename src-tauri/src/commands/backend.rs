@@ -7,9 +7,8 @@ use tauri::{AppHandle, Manager, State};
 use crate::runtime::health::wait_for_readiness;
 use crate::runtime::ports::find_free_port;
 use crate::runtime::sidecar::{
-    NativeBackendOptions, NATIVE_RUST_RUNTIME_ENV, SidecarEnv, SidecarOptions, is_dev_mode,
-    RuntimeSecrets, load_or_create_secrets, resolve_dev_endpoint, resolve_native_axum_binary,
-    resolve_production_paths, start_native_backend, start_sidecar,
+    NativeBackendOptions, RuntimeSecrets, is_dev_mode, load_or_create_secrets,
+    resolve_dev_endpoint, resolve_native_axum_binary, start_native_backend,
 };
 use crate::state::{AppState, BackendSnapshot};
 
@@ -21,8 +20,8 @@ pub fn get_backend_endpoint(state: State<'_, AppState>) -> BackendSnapshot {
     state.snapshot()
 }
 
-/// Executado uma vez no `setup`: resolve o endpoint (dev) ou sobe o sidecar
-/// Node (produção) e aguarda readiness.
+/// Executado uma vez no `setup`: usa Axum local em desenvolvimento e inicia
+/// exclusivamente o backend Rust empacotado em produção.
 pub async fn initialize_backend(app: AppHandle) {
     if is_dev_mode() {
         initialize_dev(app).await;
@@ -35,7 +34,7 @@ async fn initialize_dev(app: AppHandle) {
     let state = app.state::<AppState>();
     let endpoint = resolve_dev_endpoint();
     state.set_starting(&endpoint);
-    log::info!("Modo dev: reutilizando o Express já iniciado em {endpoint}.");
+    log::info!("Modo dev: aguardando o backend Rust/Axum em {endpoint}. Inicie-o com `npm run axum:dev`." );
 
     match wait_for_readiness(&endpoint, READY_TIMEOUT).await {
         Ok(()) => {
@@ -68,15 +67,6 @@ async fn initialize_production(app: AppHandle) {
             return;
         }
     };
-    // Runtime Rust nativo opt-in: não resolve Node nem server.mjs. Os segredos
-    // estáveis são compartilhados com o modo anterior para preservar a leitura
-    // de credenciais já cifradas no SQLite. O modo padrão permanece inalterado
-    // até a paridade funcional e a validação final serem aprovadas.
-    if std::env::var(NATIVE_RUST_RUNTIME_ENV).ok().as_deref() == Some("1") {
-        initialize_native_production(app.clone(), app_data, resource_dir).await;
-        return;
-    }
-
     let port = match find_free_port() {
         Ok(port) => port,
         Err(err) => {
@@ -89,73 +79,12 @@ async fn initialize_production(app: AppHandle) {
         Ok(secrets) => secrets,
         Err(err) => {
             log::error!("{err}");
-            state.set_failed(None);
-            return;
-        }
-    };
-    let (node_binary, server_script) = match resolve_production_paths(&resource_dir) {
-        Ok(paths) => paths,
-        Err(err) => {
-            log::error!("{err}");
-            state.set_failed(None);
-            return;
-        }
-    };
-
-    let env = SidecarEnv::new(
-        port,
-        app_data.join("calmon-brain"),
-        secrets.jwt_secret,
-        secrets.keyvault_master_key,
-    );
-    let endpoint = env.endpoint();
-    state.set_starting(&endpoint);
-
-    let options = SidecarOptions {
-        node_binary,
-        server_script,
-        env,
-        log_path: app_data.join("logs").join("sidecar.log"),
-    };
-
-    match start_sidecar(options).await {
-        Ok(runtime) => {
-            let endpoint = runtime.endpoint.clone();
-            state.attach_child(runtime);
-            state.set_ready(&endpoint);
-            log::info!("Backend de produção pronto em {endpoint}.");
-        }
-        Err(err) => {
-            log::error!("{err}");
-            state.set_failed(Some(&endpoint));
-        }
-    }
-}
-
-async fn initialize_native_production(
-    app: AppHandle,
-    app_data: std::path::PathBuf,
-    resource_dir: std::path::PathBuf,
-) {
-    let state = app.state::<AppState>();
-    let port = match find_free_port() {
-        Ok(port) => port,
-        Err(err) => {
-            log::error!("Não foi possível reservar uma porta loopback livre: {err}");
             state.set_failed(None);
             return;
         }
     };
     let binary = match resolve_native_axum_binary(&resource_dir) {
         Ok(binary) => binary,
-        Err(err) => {
-            log::error!("{err}");
-            state.set_failed(None);
-            return;
-        }
-    };
-    let secrets = match load_runtime_secrets(app_data.clone()).await {
-        Ok(secrets) => secrets,
         Err(err) => {
             log::error!("{err}");
             state.set_failed(None);
