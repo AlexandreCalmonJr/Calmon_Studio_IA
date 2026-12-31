@@ -485,7 +485,22 @@ class OpenClawVectorStore:
         limit = max(1, min(20, top_k))
         self._ensure_storage()
         collection = self._collection_for(workspace_slug)
-        if collection is not None and collection.count() > 0:
+
+        # SQLite é o catálogo documental canônico. Chroma pode ficar
+        # temporariamente atrás após uma falha entre o commit SQL e o upsert
+        # vetorial; nunca devolvemos chunks que já não existem no SQLite.
+        canonical_rows = []
+        canonical_ids: set[str] | None = None
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                canonical_rows = (
+                    session.query(OpenClawDocumentRow)
+                    .filter(OpenClawDocumentRow.workspace_slug == workspace_slug)
+                    .all()
+                )
+            canonical_ids = {row.id for row in canonical_rows}
+
+        if collection is not None and canonical_ids is not None and collection.count() > 0:
             q_vec = self.embed_texts([query_text])[0]
             res = collection.query(query_embeddings=[q_vec], n_results=min(limit, collection.count()))
             docs = (res.get("documents") or [[]])[0]
@@ -494,6 +509,8 @@ class OpenClawVectorStore:
             ids = (res.get("ids") or [[]])[0]
             hits: list[dict[str, Any]] = []
             for cid, doc, meta, dist in zip(ids, docs, metas, dists):
+                if cid not in canonical_ids:
+                    continue
                 similarity = max(0.0, round(1.0 - float(dist), 4))
                 hits.append(
                     {
@@ -505,16 +522,12 @@ class OpenClawVectorStore:
                         "score": similarity,
                     }
                 )
-            return hits
+            if hits:
+                return hits
 
         if self._session_factory is not None:
             q_tokens = set(TOKEN_RE.findall(query_text.lower()))
-            with self._session_factory() as session:
-                rows = (
-                    session.query(OpenClawDocumentRow)
-                    .filter(OpenClawDocumentRow.workspace_slug == workspace_slug)
-                    .all()
-                )
+            rows = canonical_rows
             scored: list[dict[str, Any]] = []
             for row in rows:
                 r_tokens = set(TOKEN_RE.findall(row.content.lower()))
