@@ -920,7 +920,7 @@ impl ProcessTreeGuard {
     }
     fn force_kill(&self) {
         #[cfg(unix)] unsafe { let _ = libc::kill(-self.process_group, libc::SIGKILL); }
-        #[cfg(windows)] unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1); }
+        #[cfg(windows)] unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job as windows_sys::Win32::Foundation::HANDLE, 1); }
     }
 }
 #[cfg(windows)] impl Drop for ProcessTreeGuard {
