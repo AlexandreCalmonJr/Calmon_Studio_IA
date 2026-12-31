@@ -54,20 +54,12 @@ use crate::control_plane::artifact_engine::{
 use crate::control_plane::domains::text::{is_js_whitespace, slice_utf16};
 use crate::error::ApiError;
 use crate::state::AppState;
-// `serverState.savedWorkflows` serializado pelo proxy.
-const WORKFLOWS_HEADER: &str = "x-calmon-workflows";
-// `serverState.workflowRuns` serializado pelo proxy (o Axum corta em 20).
-const WORKFLOW_RUNS_HEADER: &str = "x-calmon-workflow-runs";
 // `Array.from(serverState.officeAgentStatuses.values())` serializado pelo proxy.
 const OFFICE_STATUSES_HEADER: &str = "x-calmon-office-statuses";
 // `serverState.activeRoundtable` (`RoundtableSession | null`) serializado pelo proxy.
 const ACTIVE_ROUNDTABLE_HEADER: &str = "x-calmon-active-roundtable";
 // `serverState.recentRoundtables` serializado pelo proxy (o Axum corta em 6).
 const RECENT_ROUNDTABLES_HEADER: &str = "x-calmon-recent-roundtables";
-// Mesmo teto das listas de skills/media (abaixo do limite de header HTTP).
-pub const MAX_WORKFLOWS_HEADER_BYTES: usize = 12_288;
-// Execuções carregam passos com texto; mesmo teto da lista de fluxos.
-pub const MAX_WORKFLOW_RUNS_HEADER_BYTES: usize = 12_288;
 // Status do escritório: um objeto pequeno por agente.
 pub const MAX_OFFICE_STATUSES_HEADER_BYTES: usize = 8_192;
 // Uma sessão de mesa redonda pode ser grande, mas ainda cabe no teto.
@@ -132,21 +124,28 @@ fn workflow_templates() -> Vec<Value> {
 // é finito). Param ausente vira `NaN` (default), `?limit=` vazio vira `0`
 // (clamp em 1) e chaves repetidas viram `a,b` como o `String(array)`.
 async fn list_workflows(
-    headers: HeaderMap,
+    State(state): State<AppState>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<WorkflowsResponse>, ApiError> {
-    let workflows_raw = state_header(
-        &headers,
-        WORKFLOWS_HEADER,
-        MAX_WORKFLOWS_HEADER_BYTES,
-        "invalid_workflows_header",
-    )?;
-    let runs_raw = state_header(
-        &headers,
-        WORKFLOW_RUNS_HEADER,
-        MAX_WORKFLOW_RUNS_HEADER_BYTES,
-        "invalid_workflow_runs_header",
-    )?;
+    let path = state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+        .ok_or_else(|| {
+            ApiError::service_unavailable("Storage SQLite não configurado para workflows.")
+        })?;
+    let (workflows, runs) = tokio::task::spawn_blocking(move || {
+        let repo = WorkflowsRepository::read_only(path)?;
+        Ok::<_, calmon_storage::StorageError>((repo.load_workflows()?, repo.load_runs()?))
+    })
+    .await
+    .map_err(|error| {
+        ApiError::internal(format!("Tarefa de leitura de workflows falhou: {error}"))
+    })?
+    .map_err(|error| {
+        tracing::warn!(error = %error, "falha ao ler workflows do SQLite");
+        ApiError::internal("Falha ao consultar os workflows persistidos.")
+    })?;
     let pairs = crate::routes::chat::parse_query(query);
     let has_limit = pairs.iter().any(|(name, _)| name == "limit");
     let requested = if has_limit {
@@ -160,15 +159,8 @@ async fn list_workflows(
         20
     };
     Ok(Json(WorkflowsResponse {
-        workflows: parse_array(workflows_raw, WORKFLOWS_HEADER, "invalid_workflows_header")?,
-        runs: parse_array(
-            runs_raw,
-            WORKFLOW_RUNS_HEADER,
-            "invalid_workflow_runs_header",
-        )?
-        .into_iter()
-        .take(run_limit)
-        .collect(),
+        workflows,
+        runs: runs.into_iter().take(run_limit).collect(),
         templates: workflow_templates(),
     }))
 }
