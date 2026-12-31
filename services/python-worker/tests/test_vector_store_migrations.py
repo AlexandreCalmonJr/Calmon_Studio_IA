@@ -70,6 +70,10 @@ def test_existing_complete_rag_schema_is_backed_up_before_adoption(tmp_path) -> 
         assert connection.execute(
             "SELECT content FROM openclaw_rag_documents WHERE id='doc-1'"
         ).fetchone()[0] == "conteúdo"
+        assert connection.execute(
+            "SELECT COUNT(*) FROM openclaw_rag_outbox "
+            "WHERE workspace_slug='default' AND source_ref='MEMORY.md' AND operation='upsert'"
+        ).fetchone()[0] == 1
 
 
 def test_unknown_future_rag_schema_is_rejected_without_changes(tmp_path) -> None:
@@ -118,6 +122,10 @@ def test_v1_rag_schema_migrates_to_v2_after_verified_backup(tmp_path) -> None:
         assert connection.execute(
             "SELECT content FROM openclaw_rag_documents WHERE id='doc-1'"
         ).fetchone()[0] == "conteúdo"
+        assert connection.execute(
+            "SELECT COUNT(*) FROM openclaw_rag_outbox "
+            "WHERE workspace_slug='default' AND source_ref='MEMORY.md' AND operation='upsert'"
+        ).fetchone()[0] == 1
 
 
 def test_declared_v2_without_outbox_is_rejected_without_repairing(tmp_path) -> None:
