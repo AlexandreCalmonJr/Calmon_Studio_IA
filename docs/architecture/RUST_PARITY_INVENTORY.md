@@ -1522,7 +1522,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 | Hugging Face: GET /models/huggingface/search, POST /models/huggingface/install | Frontend chama ambos, mas o router Rust só registra /models/huggingface/curated; busca, SSE/download e provisionamento Ollama não estão implementados nativamente | AUSENTE |
 | Integrações: GET /integrations, PUT /integrations/:id, context sets e GitHub history | Rotas existem; leitura usa headers internos para estado dos conectores; escrita é condicionada a integrations_writer; não prova execução standalone dos conectores | PARCIAL |
 | Notebooks: folders, sources, upload, deliverables e query | CRUD e consulta SQLite existem; fetch de links e extração completa de alguns tipos ainda ficam no proxy/Express; escrita depende de notebooks_writer | PARCIAL |
-| Workflows/office: list, generate, CRUD, run, cancel e office state | Rotas existem; listagens/office state usam headers do estado em memória do Express; CRUD e execução dependem de workflows_writer e runtime de execução | PARCIAL |
+| Workflows/office: list, generate, CRUD, run, cancel e office state | GET /workflows agora lê saved_workflows/workflow_runs diretamente do SQLite; office state ainda usa headers do Express; CRUD e execução dependem de workflows_writer e runtime de execução | PARCIAL |
 | Studios/extensões: chat folders, studio projects, prompts, versions, usage e preferences | Várias rotas e persistência existem; escritas dependem de studio_extensions_writer; seeds/estado inicial e capacidades de IA ainda têm dependências declaradas | PARCIAL |
 | Apresentações: decks, slides, AI edit e export | CRUD/leituras SQLite e export binário nativo estão registrados; mutações e AI edit dependem de writer/runtime; homologação dos formatos ainda pendente | PARCIAL |
 | Voice: engines, local models, profiles, transcripts, TTS/STT | Rotas existem e persistência de perfis/transcrições é nativa; capacidades reais dependem de Worker/modelos/binários e de voice_writer para mutações | PARCIAL |
@@ -1549,3 +1549,11 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - 5E: matriz final de paridade e critérios de runtime standalone.
 
 **Não remover Node nesta etapa.** A retirada só poderá ocorrer depois de todas as rotas consumidas pelo frontend-server estarem implementadas nativamente ou explicitamente removidas do contrato com decisão funcional aprovada.
+
+
+### Fase 5A — primeira remoção de dependência Express
+
+- GET /workflows foi alterado para ler saved_workflows e workflow_runs diretamente por WorkflowsRepository em SQLite read-only; a paginação/clamp de limit e templates estáticos foram preservados.
+- GET /office/state permanece dependente dos headers internos porque officeAgentStatuses, activeRoundtable e recentRoundtables ainda são estado em memória do Express, sem snapshot persistido demonstrado.
+- Testes de contrato foram reescritos para semear snapshots SQLite e validar resposta/paginação sem headers de estado. Não executados.
+- Não houve alteração de frontend nem de endpoints de escrita; as escritas continuam sob workflows_writer/lease.
