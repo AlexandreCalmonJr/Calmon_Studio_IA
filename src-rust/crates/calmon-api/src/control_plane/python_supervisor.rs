@@ -979,7 +979,7 @@ impl PythonSupervisor {
                     shared.unavailable = permanent;
                 }
                 if !permanent {
-                    self.schedule_restart(message).await;
+                    self.schedule_restart(message);
                 }
                 return;
             }
@@ -1193,11 +1193,11 @@ impl PythonSupervisor {
                     .unwrap_or_else(|| "desconhecido".to_owned())
             )
         };
-        self.schedule_restart(reason).await;
+        self.schedule_restart(reason);
     }
 
     /// Agenda o reinício com backoff ou degrada quando o teto foi atingido.
-    async fn schedule_restart(&self, reason: String) {
+    fn schedule_restart(&self, reason: String) {
         let delay = {
             let mut shared = self.shared();
             if shared.stopping || shared.unavailable {
