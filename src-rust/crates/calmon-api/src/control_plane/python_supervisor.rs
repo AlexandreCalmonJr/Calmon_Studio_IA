@@ -1699,4 +1699,35 @@ mod tests {
         assert!(supervisor.start().await);
         assert_eq!(supervisor.status().state, "running");
     }
+
+    #[test]
+    fn token_worker_e_criado_uma_vez_com_permissao_privada() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = ensure_worker_token(dir.path()).unwrap();
+        assert_eq!(token.len(), 64);
+        assert_eq!(read_worker_token(dir.path()).as_deref(), Some(token.as_str()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(worker_token_path(dir.path()))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+    }
+
+    #[test]
+    fn token_worker_rejeita_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, "token-alheio").unwrap();
+        let path = worker_token_path(dir.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if std::os::unix::fs::symlink(&target, &path).is_err() {
+            return;
+        }
+        assert!(ensure_worker_token(dir.path()).is_err());
+    }
 }
