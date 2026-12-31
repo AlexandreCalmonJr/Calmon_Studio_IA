@@ -56,7 +56,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use calmon_services::python_worker::{
-    call_worker_route, normalize_worker_url, read_worker_token, PythonWorkerConfig,
+    call_worker_route, normalize_worker_url, read_worker_token,
+    secure_worker_token_directory, secure_worker_token_file, PythonWorkerConfig,
     DEFAULT_PYTHON_WORKER_URL,
 };
 use serde::{Deserialize, Serialize};
@@ -620,6 +621,18 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
         .ok_or_else(|| "Diretório do token do Python Worker inválido.".to_owned())?;
     std::fs::create_dir_all(parent)
         .map_err(|error| format!("Não foi possível criar o diretório do token do Worker: {error}"))?;
+    let brain_dir = parent
+        .parent()
+        .ok_or_else(|| "Diretório base do token do Python Worker inválido.".to_owned())?;
+    for directory in [brain_dir, parent] {
+        let metadata = std::fs::symlink_metadata(directory)
+            .map_err(|error| format!("Não foi possível inspecionar diretório do token: {error}"))?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err("O caminho do token do Python Worker contém diretório inválido ou symlink.".to_owned());
+        }
+        secure_worker_token_directory(directory)
+            .map_err(|error| format!("Não foi possível restringir o acesso ao diretório do token: {error}"))?;
+    }
     let token = random_token()?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -638,6 +651,10 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
                 drop(file);
                 let _ = std::fs::remove_file(&path);
                 return Err(format!("Não foi possível persistir o token do Worker: {error}"));
+            }
+            if let Err(error) = secure_worker_token_file(&path) {
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("Não foi possível restringir o acesso ao token do Worker: {error}"));
             }
             Ok(token)
         }
