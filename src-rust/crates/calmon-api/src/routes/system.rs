@@ -2750,6 +2750,23 @@ mod tests {
         assert_eq!(json, serde_json::json!({ "completed": false }));
     }
     #[tokio::test]
+    async fn onboarding_sem_header_le_flags_persistidas_no_sqlite() {
+        let (state, fixture) = authenticated_app().await;
+        seed_namespace(
+            fixture.db.path(),
+            "security_flags",
+            &json!({"onboardingCompleted": true}),
+        );
+        let (status, _, body) = get_with_state(
+            state,
+            "/api/v1/system/onboarding",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({"completed": true}));
+    }
+    #[tokio::test]
     async fn onboarding_com_header_invalido_responde_400() {
         let (state, _fixture) = authenticated_app().await;
         let (status, _, json) = get_with_state(
@@ -2932,7 +2949,7 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn resources_espelha_metricas_e_exige_header_de_rede() {
+    async fn resources_espelha_metricas_com_header_ou_snapshot_sqlite() {
         let (state, _fixture) = system_app().await;
         let ok = send(
             state.clone(),
@@ -2963,6 +2980,21 @@ mod tests {
         .await;
         assert_eq!(missing.status, StatusCode::OK);
         assert_eq!(missing.json["offline_mode_active"], false);
+        seed_namespace(
+            _fixture.db.path(),
+            "security_flags",
+            &json!({"networkIsolated": true}),
+        );
+        let persisted = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/system/resources",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(persisted.status, StatusCode::OK);
+        assert_eq!(persisted.json["offline_mode_active"], true);
         let invalid = send(
             state,
             Method::GET,
