@@ -1193,7 +1193,7 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 **Resultado inicial: Fase 5 permanece PARCIAL/NÃO CONCLUÍDA.** Foram confirmados contratos sem rota nativa:
 - Ontology: GET /ontology/status e POST /ontology/extract; adapter nativo agora registrado, com dependência do sidecar loopback e homologação pendente.
 - Personal channels: GET /assistant/channels, PUT|DELETE /assistant/channels/:channel e POST /assistant/channels/:channel/test; o router Rust correspondente não registra rotas e seus handlers atuais são stubs não conectados.
-- Hugging Face: GET /models/huggingface/search agora está registrado e consulta a API pública com filtro GGUF; POST /models/huggingface/install/SSE continua ausente.
+- Hugging Face: GET search e POST install estão registrados; a busca usa API pública GGUF e a instalação transmite SSE real do Ollama `/api/pull`, restrita a admin/developer. Ainda não homologados.
 - Media: frontend usa galeria, geração de imagem/vídeo, download binário e exclusão; Axum só registra listagem de planilhas e leitura do estado de job de vídeo.
 
 **Outros módulos não podem ser marcados como paridade integral:** integrations, workflows/office, models/hardware, system diagnostics e partes de media continuam dependentes de headers internos/estado Express; notebooks mantém operações de fetch/extração no proxy; diversas escritas dependem de writers/leases habilitados; voice e remote-control dependem de Worker/realtime.
@@ -1259,3 +1259,15 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 - Commit: `8725bfe4`.
 - **Pendente:** POST `/models/huggingface/install` com SSE e pull real no Ollama; resolver o host Ollama do perfil ativo/ambiente, validar modelo e role, propagar progresso/erro e tratar cancelamento/desconexão.
 - Nenhum teste/build/typecheck foi executado. Classificação do domínio permanece PARCIAL.
+### Fase 5C — instalação Hugging Face via Ollama (31/12/2026)
+
+- `POST /api/v1/models/huggingface/install` foi registrado no router `models`.
+- Exige sessão com papel `admin` ou `developer`; valida `model_tag` como referência Hugging Face (`owner/repository` ou `hf.co/owner/repository`) e limita `display_name`.
+- Resolve a URL do Ollama pelo perfil de hardware ativo, usando header de compatibilidade ou snapshot SQLite; não aceita host fornecido no body.
+- Chama `POST /api/pull` com `stream=true`, sem redirects, connect timeout de 3 s e timeout total de 1 hora para downloads longos.
+- O NDJSON do Ollama é convertido em eventos SSE com mensagem, status e progresso calculado de `completed/total`. Falhas do Ollama são emitidas como `status=error`.
+- `frontend-server/src/lib/models.ts` agora lança erro ao receber `status=error` e falha se o servidor não fornecer body de stream; assim o painel não deve marcar uma instalação falha como concluída.
+- Foram adicionados testes unitários de normalização da referência HF e do shape de busca; não executados.
+- Commits: `a4ab5b20`, `a090a34e`, `d24f582e`, `b9d48a57`, `4f05694e`.
+
+**Estado:** PARCIAL, sem homologação. Permanecem pendentes validação de downloads longos, desconexão/cancelamento, compatibilidade entre versões Ollama e modelos/quantizações, além de suporte a repositórios privados/restritos.
