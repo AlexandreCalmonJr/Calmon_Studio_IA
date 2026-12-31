@@ -294,9 +294,11 @@ fn local_offset_minutes() -> Result<i64, ApiError> {
 #[cfg(windows)]
 fn local_offset_minutes() -> Result<i64, ApiError> {
     use windows_sys::Win32::System::Time::{
-        GetTimeZoneInformation, TIME_ZONE_INFORMATION, TIME_ZONE_ID_DAYLIGHT,
-        TIME_ZONE_ID_STANDARD,
+        GetTimeZoneInformation, TIME_ZONE_INFORMATION,
     };
+    // Valores documentados da enum TIME_ZONE_ID do Win32.
+    const TIME_ZONE_ID_STANDARD: u32 = 1;
+    const TIME_ZONE_ID_DAYLIGHT: u32 = 2;
     let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
     let status = unsafe { GetTimeZoneInformation(&mut info) };
     if status == u32::MAX {
