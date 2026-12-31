@@ -1067,3 +1067,10 @@ Bloqueios para retirar Node com segurança:
 3. Fechar autorização por sessão/owner no ciclo Workspace e pacotes de agentes.
 4. Fechar Fase 2 e executar a matriz de paridade da Fase 5 antes de alterar o runtime padrão.
 5. Validar Tauri + Axum + Python em fixtures e Windows/Linux; só então remover Node/server.mjs do bundle final.
+
+### Implementação complementar da Fase 4 — token interno (31/12/2026)
+
+- `services/python-worker/app/config.py`: removido o fallback para token efêmero quando a leitura ou gravação do arquivo falha. O Worker agora falha no startup se não puder ler, provisionar e reler o token persistente; symlink no arquivo de token também é recusado.
+- O token recém-criado é relido e comparado antes de ser aceito. No Windows, não se exige `chmod(0o600)`; no POSIX, falha ao restringir permissões interrompe o provisionamento.
+- Foram adicionados testes para falha de leitura e gravação do token; não executados.
+- Isso elimina uma divergência concreta entre Worker e cliente Rust em instalação sem variável de ambiente. Não fecha o contrato completo: provisionamento concorrente, ACL Windows, supervisor readiness pós-spawn e health periódico ainda precisam de validação/ajustes.
