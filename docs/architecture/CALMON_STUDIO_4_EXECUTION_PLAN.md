@@ -1272,3 +1272,32 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 - Commits: `a4ab5b20`, `a090a34e`, `d24f582e`, `b9d48a57`, `4f05694e`, `986dd9a1`.
 
 **Estado:** PARCIAL, sem homologação. Permanecem pendentes validação de downloads longos, desconexão/cancelamento, compatibilidade entre versões Ollama e modelos/quantizações, além de suporte a repositórios privados/restritos.
+
+
+## Atualização de implementação — Fases 3 e 4 (31/12/2026, revisão após HEAD e código)
+
+Esta seção prevalece sobre apontamentos anteriores que ainda listavam readiness pós-spawn e health periódico como pendências: ambos já estão implementados em `python_supervisor.rs`.
+
+### Fase 3 — Brain, Knowledge, agentes e Workspace
+
+**Estado: PARCIAL — ainda não encerrada.**
+
+- Exportação ZIP já lê os snapshots SQLite e filtra exclusivamente arquivos com `project_id` igual ao projeto solicitado. Arquivos legados sem associação explícita não são inferidos; quando não há arquivos associados, a rota responde `409 project_files_unscoped`. Isso é comportamento fail-closed e preserva o isolamento, mas a migração/recuperação de arquivos legados ainda precisa de uma estratégia não destrutiva.
+- `project_file` mantém compatibilidade com o snapshot do proxy e, sem header, resolve o arquivo dentro da raiz do projeto com path guard. O caminho legado por header só retorna arquivo que contenha `project_id` correspondente.
+- RAG Python agora valida os IDs retornados pelo ChromaDB contra o catálogo SQLite canônico antes de devolver hits. Vetores obsoletos após falha parcial de ingestão/exclusão deixam de ser apresentados; se não houver hits vetoriais válidos, a consulta recorre ao ranking lexical do SQLite.
+- A validação acima reduz inconsistência visível, mas **não substitui uma outbox durável**: ainda falta reconciliar/reprocessar automaticamente operações SQLite↔Chroma após falhas ou reinício.
+- A identidade de Knowledge continua dependendo da qualidade do `source_ref` recebido. Upload, texto e pastas precisam compartilhar um identificador de origem estável; registros antigos não podem ser renomeados nem excluídos sem migração/backup.
+- Continuam pendentes a auditoria integral de owner/sessão no ciclo de pacotes e referências de agentes, rollback físico e auditoria transacional, além da recuperação de federação de assistentes sem estado Express.
+
+### Fase 4 — Python Worker
+
+**Estado: PARCIAL — ciclo de processo implementado estaticamente; distribuição ainda incompleta e não homologada.**
+
+- O supervisor mantém o filho em `Starting` após spawn e só publica `Running` depois de `GET /health` saudável, com prazo máximo de 20 segundos e polling de 250 ms.
+- Se o processo morrer durante readiness, a saída é encaminhada ao fluxo de recuperação; se não responder no prazo, o supervisor mata o processo e aciona o backoff existente.
+- Enquanto `Running`, o monitor observa saída a cada 25 ms e executa health probe periódico a cada 5 segundos; falha de health encerra o processo e aciona recuperação/backoff.
+- O provisionamento Rust do token usa criação exclusiva, entropia criptográfica, rejeição de symlink e permissões POSIX restritas. O Worker Python não aceita token efêmero quando o provisionamento persistente falha.
+- Permanecem pendentes: ACL explícita e verificação de permissões no Windows; garantir que timeout/restart não deixe processo anterior ainda ocupando a porta antes da nova tentativa; health por capacidade (RAG, embeddings, voz e artefatos); dependências/modelos/binários opcionais reproduzíveis no pacote; política de cancelamento/limpeza dos jobs e arquivos temporários; testes de contrato Rust↔Python e validação real Windows/Linux.
+- O estado `health` do processo não equivale a disponibilidade de todas as capacidades. A aplicação deve continuar consultando as capabilities específicas antes de habilitar cada recurso.
+
+**Critério de encerramento das duas fases:** implementar os itens restantes que não dependem de homologação; depois executar os testes e validações autorizados. Não declarar as fases operacionalmente concluídas antes disso.
