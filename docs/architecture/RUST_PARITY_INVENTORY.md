@@ -1528,7 +1528,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 | Voice: engines, local models, profiles, transcripts, TTS/STT | Rotas existem e persistência de perfis/transcrições é nativa; capacidades reais dependem de Worker/modelos/binários e de voice_writer para mutações | PARCIAL |
 | Media: assets, image generation, video jobs, video file e delete | O router Rust só expõe listagem de planilhas e leitura de metadados de job de vídeo via headers. Galeria, geração de imagem/vídeo, arquivo binário e exclusão não estão registrados | AUSENTE/PARCIAL |
 | Remote control: system-action, WOL, media, input, slides, screen-peek, ring, battery, notifications, upload, clipboard e status | Rotas existem, mas router inteiro depende de remote_control_writer; parte de notification/upload/clipboard/status exige realtime/WS; perfil admin | PARCIAL |
-| System/diagnostics: health, sidecar, metrics, resources, onboarding, webhooks, logs, approvals e diagnostics | Health/update-check são nativos; várias leituras ainda consomem headers/estado Node; sidecar e escritas dependem de supervisor/writers/role | PARCIAL |
+| System/diagnostics: health, sidecar, metrics, resources, onboarding, webhooks, logs, approvals e diagnostics | GET onboarding e resources agora usam security_flags do SQLite quando headers de compatibilidade não chegam; health/update-check são nativos; logs/diagnostics e parte do sidecar ainda dependem do estado Node/supervisor | PARCIAL |
 | Ontology: GET /ontology/status, POST /ontology/extract | O frontend oficial chama ambos; ontology_router::router está vazio e os handlers list/upsert existentes não são registrados nem correspondem ao contrato | AUSENTE |
 | Personal channels: GET /assistant/channels, PUT|DELETE /assistant/channels/:channel, POST /assistant/channels/:channel/test | O frontend oficial chama os contratos; não há rotas correspondentes registradas no Axum. personal_channels_router contém apenas handlers stub e retorna router vazio | AUSENTE |
 
@@ -1557,3 +1557,11 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - GET /office/state permanece dependente dos headers internos porque officeAgentStatuses, activeRoundtable e recentRoundtables ainda são estado em memória do Express, sem snapshot persistido demonstrado.
 - Testes de contrato foram reescritos para semear snapshots SQLite e validar resposta/paginação sem headers de estado. Não executados.
 - Não houve alteração de frontend nem de endpoints de escrita; as escritas continuam sob workflows_writer/lease.
+
+### Fase 5A — segundo lote: flags de sistema standalone
+
+- GET /system/onboarding consulta security_flags.onboardingCompleted no SQLite quando o header legado não está presente; mantém prioridade ao header no modo proxy para compatibilidade.
+- GET /system/resources resolve networkIsolated do mesmo snapshot SQLite quando o header não está presente; mantém validação do header legado quando enviado.
+- POST /system/onboarding/complete e POST /system/kill-switch agora podem carregar flags existentes do SQLite quando executados sem header, preservando o caminho compatível com proxy.
+- Testes escritos para estado default, snapshot persistido e header inválido; não executados.
+- Persistência continua sob security_writer/lease para mutações. GET permanece read-only.
