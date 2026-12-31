@@ -29,24 +29,13 @@ export const fetchKnowledgeDocuments = (): Promise<KnowledgeDocument[]> =>
   apiJson<KnowledgeDocument[]>('/knowledge/documents');
 
 /** Remove um documento indexado (`DELETE /knowledge/documents/:name`). */
-export const deleteKnowledgeDocument = async (
+export const deleteKnowledgeDocument = (
   name: string
-): Promise<{ deleted: boolean; rag_deleted: boolean }> => {
-  const result = await apiJson<{ deleted: boolean }>(
+): Promise<{ deleted: boolean; rag_deleted: boolean; vector_sync_pending?: boolean }> =>
+  apiJson<{ deleted: boolean; rag_deleted: boolean; vector_sync_pending?: boolean }>(
     `/knowledge/documents/${encodeURIComponent(name)}`,
     { method: 'DELETE' }
   );
-  try {
-    await apiJson('/knowledge/rag/delete', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    });
-    return { ...result, rag_deleted: true };
-  } catch {
-    // O índice documental Rust já foi removido; o worker pode estar offline.
-    return { ...result, rag_deleted: false };
-  }
-};
 
 export interface IndexFolderResponse {
   status?: string;
@@ -86,17 +75,9 @@ export async function uploadKnowledgeDocument(
     body: JSON.stringify({ name: file.name, category, content }),
   });
 
-  // O índice SQLite/Rust continua sendo a fonte documental principal. A cópia
-  // vetorial Python é complementar; indisponibilidade do worker não desfaz o upload.
-  try {
-    await apiJson('/knowledge/rag/ingest', {
-      method: 'POST',
-      body: JSON.stringify({ name: file.name, category, content }),
-    });
-    return { ...uploaded, rag_indexed: true };
-  } catch {
-    return { ...uploaded, rag_indexed: false };
-  }
+  // O Axum grava documento e outbox vetorial na mesma transação SQLite.
+  // O Worker pode estar offline; nesse caso rag_indexed=false e a fila será retomada.
+  return uploaded;
 }
 
 const FILE_TYPE_LABELS: Record<string, string> = {
