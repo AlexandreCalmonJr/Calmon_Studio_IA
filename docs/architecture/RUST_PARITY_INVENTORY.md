@@ -9,11 +9,12 @@ Estado: **EM ANDAMENTO — implementação estática parcial; não homologada.**
 
 - RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado.
 - Indexação de pastas: a referência RAG preserva o caminho relativo completo. O snapshot SQLite mantém upsert por nome e não substitui o catálogo inteiro; colisões entre origens com mesmo nome ainda precisam de identidade composta.
-- Workspace: leituras de memórias de projeto, histórico/checkpoints e arquivos IDE agora recorrem aos snapshots SQLite no modo standalone, mantendo headers quando enviados pelo proxy.
+- Workspace: leituras de memórias de projeto, histórico/checkpoints, arquivos IDE e preview agora recorrem aos snapshots SQLite no modo standalone, mantendo headers quando enviados pelo proxy.
+- Agentes: versões, rotas por proprietário e memórias por chave composta dono+papel agora têm fallback para snapshots SQLite no standalone.
 - Worker: sincronização de arquivos OpenClaw usa confinamento por caminho relativo canônico e recusa symlinks, sem depender de separador POSIX.
 - Testes adicionados, não executados: escopo do namespace RAG por proprietário e sincronização OpenClaw com confinamento.
 
-Pendências: remover dependências restantes de headers em rotas standalone (preview e projeções de agentes); fechar reconciliação SQLite↔RAG, colisões de origem, ciclo completo de workspace, versões/rollback/auditoria de pacotes, referências e permissões por agente. Ver plano oficial para critérios detalhados.
+Pendências: remover dependências restantes de headers em rotas standalone (project_file/export e notebooks); fechar reconciliação SQLite↔RAG, colisões de origem, ciclo completo de workspace, versões/rollback/auditoria de pacotes, referências e permissões por agente. Ver plano oficial para critérios detalhados.
 
 **Sequenciamento:** Fase 3 avança por autorização expressa enquanto Fase 2 continua ABERTA. Não implica fechamento da Fase 2.
 
