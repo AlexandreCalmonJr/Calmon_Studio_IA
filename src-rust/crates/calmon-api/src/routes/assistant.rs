@@ -3131,6 +3131,7 @@ mod tests {
                 model: "test-model".to_owned(),
                 max_steps: 2,
         fallback_clients: Vec::new(),
+                is_local: false,
             },
         ));
         let auth = [("x-calmon-session", "sess-ana")];
@@ -3211,6 +3212,7 @@ mod tests {
                 model: "test-model".to_owned(),
                 max_steps: 2,
         fallback_clients: Vec::new(),
+                is_local: false,
             },
         ));
         let session = SessionUser {
@@ -3244,6 +3246,7 @@ mod tests {
                 model: "test-model".to_owned(),
                 max_steps: 2,
         fallback_clients: Vec::new(),
+                is_local: false,
             },
         ));
         let auth = [("x-calmon-session", SESSION)];
