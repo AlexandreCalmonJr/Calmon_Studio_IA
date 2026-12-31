@@ -160,6 +160,7 @@ fn validate_extract_payload(value: Value) -> Result<Value, ApiError> {
         .get("filename")
         .and_then(Value::as_str)
         .map(str::trim)
+        .map(str::to_owned)
         .filter(|value| {
             !value.is_empty()
                 && value.len() <= 255
