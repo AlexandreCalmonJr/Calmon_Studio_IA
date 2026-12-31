@@ -127,11 +127,11 @@ mod windows_token_acl {
 
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityDescriptorDacl,
-        SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW,
+        SDDL_REVISION_1, SE_FILE_OBJECT,
     };
     use windows_sys::Win32::Security::{
-        ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
         PROTECTED_DACL_SECURITY_INFORMATION,
     };
 
@@ -217,6 +217,7 @@ pub fn read_worker_token(app_root: &Path) -> Option<String> {
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return None;
     }
+    secure_worker_token_directory(brain_dir).ok()?;
     secure_worker_token_directory(parent).ok()?;
     secure_worker_token_file(&path).ok()?;
     std::fs::read_to_string(path)
