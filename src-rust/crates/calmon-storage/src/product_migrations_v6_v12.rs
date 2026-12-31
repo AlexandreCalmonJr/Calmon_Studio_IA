@@ -118,7 +118,7 @@ impl ProductMigration {
                     db,
                     "assistant_intent_notifications",
                     &["user_id", "dedupe_key"],
-                )
+                )?
             },
             _ => Ok(false),
         }
