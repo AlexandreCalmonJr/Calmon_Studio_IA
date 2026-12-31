@@ -49,25 +49,31 @@ TOKEN_FILE = DATA_DIR / ".worker-token"
 
 
 def load_or_create_worker_token(data_dir: Path = DATA_DIR) -> str:
-    """Token interno compartilhado com o Node (env tem precedência).
+    """Resolve um token interno persistente compartilhado com o supervisor Rust.
 
-    Sem env, usa/cria o arquivo `.worker-token` no diretório de dados. O
-    supervisor Node lê o mesmo arquivo, então um start manual continua válido.
+    Um token efêmero é inseguro neste contrato: o cliente Rust não consegue
+    adivinhar o valor gerado pelo Worker. Falhas de leitura/gravação, symlink
+    ou verificação de persistência interrompem o startup em vez de degradar
+    silenciosamente para uma credencial divergente.
     """
     from_env = os.getenv("INTERNAL_WORKER_TOKEN", "").strip()
     if from_env:
         return from_env
 
     token_file = data_dir / ".worker-token"
+    if token_file.is_symlink():
+        raise RuntimeError("O arquivo de token do Python Worker não pode ser um symlink.")
+
     try:
         existing = token_file.read_text(encoding="utf-8").strip()
         if existing:
             return existing
     except FileNotFoundError:
         pass
-    except OSError:
-        # Sem permissão de leitura: segue com token efêmero (não persiste).
-        return secrets.token_hex(32)
+    except OSError as exc:
+        raise RuntimeError(
+            f"Não foi possível ler o token persistente do Python Worker: {exc}"
+        ) from exc
 
     token = secrets.token_hex(32)
     try:
@@ -76,11 +82,18 @@ def load_or_create_worker_token(data_dir: Path = DATA_DIR) -> str:
         try:
             token_file.chmod(0o600)
         except OSError:
-            pass
-    except OSError:
-        pass
-    return token
+            # Windows aplica ACLs herdadas; chmod POSIX não é requisito nesse SO.
+            if os.name != "nt":
+                raise
+        persisted = token_file.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise RuntimeError(
+            f"Não foi possível provisionar o token persistente do Python Worker: {exc}"
+        ) from exc
 
+    if persisted != token:
+        raise RuntimeError("A verificação do token persistido do Python Worker falhou.")
+    return token
 
 @dataclass(frozen=True)
 class WorkerSettings:
