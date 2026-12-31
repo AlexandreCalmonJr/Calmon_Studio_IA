@@ -63,7 +63,13 @@ def test_existing_complete_rag_schema_is_backed_up_before_adoption(tmp_path) -> 
     backups = list((tmp_path / "backups" / "python-rag").glob("*.db"))
     assert len(backups) == 1
     with sqlite3.connect(db_path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='openclaw_rag_outbox'"
+        ).fetchone()[0] == "openclaw_rag_outbox"
+        assert connection.execute(
+            "SELECT content FROM openclaw_rag_documents WHERE id='doc-1'"
+        ).fetchone()[0] == "conteúdo"
 
 
 def test_unknown_future_rag_schema_is_rejected_without_changes(tmp_path) -> None:
@@ -87,3 +93,43 @@ def test_partial_existing_rag_table_is_rejected(tmp_path) -> None:
         _prepare_rag_sqlite_schema(db_path)
 
     assert not (tmp_path / "backups" / "python-rag").exists()
+
+
+def test_v1_rag_schema_migrates_to_v2_after_verified_backup(tmp_path) -> None:
+    db_path = tmp_path / "brain_rag.db"
+    _create_complete_rag_schema(db_path)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("PRAGMA user_version=1")
+
+    _prepare_rag_sqlite_schema(db_path)
+
+    backups = list((tmp_path / "backups" / "python-rag").glob("*.db"))
+    assert len(backups) == 1
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(openclaw_rag_outbox)")
+        }
+        assert {
+            "id", "workspace_slug", "source_ref", "operation",
+            "created_at", "attempts", "last_error",
+        }.issubset(columns)
+        assert connection.execute(
+            "SELECT content FROM openclaw_rag_documents WHERE id='doc-1'"
+        ).fetchone()[0] == "conteúdo"
+
+
+def test_declared_v2_without_outbox_is_rejected_without_repairing(tmp_path) -> None:
+    db_path = tmp_path / "brain_rag.db"
+    _create_complete_rag_schema(db_path)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("PRAGMA user_version=2")
+
+    with pytest.raises(RuntimeError, match="declara v2"):
+        _prepare_rag_sqlite_schema(db_path)
+
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='openclaw_rag_outbox'"
+        ).fetchone() is None
