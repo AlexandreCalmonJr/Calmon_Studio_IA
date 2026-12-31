@@ -1466,3 +1466,18 @@ Esta atualização é uma revisão estática do código existente, não homologa
 - O caminho nativo Axum existe, mas ativa writers e migração automática SQLite; não foi promovido a default.
 - Node pode continuar em build-time do Vite, mas não no runtime distribuído.
 - Remoção de Node depende de fechar implementações das fases 2–5, readiness/health do Worker e integração de recursos Windows/Linux.
+
+
+ 
+### Implementação efetiva — ciclo de vida do Python Worker (31/12/2026)
+
+- `PythonSupervisor::spawn_once` não publica mais `Running` imediatamente após `spawn`. O processo permanece em `Starting` até `GET /health` responder saudável dentro de uma janela de readiness de 20 segundos.
+- Durante o handshake, o supervisor verifica se o filho continua vivo e se a geração continua atual. Se o processo encerrar, o fluxo de saída existente é acionado; se o prazo expirar, o processo é encerrado e segue para o caminho de recuperação/backoff.
+- Depois do readiness, o monitor acompanha a saída do processo e também faz health check periódico. Se o processo continuar vivo mas a API deixar de responder, o filho é encerrado e o mecanismo existente de restart/backoff é acionado.
+- A implementação usa o `HealthProbe` já injetado, sem adicionar dependência de rede ou cliente HTTP novo.
+- **Não homologado:** código e testes não foram executados. O comportamento do probe em Windows/Linux, a semântica de shutdown do processo e a recuperação sob falhas reais ainda dependem da Fase 7.
+- **Ainda pendente na Fase 4:** provisionamento atômico do token entre instâncias concorrentes, ACLs Windows/permissões POSIX verificadas, resolução de recursos Python empacotados e diagnóstico de capacidades opcionais.
+
+### Exportação Workspace — decisão de segurança (31/12/2026)
+
+A correção da exportação não será feita inferindo propriedade de arquivo a partir de nomes ou incluindo arquivos sem associação verificável. O snapshot legado `IDE_FILES_NAMESPACE` não demonstra, por si só, uma chave de projeto/owner uniforme. A exportação precisa de uma regra explícita e compatível com os registros existentes (project id ou prefixo de raiz validado), acompanhada de migração não destrutiva dos dados legados. Até isso ser implementado, a exportação permanece bloqueada para declaração de paridade; não foi alterada nesta rodada para evitar exportar arquivos de outro projeto.
