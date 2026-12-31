@@ -1769,6 +1769,10 @@ mod tests {
         let supervisor = supervisor(test_config().with_max_restarts(1), &spawner, &probe);
 
         assert!(supervisor.start().await);
+        wait_until(|| spawner.processes().len() == 1).await;
+        // A primeira sonda representa a porta externa indisponível; após o
+        // segundo spawn, o Worker simulado passa a responder ao readiness.
+        probe.set_healthy(true);
         wait_until(|| {
             supervisor.status().state == "running"
                 && supervisor.status().restarts == 1
