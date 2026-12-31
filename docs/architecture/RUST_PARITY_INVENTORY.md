@@ -7,7 +7,7 @@ A auditoria específica está em `docs/architecture/ASSISTANT_NATIVE_PARITY_AUDI
 
 Estado: **EM ANDAMENTO — implementação estática parcial; não homologada.**
 
-- RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado. O SQLite é a fonte canônica e a outbox v2 registra ingestão/exclusão na mesma transação, com reconciliação idempotente para Chroma e fallback lexical.
+- RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado. O SQLite é a fonte canônica e a outbox v3 registra ingestão/exclusão na mesma transação, com reconciliação idempotente para Chroma e fallback lexical.
 - Indexação de pastas: a referência RAG preserva o caminho relativo completo. Colisões entre origens com mesmo nome continuam como risco conhecido e foram estacionadas até haver evidência de colisão que justifique migração de identidade sem perda de dados.
 - Workspace: leituras de memórias de projeto, histórico/checkpoints, arquivos IDE e preview agora recorrem aos snapshots SQLite no modo standalone, mantendo headers quando enviados pelo proxy.
 - Agentes: versões, rotas por proprietário e memórias por chave composta dono+papel agora têm fallback para snapshots SQLite no standalone.
@@ -1683,10 +1683,10 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 
 ### Fase 3 — RAG
 
-- Implementado estaticamente: schema RAG v2 com `openclaw_rag_outbox`; backup verificado antes da migração; backfill das origens existentes; evento de upsert/delete gravado junto com a mutação do catálogo SQLite; replay idempotente no Chroma; retry com contador/erro; lote limitado a 10 origens por chamada.
+- Implementado estaticamente: schema RAG v3 com `openclaw_rag_outbox`; backup verificado antes da migração; backfill das origens existentes; evento de upsert/delete gravado junto com a mutação do catálogo SQLite; replay idempotente no Chroma; retry com contador/erro; lote limitado a 10 origens por chamada.
 - A consulta continua validando hits Chroma contra IDs canônicos SQLite e usa ranking lexical quando não há hits vetoriais válidos.
 - A outbox não prova que o Chroma esteja instalado: sem Chroma, os eventos permanecem pendentes e a consulta lexical continua disponível. A reconstrução vetorial ocorre quando o backend Chroma estiver disponível.
-- Testes de migração v1→v2, preservação de conteúdo, backfill e schema inconsistente foram adicionados/atualizados; não executados.
+- Testes de migração v1/v2→v3, preservação de conteúdo, backfill e schema inconsistente foram adicionados/atualizados; não executados.
 - Arquivos legados sem `project_id` permanecem bloqueados para exportação; isso é proteção intencional, não migração concluída. A identidade composta de fontes e a federação sem estado Express ficam estacionadas, sem alteração de dados.
 
 ### Fase 4 — Worker empacotado
