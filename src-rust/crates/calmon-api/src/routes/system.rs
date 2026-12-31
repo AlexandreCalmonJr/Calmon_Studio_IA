@@ -958,6 +958,19 @@ fn flag_header(
     }
 }
 // Objeto completo das flags de segurança injetado pelo proxy.
+async fn resolve_security_flags(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Value, SystemRouteError> {
+    if headers.contains_key(SECURITY_FLAGS_HEADER) {
+        return security_flags_header(headers);
+    }
+    let storage = storage(state)?;
+    Ok(read_namespace(storage, SECURITY_FLAGS_NAMESPACE)
+        .await?
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({})))
+}
 fn security_flags_header(headers: &HeaderMap) -> Result<Value, SystemRouteError> {
     let value = headers.get(SECURITY_FLAGS_HEADER).ok_or_else(|| {
         ApiError::service_unavailable(format!(
@@ -1347,19 +1360,14 @@ async fn stop_sidecar(State(state): State<AppState>) -> Response {
 }
 // `GET /system/onboarding`.
 async fn onboarding(
+    State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<calmon_contracts::OnboardingResponse>, ApiError> {
-    let raw = required_state_header(&headers, ONBOARDING_HEADER, "invalid_onboarding_header")?;
-    let completed = match raw.trim() {
-        "1" => true,
-        "0" => false,
-        _ => {
-            return Err(ApiError::bad_request(
-                "invalid_onboarding_header",
-                format!("Header {ONBOARDING_HEADER} deve ser \"1\" ou \"0\"."),
-            ))
-        }
-    };
+) -> Result<Json<calmon_contracts::OnboardingResponse>, SystemRouteError> {
+    let flags = resolve_security_flags(&state, &headers).await?;
+    let completed = flags
+        .get("onboardingCompleted")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Ok(Json(calmon_contracts::OnboardingResponse { completed }))
 }
 fn required_state_header<'a>(
@@ -1400,12 +1408,15 @@ async fn discovery(headers: HeaderMap) -> Json<Value> {
     }))
 }
 // `GET /system/resources`.
-async fn resources(headers: HeaderMap) -> Result<Json<Value>, SystemRouteError> {
-    let offline_mode_active = flag_header(
-        &headers,
-        NETWORK_ISOLATED_HEADER,
-        "invalid_network_isolated_header",
-    )?;
+async fn resources(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, SystemRouteError> {
+    let flags = resolve_security_flags(&state, &headers).await?;
+    let offline_mode_active = flags
+        .get("networkIsolated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let (total_bytes, free_bytes) = memory_bytes().unwrap_or((0, 0));
     let total_mb = js_round(total_bytes as f64 / (1024.0 * 1024.0));
     let free_mb = js_round(free_bytes as f64 / (1024.0 * 1024.0));
@@ -1894,7 +1905,7 @@ async fn complete_onboarding(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, SystemRouteError> {
-    let flags = security_flags_header(&headers)?;
+    let flags = resolve_security_flags(&state, &headers).await?;
     let mut next = flags;
     set_field(&mut next, "onboardingCompleted", Value::Bool(true));
     let writer = state.security_writer.clone().ok_or_else(|| {
@@ -1917,7 +1928,7 @@ async fn kill_switch(
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, SystemRouteError> {
     let target = validate_kill_switch(&body_value(body))?.unwrap_or_else(|| "global".to_owned());
-    let flags = security_flags_header(&headers)?;
+    let flags = resolve_security_flags(&state, &headers).await?;
     let current = flags
         .get("killSwitchActive")
         .map(js_truthy)
