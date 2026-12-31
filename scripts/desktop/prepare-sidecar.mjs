@@ -44,19 +44,46 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const tauriDir = path.join(repoRoot, 'src-tauri');
 
 /**
- * Runtime Python núcleo (ADR-007): python-build-standalone 3.12 para Windows x64.
- * Pin de versão + tamanho + sha256; atualize os quatro campos juntos (a
- * release `20261215` do repositório astral-sh/python-build-standalone é a
- * origem do asset `cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz`).
+ * Runtimes Python standalone 3.12.16 pinados por plataforma.
+ * Tamanho e SHA-256 vêm dos assets da release oficial 20261215 do
+ * astral-sh/python-build-standalone; atualize os campos juntos.
  */
-const PYTHON_RUNTIME = {
-  version: '3.12.16',
-  release: '20261215',
-  asset: 'cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz',
-  size: 47572318,
-  sha256: 'b5bd28026facbca690b9bd546d98e638a1fa9351298de0896f0d31073c4e7a81',
-  url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz',
+const PYTHON_RUNTIMES = {
+  'win32-x64': {
+    version: '3.12.16', release: '20261215',
+    asset: 'cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz',
+    size: 47572318,
+    sha256: 'b5bd28026facbca690b9bd546d98e638a1fa9351298de0896f0d31073c4e7a81',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz',
+  },
+  'win32-arm64': {
+    version: '3.12.16', release: '20261215',
+    asset: 'cpython-3.12.16+20261215-aarch64-pc-windows-msvc-install_only.tar.gz',
+    size: 44880407,
+    sha256: 'a842b95eceea309be6ab2bafc75c53babf777b8a587ea77d972bca227305e64c',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-pc-windows-msvc-install_only.tar.gz',
+  },
+  'linux-x64': {
+    version: '3.12.16', release: '20261215',
+    asset: 'cpython-3.12.16+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz',
+    size: 59846364,
+    sha256: 'bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only.tar.gz',
+  },
+  'linux-arm64': {
+    version: '3.12.16', release: '20261215',
+    asset: 'cpython-3.12.16+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz',
+    size: 47456695,
+    sha256: '71bdb4f0109369e12e46517eaf12b0b665164afa7742845e7bca9344ae66e7ae',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-unknown-linux-gnu-install_only.tar.gz',
+  },
 };
+
+function bundledPythonExecutable(root = pythonDestination) {
+  return process.platform === 'win32'
+    ? path.join(root, 'python.exe')
+    : path.join(root, 'bin', 'python3');
+}
 
 const resourcesDir = path.join(tauriDir, 'resources');
 const pythonDestination = path.join(resourcesDir, 'python');
@@ -108,7 +135,7 @@ function copyIfChanged(source, destination, label) {
 
 /** Deixa um README quando o runtime não foi empacotado (build segue degradando). */
 function ensurePythonPlaceholder(reason) {
-  if (existsSync(path.join(pythonDestination, 'python.exe'))) return;
+  if (existsSync(bundledPythonExecutable())) return;
   mkdirSync(pythonDestination, { recursive: true });
   writeFileSync(
     path.join(pythonDestination, 'README.md'),
@@ -190,25 +217,26 @@ async function preparePythonRuntime() {
     ensurePythonPlaceholder('CALMON_SKIP_PYTHON_RUNTIME definido');
     return;
   }
-  if (process.platform !== 'win32' || process.arch !== 'x64') {
+  const runtime = PYTHON_RUNTIMES[`${process.platform}-${process.arch}`];
+  if (!runtime) {
     ensurePythonPlaceholder(
-      `runtime 3.12 pinado só para Windows x64 (plataforma atual: ${process.platform}-${process.arch})`
+      `não há runtime Python 3.12 pinado para ${process.platform}-${process.arch}`
     );
     return;
   }
 
-  const url = (process.env.CALMON_PYTHON_RUNTIME_URL || '').trim() || PYTHON_RUNTIME.url;
+  const url = (process.env.CALMON_PYTHON_RUNTIME_URL || '').trim() || runtime.url;
   const expectedSha = (
-    (process.env.CALMON_PYTHON_RUNTIME_SHA256 || '').trim() || PYTHON_RUNTIME.sha256
+    (process.env.CALMON_PYTHON_RUNTIME_SHA256 || '').trim() || runtime.sha256
   ).toLowerCase();
   const expectedSize =
-    Number((process.env.CALMON_PYTHON_RUNTIME_SIZE || '').trim()) || PYTHON_RUNTIME.size;
+    Number((process.env.CALMON_PYTHON_RUNTIME_SIZE || '').trim()) || runtime.size;
   const localArchive = (process.env.CALMON_PYTHON_RUNTIME_ARCHIVE || '').trim();
 
   const installed = readPythonMarker();
   if (
     installed?.sha256 === expectedSha &&
-    existsSync(path.join(pythonDestination, 'python.exe'))
+    existsSync(bundledPythonExecutable())
   ) {
     console.log(
       `[prepare-sidecar] runtime Python ${installed.version}+${installed.release}: já instalado (${path.relative(repoRoot, pythonDestination)})`
@@ -221,7 +249,7 @@ async function preparePythonRuntime() {
     ? path.resolve(localArchive)
     : path.join(
         pythonCacheDir,
-        decodeURIComponent(path.basename(new URL(url).pathname)) || PYTHON_RUNTIME.asset
+        decodeURIComponent(path.basename(new URL(url).pathname)) || runtime.asset
       );
 
   if (localArchive) {
@@ -232,7 +260,7 @@ async function preparePythonRuntime() {
   } else if (!existsSync(archivePath) || statSync(archivePath).size !== expectedSize) {
     rmSync(archivePath, { force: true });
     console.log(
-      `[prepare-sidecar] baixando Python ${PYTHON_RUNTIME.version} standalone ` +
+      `[prepare-sidecar] baixando Python ${runtime.version} standalone ` +
         `(${(expectedSize / 1024 / 1024).toFixed(1)} MB): ${url}`
     );
     const { bytes } = await downloadFile(url, archivePath);
@@ -265,8 +293,8 @@ async function preparePythonRuntime() {
     );
   }
   const extracted = path.join(pythonStaging, 'python');
-  if (!existsSync(path.join(extracted, 'python.exe'))) {
-    throw new Error(`arquivo extraído sem python.exe em ${extracted}`);
+  if (!existsSync(bundledPythonExecutable(extracted))) {
+    throw new Error(`interpretador Python ausente no runtime extraído: ${bundledPythonExecutable(extracted)}`);
   }
 
   // Troca atômica: staging e destino ficam no mesmo volume.
@@ -278,8 +306,8 @@ async function preparePythonRuntime() {
     pythonMarker,
     `${JSON.stringify(
       {
-        version: PYTHON_RUNTIME.version,
-        release: PYTHON_RUNTIME.release,
+        version: runtime.version,
+        release: runtime.release,
         sha256: actualSha,
         archiveBytes: expectedSize,
         source: localArchive ? 'local-archive' : url,
@@ -290,7 +318,7 @@ async function preparePythonRuntime() {
     )}\n`
   );
   console.log(
-    `[prepare-sidecar] runtime Python ${PYTHON_RUNTIME.version}+${PYTHON_RUNTIME.release} instalado em ${path.relative(repoRoot, pythonDestination)} (sha256 ${actualSha.slice(0, 12)}…)`
+    `[prepare-sidecar] runtime Python ${runtime.version}+${runtime.release} instalado em ${path.relative(repoRoot, pythonDestination)} (sha256 ${actualSha.slice(0, 12)}…)`
   );
 }
 
@@ -312,8 +340,7 @@ function preparePythonWorkerSource() {
 
 /** Instala o perfil core no interpretador empacotado para o worker subir sem .venv externo. */
 function installBundledPythonWorker() {
-  if (process.platform !== 'win32' || process.arch !== 'x64') return;
-  const python = path.join(pythonDestination, 'python.exe');
+  const python = bundledPythonExecutable();
   const requirements = path.join(repoRoot, 'services', 'python-worker', 'requirements-core.txt');
   if (!existsSync(python)) {
     const skipped = ['1', 'true', 'yes'].includes(
@@ -390,7 +417,7 @@ let pythonReady = true;
 try {
   await preparePythonRuntime();
   preparePythonWorkerSource();
-  if (process.platform === 'win32' && process.arch === 'x64') {
+  if (existsSync(bundledPythonExecutable())) {
     installBundledPythonWorker();
   }
 } catch (error) {
