@@ -133,7 +133,7 @@ export async function installModel(
     body: JSON.stringify({ model_tag: modelTag, display_name: displayName }),
   });
   const reader = res.body?.getReader();
-  if (!reader) return;
+  if (!reader) throw new Error('O servidor não iniciou o stream de progresso da instalação.');
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
   try {
@@ -152,7 +152,11 @@ export async function installModel(
           .join('\n');
         if (data) {
           try {
-            onEvent(JSON.parse(data) as InstallEvent);
+            const event = JSON.parse(data) as InstallEvent;
+            onEvent(event);
+            if (event.status === 'error') {
+              throw new Error(event.message || 'Ollama não concluiu a instalação do modelo.');
+            }
           } catch {
             // frame não-JSON: ignora
           }
