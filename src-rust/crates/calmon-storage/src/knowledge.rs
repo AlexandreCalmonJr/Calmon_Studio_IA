@@ -418,6 +418,16 @@ impl KnowledgeRepository {
         }
         let mut events = self.load_rag_outbox()?;
         for event in incoming {
+            let workspace = event.get("workspace_slug").and_then(Value::as_str);
+            let source = event.get("source_ref").and_then(Value::as_str);
+            if let (Some(workspace), Some(source)) = (workspace, source) {
+                // A operação mais recente de uma fonte substitui as antigas
+                // ainda pendentes; evita reindexar conteúdo já superado.
+                events.retain(|pending| {
+                    pending.get("workspace_slug").and_then(Value::as_str) != Some(workspace)
+                        || pending.get("source_ref").and_then(Value::as_str) != Some(source)
+                });
+            }
             let mut item = event.as_object().cloned().unwrap_or_default();
             item.insert("id".to_owned(), Value::String(format!("rag_{}", self.random_hex(12)?)));
             item.insert("created_at".to_owned(), Value::String(now.to_owned()));
