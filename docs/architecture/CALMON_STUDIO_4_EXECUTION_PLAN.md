@@ -1186,3 +1186,17 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - export-zip agora exige que o projeto exista e inclui somente registros com project_id exatamente igual ao projeto solicitado. Registros legados sem vínculo não são incluídos; se não houver arquivos associados, a rota responde 409 (project_files_unscoped) em vez de gerar ZIP global ou vazio.
 - Teste de contrato atualizado para provar que um arquivo de outro projeto não entra no ZIP; teste do repositório verifica que a escrita grava project_id. Não executados.
 - Limitação preservada: arquivos legados, ide/apply e outras rotas que ainda criam registros sem project_id precisam de migração/contrato próprio antes de serem exportáveis. Nenhum vínculo foi inferido nem dado legado alterado.
+
+### Fase 5 — auditoria concreta de contratos (31/12/2026)
+
+A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/src/lib como contrato oficial e os routers Axum efetivamente registrados. A matriz completa foi anexada a docs/architecture/RUST_PARITY_INVENTORY.md.
+
+**Resultado inicial: Fase 5 permanece PARCIAL/NÃO CONCLUÍDA.** Foram confirmados contratos sem rota nativa:
+- Ontology: GET /ontology/status e POST /ontology/extract; ontology_router::router está vazio.
+- Personal channels: GET /assistant/channels, PUT|DELETE /assistant/channels/:channel e POST /assistant/channels/:channel/test; o router Rust correspondente não registra rotas e seus handlers atuais são stubs não conectados.
+- Hugging Face: frontend chama GET /models/huggingface/search e POST /models/huggingface/install; Axum registra somente /models/huggingface/curated.
+- Media: frontend usa galeria, geração de imagem/vídeo, download binário e exclusão; Axum só registra listagem de planilhas e leitura do estado de job de vídeo.
+
+**Outros módulos não podem ser marcados como paridade integral:** integrations, workflows/office, models/hardware, system diagnostics e partes de media continuam dependentes de headers internos/estado Express; notebooks mantém operações de fetch/extração no proxy; diversas escritas dependem de writers/leases habilitados; voice e remote-control dependem de Worker/realtime.
+
+**Próxima implementação:** começar pelas dependências Express que já têm fonte SQLite/repositório, e depois portar rotas ausentes com contratos e armazenamento seguros. Não foram alterados contratos do frontend nem removidos endpoints. Não foram executados builds, testes, typecheck, lint, fmt ou Clippy.
