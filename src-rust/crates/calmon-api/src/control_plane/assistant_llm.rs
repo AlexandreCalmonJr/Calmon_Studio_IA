@@ -303,7 +303,7 @@ pub async fn generate_assistant_reply(
     // (mesma convenção usada por resolve_chat_runtime); nunca aceita fallback cloud.
     let runtime = input.runtime?;
     let runtime_model = runtime.model.trim();
-    let runtime_is_local = runtime_model.contains(':') && !runtime_model.contains('/');
+    let runtime_is_local = runtime.is_local;
     if privacy == AssistantPrivacyMode::AirGapped && !runtime_is_local {
         return None;
     }
@@ -822,6 +822,7 @@ mod tests {
             model: "test-model".to_owned(),
             max_steps: 4,
             fallback_clients: Vec::new(),
+            is_local: false,
         }
     }
 
