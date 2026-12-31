@@ -312,7 +312,7 @@ impl std::fmt::Display for AssistantError {
         match self {
             Self::Api(error) => write!(formatter, "{}", error.detail),
             Self::InvalidJson => formatter.write_str("JSON inválido."),
-            Self::Validation(fields) => write!(formatter, "Validação inválida: {fields}"),
+            Self::Validation(fields) => write!(formatter, "Validação inválida: {}", Value::Object(fields.clone())),
             Self::Express { status, body } => write!(formatter, "HTTP {status}: {body}"),
         }
     }
