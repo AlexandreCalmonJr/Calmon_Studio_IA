@@ -312,7 +312,7 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
             migration.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
             migration.commit()
             if not _verify_rag_sqlite_schema(migration):
-                raise RuntimeError("Migração RAG v2 não produziu o schema/outbox esperados")
+                raise RuntimeError("Migração RAG v3 não produziu o schema/outbox esperados")
         except Exception:
             migration.rollback()
             raise
@@ -569,6 +569,7 @@ class OpenClawVectorStore:
             }
             metadatas.append(meta)
 
+        outbox_event_id = uuid.uuid4().hex if self._session_factory is not None else None
         if self._session_factory is not None:
             with self._session_factory() as session:
                 session.query(OpenClawDocumentRow).filter(
@@ -590,7 +591,7 @@ class OpenClawVectorStore:
                     )
                 session.add(
                     OpenClawRagOutboxRow(
-                        id=uuid.uuid4().hex,
+                        id=outbox_event_id,
                         workspace_slug=workspace_slug,
                         source_ref=source_ref,
                         operation="upsert",
@@ -609,15 +610,21 @@ class OpenClawVectorStore:
             collection.delete(where={"source_ref": source_ref})
             collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
 
+        sync_pending = False
+        if outbox_event_id is not None:
+            with self._session_factory() as session:
+                sync_pending = session.get(OpenClawRagOutboxRow, outbox_event_id) is not None
+
         return {
             "workspace_slug": workspace_slug,
             "source_ref": source_ref,
             "chunks_indexed": len(chunks),
             "vector_backend": (
-                "chromadb" if collection is not None else
+                "chromadb" if collection is not None and not sync_pending else
                 "sqlite_outbox_pending" if self._session_factory is not None else
                 "local_hash"
             ),
+            "vector_sync_pending": sync_pending,
             "embedding_model": settings.embedding_model if HAS_SENTENCE_TRANSFORMERS else "deterministic-128d",
         }
 
