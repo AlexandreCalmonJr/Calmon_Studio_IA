@@ -2507,9 +2507,11 @@ pub(crate) async fn run_assistant_command(
         &session.username,
         Some(requested_model),
         Some(primary_role),
+        privacy_mode == "air_gapped",
     )
     .await
-    .or_else(|| state.assistant_loop.clone())
+    .filter(|runtime| privacy_mode != "air_gapped" || runtime.is_local)
+    .or_else(|| state.assistant_loop.clone().filter(|runtime| privacy_mode != "air_gapped" || runtime.is_local))
     .ok_or_else(|| format!("Nenhum provedor elegível para o agente {primary_role}."))?;
     let runtime = configured_runtime.as_ref().clone();
     let model = runtime.model.clone();
@@ -2585,8 +2587,10 @@ pub(crate) async fn run_assistant_command(
                 &session.username,
                 None,
                 Some(&spec.role),
+                privacy_mode == "air_gapped",
             )
             .await
+            .filter(|runtime| privacy_mode != "air_gapped" || runtime.is_local)
             .unwrap_or_else(|| std::sync::Arc::new(runtime.clone()));
             let specialist_model = specialist_runtime.model.clone();
             match crate::control_plane::assistant_loop::run_secondary_agent_consultation(
