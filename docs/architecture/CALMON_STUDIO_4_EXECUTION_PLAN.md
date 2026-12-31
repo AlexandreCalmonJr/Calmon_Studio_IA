@@ -1381,3 +1381,11 @@ A revisão do código atualiza a classificação de alguns itens antes descritos
 - Nenhum build, teste, lint, typecheck, cargo fmt ou Clippy foi executado. A homologação continua dependente de autorização expressa.
 
 - Complemento de segurança: o provisionamento agora valida os diretórios existentes antes de criar qualquer subdiretório, evitando seguir um caminho .calmon-brain redirecionado e produzir escrita fora da raiz. Em Windows também rejeita reparse points/junctions por FILE_ATTRIBUTE_REPARSE_POINT, além de symlinks. Foi adicionado teste Unix para garantir que um diretório .calmon-brain symlink não crie python-worker no destino externo; não executado.
+
+### Fase 4 — encerramento do processo Worker sem órfãos (31/12/2026)
+
+- A revisão estática confirmou que o launcher nativo injeta o runtime Python empacotado e a raiz do Worker; o supervisor provisiona o token, inicia o módulo ASGI no diretório de recursos e só marca Running após /health responder.
+- requirements-core.txt cobre as importações obrigatórias do Worker. LangGraph, ChromaDB, SentenceTransformers, STT e TTS permanecem opcionais/lazy e não impedem o boot básico; isso não comprova disponibilidade funcional desses extras.
+- O encerramento foi reforçado: antes, Tauri matava apenas o processo líder (Node/Axum), podendo deixar descendentes vivos. Agora cada processo gerenciado inicia em grupo próprio no Unix; no Windows é associado a um Job Object com KILL_ON_JOB_CLOSE. O encerramento termina o grupo/Job Object, aguarda o líder e aplica hard-stop aos membros remanescentes.
+- Se não for possível associar o processo ao Job Object no Windows, o spawn falha fechado.
+- **Não homologado:** builds e smoke tests Windows/Linux, incluindo confirmar que o Python Worker desaparece ao fechar o app e após falha do backend, continuam pendentes de autorização.
