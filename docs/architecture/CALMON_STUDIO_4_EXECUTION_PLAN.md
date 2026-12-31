@@ -1,6 +1,6 @@
 # Plano de execução focado — Calmon Studio IA 4.0
 
-> **Precedência documental (31/12/2026):** a atualização mais recente intitulada “Corte de escopo/prioridade — Fases 3 e 4” prevalece sobre apontamentos históricos de pendências anteriores. O RAG agora tem outbox v3 implementada estaticamente; o preparador Python agora contém runtimes pinados para Windows/Linux x64/ARM64. Nenhuma dessas alterações foi homologada por execução.
+> **Precedência documental (31/12/2026):** as atualizações mais recentes das Fases 3 e 4 prevalecem sobre apontamentos históricos. O RAG tem outbox v3; o Worker tem runtime Python pinado, token protegido, readiness pós-spawn, monitor de saúde e encerramento de descendentes por process group (Unix), parent-death signal (Linux) e Job Object monitorado (Windows). Tudo permanece implementado/revisado estaticamente, sem homologação por execução.
 
 
 **Data:** 2026-12-30  
