@@ -423,13 +423,13 @@ pub(crate) async fn resolve_chat_runtime(
         let client = OpenAiClient::builder(base, "ollama".to_owned())
             .build()
             .ok()?;
-        return Some(AssistantRuntime {
+        return Some(std::sync::Arc::new(AssistantRuntime {
             client,
             model: model.to_owned(),
             max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
             fallback_clients: Vec::new(),
             is_local: true,
-        });
+        }));
     }
 
     let owner = owner_user_id.to_owned();
