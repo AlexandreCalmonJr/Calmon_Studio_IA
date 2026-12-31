@@ -236,6 +236,32 @@ def _fallback_embed(text_input: str, dims: int = 128) -> list[float]:
     return [round(v / norm, 6) for v in vec]
 
 
+def _canonical_vector_hits(
+    ids: list[str],
+    documents: list[str],
+    metadatas: list[dict[str, Any] | None],
+    distances: list[float],
+    canonical_ids: set[str],
+) -> list[dict[str, Any]]:
+    """Descarta vetores que já não existem no catálogo SQLite canônico."""
+    hits: list[dict[str, Any]] = []
+    for chunk_id, document, metadata, distance in zip(ids, documents, metadatas, distances):
+        if chunk_id not in canonical_ids:
+            continue
+        meta = metadata or {}
+        hits.append(
+            {
+                "chunk_id": chunk_id,
+                "source_ref": str(meta.get("source_ref", "MEMORY.md")),
+                "heading": str(meta.get("heading", "Geral")),
+                "category": str(meta.get("category", "geral")),
+                "snippet": document[:480],
+                "score": max(0.0, round(1.0 - float(distance), 4)),
+            }
+        )
+    return hits
+
+
 def _chunk_markdown(content: str, max_chars: int = 1200, overlap: int = 180) -> list[dict[str, str]]:
     """Fatia documentos Markdown preservando cabeçalhos OpenClaw (## / ###)."""
     sections: list[tuple[str, str]] = []
@@ -507,21 +533,7 @@ class OpenClawVectorStore:
             metas = (res.get("metadatas") or [[]])[0]
             dists = (res.get("distances") or [[]])[0]
             ids = (res.get("ids") or [[]])[0]
-            hits: list[dict[str, Any]] = []
-            for cid, doc, meta, dist in zip(ids, docs, metas, dists):
-                if cid not in canonical_ids:
-                    continue
-                similarity = max(0.0, round(1.0 - float(dist), 4))
-                hits.append(
-                    {
-                        "chunk_id": cid,
-                        "source_ref": str((meta or {}).get("source_ref", "MEMORY.md")),
-                        "heading": str((meta or {}).get("heading", "Geral")),
-                        "category": str((meta or {}).get("category", "geral")),
-                        "snippet": doc[:480],
-                        "score": similarity,
-                    }
-                )
+            hits = _canonical_vector_hits(ids, docs, metas, dists, canonical_ids)
             if hits:
                 return hits
 
