@@ -40,7 +40,7 @@ use crate::runtime::health::{READY_TIMEOUT_TOTAL, wait_for_readiness};
 use crate::runtime::ports::{find_free_port, pick_distinct_port};
 use crate::runtime::python::{PYTHON_BIN_ENV, PYTHON_HOME_ENV, bundled_python_home, resolve};
 
-pub const DEV_DEFAULT_URL: &str = "http://127.0.0.1:3000";
+pub const DEV_DEFAULT_URL: &str = "http://127.0.0.1:4310";
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 
 /// Flag da Fase 4b lida do ambiente do shell Tauri.
@@ -54,8 +54,7 @@ pub const EXPRESS_INTERNAL_URL_ENV: &str = "CALMON_EXPRESS_INTERNAL_URL";
 /// Nome do externalBin do Axum (ao lado do `calmon-node`).
 pub const AXUM_BINARY_NAME: &str = "calmon-api";
 
-/// Opt-in para iniciar o Axum diretamente, sem procurar ou iniciar Node.
-pub const NATIVE_RUST_RUNTIME_ENV: &str = "CALMON_NATIVE_RUST_RUNTIME";
+/// O desktop inicia exclusivamente o binário Rust/Axum em produção.
 
 /// Resolve o Python que o backend Axum deve usar. Mantém a precedência das
 /// configurações do usuário e aceita o runtime Tauri empacotado em Windows/Linux.
@@ -83,9 +82,8 @@ const SECRET_STORE_TARGET: &str = "com.calmonstudio.hub.runtime-secrets.v1";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 const AXUM_LOG_FILE_NAME: &str = "axum.log";
 
-/// Em dev o Express já é iniciado pelo `beforeDevCommand` (`npm run dev`).
-/// `cfg!(debug_assertions)` cobre `tauri dev`; `CALMON_TAURI_DEV_URL` permite
-/// apontar para um backend já em execução mesmo em build release.
+/// Em dev o Axum deve ser iniciado separadamente (`npm run axum:dev`).
+/// `CALMON_TAURI_DEV_URL` permite apontar para outro backend local em execução.
 pub fn is_dev_mode() -> bool {
     cfg!(debug_assertions) || std::env::var_os("CALMON_TAURI_DEV_URL").is_some()
 }
