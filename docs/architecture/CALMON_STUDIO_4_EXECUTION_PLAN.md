@@ -1379,3 +1379,5 @@ A revisão do código atualiza a classificação de alguns itens antes descritos
 - Fase 3: outbox RAG v3 e reconciliação durável permanecem implementadas estaticamente; migração de arquivos Workspace sem project_id e identidade composta de fontes continuam estacionadas por risco de associação incorreta/perda de dados.
 - Fase 4: proteção explícita do token e seleção do Python Linux no frontdoor foram implementadas nesta atualização. Modelos opcionais, STT/TTS e health profundo de capacidades não bloqueiam o Worker core.
 - Nenhum build, teste, lint, typecheck, cargo fmt ou Clippy foi executado. A homologação continua dependente de autorização expressa.
+
+- Complemento de segurança: o provisionamento agora valida os diretórios existentes antes de criar qualquer subdiretório, evitando seguir um caminho .calmon-brain redirecionado e produzir escrita fora da raiz. Em Windows também rejeita reparse points/junctions por FILE_ATTRIBUTE_REPARSE_POINT, além de symlinks. Foi adicionado teste Unix para garantir que um diretório .calmon-brain symlink não crie python-worker no destino externo; não executado.
