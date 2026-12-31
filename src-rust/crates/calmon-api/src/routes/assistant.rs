@@ -307,6 +307,16 @@ impl AssistantError {
         Self::express(status, Value::Object(body))
     }
 }
+impl std::fmt::Display for AssistantError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Api(error) => write!(formatter, "{}", error.detail),
+            Self::InvalidJson => formatter.write_str("JSON inválido."),
+            Self::Validation(fields) => write!(formatter, "Validação inválida: {fields}"),
+            Self::Express { status, body } => write!(formatter, "HTTP {status}: {body}"),
+        }
+    }
+}
 impl From<ApiError> for AssistantError {
     fn from(value: ApiError) -> Self {
         Self::Api(value)
@@ -656,7 +666,7 @@ async fn create_timer_from_prompt(
     session: &SessionUser,
     prompt: &str,
 ) -> Result<Option<Value>, String> {
-    use crate::control_plane::orchestration::{route_maestro_command, MaestroActionKind};
+    use crate::control_plane::maestro_engine::{route_maestro_command, MaestroActionKind};
     let route = route_maestro_command(prompt);
     if route.action_kind != MaestroActionKind::AlexaTimer {
         return Ok(None);
