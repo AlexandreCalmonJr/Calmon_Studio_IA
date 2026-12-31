@@ -1633,6 +1633,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn falha_de_health_encerra_o_processo_antes_de_reiniciar() {
+        let spawner = Arc::new(FakeSpawner::new());
+        let probe = Arc::new(FakeProbe::new(false));
+        let supervisor = supervisor(test_config(), &spawner, &probe);
+
+        assert!(supervisor.start().await);
+        let old_process = spawner.processes()[0].clone();
+        let generation = supervisor.shared().generation;
+
+        supervisor.handle_exit(generation, None).await;
+
+        assert!(old_process.killed());
+        wait_until(|| spawner.processes().len() == 2 && supervisor.status().state == "running")
+            .await;
+        assert_eq!(spawner.processes().len(), 2);
+        assert_eq!(supervisor.status().pid, Some(1_001));
+    }
+
+    #[tokio::test]
     async fn reinicio_com_health_ok_reutiliza_externo_sem_novo_processo() {
         let spawner = Arc::new(FakeSpawner::new());
         let probe = Arc::new(FakeProbe::new(false));
