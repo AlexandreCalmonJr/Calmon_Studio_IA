@@ -3,10 +3,9 @@
 //! O instalador inclui um Python standalone 3.12 em `resource_dir()/python`
 //! (gerado por `scripts/desktop/prepare-sidecar.mjs`; o binário nunca é
 //! versionado). Em produção o shell injeta `CALMON_PYTHON_HOME` no processo
-//! Node **somente** quando o usuário não definiu `CALMON_PYTHON_HOME` nem
-//! `PYTHON_BIN`: a precedência do ADR-007 continua valendo, com o env do
-//! usuário na frente. O supervisor Node segue com os próprios fallbacks
-//! (`.venv` do `appRoot` e `PATH`).
+//! Rust/Axum somente quando o usuário não definiu `CALMON_PYTHON_HOME` nem
+//! `PYTHON_BIN`. O supervisor Rust resolve o interpretador e inicia o Worker
+//! Python usando o ambiente herdado ou o runtime empacotado.
 //!
 //! Nada aqui inicia processos nem instala dependências: apenas decide qual
 //! runtime usar e quais variáveis precisam ser injetadas.
