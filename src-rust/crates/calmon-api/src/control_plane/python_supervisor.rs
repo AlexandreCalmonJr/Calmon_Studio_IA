@@ -631,7 +631,7 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
     match options.open(&path) {
         Ok(mut file) => {
             let persisted = (|| -> std::io::Result<()> {
-                file.write_all(format!("{token}\\n").as_bytes())?;
+                file.write_all(format!("{token}\n").as_bytes())?;
                 file.sync_all()
             })();
             if let Err(error) = persisted {
@@ -1718,6 +1718,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn token_worker_rejeita_symlink() {
         let dir = tempfile::tempdir().unwrap();
