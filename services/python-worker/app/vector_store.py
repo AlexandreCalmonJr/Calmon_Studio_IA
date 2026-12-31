@@ -8,6 +8,7 @@ o `/health` não inicializa ChromaDB nem carrega modelos de embedding.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import threading
@@ -61,11 +62,12 @@ def _define_orm() -> Any:
         created_at = Column(DateTime(timezone=True), nullable=False, index=True)
         attempts = Column(Integer, nullable=False, default=0)
         last_error = Column(Text, nullable=True)
+        metadata_json = Column(Text, nullable=True)
 
     return base, OpenClawDocumentRow, OpenClawRagOutboxRow
 
 
-RAG_SQLITE_SCHEMA_VERSION = 2
+RAG_SQLITE_SCHEMA_VERSION = 3
 RAG_SQLITE_TABLE = "openclaw_rag_documents"
 RAG_SQLITE_OUTBOX_TABLE = "openclaw_rag_outbox"
 RAG_SQLITE_COLUMNS = {
@@ -117,21 +119,23 @@ def _verify_rag_sqlite_documents_schema(connection: Any) -> bool:
     }.issubset(indexes)
 
 
-def _verify_rag_sqlite_schema(connection: Any) -> bool:
-    if not _verify_rag_sqlite_documents_schema(connection):
-        return False
+def _rag_outbox_columns(connection: Any) -> set[str]:
+    return {
+        row[1]
+        for row in connection.execute(
+            f'PRAGMA table_info("{RAG_SQLITE_OUTBOX_TABLE}")'
+        ).fetchall()
+    }
+
+
+def _verify_rag_sqlite_outbox_schema(connection: Any, require_metadata: bool) -> bool:
     table = connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
         (RAG_SQLITE_OUTBOX_TABLE,),
     ).fetchone()
     if table is None:
         return False
-    columns = {
-        row[1]
-        for row in connection.execute(
-            f'PRAGMA table_info("{RAG_SQLITE_OUTBOX_TABLE}")'
-        ).fetchall()
-    }
+    columns = _rag_outbox_columns(connection)
     indexes = {
         row[0]
         for row in connection.execute(
@@ -139,10 +143,19 @@ def _verify_rag_sqlite_schema(connection: Any) -> bool:
             (RAG_SQLITE_OUTBOX_TABLE,),
         ).fetchall()
     }
-    return {
+    required = {
         "id", "workspace_slug", "source_ref", "operation",
         "created_at", "attempts", "last_error",
-    }.issubset(columns) and "ix_openclaw_rag_outbox_created_at" in indexes
+    }
+    if require_metadata:
+        required.add("metadata_json")
+    return required.issubset(columns) and "ix_openclaw_rag_outbox_created_at" in indexes
+
+
+def _verify_rag_sqlite_schema(connection: Any) -> bool:
+    return _verify_rag_sqlite_documents_schema(connection) and _verify_rag_sqlite_outbox_schema(
+        connection, require_metadata=True
+    )
 
 
 def _backup_rag_sqlite_before_migration(db_path: Path) -> Path:
@@ -224,13 +237,20 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
             ).fetchone()[0]
         )
         documents_ok = _verify_rag_sqlite_documents_schema(connection)
+        outbox_exists = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (RAG_SQLITE_OUTBOX_TABLE,),
+        ).fetchone() is not None
+        outbox_v2_ok = _verify_rag_sqlite_outbox_schema(connection, require_metadata=False)
         schema_ok = _verify_rag_sqlite_schema(connection)
         if user_version == RAG_SQLITE_SCHEMA_VERSION:
             if not schema_ok:
-                raise RuntimeError("RAG SQLite declara v2, mas tabela, colunas ou índices esperados estão ausentes")
+                raise RuntimeError("RAG SQLite declara v3, mas tabela, colunas ou índices esperados estão ausentes")
             return
         if user_version == 1 and not documents_ok:
             raise RuntimeError("RAG SQLite declara v1, mas o catálogo documental está incompleto")
+        if user_version == 2 and (not documents_ok or not outbox_v2_ok):
+            raise RuntimeError("RAG SQLite declara v2, mas catálogo/outbox estão incompletos")
         if user_version == 0 and table_count > 0 and not documents_ok:
             has_rag_table = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
@@ -240,7 +260,9 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
                 raise RuntimeError(
                     "RAG SQLite legado tem estrutura parcial/desconhecida; backup manual e auditoria necessários"
                 )
-        needs_upgrade = documents_ok or schema_ok
+        if outbox_exists and not outbox_v2_ok:
+            raise RuntimeError("RAG SQLite tem outbox parcial/desconhecida; migração automática bloqueada")
+        needs_upgrade = documents_ok or schema_ok or outbox_v2_ok
     finally:
         connection.close()
 
@@ -261,7 +283,8 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
                     operation VARCHAR(16) NOT NULL,
                     created_at DATETIME NOT NULL,
                     attempts INTEGER NOT NULL DEFAULT 0,
-                    last_error TEXT
+                    last_error TEXT,
+                    metadata_json TEXT
                 )
                 """
             )
@@ -269,19 +292,23 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
                 "CREATE INDEX IF NOT EXISTS ix_openclaw_rag_outbox_created_at "
                 "ON openclaw_rag_outbox(created_at)"
             )
-            # Reconstrói o índice vetorial existente a partir do catálogo
-            # canônico. A operação é idempotente e não altera documentos.
-            migration.execute(
-                """
-                INSERT INTO openclaw_rag_outbox
-                    (id, workspace_slug, source_ref, operation, created_at, attempts, last_error)
-                SELECT
-                    lower(hex(randomblob(16))), workspace_slug, source_ref,
-                    'upsert', CURRENT_TIMESTAMP, 0, NULL
-                FROM openclaw_rag_documents
-                GROUP BY workspace_slug, source_ref
-                """
-            )
+            outbox_columns = _rag_outbox_columns(migration)
+            if "metadata_json" not in outbox_columns:
+                migration.execute("ALTER TABLE openclaw_rag_outbox ADD COLUMN metadata_json TEXT")
+            # Na primeira adoção do catálogo, reconstrói o índice vetorial
+            # existente. Em v2→v3 preserva a fila já pendente sem duplicá-la.
+            if not outbox_exists:
+                migration.execute(
+                    """
+                    INSERT INTO openclaw_rag_outbox
+                        (id, workspace_slug, source_ref, operation, created_at, attempts, last_error, metadata_json)
+                    SELECT
+                        lower(hex(randomblob(16))), workspace_slug, source_ref,
+                        'upsert', CURRENT_TIMESTAMP, 0, NULL, NULL
+                    FROM openclaw_rag_documents
+                    GROUP BY workspace_slug, source_ref
+                    """
+                )
             migration.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
             migration.commit()
             if not _verify_rag_sqlite_schema(migration):
@@ -458,7 +485,7 @@ class OpenClawVectorStore:
                     verify.execute("PRAGMA busy_timeout=5000")
                     verify.execute("PRAGMA journal_mode=WAL")
                     if not _verify_rag_sqlite_schema(verify):
-                        raise RuntimeError("RAG SQLite não corresponde ao schema v2 após inicialização")
+                        raise RuntimeError("RAG SQLite não corresponde ao schema v3 após inicialização")
                     verify.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
                     verify.commit()
                 finally:
@@ -568,6 +595,7 @@ class OpenClawVectorStore:
                         source_ref=source_ref,
                         operation="upsert",
                         created_at=now,
+                        metadata_json=json.dumps(metadata or {}, ensure_ascii=False, separators=(",", ":")),
                     )
                 )
                 session.commit()
@@ -647,11 +675,11 @@ class OpenClawVectorStore:
                     .all()
                 )
                 events = [
-                    (item.id, item.workspace_slug, item.source_ref)
+                    (item.id, item.workspace_slug, item.source_ref, item.metadata_json)
                     for item in pending
                 ]
 
-            for event_id, workspace_slug, source_ref in events:
+            for event_id, workspace_slug, source_ref, metadata_json in events:
                 try:
                     with self._session_factory() as session:
                         rows = (
@@ -677,11 +705,18 @@ class OpenClawVectorStore:
                     if canonical:
                         texts = [content for _, content, _ in canonical]
                         embeddings = self.embed_texts(texts)
+                        try:
+                            source_metadata = json.loads(metadata_json or "{}")
+                        except (TypeError, ValueError):
+                            source_metadata = {}
+                        if not isinstance(source_metadata, dict):
+                            source_metadata = {}
                         metadatas = [
                             {
                                 "workspace_slug": workspace_slug,
                                 "source_ref": source_ref,
                                 "heading": heading,
+                                **source_metadata,
                             }
                             for _, _, heading in canonical
                         ]
