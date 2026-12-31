@@ -973,7 +973,22 @@ impl PythonSupervisor {
                     }
                 };
                 match exit {
-                    ProcessExit::Running => continue,
+                    ProcessExit::Running => {
+                        if supervisor.probe_health().await {
+                            continue;
+                        }
+                        {
+                            let shared = supervisor.shared();
+                            if shared.generation != generation {
+                                return;
+                            }
+                            if let Some(child) = shared.child.as_ref() {
+                                let _ = child.kill();
+                            }
+                        }
+                        supervisor.handle_exit(generation, None).await;
+                        return;
+                    }
                     ProcessExit::Exited(code) => {
                         supervisor.handle_exit(generation, code).await;
                         return;
