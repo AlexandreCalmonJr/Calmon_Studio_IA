@@ -70,3 +70,33 @@ def test_ensure_dirs_cria_estrutura(tmp_path: Path) -> None:
     assert (tmp_path / "chroma").is_dir()
     assert (tmp_path / "memoria").is_dir()
     assert (tmp_path / "db").is_dir()
+
+
+def test_token_falha_fechado_quando_nao_pode_ler(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("INTERNAL_WORKER_TOKEN", raising=False)
+
+    def deny_read(_self, *args, **kwargs):
+        raise PermissionError("leitura negada")
+
+    monkeypatch.setattr(Path, "read_text", deny_read)
+    try:
+        config.load_or_create_worker_token(tmp_path)
+    except RuntimeError as exc:
+        assert "Não foi possível ler o token persistente" in str(exc)
+    else:
+        raise AssertionError("o Worker não deve criar token efêmero após falha de leitura")
+
+
+def test_token_falha_fechado_quando_nao_pode_persistir(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("INTERNAL_WORKER_TOKEN", raising=False)
+
+    def deny_write(_self, *args, **kwargs):
+        raise PermissionError("gravação negada")
+
+    monkeypatch.setattr(Path, "write_text", deny_write)
+    try:
+        config.load_or_create_worker_token(tmp_path)
+    except RuntimeError as exc:
+        assert "Não foi possível provisionar o token persistente" in str(exc)
+    else:
+        raise AssertionError("o Worker não deve iniciar com token não persistido")
