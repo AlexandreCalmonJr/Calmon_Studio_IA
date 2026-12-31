@@ -1,7 +1,21 @@
-# Inventário inicial de paridade — runtime Rust nativo
-## Atualização de fechamento da Fase 2 — 31/12/2026
+# Inventário de paridade — runtime Rust nativo
+## Atualização de Fase 3 e pendências da Fase 2 — 31/12/2026
 
 A auditoria específica está em `docs/architecture/ASSISTANT_NATIVE_PARITY_AUDIT.md`. Estado consolidado: Fase 2 **ABERTA**. O adaptador Live encaminha campos estruturados quando o Maestro os fornece. Air-Gapped agora consulta os modelos instalados no Ollama em loopback e marca a origem local no runtime; o frontend só confirma ações Tauri após `ok=true`. Persistência durável de approvals/audit/undo, ACK Tauri correlacionado ao backend, produção universal do envelope Live e conectores sem executor permanecem pendentes. Não interpretar presença de rota/handler como paridade. Nenhum teste/build/format/Clippy foi executado.
+
+## Fase 3 — Brain, Knowledge, agentes e workspace
+
+Estado: **EM ANDAMENTO — implementação estática parcial; não homologada.**
+
+- RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado.
+- Indexação de pastas: a referência RAG preserva o caminho relativo completo. O snapshot SQLite mantém upsert por nome e não substitui o catálogo inteiro; colisões entre origens com mesmo nome ainda precisam de identidade composta.
+- Workspace: leituras de memórias de projeto, histórico/checkpoints e arquivos IDE agora recorrem aos snapshots SQLite no modo standalone, mantendo headers quando enviados pelo proxy.
+- Worker: sincronização de arquivos OpenClaw usa confinamento por caminho relativo canônico e recusa symlinks, sem depender de separador POSIX.
+- Testes adicionados, não executados: escopo do namespace RAG por proprietário e sincronização OpenClaw com confinamento.
+
+Pendências: remover dependências restantes de headers em rotas standalone (preview e projeções de agentes); fechar reconciliação SQLite↔RAG, colisões de origem, ciclo completo de workspace, versões/rollback/auditoria de pacotes, referências e permissões por agente. Ver plano oficial para critérios detalhados.
+
+**Sequenciamento:** Fase 3 avança por autorização expressa enquanto Fase 2 continua ABERTA. Não implica fechamento da Fase 2.
 
 
 
