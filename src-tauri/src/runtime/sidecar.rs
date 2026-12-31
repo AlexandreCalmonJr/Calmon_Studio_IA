@@ -825,15 +825,74 @@ impl ProcessTreeGuard {
         }
         #[cfg(windows)] {
             use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::Foundation::{GetLastError, HANDLE, CloseHandle};
-            use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, SetInformationJobObject};
+            use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
+            use windows_sys::Win32::System::JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                SetInformationJobObject, TerminateJobObject,
+            };
+            use windows_sys::Win32::System::Threading::{
+                DuplicateHandle, GetCurrentProcess, WaitForSingleObject, DUPLICATE_SAME_ACCESS,
+                INFINITE,
+            };
+
             let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if job.is_null() { return Err(format!("CreateJobObjectW falhou ({})", unsafe { GetLastError() })); }
+            if job.is_null() {
+                return Err(format!("CreateJobObjectW falhou ({})", unsafe { GetLastError() }));
+            }
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let configured = unsafe { SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&limits as *const _).cast(), std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32) };
-            if configured == 0 { let error = unsafe { GetLastError() }; unsafe { CloseHandle(job) }; return Err(format!("SetInformationJobObject falhou ({error})")); }
-            if unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) } == 0 { let error = unsafe { GetLastError() }; unsafe { CloseHandle(job) }; return Err(format!("AssignProcessToJobObject falhou ({error})")); }
+            let configured = unsafe {
+                SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&limits as *const _).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )
+            };
+            if configured == 0 {
+                let error = unsafe { GetLastError() };
+                unsafe { CloseHandle(job) };
+                return Err(format!("SetInformationJobObject falhou ({error})"));
+            }
+            let process = child.as_raw_handle() as HANDLE;
+            if unsafe { AssignProcessToJobObject(job, process) } == 0 {
+                let error = unsafe { GetLastError() };
+                unsafe { CloseHandle(job) };
+                return Err(format!("AssignProcessToJobObject falhou ({error})"));
+            }
+
+            // Se o líder morrer por crash, encerra também Worker/descendentes.
+            // Handles duplicados permitem ao monitor observar o líder sem
+            // disputar o handle Child usado pelo shutdown síncrono.
+            let current = unsafe { GetCurrentProcess() };
+            let mut monitor_process: HANDLE = std::ptr::null_mut();
+            let mut monitor_job: HANDLE = std::ptr::null_mut();
+            let duplicate_process = unsafe {
+                DuplicateHandle(current, process, current, &mut monitor_process, 0, 0, DUPLICATE_SAME_ACCESS)
+            };
+            let duplicate_job = duplicate_process != 0 && unsafe {
+                DuplicateHandle(current, job, current, &mut monitor_job, 0, 0, DUPLICATE_SAME_ACCESS)
+            } != 0;
+            if !duplicate_job {
+                let error = unsafe { GetLastError() };
+                if !monitor_process.is_null() { unsafe { CloseHandle(monitor_process) }; }
+                if !monitor_job.is_null() { unsafe { CloseHandle(monitor_job) }; }
+                unsafe { TerminateJobObject(job, 1); CloseHandle(job); }
+                return Err(format!("não foi possível criar monitor do Job Object ({error})"));
+            }
+            if let Err(error) = std::thread::Builder::new()
+                .name("calmon-process-tree-monitor".to_owned())
+                .spawn(move || unsafe {
+                    let _ = WaitForSingleObject(monitor_process, INFINITE);
+                    let _ = TerminateJobObject(monitor_job, 1);
+                    let _ = CloseHandle(monitor_process);
+                    let _ = CloseHandle(monitor_job);
+                })
+            {
+                unsafe { CloseHandle(monitor_process); CloseHandle(monitor_job); TerminateJobObject(job, 1); CloseHandle(job); }
+                return Err(format!("não foi possível iniciar monitor do Job Object: {error}"));
+            }
             Ok(Self { job })
         }
         #[cfg(not(any(unix, windows)))] { let _ = child; Ok(Self { _direct_child_only: () }) }
@@ -848,7 +907,7 @@ impl ProcessTreeGuard {
     }
 }
 #[cfg(windows)] impl Drop for ProcessTreeGuard {
-    fn drop(&mut self) { unsafe { let _ = windows_sys::Win32::Foundation::CloseHandle(self.job); } }
+    fn drop(&mut self) { unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1); let _ = windows_sys::Win32::Foundation::CloseHandle(self.job); } }
 }
 
 struct ManagedChild {
