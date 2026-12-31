@@ -649,3 +649,19 @@ O Worker Python tem supervisor Rust, backoff e monitor de saída, mas a implemen
 - Só depois remover `calmon-node` e `server.mjs` do `tauri.conf.json`; Node permanece apenas em build-time do Vite/TypeScript se necessário.
 
 **Estado:** BLOQUEADO PARA DISTRIBUIÇÃO RUST-ONLY. A opção nativa permanece disponível para validação controlada; não declarar runtime final pronto. Nenhum teste/build/fmt/Clippy foi executado nesta atualização.
+
+
+## Revisão consolidada de runtime — 31/12/2026
+
+**Estado: BLOQUEADO PARA DISTRIBUIÇÃO RUST-ONLY.** Esta seção substitui afirmações históricas conflitantes sobre o token Python: o código atual de `services/python-worker/app/config.py` falha fechado em erro de leitura/gravação, rejeita symlink e relê o token gravado para verificar persistência. O fallback efêmero não deve ser descrito como comportamento atual.
+
+### Bloqueios de implementação ainda abertos
+1. **Readiness do Worker:** `PythonSupervisor::spawn_once` marca `Running` logo após criar o processo. Deve aguardar `GET /health` saudável, verificar se o filho não encerrou durante a espera e só então publicar `Running`.
+2. **Health contínuo:** o monitor atual observa saída do processo, mas não detecta um processo vivo com API travada. Adicionar sonda periódica, transição para degraded e recuperação sem duplicar processos.
+3. **Token concorrente:** o provisionamento do primeiro token precisa ser atômico entre processos; garantir ACL restrita no Windows e modo restrito em POSIX. O cliente Rust e o Worker devem usar exatamente a mesma fonte.
+4. **Empacotamento:** resolver caminho do Python, módulo ASGI, diretório de dados, modelos e binários auxiliares em instalações Windows/Linux. Não baixar modelos silenciosamente; capacidade ausente deve ser reportada como indisponível.
+5. **Tauri:** `tauri.conf.json` ainda empacota `calmon-node`, `calmon-api` e `resources/server.mjs`. O Node só pode permanecer como dependência de build do Vite, nunca como runtime final.
+6. **Backend único:** o Tauri precisa iniciar Axum como backend de produção, manter endpoint loopback protegido e coordenar shutdown do Axum e Worker. Não habilitar migração automática no banco real sem a homologação autorizada.
+
+### Critério para remover Node do bundle
+Só retirar o sidecar Node/Express depois de fechar as implementações pendentes das fases 2–5, readiness/health do Worker, resolução de recursos empacotados e compatibilidade de persistência. A fase 7 será responsável por executar os testes e validar o pacote; não é justificativa para deixar pendências de implementação conhecidas.
