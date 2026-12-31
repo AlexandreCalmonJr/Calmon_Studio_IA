@@ -31,21 +31,23 @@
     "targets": "all",
     "createUpdaterArtifacts": false,
     "externalBin": [
-      "binaries/calmon-node",
       "binaries/calmon-api"
     ],
     "resources": {
-      "resources/server.mjs": "server.mjs",
       "../agent-blueprints": "agent-blueprints",
       "resources/python": "python",
       "resources/services/python-worker": "services/python-worker"
     },
     "linux": {
       "deb": {
-        "depends": ["libsecret-tools"]
+        "depends": [
+          "libsecret-tools"
+        ]
       },
       "rpm": {
-        "depends": ["libsecret"]
+        "depends": [
+          "libsecret"
+        ]
       }
     },
     "icon": [
