@@ -775,3 +775,5 @@ Fases 3 e 4 permanecem parciais. Não foram executados testes ou builds.
 - O teste de provisionamento cobre modos POSIX de diretórios/arquivo e o caminho de ACL será exercitado no Windows; nenhum teste foi executado.
 - **Pendente para fechar:** build e smoke test de pacote Windows/Linux; instalação das dependências core e compatibilidade de wheels/ABI; comprovar readiness, health periódico, encerramento e recuperação do Worker em ambos os sistemas.
 - A implementação das ACLs e a correção de resolução do Python são estáticas até homologação. Não remover Node/runtime legado nesta etapa.
+
+- A validação do caminho ocorre antes de create_dir_all; symlinks e reparse points/junctions são recusados para impedir que o provisionamento crie o diretório do token fora da raiz de dados. Teste Unix de regressão adicionado, não executado.
