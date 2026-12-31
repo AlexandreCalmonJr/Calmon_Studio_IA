@@ -115,6 +115,16 @@ Próximos requisitos técnicos obrigatórios:
 
 **Validação desta rodada:** revisão estática e alterações de código/documentação apenas. Nenhum build, teste, `cargo fmt`, Clippy, migração ou acesso a banco real foi executado.
 ### Fase 4 — Python Worker e capacidades especializadas
+
+**Estado: PARCIAL — ciclo de processo reforçado por revisão estática; homologação pendente.**
+
+#### Correção do ciclo de recuperação (31/12/2026)
+- O supervisor distinguia falha de processo já iniciado (com backoff) de falha ao criar o processo. A segunda era marcada imediatamente como `unavailable`, inclusive para erros transitórios do SO, e nunca tentava novamente.
+- Agora erros transitórios de `Command::spawn` preservam o estado recuperável e entram na mesma escada de backoff com limite de tentativas. O contador e o último erro permanecem observáveis.
+- Erro de executável ausente é identificado separadamente pelo `ErrorKind::NotFound` e continua `unavailable`, sem loop inútil de reinícios. Configuração sem comando, falha de token e dependências Python ausentes também continuam falhas permanentes.
+- Adicionados testes para retry após erro transitório e falha permanente de executável ausente. **Não executados.**
+- A lógica de readiness, health monitor, geração de processo, bloqueio de spawn duplicado e shutdown permanece preservada.
+
 1. Validar ciclo de vida supervisionado, readiness, shutdown, logs e timeouts.
 2. Conferir os contratos Rust → Python para RAG, embeddings, voz e artefatos.
 3. Fechar disponibilidade e erros de Faster-Whisper, Kokoro/Piper e recursos empacotados.
