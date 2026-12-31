@@ -500,6 +500,8 @@ O limite máximo de mensagem configurado é 100 MiB. É um teto alto para um des
 **Limites desta entrega:** leitura estática de `frontdoor/ws.rs`, `ws_protocol.rs`, `control_plane/realtime.rs`, `event_bridge.rs`, `state.rs` e `lib.rs`; sem cliente WebSocket real, sem teste de carga, sem teste de reconexão, sem compilação e sem execução de comandos no host.
 
 
+**Atualização 31/12/2026:** `SqliteControlPlaneAuditSink` foi ligado ao gateway sob `CALMON_RUST_WRITES=security`; grava `audit_logs` através do `DomainWriter`/lease. Limitação conhecida: o contrato síncrono `AuditSink::append` não devolve erro ao gateway, e o histórico não é hidratado no buffer de auditoria do gateway no startup. Aprovações continuam voláteis. Não considerar persistência integral do Control Plane concluída.
+
 ## 13. Auditoria detalhada 5 — agentes e Control Plane
 
 **Resultado:** a camada de agentes e o Control Plane possuem código Rust significativo, mas ainda dependem de projeções de estado e têm persistência incompleta. O gateway central executa capacidades com política, aprovação, undo e auditoria, porém seus principais ledgers permanecem em memória; não existe writer dedicado `control-plane` no runtime atual.
