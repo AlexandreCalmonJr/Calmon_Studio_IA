@@ -919,7 +919,7 @@ A divergência documental foi reconciliada por inspeção estática:
 ### Pendências que impedem declarar paridade integral
 
 1. **Persistência do Control Plane:** approvals, undo e parte da auditoria do ToolGateway continuam em memória. O `AuditSink` existe, mas o runtime padrão não o conecta a uma escrita SQLite sob lease. Estado pendente e ledger de undo não são recuperáveis após reinício. É necessário integrar esses stores ao domínio de persistência e definir recuperação segura antes de habilitar ações críticas.
-2. **Modo air-gapped:** o fluxo bloqueia corretamente chamadas externas, mas ainda não seleciona um runtime local elegível para inferência. A capacidade de IA local nesse modo permanece bloqueada; não contornar a política com fallback para nuvem.
+2. **Modo air-gapped:** o fluxo agora aceita somente runtime cujo identificador seja um modelo local Ollama (tag com `:` e sem `/`), bloqueia runtime externo e desabilita tool-calling nesse modo. Se não houver runtime local resolvido, retorna erro explícito; não há fallback para nuvem. A seleção automática de modelo local e a homologação ainda precisam ser comprovadas.
 3. **Envelope Live:** desambiguação é propagada; `control`, `pendingApproval` e `card` ainda não fazem parte do resultado comum do Assistant.
 4. **Conectores de domínio:** serviços externos e capacidades que ainda dependem do Express não estão migrados. Permanecem indisponíveis no runtime nativo até haver cliente Rust/Python Worker, credenciais, timeout, autorização, erros e contrato frontend.
 5. **Confirmação desktop:** volume, abertura de apps e mídia são encaminhados por realtime; a resposta atual confirma o encaminhamento, não a execução efetiva pelo host. Falta correlacionar ACK/erro do host ao comando.
@@ -932,7 +932,8 @@ A divergência documental foi reconciliada por inspeção estática:
 - [x] Contexto multiagente e política de ferramentas permanecem no pipeline unificado.
 - [x] Desambiguação Maestro é propagada no Live.
 - [ ] Aprovações, undo e auditoria persistidos e recuperáveis.
-- [ ] IA local funcional em modo air-gapped sem possibilidade de fallback externo.
+- [x] Guard de privacidade permite somente runtime local reconhecido no modo air-gapped e desabilita ferramentas; sem runtime local, falha fechado.
+- [ ] Seleção automática do melhor modelo local e homologação Windows/Linux do modo air-gapped.
 - [ ] Envelope estruturado Live completo (control, pendingApproval, card e confirmação de ação).
 - [ ] Matriz de conectores e handlers nativos fechada para todas as intents existentes.
 - [ ] ACK/erro de ações desktop correlacionado ao comando.
