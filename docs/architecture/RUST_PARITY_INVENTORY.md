@@ -1510,3 +1510,42 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - export-zip agora exige que o projeto exista e inclui somente registros com project_id exatamente igual ao projeto solicitado. Registros legados sem vínculo não são incluídos; se não houver arquivos associados, a rota responde 409 (project_files_unscoped) em vez de gerar ZIP global ou vazio.
 - Teste de contrato atualizado para provar que um arquivo de outro projeto não entra no ZIP; teste do repositório verifica que a escrita grava project_id. Não executados.
 - Limitação preservada: arquivos legados, ide/apply e outras rotas que ainda criam registros sem project_id precisam de migração/contrato próprio antes de serem exportáveis. Nenhum vínculo foi inferido nem dado legado alterado.
+
+## Fase 5 — Matriz de contratos frontend-server × Axum (31/12/2026)
+
+**Escopo:** somente frontend-server/src/lib e módulos de rota em src-rust/crates/calmon-api/src/routes. A presença de um arquivo de rota não comprova cobertura; cada capacidade é classificada pelo método/caminho, middleware, writer, persistência e dependência de estado externo. Esta é uma auditoria estática; nenhum teste foi executado.
+
+| Módulo / contrato consumido pelo frontend oficial | Estado observado no Axum | Classificação |
+|---|---|---|
+| Chat: POST /chat, POST /chat/stream, sessões, busca, export, runs e tasks | Rotas nativas existem; sessões e operações mutáveis dependem de writer; runtime de IA, streaming e alguns artefatos ainda dependem de configuração/serviços | PARCIAL |
+| Modelos/cofre: inventário, hardware, provider keys, vault e hybrid config | Rotas de inventário/cofre existem; escritas dependem de models_writer; hardware e conectividade ainda usam headers/projeções do processo legado em partes | PARCIAL |
+| Hugging Face: GET /models/huggingface/search, POST /models/huggingface/install | Frontend chama ambos, mas o router Rust só registra /models/huggingface/curated; busca, SSE/download e provisionamento Ollama não estão implementados nativamente | AUSENTE |
+| Integrações: GET /integrations, PUT /integrations/:id, context sets e GitHub history | Rotas existem; leitura usa headers internos para estado dos conectores; escrita é condicionada a integrations_writer; não prova execução standalone dos conectores | PARCIAL |
+| Notebooks: folders, sources, upload, deliverables e query | CRUD e consulta SQLite existem; fetch de links e extração completa de alguns tipos ainda ficam no proxy/Express; escrita depende de notebooks_writer | PARCIAL |
+| Workflows/office: list, generate, CRUD, run, cancel e office state | Rotas existem; listagens/office state usam headers do estado em memória do Express; CRUD e execução dependem de workflows_writer e runtime de execução | PARCIAL |
+| Studios/extensões: chat folders, studio projects, prompts, versions, usage e preferences | Várias rotas e persistência existem; escritas dependem de studio_extensions_writer; seeds/estado inicial e capacidades de IA ainda têm dependências declaradas | PARCIAL |
+| Apresentações: decks, slides, AI edit e export | CRUD/leituras SQLite e export binário nativo estão registrados; mutações e AI edit dependem de writer/runtime; homologação dos formatos ainda pendente | PARCIAL |
+| Voice: engines, local models, profiles, transcripts, TTS/STT | Rotas existem e persistência de perfis/transcrições é nativa; capacidades reais dependem de Worker/modelos/binários e de voice_writer para mutações | PARCIAL |
+| Media: assets, image generation, video jobs, video file e delete | O router Rust só expõe listagem de planilhas e leitura de metadados de job de vídeo via headers. Galeria, geração de imagem/vídeo, arquivo binário e exclusão não estão registrados | AUSENTE/PARCIAL |
+| Remote control: system-action, WOL, media, input, slides, screen-peek, ring, battery, notifications, upload, clipboard e status | Rotas existem, mas router inteiro depende de remote_control_writer; parte de notification/upload/clipboard/status exige realtime/WS; perfil admin | PARCIAL |
+| System/diagnostics: health, sidecar, metrics, resources, onboarding, webhooks, logs, approvals e diagnostics | Health/update-check são nativos; várias leituras ainda consomem headers/estado Node; sidecar e escritas dependem de supervisor/writers/role | PARCIAL |
+| Ontology: GET /ontology/status, POST /ontology/extract | O frontend oficial chama ambos; ontology_router::router está vazio e os handlers list/upsert existentes não são registrados nem correspondem ao contrato | AUSENTE |
+| Personal channels: GET /assistant/channels, PUT|DELETE /assistant/channels/:channel, POST /assistant/channels/:channel/test | O frontend oficial chama os contratos; não há rotas correspondentes registradas no Axum. personal_channels_router contém apenas handlers stub e retorna router vazio | AUSENTE |
+
+### Lacunas prioritárias encontradas
+
+1. Ausência real de rotas: ontology, personal channels, Hugging Face search/install e operações principais de Media.
+2. Dependência de estado Express: integrations, workflows/office, partes de models/hardware, system diagnostics e media metadata continuam recebendo dados por headers internos.
+3. Escritas condicionais: notebooks, workflows, presentations, remote-control, integrations, models, voice e studios/extensions só ficam nativas quando seus writers/leases estão habilitados. Isso precisa ser tratado no perfil final do runtime, não confundido com cobertura automática.
+4. Dependências especializadas: Worker Python e modelos locais para voz/artefatos; runtimes/provedores externos para IA e geração; realtime/WS para remote-control.
+5. Segurança/contrato: cada endpoint precisa comprovar owner, role, CSRF, limites, envelope de erro, persistência transacional e comportamento sem dependência externa.
+
+### Ordem de implementação aprovada para a continuação da Fase 5
+
+- 5A: eliminar dependências de headers/estado Express dos módulos com dados que já possuem fonte SQLite/repositório.
+- 5B: implementar rotas ausentes de ontology e personal channels com contratos explícitos, sem persistir segredos em texto claro.
+- 5C: modelos/Hugging Face e media, separando acesso externo, tarefas assíncronas, arquivos binários e persistência durável.
+- 5D: fechar dependências restantes de notebooks, workflows, studios, voice, remote-control e system/diagnostics.
+- 5E: matriz final de paridade e critérios de runtime standalone.
+
+**Não remover Node nesta etapa.** A retirada só poderá ocorrer depois de todas as rotas consumidas pelo frontend-server estarem implementadas nativamente ou explicitamente removidas do contrato com decisão funcional aprovada.
