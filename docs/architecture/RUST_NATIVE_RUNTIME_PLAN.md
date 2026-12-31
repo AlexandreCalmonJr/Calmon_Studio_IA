@@ -728,3 +728,14 @@ Consequência: não é seguro remover calmon-node nem resources/server.mjs do bu
 - GET `/api/v1/models/huggingface/search` consulta API pública fixa, filtra GGUF e normaliza o resultado para o frontend-server.
 - A busca aplica sessão/CSRF/password-change guard, timeout, limites de consulta/resposta e não segue redirects.
 - POST install/SSE chama o Ollama local resolvido do perfil ativo, valida referência HF e emite progresso real. Ainda falta homologar cancelamento/desconexão, downloads longos, versões Ollama e quantizações.
+
+
+## Atualização de gates das Fases 3 e 4 — 31/12/2026
+
+O supervisor Python atual já implementa readiness pós-spawn (20 s), estado Starting até health saudável e health periódico de 5 s com recuperação/backoff. A remoção do runtime Node não deve ser confundida com esses avanços: o Worker ainda precisa de recursos empacotados reproduzíveis, ACL Windows, verificação de capacidades individuais e encerramento/recolha robusta do processo em falhas de health.
+
+No domínio Workspace, export ZIP já usa associação explícita `project_id` e recusa arquivos legados sem associação, evitando exportação cruzada. Antes de liberar exportação integral, definir migração não destrutiva para esses registros antigos.
+
+No domínio RAG, resultados Chroma são validados contra IDs do SQLite antes de serem devolvidos; isso impede hits obsoletos, mas ainda falta outbox durável e reconciliação após falha/reinício. SQLite permanece a fonte documental canônica.
+
+**Gate de saída:** Fases 3 e 4 continuam parciais até fechar identidade de origem/outbox, ciclo de agentes e referências, ACL/process recovery e distribuição de capacidades Python. Nenhuma homologação foi executada.
