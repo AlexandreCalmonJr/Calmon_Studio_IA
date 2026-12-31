@@ -29,7 +29,7 @@ pub enum PythonSource {
     UserBin,
     /// Runtime embutido no instalador (`resource_dir()/python`).
     Bundled,
-    /// Nada resolvido: o Node tenta `.venv` e `PATH` por conta própria.
+    /// Nada resolvido: o supervisor Worker poderá usar os fallbacks locais configurados.
     None,
 }
 
@@ -44,7 +44,7 @@ pub struct PythonRuntime {
 }
 
 impl PythonRuntime {
-    /// Variáveis que o shell precisa **injetar** no Node.
+    /// Variáveis que o shell precisa **injetar** no backend Rust/Axum.
     ///
     /// Vazio quando o usuário já decidiu (o env herdado é preservado) ou
     /// quando não há runtime empacotado: nunca sobrescrevemos o env do
@@ -68,8 +68,7 @@ fn non_empty(raw: Option<&str>) -> Option<&str> {
     raw.map(str::trim).filter(|value| !value.is_empty())
 }
 
-/// Executáveis candidatos dentro de um prefixo Python, na mesma ordem do
-/// supervisor Node (`pythonExecutableCandidates`): layout de venv
+/// Executáveis candidatos dentro de um prefixo Python: layout de venv
 /// (`Scripts`/`bin`) primeiro, depois a raiz do prefixo (layout do
 /// python-build-standalone).
 pub fn interpreter_candidates(home: &Path, windows: bool) -> Vec<PathBuf> {
@@ -99,7 +98,7 @@ pub fn bundled_python_home(resource_dir: &Path) -> Option<PathBuf> {
 /// (fake de filesystem nos testes).
 ///
 /// Precedência (ADR-007): `CALMON_PYTHON_HOME` do usuário → `PYTHON_BIN` do
-/// usuário → runtime empacotado → nada (o Node tenta `.venv` e `PATH`).
+/// usuário → runtime empacotado → nenhum runtime resolvido.
 /// Valores vazios ou só com espaços contam como ausentes.
 pub fn resolve_with(
     env_home: Option<&str>,
