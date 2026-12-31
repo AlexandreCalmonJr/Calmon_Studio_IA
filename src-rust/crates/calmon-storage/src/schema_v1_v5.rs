@@ -1,6 +1,6 @@
-//! DDL histórico congelado do schema SQLite do Calmon Studio.
-//! Fonte: cadeia oficial server/brain em commit a2a423342112d2df6fa2636143ef8e2092f04cca.
-//! Portado para Rust sem alterar o SQL; ainda não é executado automaticamente.
+// DDL histórico congelado do schema SQLite do Calmon Studio.
+// Fonte: cadeia oficial server/brain em commit a2a423342112d2df6fa2636143ef8e2092f04cca.
+// Portado para Rust sem alterar o SQL; ainda não é executado automaticamente.
 
 pub const SCHEMA_V1_SQL: &str = r###"
 CREATE TABLE IF NOT EXISTS brain_identity (
