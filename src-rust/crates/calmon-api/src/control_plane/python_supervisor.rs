@@ -1800,6 +1800,17 @@ mod tests {
                 .mode()
                 & 0o777;
             assert_eq!(mode, 0o600);
+            for directory in [
+                dir.path().join(".calmon-brain"),
+                dir.path().join(".calmon-brain").join("python-worker"),
+            ] {
+                let directory_mode = std::fs::metadata(directory)
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777;
+                assert_eq!(directory_mode, 0o700);
+            }
         }
     }
 
