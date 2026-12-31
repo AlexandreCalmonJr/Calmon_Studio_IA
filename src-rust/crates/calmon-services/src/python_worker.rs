@@ -103,6 +103,12 @@ pub fn read_worker_token(app_root: &Path) -> Option<String> {
         .join(".calmon-brain")
         .join("python-worker")
         .join(".worker-token");
+    if std::fs::symlink_metadata(&path)
+        .map(|metadata| metadata.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return None;
+    }
     std::fs::read_to_string(path)
         .ok()
         .map(|value| value.trim().to_owned())
