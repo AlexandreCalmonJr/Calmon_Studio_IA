@@ -7,8 +7,8 @@
  * sondas HTTP (provider-keys test/health, vault test, hybrid-config test),
  * comparadas autenticadas contra o Express: os registros semeados não
  * decifram, então caem nos caminhos determinísticos do Node, sem rede.
- * Adiadas (rede externa, IA/download, estado do Node):
- *   as 6 restantes, listadas em DEFERRED.
+ * Ações externas não executadas por este contrato (busca pública/download):
+ *   permanecem em DEFERRED para que o teste não consuma rede nem baixe modelos.
  *
  * Para cada rota migrada: sucesso autenticado em Express sem proxy × Express com
  * proxy × Axum direto, 401 sem credencial e os erros do domínio (403 CSRF
@@ -72,8 +72,10 @@ const ALL_ROUTES = [
   { method: 'GET', route: '/api/v1/models', migrated: true },
   { method: 'PUT', route: '/api/v1/models/providers', migrated: false, axumStatus: 404 },
   { method: 'POST', route: '/api/v1/models/recommendations/apply', migrated: false, axumStatus: 404 },
-  { method: 'GET', route: '/api/v1/models/huggingface/search', migrated: false, axumStatus: 404 },
-  { method: 'POST', route: '/api/v1/models/huggingface/install', migrated: false, axumStatus: 404 },
+  // Handlers nativos: o contrato verifica apenas validação de entrada (400),
+  // sem chamar o Hub externo nem iniciar um download real no Ollama.
+  { method: 'GET', route: '/api/v1/models/huggingface/search', migrated: false, axumStatus: 400 },
+  { method: 'POST', route: '/api/v1/models/huggingface/install', migrated: false, axumStatus: 400 },
   { method: 'POST', route: '/api/v1/models/calmon-ia/provision', migrated: false, axumStatus: 404 },
 ];
 
@@ -758,7 +760,7 @@ async function main() {
         `Axum ${method} ${route}: esperado ${axumStatus}, veio ${axum.status}: ${axum.text}`
       );
     }
-    log(`PASS ${DEFERRED.length} rotas adiadas → 401 off/on idênticos · Axum 404/405`);
+    log(`PASS ${DEFERRED.length} rotas sem ação externa → 401 off/on idênticos · Axum conforme contrato 400/404/405`);
 
     // Nenhum fallback silencioso durante o contrato inteiro.
     await delay(250);
