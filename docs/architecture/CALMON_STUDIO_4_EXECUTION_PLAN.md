@@ -959,6 +959,8 @@ A divergência documental foi reconciliada por inspeção estática:
 **Estado atual:** Fase 2 em execução; a integração principal foi unificada e a ponte Express do Live removida. A paridade integral permanece bloqueada pelos itens registrados na atualização da Fase 2 abaixo.
 
 
+**Atualização de implementação (31/12/2026):** `default_gateway` agora conecta `SqliteControlPlaneAuditSink` quando `security` está habilitado em `CALMON_RUST_WRITES`. Cada evento usa `DomainWriter` do domínio `security` (lease + conexão gravável curta) e `SecurityRepository::append_audit_log`. A falha de persistência é registrada em `tracing::error`, mas o trait `AuditSink` ainda não propaga o erro ao gateway; portanto, esta etapa melhora durabilidade sem garantir fail-closed. Aprovações continuam em memória e não são recuperadas no startup. Sem build/test/homologação.
+
 ## Fase 2 — Maestro, Assistant, IA Studio e Live (30/12/2026)
 
 ### Alterações implementadas nesta etapa
