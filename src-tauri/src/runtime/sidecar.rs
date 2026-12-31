@@ -814,7 +814,7 @@ fn shutdown_in_order(targets: &mut [&mut dyn ShutdownTarget], grace: Duration) {
 /// Escopo de processos descendentes iniciado pelo backend.
 struct ProcessTreeGuard {
     #[cfg(unix)] process_group: i32,
-    #[cfg(windows)] job: windows_sys::Win32::Foundation::HANDLE,
+    #[cfg(windows)] job: usize,
     #[cfg(not(any(unix, windows)))] _direct_child_only: (),
 }
 impl ProcessTreeGuard {
@@ -894,27 +894,29 @@ impl ProcessTreeGuard {
                 unsafe { TerminateJobObject(job, 1); CloseHandle(job); }
                 return Err(format!("não foi possível criar monitor do Job Object ({error})"));
             }
-            let monitor_process_thread = monitor_process;
-            let monitor_job_thread = monitor_job;
+            let monitor_process_thread = monitor_process as usize;
+            let monitor_job_thread = monitor_job as usize;
             if let Err(error) = std::thread::Builder::new()
                 .name("calmon-process-tree-monitor".to_owned())
                 .spawn(move || unsafe {
-                    let _ = WaitForSingleObject(monitor_process_thread, INFINITE);
-                    let _ = TerminateJobObject(monitor_job_thread, 1);
-                    let _ = CloseHandle(monitor_process_thread);
-                    let _ = CloseHandle(monitor_job_thread);
+                    let monitor_process = monitor_process_thread as HANDLE;
+                    let monitor_job = monitor_job_thread as HANDLE;
+                    let _ = WaitForSingleObject(monitor_process, INFINITE);
+                    let _ = TerminateJobObject(monitor_job, 1);
+                    let _ = CloseHandle(monitor_process);
+                    let _ = CloseHandle(monitor_job);
                 })
             {
                 unsafe { CloseHandle(monitor_process); CloseHandle(monitor_job); TerminateJobObject(job, 1); CloseHandle(job); }
                 return Err(format!("não foi possível iniciar monitor do Job Object: {error}"));
             }
-            Ok(Self { job })
+            Ok(Self { job: job as usize })
         }
         #[cfg(not(any(unix, windows)))] { let _ = child; Ok(Self { _direct_child_only: () }) }
     }
     fn terminate(&self) {
         #[cfg(unix)] unsafe { let _ = libc::kill(-self.process_group, libc::SIGTERM); }
-        #[cfg(windows)] unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1); }
+        #[cfg(windows)] unsafe { let _ = windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job as windows_sys::Win32::Foundation::HANDLE, 1); }
     }
     fn force_kill(&self) {
         #[cfg(unix)] unsafe { let _ = libc::kill(-self.process_group, libc::SIGKILL); }
