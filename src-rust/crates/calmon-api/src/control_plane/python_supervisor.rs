@@ -1049,8 +1049,58 @@ impl PythonSupervisor {
         });
     }
 
-    /// Reação à saída do processo: heurísticas do Node, depois backoff.
+    /// Reação à saída do processo: garante que o filho terminou antes de
+    /// liberar a referência e permitir outro spawn. Evita dois Workers
+    /// concorrentes disputando a mesma porta após falha de health/readiness.
     async fn handle_exit(&self, generation: u64, code: Option<i32>) {
+        let needs_termination = {
+            let shared = self.shared();
+            if shared.generation != generation {
+                return;
+            }
+            shared.child.as_ref().is_some_and(|child| {
+                matches!(child.try_wait(), ProcessExit::Running)
+            })
+        };
+
+        if needs_termination {
+            {
+                let shared = self.shared();
+                if shared.generation != generation {
+                    return;
+                }
+                if let Some(child) = shared.child.as_ref() {
+                    let _ = child.kill();
+                }
+            }
+
+            let deadline = Instant::now() + STOP_TIMEOUT;
+            loop {
+                let exit = {
+                    let shared = self.shared();
+                    if shared.generation != generation {
+                        return;
+                    }
+                    shared.child.as_ref().map(|child| child.try_wait())
+                };
+                if !matches!(exit, Some(ProcessExit::Running)) {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    let mut shared = self.shared();
+                    if shared.generation == generation {
+                        shared.state = SidecarState::Degraded;
+                        shared.last_error = Some(
+                            "Python Worker não encerrou após sinal de término; reinício bloqueado para evitar processo duplicado."
+                                .to_owned(),
+                        );
+                    }
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
+
         let reason = {
             let mut shared = self.shared();
             if shared.generation != generation {
@@ -1072,7 +1122,6 @@ impl PythonSupervisor {
                 return;
             }
             if port_in_use(&stderr) {
-                // Corrida com outro processo que já subiu o sidecar.
                 shared.state = SidecarState::External;
                 shared.last_error = None;
                 return;
