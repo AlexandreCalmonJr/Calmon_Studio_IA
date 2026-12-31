@@ -1,29 +1,19 @@
-//! Ciclo de vida do backend local: modo de compatibilidade e runtime Rust nativo opt-in.
+//! Ciclo de vida do backend local Rust/Axum e do Python Worker.
 //!
-//! ## Topologia
+//! ## Topologia desktop
 //!
-//! - **Padrão** (flag ausente) ou flag `1`: o Axum (`calmon-api`, externalBin) escuta a porta
-//!   pública (`CALMON_AXUM_PORT`) e o Node escuta `127.0.0.1` na porta interna
-//!   (`CALMON_EXPRESS_INTERNAL_PORT`). O Axum é a porta de entrada e proxia o
-//!   que ainda não migrou para o Express.
-//! - Flag diferente de `1` (`CALMON_AXUM_FRONTDOOR=0`): só o Node escuta a
-//!   porta pública (modo de compatibilidade).
-//!
-//! O Node também recebe `CALMON_AXUM_FRONTDOOR=1` junto da porta interna: é o
-//! `server.ts` que troca o `listen` para a porta interna. Nesse modo o próprio
-//! `server.ts` força `CALMON_USE_AXUM` e `CALMON_RUST_WRITES` vazios no processo
-//! Express (evita proxiar de volta ao Axum); o shell já envia esses dois valores
-//! vazios e as escritas sob flag pertencem somente ao processo Axum.
-//!
-//! A flag é lida do ambiente do processo Tauri. O modo frontdoor é padrão; use
-//! `CALMON_AXUM_FRONTDOOR=0` apenas para voltar ao modo Node de compatibilidade.
+//! - Produção: Tauri inicia somente `calmon-api` em loopback. Não procura,
+//!   inicia nem empacota Node/Express ou `server.mjs`.
+//! - Desenvolvimento: o frontend Vite é servido pelo comando Tauri e o Axum
+//!   deve ser iniciado separadamente em `127.0.0.1:4310` (`npm run axum:dev`).
+//! - O Worker Python é filho supervisionado pelo Axum; o encerramento do backend
+//!   encerra também seus descendentes.
 //!
 //! ## Python (ADR-007)
 //!
-//! No spawn do Node, `CALMON_PYTHON_HOME` aponta para o runtime empacotado em
-//! `resource_dir()/python` **quando** o usuário não definiu
-//! `CALMON_PYTHON_HOME`/`PYTHON_BIN` (ver `runtime::python`). Dependências não
-//! são instaladas aqui: o perfil core vem de `npm run sidecar:install`.
+//! O shell injeta o runtime empacotado em `resource_dir()/python` quando o
+//! usuário não definiu `CALMON_PYTHON_HOME`/`PYTHON_BIN`. O Node permanece
+//! somente como ferramenta de build/desenvolvimento do frontend e scripts.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -434,7 +424,7 @@ pub fn generate_secret() -> Result<String, SidecarError> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Ambiente passado aos processos do backend conforme o modo de runtime (Node ou Axum).
+/// Ambiente passado ao backend Rust e às ferramentas de compatibilidade legadas.
 #[derive(Clone)]
 pub struct SidecarEnv {
     pub host: String,
@@ -951,10 +941,8 @@ impl ShutdownTarget for ManagedChild {
         log::error!("{} pode continuar em execução após o encerramento forçado.", self.name);
     }
 }
-/// Backend local em execução: Node/Express e, no modo frontdoor, Axum.
-///
-/// O encerramento é sempre Node → Axum: o Axum é a porta pública e não deve
-/// sobreviver sem o upstream. Cada líder tem contenção dos processos descendentes.
+/// Backend local gerenciado. O runtime desktop atual mantém somente Axum;
+/// os campos de compatibilidade legados não são preenchidos pelo launcher nativo.
 pub struct SidecarRuntime {
     node: Option<ManagedChild>,
     axum: Option<ManagedChild>,
