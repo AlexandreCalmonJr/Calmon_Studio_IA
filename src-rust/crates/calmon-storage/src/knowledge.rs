@@ -364,8 +364,18 @@ impl KnowledgeRepository {
     }
 
     /// Retorna a fila durável pendente, mais antiga primeiro.
+    /// Diferente dos snapshots legados, JSON inválido não vira fila vazia:
+    /// isso impediria a perda silenciosa de operações ainda não entregues.
     pub fn load_rag_outbox(&self) -> Result<Vec<Value>, StorageError> {
-        self.load_namespace_array(KNOWLEDGE_RAG_OUTBOX_NAMESPACE)
+        let Some(raw) = self.load_namespace_raw(KNOWLEDGE_RAG_OUTBOX_NAMESPACE)? else {
+            return Ok(Vec::new());
+        };
+        match serde_json::from_str::<Value>(&raw)? {
+            Value::Array(events) => Ok(events),
+            _ => Err(StorageError::InvalidData(
+                "Snapshot knowledge_rag_outbox deve ser um array JSON.".to_owned(),
+            )),
+        }
     }
 
     /// Confirma a entrega de um evento. Repetir o ACK é seguro.
@@ -1386,6 +1396,51 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             "indexed_at": at,
             "content": content,
         })
+    }
+
+    #[tokio::test]
+    async fn rag_outbox_persiste_coalesce_falhas_e_ack() {
+        let (_dir, _db, repo) = test_db().await;
+        let document = doc("manual.md", "conteúdo canônico", "2026-12-31T00:00:00.000Z");
+        let event = json!({
+            "operation": "upsert",
+            "workspace_slug": "u_owner",
+            "source_ref": "manual.md",
+            "content": "conteúdo canônico",
+            "metadata": {"owner_user_id": "owner"}
+        });
+
+        repo.index_document_with_rag(
+            &document,
+            &event,
+            "2026-12-31T00:00:00.000Z",
+        ).unwrap();
+        let first = repo.load_rag_outbox().unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(repo.load_knowledge_docs().unwrap().len(), 1);
+
+        // A operação mais recente para a mesma fonte substitui a pendente.
+        repo.queue_rag_event(
+            &json!({
+                "operation": "delete",
+                "workspace_slug": "u_owner",
+                "source_ref": "manual.md"
+            }),
+            "2026-12-31T00:00:01.000Z",
+        ).unwrap();
+        let queued = repo.load_rag_outbox().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0]["operation"], "delete");
+
+        let id = queued[0]["id"].as_str().unwrap().to_owned();
+        assert!(repo.mark_rag_outbox_event_failed(
+            &id,
+            "worker offline",
+            "2026-12-31T00:00:02.000Z",
+        ).unwrap());
+        assert_eq!(repo.load_rag_outbox().unwrap()[0]["attempts"], 1);
+        assert!(repo.ack_rag_outbox_event(&id, "2026-12-31T00:00:03.000Z").unwrap());
+        assert!(repo.load_rag_outbox().unwrap().is_empty());
     }
 
     #[test]
