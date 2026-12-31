@@ -212,8 +212,10 @@ async fn rag_delete(
             KnowledgeError::Api(api) => api,
             _ => ApiError::internal("Não foi possível registrar a exclusão RAG no SQLite."),
         })?;
-        let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
         let workspace = rag_workspace_for_owner(&session.username);
+        let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
+            vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+        });
         let still_pending = pending.iter().any(|event| {
             event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
                 && event.get("source_ref").and_then(Value::as_str) == Some(name)
@@ -844,9 +846,11 @@ async fn index_text(
         repo.index_document_with_rag(&doc, &event, &now)
     })
     .await?;
-    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
     let name = created.get("name").and_then(Value::as_str).unwrap_or("");
     let workspace = rag_workspace_for_owner(&session.username);
+    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
+        vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+    });
     let still_pending = pending.iter().any(|event| {
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
             && event.get("source_ref").and_then(Value::as_str) == Some(name)
@@ -872,8 +876,10 @@ async fn delete_document(
         repo.delete_document_with_rag(&name_for_write, &event, &now)
     })
     .await?;
-    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
     let workspace = rag_workspace_for_owner(&session.username);
+    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
+        vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+    });
     let still_pending = pending.iter().any(|event| {
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
             && event.get("source_ref").and_then(Value::as_str) == Some(name.as_str())
@@ -1403,9 +1409,11 @@ async fn upload_document(
         repo.index_document_with_rag(&doc, &event, &now)
     })
     .await?;
-    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
     let name = created.get("name").and_then(Value::as_str).unwrap_or("");
     let workspace = rag_workspace_for_owner(&session.username);
+    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
+        vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+    });
     let still_pending = pending.iter().any(|event| {
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
             && event.get("source_ref").and_then(Value::as_str) == Some(name)
@@ -1465,8 +1473,13 @@ async fn index_folder(
 
     // A outbox é gravada junto com os documentos. Se o Worker estiver offline,
     // a operação permanece no SQLite e será retomada na próxima chamada RAG.
-    let pending = flush_rag_outbox(&state, 100).await.unwrap_or_default();
     let workspace = rag_workspace_for_owner(&session.username);
+    let pending = flush_rag_outbox(&state, 100).await.unwrap_or_else(|_| {
+        file_refs.iter().map(|name| json!({
+            "workspace_slug": workspace,
+            "source_ref": name,
+        })).collect()
+    });
     let rag_failed_count = pending.iter().filter(|event| {
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
             && event.get("source_ref").and_then(Value::as_str).is_some_and(|source| file_refs.iter().any(|name| name == source))
