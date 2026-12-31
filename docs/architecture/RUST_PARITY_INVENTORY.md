@@ -1565,3 +1565,49 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - POST /system/onboarding/complete e POST /system/kill-switch agora podem carregar flags existentes do SQLite quando executados sem header, preservando o caminho compatível com proxy.
 - Testes escritos para estado default, snapshot persistido e header inválido; não executados.
 - Persistência continua sob security_writer/lease para mutações. GET permanece read-only.
+
+
+## Fechamento da auditoria estática da Fase 5 — 31/12/2026
+
+**Escopo desta atualização:** somente leitura e documentação. Por orientação do usuário, não foi autorizada implementação nova nesta etapa. Nenhum arquivo de código/frontend foi alterado.
+
+### Revalidação dos contratos críticos
+
+| Área | Contrato do frontend oficial | Evidência atual no Axum | Estado auditado |
+|---|---|---|---|
+| Ontology | `GET /ontology/status`, `POST /ontology/extract`; payload inclui `filename`, `mime_type?`, `data_base64`, `options?` | `routes/ontology_router.rs` contém handlers antigos `list_ontologies`/`upsert_ontology` que retornam somente 200 e `router()` retorna `Router::new()`; não há registro dos dois contratos consumidos | **AUSENTE** |
+| Personal Channels | `GET /assistant/channels`, `PUT /assistant/channels/:channel`, `DELETE /assistant/channels/:channel`, `POST /assistant/channels/:channel/test`; canais `google`, `whatsapp`, `telegram` | `routes/personal_channels_router.rs` contém stubs desconectados e `router()` vazio. Não há contrato Axum para listar, guardar, remover ou testar credenciais | **AUSENTE** |
+| Hugging Face | `GET /models/huggingface/curated`, `GET /models/huggingface/search`, `POST /models/huggingface/install` com SSE | Axum registra `curated`; search/install não aparecem no router. Comentários de `models.rs` classificam rede/download/SSE como adiados | **PARCIAL** |
+| Media | galeria, geração de imagem, criação/consulta de job de vídeo, download MP4 e exclusão | `routes/media.rs` registra apenas `GET /spreadsheets` e `GET /media/videos/{jobId}`, ambos alimentados por headers internos do proxy. Não há rotas nativas para os contratos centrais de galeria/geração/arquivo/exclusão | **AUSENTE/PARCIAL** |
+| Workflows/Office | hub, CRUD, geração, execução, cancelamento e estado Office | `GET /workflows` usa snapshots SQLite standalone; `GET /office/state` continua recebendo estado por headers. Mutações/execução dependem de writer e runtime | **PARCIAL** |
+| System/diagnostics | health, resources, onboarding, métricas, logs, approvals, audit, backup e diagnósticos | health/update-check são nativos; onboarding/resources possuem fallback SQLite para flags. Logs, detalhes do processo, diagnóstico e parte do sidecar continuam com dependências de processo/supervisor/estado legado | **PARCIAL** |
+| Models/hardware/cofre | inventário, hardware, provider keys, vault, hybrid config, recomendações e probes | Inventário/cofre e várias operações estão em Axum; hardware/hybrid config/recomendações ainda têm campos alimentados por headers ou projeções legadas; algumas mutações exigem `models_writer`. Hugging Face search/install seguem ausentes | **PARCIAL** |
+| Integrations | catálogo, conectores, context sets, GitHub history e operações de conexão | handlers nativos existem, mas a projeção de conectores/conectividade ainda usa headers internos em partes; mutações dependem de `integrations_writer` e integrações externas/credenciais | **PARCIAL** |
+| Notebooks | folders, sources, upload, deliverables, query e extração/fetch | CRUD/consulta possuem caminho SQLite/Rust; fetch de links e extração de certos tipos ainda dependem de proxy/serviço especializado; mutações condicionadas a writer | **PARCIAL** |
+| Voice | engines, local models, profiles, transcripts, TTS/STT | rotas de perfis/transcrições e endpoints de voz existem; TTS/STT/embeddings dependem do Worker, modelos e binários locais. Escritas de perfis/transcrições dependem de `voice_writer` | **PARCIAL** |
+| Remote control | ações do sistema, WOL, mídia, input, slides, screen peek, notificações, clipboard e status | rotas existem, mas o domínio depende de `remote_control_writer`, realtime/WebSocket e capacidades Tauri/SO; não há comprovação de ciclo completo standalone | **PARCIAL** |
+| Studios/extensões/apresentações | projetos, prompts, versões, extensões, decks, slides, edição IA e export | rotas e repositórios existem; mutações dependem dos writers de domínio e recursos de IA/runtime; formatos e ciclos de restauração ainda não têm evidência de homologação | **PARCIAL** |
+| Chat/Assistant | preflight, chat, SSE, sessões, busca, runs/tasks e Live | caminhos Rust principais existem, mas paridade depende do runtime/provedores, persistência de Control Plane, ACK desktop e capacidades externas ainda pendentes na Fase 2 | **PARCIAL** |
+
+### Reclassificação dos lotes da Fase 5
+
+- **5A — PARCIAL:** dois grupos de dependência foram reduzidos: `GET /workflows` lê snapshots SQLite e flags de onboarding/network isolation possuem fallback SQLite. `/office/state`, logs/diagnostics e outras projeções de estado Express permanecem pendentes.
+- **5B — AUSENTE/BLOQUEADO:** Ontology e Personal Channels não possuem rotas Axum compatíveis. Não foram implementados nesta atualização. Personal Channels exige, antes de qualquer futura implementação, desenho de armazenamento cifrado por usuário, integração real com provedores, mascaramento e testes de credenciais; não basta criar handlers.
+- **5C — PARCIAL/BLOQUEADO:** Hugging Face search/install e operações centrais de Media não têm rotas nativas. Os contratos exigem rede externa, downloads/SSE, jobs duráveis, persistência de ativos e resposta binária; não podem ser substituídos por stubs.
+- **5D — PARCIAL:** os domínios restantes possuem cobertura desigual. A presença de handlers não comprova independência do Express, writer ativo, credenciais, execução externa, autorização por proprietário ou comportamento de falha.
+- **5E — BLOQUEADO:** a matriz está consolidada em nível de domínio e contratos críticos, mas não há paridade integral comprovada nem evidência de execução/homologação. Não é correto declarar a Fase 5 funcionalmente concluída.
+
+### Pendências que continuam bloqueando a Fase 5
+
+1. Contratos Ontology e Personal Channels ausentes.
+2. Hugging Face search/install ausentes no Axum.
+3. Galeria, geração de imagem/vídeo, download binário e exclusão de Media ausentes no Axum.
+4. Estado Office, logs/diagnostics e projeções legadas ainda dependem do Express ou de headers internos.
+5. Escritas de vários domínios só ficam disponíveis quando o writer/lease correspondente é habilitado e validado no runtime nativo.
+6. Dependências de Worker, modelos, provedores, Tauri e realtime precisam de contratos de erro, timeout, autorização e disponibilidade comprovados.
+7. A matriz endpoint por endpoint deve ser confrontada com execução de contrato na Fase 7; revisão estática não prova funcionamento.
+8. Nenhum teste/build/typecheck/lint/fmt/Clippy foi executado nesta auditoria.
+
+### Decisão de escopo
+
+A auditoria documental da Fase 5 está consolidada para orientar a próxima autorização. **A Fase 5 permanece ABERTA e NÃO CONCLUÍDA funcionalmente.** Não foram alterados código, contratos do frontend, routers, bancos ou empacotamento. Não remover Node nesta condição.
