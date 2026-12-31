@@ -426,17 +426,16 @@ Evidências:
   - limite de 8 MiB decodificados.
 - `.env.example` define `ONTOLOGY_ANYTHING_URL=http://127.0.0.1:8080`; protocolo documentado para extração: `POST {ONTOLOGY_ANYTHING_URL}/v1/ontology/extract`.
 - O E2E `frontend-server-intelligence-pages.spec.ts` cobre estado offline, sidecar online, upload de arquivo, extração por texto e renderização de entidades/relações.
-- `ontology_router.rs` não registra nenhuma rota: `router()` retorna `Router::new()`. Os handlers comentados são placeholders e não atendem o contrato.
+- `ontology_router.rs` agora registra `GET /api/v1/ontology/status` e `POST /api/v1/ontology/extract`; o Axum é a única superfície pública e encaminha a extração para o sidecar configurado.
+- O destino vem de `ONTOLOGY_ANYTHING_URL` e é restrito a HTTP(S) em loopback; credenciais, query, fragmentos, hosts externos e redirects são bloqueados.
+- O adapter aplica sessão, CSRF, password-change guard, timeout, limite de 8 MiB decodificados, limite de 16 MiB na resposta e validação de payload/JSON.
 
-Classificação: **AUSENTE no runtime Rust standalone; comportamento legado/compatibilidade depende do upstream**.
+Classificação atual: **PARCIAL** — contrato HTTP implementado estaticamente; o sidecar continua uma dependência operacional externa ao processo Axum, e compilação/homologação não foram executadas.
 
-Implementação necessária na futura etapa:
-1. GET status faz health-check controlado do sidecar configurado e retorna contrato estável, sem revelar segredos.
-2. POST extract valida nome, MIME, base64, tamanho decodificado e opções; encaminha para `/v1/ontology/extract`.
-3. Timeout, limite de resposta, erro tipado e estado offline previsível.
-4. Restringir destino ao sidecar local configurado; não aceitar URL fornecida pelo frontend nem criar proxy SSRF genérico.
-5. Frontend continua chamando somente Rust; nenhuma chamada direta ao sidecar.
-6. Cobrir Windows/Linux, sidecar ausente, timeout, HTTP inválido, arquivo acima de 8 MiB e resposta sem entidades/relações.
+Pendências restantes:
+1. Definir e empacotar/resolver o binário do Ontology Anything em Windows/Linux, com lifecycle/health próprio ou serviço local documentado.
+2. Cobrir por testes de integração o estado offline, timeout, HTTP inválido, arquivo acima de 8 MiB, redirect, host externo e resposta sem entidades/relações.
+3. Revisar a implementação em compilação/homologação autorizada; os testes unitários adicionados não foram executados.
 
 #### Personal Channels — funcionalidade ativa, handlers Rust ausentes
 
@@ -450,7 +449,7 @@ Evidências:
 - O painel permite salvar, mascarar, testar e remover credenciais de Google, WhatsApp Cloud API e Telegram.
 - A UI informa criptografia no cérebro SQLite e fallback de variáveis de ambiente.
 - A triagem E2E `TRIAGEM_E2E_2026-12-26.md` registra teste anterior de salvar/mascarar/testar/remover credenciais via UI. Isso não prova que o runtime Rust standalone possua as rotas.
-- `personal_channels_router.rs` contém handlers placeholder que retornam 200 sem payload útil e `router()` vazio. Não existe implementação funcional registrada no `build_app`.
+- `personal_channels_router.rs` continua sem rotas registradas; os handlers placeholder não implementam o contrato e não são considerados funcionais.
 
 Classificação: **AUSENTE no runtime Rust standalone** (não classificar como ausente da UI).
 
@@ -467,7 +466,7 @@ Implementação necessária na futura etapa:
 #### Decisão de escopo
 - Não remover nem desativar essas telas: ambas pertencem ao frontend oficial.
 - Não criar endpoints duplicados com nomes diferentes; manter os contratos atuais `/ontology/*` e `/assistant/channels/*`.
-- Não implementar nesta rodada. Primeiro concluir a matriz dos módulos restantes e dependências do runtime; depois executar a migração dos contratos na ordem do plano.
+- A implementação do adapter Ontology foi autorizada e realizada em 31/12/2026. Personal Channels permanece bloqueado até existir schema próprio e estratégia de criptografia/autorização/teste por provedor; não criar sucesso simulado nem reutilizar tabela de credenciais de modelos.
 - O E2E histórico é evidência do fluxo frontend/upstream naquele ambiente, não evidência de paridade Axum standalone nem de testes executados nesta auditoria.
 
 
@@ -1192,7 +1191,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/src/lib como contrato oficial e os routers Axum efetivamente registrados. A matriz completa foi anexada a docs/architecture/RUST_PARITY_INVENTORY.md.
 
 **Resultado inicial: Fase 5 permanece PARCIAL/NÃO CONCLUÍDA.** Foram confirmados contratos sem rota nativa:
-- Ontology: GET /ontology/status e POST /ontology/extract; ontology_router::router está vazio.
+- Ontology: GET /ontology/status e POST /ontology/extract; adapter nativo agora registrado, com dependência do sidecar loopback e homologação pendente.
 - Personal channels: GET /assistant/channels, PUT|DELETE /assistant/channels/:channel e POST /assistant/channels/:channel/test; o router Rust correspondente não registra rotas e seus handlers atuais são stubs não conectados.
 - Hugging Face: frontend chama GET /models/huggingface/search e POST /models/huggingface/install; Axum registra somente /models/huggingface/curated.
 - Media: frontend usa galeria, geração de imagem/vídeo, download binário e exclusão; Axum só registra listagem de planilhas e leitura do estado de job de vídeo.
@@ -1233,3 +1232,20 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 **Estado oficial:** Fase 5 — **AUDITORIA DOCUMENTAL CONSOLIDADA; PARIDADE FUNCIONAL NÃO CONCLUÍDA**. Os lotes 5B–5D continuam pendentes de implementação, e 5E depende de fechar os contratos e comprovar a cobertura. Não marcar Fase 5 como concluída para fins de liberação do runtime.
 
 **Restrições mantidas:** nenhum código/frontend/router/banco/empacotamento foi alterado nesta rodada; nenhum build, teste, typecheck, lint, `cargo fmt`, Clippy ou homologação foi executado. Não remover Node enquanto houver contratos do frontend oficial sem paridade nativa.
+
+### Fase 5B — adapter nativo Ontology Anything (31/12/2026)
+
+**Implementação efetiva na branch `fix/sqlite-quarantine-preserve-original`:**
+- `ontology_router.rs` registra os contratos oficiais GET `/api/v1/ontology/status` e POST `/api/v1/ontology/extract`.
+- Status faz probe HTTP ao endereço configurado; qualquer resposta HTTP indica disponibilidade de transporte, inclusive 404 na raiz, conforme o contrato observado no E2E.
+- Extração encaminha JSON ao endpoint `/v1/ontology/extract`; o frontend não recebe nem escolhe URL de sidecar.
+- Proteções: loopback obrigatório, sem userinfo/query/fragment, redirects desativados, timeout total de 30 s, connect timeout de 2 s, body máximo de 12 MiB, arquivo Base64 máximo de 8 MiB decodificados e resposta máxima de 16 MiB.
+- Os dois handlers exigem sessão, CSRF e password-change guard. Erros de sidecar/offline/JSON inválido são explícitos.
+- Testes unitários de tamanho Base64 e bloqueio de host externo foram adicionados, mas não executados.
+- Commits: `8f83ee2d`, `4d0d03cb`, `1595dd12`.
+
+**Estado:** PARCIAL, não homologado. O sidecar Ontology Anything ainda precisa ser incluído/resolvido no pacote Windows/Linux e ter seu ciclo de vida documentado. Não foi substituído por lógica Python inexistente.
+
+**Personal Channels:** permanece AUSENTE/BLOQUEADO para implementação segura. O contrato pede credenciais Google, WhatsApp e Telegram, mascaramento, merge parcial, remoção e teste real. Não foi encontrada tabela/repositório próprio no schema Rust; reutilizar `provider_vault_keys` seria incompatível e arriscaria misturar segredos de provedores de IA com credenciais de mensageria/OAuth. A próxima implementação precisa de schema versionado, cifra autenticada, env fallback definido, auditoria sem segredos e clientes reais de teste por provedor.
+
+**Validação:** nenhum build, teste, typecheck, lint, `cargo fmt` ou Clippy foi executado.
