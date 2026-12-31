@@ -1536,7 +1536,7 @@ where
     .map_err(|err| ApiError::internal(format!("Tarefa read-only do registro de workspaces falhou: {err}")))?;
     match outcome {
         Ok(value) => Ok(Ok(value)),
-        Err(error) => Err(BrainRouteError::Api(error.into_api_error("brain"))),
+        Err(error) => Err(BrainRouteError::Api(ApiError::internal(format!("Falha no registro de workspaces: {error}")))),
     }
 }
 // `getActiveWorkspaceStore().getIndexStats()` como JSON, em conexão read-only.
