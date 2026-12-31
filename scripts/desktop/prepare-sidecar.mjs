@@ -8,7 +8,7 @@
  *   `src-tauri/binaries/calmon-api-<target-triple>[.exe]` (externalBin da Fase 4b).
  * - Copia o servidor standalone para `src-tauri/resources/server.mjs`
  *   (resources: o Tauri instala em `resource_dir()`).
- * - Baixa o Python standalone 3.12 (python-build-standalone, Windows x64) para
+ * - Baixa o Python standalone 3.12 (python-build-standalone, Windows/Linux x64/ARM64) para
  *   `src-tauri/resources/python/` (gitignored, empacotado como recurso).
  *
  * Idempotente: arquivos já atualizados são ignorados e o runtime Python só é
@@ -147,8 +147,8 @@ function ensurePythonPlaceholder(reason) {
       '',
       `Motivo atual: ${reason}`,
       '',
-      'Sem o runtime, o app funciona com degradação graciosa: o supervisor Node',
-      'cai para `CALMON_PYTHON_HOME`/`PYTHON_BIN`/`.venv`/`PATH` do usuário.',
+      'Sem o runtime, o Worker não é autossuficiente: o supervisor local tenta',
+      '`CALMON_PYTHON_HOME`/`PYTHON_BIN`/`.venv`/`PATH` do usuário, se disponíveis.',
       '',
     ].join('\n')
   );
