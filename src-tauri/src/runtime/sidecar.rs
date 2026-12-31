@@ -956,7 +956,7 @@ impl ShutdownTarget for ManagedChild {
 /// Backend local em execução: Node/Express e, no modo frontdoor, Axum.
 ///
 /// O encerramento é sempre Node → Axum: o Axum é a porta pública e não deve
-/// sobreviver sem o upstream. `kill_on_drop` + hard-stop impedem órfãos.
+/// sobreviver sem o upstream. Cada líder tem contenção dos processos descendentes.
 pub struct SidecarRuntime {
     node: Option<ManagedChild>,
     axum: Option<ManagedChild>,
