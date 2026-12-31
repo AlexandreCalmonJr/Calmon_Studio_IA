@@ -75,7 +75,8 @@ use calmon_storage::{
     agent_memory_key, infer_external_provider_from_model, is_gemini_model_id,
     is_valid_agent_role_slug, js_len, js_number, js_slice, js_string, js_trim, js_truthy,
     normalize_agent_role_slug, normalize_persisted_agent_memory_entries, normalize_reference_path,
-    AgentReference, AgentsRepository, StorageError, AGENTS_LIST_NAMESPACE, MAX_REFERENCE_BYTES,
+    AgentReference, AgentsRepository, StorageError, AGENTS_LIST_NAMESPACE, AGENT_MEMORIES_NAMESPACE,
+    AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE, MAX_REFERENCE_BYTES,
 };
 use regex::Regex;
 use serde::Deserialize;
@@ -644,6 +645,19 @@ async fn agents_from_request(
     })?;
     Ok(agents)
 }
+async fn load_agent_projection(state: &AppState, namespace: &'static str) -> Result<Vec<Value>, AgentsError> {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        AgentsError::Api(ApiError::service_unavailable("Storage SQLite não configurado para projeções de agentes."))
+    })?;
+    let path = storage.path().to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, StorageError> {
+        let repo = AgentsRepository::read_only(path)?;
+        Ok(repo.load_namespace::<Vec<Value>>(namespace)?.unwrap_or_default())
+    })
+    .await
+    .map_err(|err| AgentsError::Api(ApiError::internal(format!("Tarefa de leitura de projeção de agente falhou: {err}"))))?
+    .map_err(|err| AgentsError::Api(ApiError::internal(format!("Falha ao ler projeção de agente: {err}"))))
+}
 // 1. `GET /agents` — `agents_list` do header interno ou do SQLite.
 async fn list_agents(
     State(state): State<AppState>,
@@ -667,20 +681,18 @@ async fn get_agent(
 }
 // 10. `GET /agents/:role/versions`.
 async fn agent_versions(
+    State(state): State<AppState>,
     Path(role): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, AgentsError> {
-    let entries = parse_array(
-        state_header(
-            &headers,
+    let entries = match headers.get(AGENT_VERSIONS_HEADER) {
+        Some(_) => parse_array(
+            state_header(&headers, AGENT_VERSIONS_HEADER, MAX_AGENT_VERSIONS_HEADER_BYTES, "invalid_agent_versions_header")?,
             AGENT_VERSIONS_HEADER,
-            MAX_AGENT_VERSIONS_HEADER_BYTES,
             "invalid_agent_versions_header",
-        )?,
-        AGENT_VERSIONS_HEADER,
-        "invalid_agent_versions_header",
-    )
-    .map_err(AgentsError::Api)?;
+        ).map_err(AgentsError::Api)?,
+        None => load_agent_projection(&state, AGENT_VERSIONS_NAMESPACE).await?,
+    };
     for entry in entries {
         if let Some(pair) = entry.as_array() {
             if pair.first().and_then(Value::as_str) == Some(role.as_str()) {
@@ -694,20 +706,18 @@ async fn agent_versions(
 }
 // 12. `GET /agent-routes` (só do dono).
 async fn list_agent_routes(
+    State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, AgentsError> {
-    let routes = parse_array(
-        state_header(
-            &headers,
+    let routes = match headers.get(AGENT_ROUTES_HEADER) {
+        Some(_) => parse_array(
+            state_header(&headers, AGENT_ROUTES_HEADER, MAX_AGENT_ROUTES_HEADER_BYTES, "invalid_agent_routes_header")?,
             AGENT_ROUTES_HEADER,
-            MAX_AGENT_ROUTES_HEADER_BYTES,
             "invalid_agent_routes_header",
-        )?,
-        AGENT_ROUTES_HEADER,
-        "invalid_agent_routes_header",
-    )
-    .map_err(AgentsError::Api)?;
+        ).map_err(AgentsError::Api)?,
+        None => load_agent_projection(&state, AGENT_ROUTES_NAMESPACE).await?,
+    };
     let owner = calmon_storage::normalize_owner_user_id(&session.username);
     let filtered: Vec<Value> = routes
         .into_iter()
@@ -725,21 +735,19 @@ async fn list_agent_routes(
 }
 // 15. `GET /agents/:role/memories` (chave composta dono+papel).
 async fn list_agent_memories(
+    State(state): State<AppState>,
     Path(role): Path<String>,
     Extension(session): Extension<SessionUser>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, AgentsError> {
-    let entries = parse_array(
-        state_header(
-            &headers,
+    let entries = match headers.get(AGENT_MEMORIES_HEADER) {
+        Some(_) => parse_array(
+            state_header(&headers, AGENT_MEMORIES_HEADER, MAX_AGENT_MEMORIES_HEADER_BYTES, "invalid_agent_memories_header")?,
             AGENT_MEMORIES_HEADER,
-            MAX_AGENT_MEMORIES_HEADER_BYTES,
             "invalid_agent_memories_header",
-        )?,
-        AGENT_MEMORIES_HEADER,
-        "invalid_agent_memories_header",
-    )
-    .map_err(AgentsError::Api)?;
+        ).map_err(AgentsError::Api)?,
+        None => load_agent_projection(&state, AGENT_MEMORIES_NAMESPACE).await?,
+    };
     let normalized = normalize_persisted_agent_memory_entries(&entries);
     let key = agent_memory_key(&session.username, &role);
     let list = normalized
