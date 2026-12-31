@@ -100,3 +100,31 @@ def test_token_falha_fechado_quando_nao_pode_persistir(monkeypatch, tmp_path: Pa
         assert "Não foi possível provisionar o token persistente" in str(exc)
     else:
         raise AssertionError("o Worker não deve iniciar com token não persistido")
+
+
+def test_token_vazio_existente_falha_fechado(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("INTERNAL_WORKER_TOKEN", raising=False)
+    (tmp_path / ".worker-token").write_text("", encoding="utf-8")
+    try:
+        config.load_or_create_worker_token(tmp_path)
+    except RuntimeError as exc:
+        assert "está vazio" in str(exc)
+    else:
+        raise AssertionError("o Worker não deve substituir token existente vazio")
+
+
+def test_token_rejeita_symlink(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("INTERNAL_WORKER_TOKEN", raising=False)
+    target = tmp_path / "target-token"
+    target.write_text("token-alheio", encoding="utf-8")
+    token_file = tmp_path / ".worker-token"
+    try:
+        token_file.symlink_to(target)
+    except (OSError, NotImplementedError):
+        return
+    try:
+        config.load_or_create_worker_token(tmp_path)
+    except RuntimeError as exc:
+        assert "symlink" in str(exc)
+    else:
+        raise AssertionError("o Worker não deve aceitar token via symlink")
