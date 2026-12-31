@@ -1851,14 +1851,39 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
                 .into_response()
         }
     };
-    let project_name = projects
+    let Some(project) = projects
         .iter()
         .find(|project| project.get("id").and_then(Value::as_str) == Some(id.as_str()))
-        .and_then(|project| project.get("name").and_then(Value::as_str))
+    else {
+        return (StatusCode::NOT_FOUND, Json(json!({
+            "error": "project_not_found",
+            "detail": "Projeto não encontrado no Workspace."
+        })))
+            .into_response();
+    };
+    let project_name = project
+        .get("name")
+        .and_then(Value::as_str)
         .unwrap_or(&project_id)
         .to_owned();
+    // Só exporta arquivos com associação explícita. Registros legados sem
+    // project_id ficam fora até uma migração segura determinar sua origem.
+    let scoped_files: Vec<&Value> = ide_files
+        .iter()
+        .filter(|file| file.get("project_id").and_then(Value::as_str) == Some(id.as_str()))
+        .collect();
+    if scoped_files.is_empty() {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "project_files_unscoped",
+                "detail": "Este projeto ainda não possui arquivos com associação explícita. Os arquivos legados não serão exportados por inferência."
+            })),
+        )
+            .into_response();
+    }
     let mut zip = ZipWriter::new();
-    for file in &ide_files {
+    for file in &scoped_files {
         let Some(raw_path) = file.get("path").and_then(Value::as_str) else {
             continue;
         };
