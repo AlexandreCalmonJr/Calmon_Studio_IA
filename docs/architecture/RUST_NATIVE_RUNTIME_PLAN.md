@@ -688,3 +688,10 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 - Health check periódico foi limitado a 5 segundos; a observação de saída do processo permanece a cada 25 ms. Readiness: 20 segundos de timeout, sondas a cada 250 ms.
 - Pendente: ACL Windows explícita/restrita, resolução de recursos Python empacotados e homologação Windows/Linux. Os testes adicionados não foram executados.
 - A remoção de Node do bundle continua bloqueada: tauri.conf.json ainda inclui calmon-node, calmon-api e resources/server.mjs; não houve alteração no empacotamento nesta rodada.
+
+### Workspace — isolamento de exportação (31/12/2026)
+
+- ZIP não percorre mais o snapshot global sem filtro: projeto precisa existir e somente arquivos com project_id exato são exportados.
+- Escritas do endpoint files/write persistem project_id e atualizam por project_id + path; leitura project_file aplica o mesmo escopo.
+- Registros legados sem project_id e arquivos gravados por fluxos ainda não associados não são exportados; a rota responde 409 quando o projeto não tem arquivos explicitamente associados.
+- A migração dos registros legados e a paridade dos demais fluxos de escrita continuam pendentes; não há exportação por prefixo inferido.
