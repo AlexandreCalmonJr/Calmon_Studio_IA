@@ -1659,3 +1659,9 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 - Pendências: ACL explícita Windows; aguardar/recolher processo morto antes de tentar novo spawn após falha de health/timeout; capability health por recurso; dependências/modelos/binários reproduzíveis no bundle Windows/Linux; testes de contrato e smoke tests ainda não executados.
 
 **Classificação:** Fase 3 e Fase 4 permanecem PARCIAIS. Não houve build, teste, typecheck, lint, cargo fmt, Clippy, migração ou acesso a banco real nesta rodada.
+
+### Evidência adicional da revisão RAG
+
+- Foi extraída a filtragem de hits vetoriais para helper puro `_canonical_vector_hits`.
+- Adicionado `services/python-worker/tests/test_vector_store_consistency.py` cobrindo descarte de vetores obsoletos e retorno vazio quando nenhum ID permanece no SQLite.
+- Os testes foram adicionados, mas não executados por decisão de manter a homologação para a Fase 7.
