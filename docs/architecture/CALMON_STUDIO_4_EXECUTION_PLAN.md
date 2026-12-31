@@ -1193,7 +1193,7 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 **Resultado inicial: Fase 5 permanece PARCIAL/NÃO CONCLUÍDA.** Foram confirmados contratos sem rota nativa:
 - Ontology: GET /ontology/status e POST /ontology/extract; adapter nativo agora registrado, com dependência do sidecar loopback e homologação pendente.
 - Personal channels: GET /assistant/channels, PUT|DELETE /assistant/channels/:channel e POST /assistant/channels/:channel/test; o router Rust correspondente não registra rotas e seus handlers atuais são stubs não conectados.
-- Hugging Face: frontend chama GET /models/huggingface/search e POST /models/huggingface/install; Axum registra somente /models/huggingface/curated.
+- Hugging Face: GET /models/huggingface/search agora está registrado e consulta a API pública com filtro GGUF; POST /models/huggingface/install/SSE continua ausente.
 - Media: frontend usa galeria, geração de imagem/vídeo, download binário e exclusão; Axum só registra listagem de planilhas e leitura do estado de job de vídeo.
 
 **Outros módulos não podem ser marcados como paridade integral:** integrations, workflows/office, models/hardware, system diagnostics e partes de media continuam dependentes de headers internos/estado Express; notebooks mantém operações de fetch/extração no proxy; diversas escritas dependem de writers/leases habilitados; voice e remote-control dependem de Worker/realtime.
@@ -1249,3 +1249,13 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 **Personal Channels:** permanece AUSENTE/BLOQUEADO para implementação segura. O contrato pede credenciais Google, WhatsApp e Telegram, mascaramento, merge parcial, remoção e teste real. Não foi encontrada tabela/repositório próprio no schema Rust; reutilizar `provider_vault_keys` seria incompatível e arriscaria misturar segredos de provedores de IA com credenciais de mensageria/OAuth. A próxima implementação precisa de schema versionado, cifra autenticada, env fallback definido, auditoria sem segredos e clientes reais de teste por provedor.
 
 **Validação:** nenhum build, teste, typecheck, lint, `cargo fmt` ou Clippy foi executado.
+### Fase 5C — busca nativa Hugging Face (31/12/2026)
+
+- `GET /api/v1/models/huggingface/search` agora consulta `https://huggingface.co/api/models` diretamente pelo cliente HTTP Rust.
+- O destino é fixo; a busca exige `q`, limita o termo a 200 bytes e resultados de 1 a 30 (default 10), filtra GGUF e ordena por downloads.
+- A resposta é normalizada para o contrato `HfModel` do frontend-server, incluindo `model_tag=hf.co/{id}` para o fluxo de instalação do Ollama.
+- Timeout de conexão 3 s, timeout total 8 s, redirects desabilitados e resposta máxima de 2 MiB. Não exige token para modelos públicos.
+- A rota herda sessão, CSRF e password-change guard do router de modelos.
+- Commit: `8725bfe4`.
+- **Pendente:** POST `/models/huggingface/install` com SSE e pull real no Ollama; resolver o host Ollama do perfil ativo/ambiente, validar modelo e role, propagar progresso/erro e tratar cancelamento/desconexão.
+- Nenhum teste/build/typecheck foi executado. Classificação do domínio permanece PARCIAL.
