@@ -1,4 +1,7 @@
 # Inventário de paridade — runtime Rust nativo
+
+> **Precedência documental (31/12/2026):** a atualização mais recente intitulada “Corte de escopo/prioridade — Fases 3 e 4” prevalece sobre apontamentos históricos de pendências anteriores. O RAG agora tem outbox v3 implementada estaticamente; o preparador Python agora contém runtimes pinados para Windows/Linux x64/ARM64. Nenhuma dessas alterações foi homologada por execução.
+
 ## Atualização de Fase 3 e pendências da Fase 2 — 31/12/2026
 
 A auditoria específica está em `docs/architecture/ASSISTANT_NATIVE_PARITY_AUDIT.md`. Estado consolidado: Fase 2 **ABERTA**. O adaptador Live encaminha campos estruturados quando o Maestro os fornece. Air-Gapped agora consulta os modelos instalados no Ollama em loopback e marca a origem local no runtime; o frontend só confirma ações Tauri após `ok=true`. Persistência durável de approvals/audit/undo, ACK Tauri correlacionado ao backend, produção universal do envelope Live e conectores sem executor permanecem pendentes. Não interpretar presença de rota/handler como paridade. Nenhum teste/build/format/Clippy foi executado.
