@@ -10,14 +10,14 @@ A auditoria específica está em `docs/architecture/ASSISTANT_NATIVE_PARITY_AUDI
 
 Estado: **EM ANDAMENTO — implementação estática parcial; não homologada.**
 
-- RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado. O SQLite é a fonte canônica e a outbox v3 registra ingestão/exclusão na mesma transação, com reconciliação idempotente para Chroma e fallback lexical.
+- RAG: namespace isolado por usuário autenticado; `admin` permanece em `default` para compatibilidade dos índices legados. Consulta e exclusão usam o mesmo namespace autenticado. O snapshot `knowledge_docs` no SQLite principal é a fonte documental canônica; uma outbox Rust em `app_state_snapshots['knowledge_rag_outbox']` registra upload/indexação/exclusão na mesma transação e é drenada antes de consultas. O Worker mantém uma segunda outbox v3 em seu SQLite para reconciliação idempotente com Chroma, com fallback lexical quando o vetor não está disponível. O frontend não faz mais dupla gravação.
 - Indexação de pastas: a referência RAG preserva o caminho relativo completo. Colisões entre origens com mesmo nome continuam como risco conhecido e foram estacionadas até haver evidência de colisão que justifique migração de identidade sem perda de dados.
 - Workspace: leituras de memórias de projeto, histórico/checkpoints, arquivos IDE e preview agora recorrem aos snapshots SQLite no modo standalone, mantendo headers quando enviados pelo proxy.
 - Agentes: versões, rotas por proprietário e memórias por chave composta dono+papel agora têm fallback para snapshots SQLite no standalone.
 - Worker: sincronização de arquivos OpenClaw usa confinamento por caminho relativo canônico e recusa symlinks, sem depender de separador POSIX.
 - Testes adicionados, não executados: escopo do namespace RAG por proprietário e sincronização OpenClaw com confinamento.
 
-Pendências: remover dependências restantes de headers em rotas standalone (project_file/export e notebooks); fechar reconciliação SQLite↔RAG, colisões de origem, ciclo completo de workspace, versões/rollback/auditoria de pacotes, referências e permissões por agente. Ver plano oficial para critérios detalhados.
+Pendências: remover dependências restantes de headers em rotas standalone (project_file/export e notebooks); adicionar drenagem da outbox Rust no startup/rotina supervisionada (hoje ela retoma em operações e consultas RAG); resolver colisões de origem; fechar ciclo completo de workspace, versões/rollback/auditoria de pacotes, referências e permissões por agente. Ver plano oficial para critérios detalhados.
 
 **Sequenciamento:** Fase 3 avança por autorização expressa enquanto Fase 2 continua ABERTA. Não implica fechamento da Fase 2.
 
