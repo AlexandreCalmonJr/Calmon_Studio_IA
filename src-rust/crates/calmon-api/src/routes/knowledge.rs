@@ -139,9 +139,10 @@ async fn rag_ingest(
         let name = name.to_owned();
         let category = category.to_owned();
         let content = content.to_owned();
+        let name_for_write = name.clone();
         run_knowledge_write(&state, move |repo| {
             let now = repo.now_iso()?;
-            let doc = build_upload_document(&name, &category, &content, &now);
+            let doc = build_upload_document(&name_for_write, &category, &content, &now);
             let event = rag_upsert_event(&owner, &doc);
             repo.index_document_with_rag(&doc, &event, &now)?;
             Ok(())
@@ -775,9 +776,10 @@ async fn flush_rag_outbox(
         ).await.is_some();
         let event_id = id.clone();
         if delivered {
+            let event_id_for_ack = event_id.clone();
             if let Err(error) = run_knowledge_write(state, move |repo| {
                 let now = repo.now_iso()?;
-                repo.ack_rag_outbox_event(&event_id, &now)?;
+                repo.ack_rag_outbox_event(&event_id_for_ack, &now)?;
                 Ok(())
             }).await {
                 tracing::warn!(event_id, error = ?error, "Worker aceitou evento RAG, mas o ACK SQLite falhou; a entrega será repetida idempotentemente");
