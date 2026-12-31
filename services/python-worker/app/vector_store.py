@@ -269,6 +269,19 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
                 "CREATE INDEX IF NOT EXISTS ix_openclaw_rag_outbox_created_at "
                 "ON openclaw_rag_outbox(created_at)"
             )
+            # Reconstrói o índice vetorial existente a partir do catálogo
+            # canônico. A operação é idempotente e não altera documentos.
+            migration.execute(
+                """
+                INSERT INTO openclaw_rag_outbox
+                    (id, workspace_slug, source_ref, operation, created_at, attempts, last_error)
+                SELECT
+                    lower(hex(randomblob(16))), workspace_slug, source_ref,
+                    'upsert', CURRENT_TIMESTAMP, 0, NULL
+                FROM openclaw_rag_documents
+                GROUP BY workspace_slug, source_ref
+                """
+            )
             migration.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
             migration.commit()
             if not _verify_rag_sqlite_schema(migration):
@@ -572,7 +585,11 @@ class OpenClawVectorStore:
             "workspace_slug": workspace_slug,
             "source_ref": source_ref,
             "chunks_indexed": len(chunks),
-            "vector_backend": "chromadb" if collection is not None else "local_hash",
+            "vector_backend": (
+                "chromadb" if collection is not None else
+                "sqlite_outbox_pending" if self._session_factory is not None else
+                "local_hash"
+            ),
             "embedding_model": settings.embedding_model if HAS_SENTENCE_TRANSFORMERS else "deterministic-128d",
         }
 
