@@ -48,22 +48,23 @@ Cada capacidade precisa ter: contrato frontend, rota Rust, autenticação/autori
 **Estado: ABERTA — implementação parcial; não homologada.**
 
 Blocos executados nesta rodada:
-1. O adaptador Live encaminha `control`, `disambiguation`, `pendingApproval` e `card` quando esses campos existem no resultado estruturado do Maestro. Nenhum campo é inventado.
-2. O plano e a auditoria foram reconciliados com o código atual, classificando os bloqueios de persistência, ACK, Air-Gapped e conectores.
-3. A matriz de intents foi atualizada para separar executor real de mera classificação/resposta textual.
+1. O adaptador Live encaminha `control`, `disambiguation`, `pendingApproval` e `card` quando existem no resultado estruturado do Maestro; nenhum campo é inventado.
+2. O resolvedor Air-Gapped agora consulta `/api/tags` do Ollama, exige URL loopback, escolhe um modelo instalado quando a seleção é automática e respeita a escolha explícita (falha se o modelo não estiver instalado). O runtime recebe marcador `is_local` atribuído pelo resolvedor; a inferência não decide localidade pelo nome do modelo.
+3. O frontend Tauri agora interpreta o retorno IPC como `executed`, `unavailable` ou `failed`; só registra confirmação após `ok=true`. A mensagem não afirma execução quando a ação apenas foi solicitada.
+4. Plano, auditoria e matriz foram reconciliados com os bloqueios reais.
 
 Bloqueios ainda existentes:
 - Aprovações, auditoria e Undo não têm persistência/recuperação durável integrada ao Gateway. O Undo atual usa closures, que não podem ser serializadas com segurança.
 - O núcleo comum não produz todos os campos estruturados do Live em todos os fluxos.
-- Tauri devolve resultado IPC ao frontend, mas não existe ACK correlacionado ao comando no backend.
-- Air-Gapped ainda depende de heurística de nome do runtime; catálogo autoritativo e seleção automática não foram comprovados.
+- O retorno Tauri ainda não é publicado de volta ao backend com `commandId`, owner/session, deduplicação e timeout.
+- Air-Gapped tem seleção automática baseada nos modelos instalados no Ollama local; falta homologação por testes e verificação do ciclo completo de privacidade.
 - Intents com conectores sem cliente nativo, credenciais ou política permanecem BLOQUEADAS/PARCIAIS.
 
 Próximos requisitos técnicos obrigatórios:
 - Repositório Control Plane versionado, writer/lease, backup e recuperação fail-closed.
 - Undo tipado, versionado e serializável; nunca persistir closures.
-- Protocolo `commandId → desktop.action.ack` com owner/session, deduplicação, timeout e resultado.
-- Seleção Air-Gapped por metadados reais do catálogo/HybridRouter e runtime comprovadamente local.
+- Protocolo `commandId → desktop.action.ack` com owner/session, deduplicação, timeout e resultado no backend.
+- Validar Air-Gapped em testes: seleção de modelo instalado, modelo explícito ausente, Ollama indisponível, runtime externo e especialistas secundários.
 - Executor e contrato completo para cada conector antes de promover intent a PARIDADE.
 
 **Saída da fase:** cada intent existente com executor real ou bloqueio explícito. A fase não pode ser encerrada enquanto os bloqueios transversais acima estiverem abertos. Não iniciar Fase 3 antes do fechamento.
