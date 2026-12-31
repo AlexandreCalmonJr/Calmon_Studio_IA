@@ -302,7 +302,6 @@ pub async fn generate_assistant_reply(
     // Air-gapped aceita somente identificadores locais do Ollama
     // (mesma convenção usada por resolve_chat_runtime); nunca aceita fallback cloud.
     let runtime = input.runtime?;
-    let runtime_model = runtime.model.trim();
     let runtime_is_local = runtime.is_local;
     if privacy == AssistantPrivacyMode::AirGapped && !runtime_is_local {
         return None;
