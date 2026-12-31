@@ -75,24 +75,44 @@ def load_or_create_worker_token(data_dir: Path = DATA_DIR) -> str:
             f"Não foi possível ler o token persistente do Python Worker: {exc}"
         ) from exc
 
+    token_file.parent.mkdir(parents=True, exist_ok=True)
     token = secrets.token_hex(32)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     try:
-        token_file.parent.mkdir(parents=True, exist_ok=True)
-        token_file.write_text(f"{token}\n", encoding="utf-8")
+        # O_EXCL impede que dois processos substituam tokens um do outro.
+        # Em POSIX, o arquivo nasce com permissão 0600; no Windows, herda a ACL
+        # do diretório de dados (a ACL explícita ainda depende do empacotador).
+        descriptor = os.open(token_file, flags, 0o600)
+    except FileExistsError:
+        if token_file.is_symlink():
+            raise RuntimeError("O arquivo de token do Python Worker não pode ser um symlink.")
         try:
-            token_file.chmod(0o600)
-        except OSError:
-            # Windows aplica ACLs herdadas; chmod POSIX não é requisito nesse SO.
-            if os.name != "nt":
-                raise
-        persisted = token_file.read_text(encoding="utf-8").strip()
+            existing = token_file.read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise RuntimeError(
+                f"Não foi possível ler o token concorrente do Python Worker: {exc}"
+            ) from exc
+        if not existing:
+            raise RuntimeError("O arquivo concorrente de token do Python Worker está vazio.")
+        return existing
     except OSError as exc:
         raise RuntimeError(
             f"Não foi possível provisionar o token persistente do Python Worker: {exc}"
         ) from exc
 
-    if persisted != token:
-        raise RuntimeError("A verificação do token persistido do Python Worker falhou.")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as token_stream:
+            token_stream.write(f"{token}\n")
+            token_stream.flush()
+            os.fsync(token_stream.fileno())
+    except OSError as exc:
+        try:
+            token_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise RuntimeError(
+            f"Não foi possível provisionar o token persistente do Python Worker: {exc}"
+        ) from exc
     return token
 
 @dataclass(frozen=True)
