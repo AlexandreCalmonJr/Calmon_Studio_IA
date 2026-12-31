@@ -293,7 +293,7 @@ impl AssistantRuntime {
         let base_url = env_non_empty("CALMON_ASSISTANT_BASE_URL")?;
         let api_key = env_non_empty("CALMON_ASSISTANT_API_KEY")?;
         let model = env_non_empty("CALMON_ASSISTANT_MODEL")?;
-        let client = OpenAiClient::builder(base_url, api_key).build().ok()?;
+        let client = OpenAiClient::builder(base_url.clone(), api_key).build().ok()?;
         let max_steps = std::env::var("CALMON_ASSISTANT_MAX_STEPS")
             .ok()
             .and_then(|value| value.trim().parse::<usize>().ok())
