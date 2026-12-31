@@ -245,7 +245,6 @@ async fn rag_query(
                 "A indexação RAG deste usuário está pendente; a consulta foi bloqueada para evitar resultados desatualizados.",
             ));
         }
-    }
     let payload = json!({
         "workspace_slug": workspace,
         "query": query,
