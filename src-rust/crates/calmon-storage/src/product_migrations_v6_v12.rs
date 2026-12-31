@@ -106,7 +106,7 @@ impl ProductMigration {
                     && index_exists(db, "idx_agent_workspaces_owner_active")?)
             }
             13 => {
-                has_columns(
+                Ok(has_columns(
                     db,
                     "assistant_intent_notifications",
                     &[
@@ -118,7 +118,7 @@ impl ProductMigration {
                     db,
                     "assistant_intent_notifications",
                     &["user_id", "dedupe_key"],
-                )?
+                )?)
             },
             _ => Ok(false),
         }
