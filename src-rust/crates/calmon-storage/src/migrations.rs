@@ -144,7 +144,8 @@ pub fn run_migrations(
 
 /// Executa a cadeia completa do produto (v1-v13) em uma única transação.
 /// Bancos existentes sem ledger são recusados: exigem inventário, backup e
-/// baseline explícitos. Esta função não é chamada automaticamente no startup.
+/// baseline explícitos. No startup manual, o bootstrap executa esta cadeia
+/// automaticamente apenas quando o arquivo do banco ainda não existe.
 #[cfg(any(test, feature = "writer"))]
 pub fn run_product_migrations(
     conn: &mut Connection,

@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:3000';
+const websocketProxyTarget = apiProxyTarget.replace(/^http/, 'ws');
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
@@ -13,15 +16,14 @@ export default defineConfig({
     port: 5174,
     host: '127.0.0.1',
     proxy: {
-      // Mesma origem em dev: cookie de sessão e CSRF funcionam como no app.
+      // O Axum público encaminha rotas adiadas ao Express interno.
       '/api': {
-        target: 'http://127.0.0.1:4310',
-        changeOrigin: false,
+        target: apiProxyTarget,
+        changeOrigin: true,
       },
-      // WebSocket nativo Axum (`/ws`): o upgrade carrega a sessão do usuário.
-      // `changeOrigin: false` mantém Host/Origin do Vite, aceitos pelo backend.
+      // A mesma frontdoor recebe o upgrade e encaminha o WebSocket ao Express.
       '/ws': {
-        target: 'ws://127.0.0.1:4310',
+        target: websocketProxyTarget,
         ws: true,
         changeOrigin: false,
       },

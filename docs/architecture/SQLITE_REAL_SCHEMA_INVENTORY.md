@@ -194,7 +194,7 @@ Essas correções foram verificadas estaticamente por leitura do diff/arquivo. O
 - O runner reconhece o ledger histórico TypeScript, valida nome e checksum em registros `applied` e `baseline`, aceita `user_version=5` com ledger até v12 e atualiza `user_version` para v13 somente ao final da transação.
 - Migrações pendentes são determinadas por versão registrada individualmente, não por comparação apenas com o maior número do ledger.
 - O bootstrap `migrate_product_database_at_path` adquire o lease global Rust, abre o banco em modo gravável, cria backup verificado antes de baseline/migrações, aplica v1–v13 e libera o lease. Falha de lease, backup, checksum ou schema interrompe o startup.
-- O runtime Tauri nativo passa `CALMON_SQLITE_AUTO_MIGRATE=1`; a migração ocorre antes da abertura read-only do Axum. Writers de domínio continuam desligados.
+- O runtime Tauri nativo passa `CALMON_SQLITE_AUTO_MIGRATE=1`; a migração ocorre antes da abertura read-only do Axum. No startup manual, banco ausente é criado e migrado automaticamente na primeira execução; bancos existentes só migram com a flag. Writers de domínio continuam desligados.
 
 ### Workspaces
 

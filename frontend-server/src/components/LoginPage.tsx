@@ -11,12 +11,14 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  UserPlus,
 } from 'lucide-react';
 import {
   fetchAuthMode,
   fetchMe,
   localLogin,
   login,
+  registerPersonal,
   unlockLocalSecurity,
   type ApiError,
   type Principal,
@@ -60,8 +62,11 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [localAvailable, setLocalAvailable] = useState(false);
   const [needsUnlock, setNeedsUnlock] = useState(false);
   const [unlockPassword, setUnlockPassword] = useState('');
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +134,34 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
     }
   };
 
+  const handleRegister = async (event: FormEvent) => {
+    event.preventDefault();
+    if (password !== passwordConfirmation) {
+      setError('As senhas não coincidem.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await registerPersonal({
+        username: username.trim(),
+        display_name: displayName.trim(),
+        password,
+      });
+      await finish();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao criar a conta.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleAccountMode = () => {
+    setCreatingAccount((value) => !value);
+    setNeedsUnlock(false);
+    setError(null);
+  };
+
   const inputIconClass =
     'pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C877E]';
 
@@ -191,7 +224,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         {/* Cartão de entrada */}
         <section className="order-1 flex min-w-0 flex-col justify-center lg:order-2">
           <div
-            aria-label="Entrar no Calmon Studio"
+            aria-label={creatingAccount ? 'Criar conta no Calmon Studio' : 'Entrar no Calmon Studio'}
             className="mx-auto w-full max-w-[420px] rounded-2xl border border-[#EAE6DF] bg-[#FDFBF7] p-6 shadow-[0_10px_28px_rgba(30,29,27,0.06)] sm:p-7"
           >
             <div className="mb-6 flex items-center gap-3 lg:hidden">
@@ -201,20 +234,26 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
 
             <div>
               <h2 className="m-0 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-[#1E1D1B]">
-                Entrar no Calmon Studio
+                {creatingAccount ? 'Criar conta local' : 'Entrar no Calmon Studio'}
               </h2>
               <p className="m-0 mt-1 text-[12.5px] text-[#7A756C]">
-                Acesse o estúdio local neste dispositivo ou entre com sua conta.
+                {creatingAccount
+                  ? 'Crie seu usuário para acessar o estúdio neste dispositivo.'
+                  : 'Acesse o estúdio local neste dispositivo ou entre com sua conta.'}
               </p>
             </div>
 
             {error ? (
-              <Alert tone="danger" title="Não foi possível entrar" className="mt-5">
+              <Alert
+                tone="danger"
+                title={creatingAccount ? 'Não foi possível criar a conta' : 'Não foi possível entrar'}
+                className="mt-5"
+              >
                 {error}
               </Alert>
             ) : null}
 
-            {localAvailable ? (
+            {localAvailable && !creatingAccount ? (
               <div className="mt-5 flex flex-col gap-2">
                 <Button
                   variant="primary"
@@ -237,7 +276,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
               </div>
             ) : null}
 
-            {needsUnlock ? (
+            {needsUnlock && !creatingAccount ? (
               <form
                 onSubmit={handleUnlock}
                 className="mt-5 flex flex-col gap-3 rounded-xl border border-[#EAD9B2] bg-[#FBF1DF]/60 p-3.5"
@@ -269,16 +308,32 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
             <div className="my-6 flex items-center gap-3">
               <span className="h-px flex-1 bg-[#EAE6DF]" aria-hidden="true" />
               <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8C877E]">
-                ou entre com conta
+                {creatingAccount ? 'ou entre com conta' : 'ou use sua conta'}
               </span>
               <span className="h-px flex-1 bg-[#EAE6DF]" aria-hidden="true" />
             </div>
 
             <form
-              onSubmit={handlePasswordLogin}
-              aria-label="Entrar com usuário e senha"
+              onSubmit={creatingAccount ? handleRegister : handlePasswordLogin}
+              aria-label={creatingAccount ? 'Criar conta com usuário e senha' : 'Entrar com usuário e senha'}
               className="flex flex-col gap-3.5"
             >
+              {creatingAccount ? (
+                <Field label="Nome de exibição" htmlFor="register-display-name">
+                  <TextInput
+                    id="register-display-name"
+                    type="text"
+                    autoComplete="name"
+                    value={displayName}
+                    onChange={(event) => setDisplayName(event.target.value)}
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    placeholder="Seu nome"
+                  />
+                </Field>
+              ) : null}
+
               <Field label="Usuário" htmlFor="login-username">
                 <div className="relative">
                   <User className={inputIconClass} aria-hidden="true" />
@@ -289,8 +344,11 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
                     value={username}
                     onChange={(event) => setUsername(event.target.value)}
                     required
+                    minLength={creatingAccount ? 3 : undefined}
+                    maxLength={creatingAccount ? 32 : undefined}
+                    pattern={creatingAccount ? '[a-zA-Z0-9._\\-]+' : undefined}
                     className="pl-9"
-                    placeholder="admin"
+                    placeholder={creatingAccount ? 'meu.usuario' : 'admin'}
                   />
                 </div>
               </Field>
@@ -301,12 +359,13 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
                   <TextInput
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
+                    autoComplete={creatingAccount ? 'new-password' : 'current-password'}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     required
+                    minLength={creatingAccount ? 8 : undefined}
                     className="pl-9 pr-10"
-                    placeholder="••••••••"
+                    placeholder={creatingAccount ? 'Mínimo de 8 caracteres' : '••••••••'}
                   />
                   <button
                     type="button"
@@ -324,22 +383,54 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
                 </div>
               </Field>
 
+              {creatingAccount ? (
+                <Field label="Confirmar senha" htmlFor="register-password-confirmation">
+                  <TextInput
+                    id="register-password-confirmation"
+                    type="password"
+                    autoComplete="new-password"
+                    value={passwordConfirmation}
+                    onChange={(event) => setPasswordConfirmation(event.target.value)}
+                    required
+                    minLength={8}
+                  />
+                </Field>
+              ) : null}
+
               <Button
                 type="submit"
-                variant="secondary"
+                variant={creatingAccount ? 'primary' : 'secondary'}
                 className="h-10 w-full text-[13px]"
                 disabled={busy}
                 icon={
                   busy ? (
-                    <Spinner label="Entrando" className="h-4 w-4" />
+                    <Spinner
+                      label={creatingAccount ? 'Criando conta' : 'Entrando'}
+                      className="h-4 w-4"
+                    />
+                  ) : creatingAccount ? (
+                    <UserPlus size={14} aria-hidden="true" />
                   ) : (
                     <KeyRound size={14} aria-hidden="true" />
                   )
                 }
               >
-                {busy ? 'Entrando…' : 'Entrar com senha'}
+                {busy
+                  ? creatingAccount
+                    ? 'Criando conta…'
+                    : 'Entrando…'
+                  : creatingAccount
+                    ? 'Criar conta'
+                    : 'Entrar com senha'}
               </Button>
             </form>
+
+            <p className="m-0 mt-4 flex items-center justify-center gap-1 text-[11.5px] text-[#7A756C]">
+              {creatingAccount ? 'Já tem uma conta?' : 'Ainda não tem uma conta?'}
+              <Button variant="ghost" size="sm" onClick={toggleAccountMode} disabled={busy}>
+                {creatingAccount ? 'Entrar' : 'Criar conta'}
+              </Button>
+            </p>
 
             <p className="m-0 mt-5 flex items-start gap-1.5 border-t border-[#EFECE5] pt-4 text-[11px] leading-relaxed text-[#8C877E]">
               <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden="true" />

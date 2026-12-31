@@ -130,6 +130,24 @@ export function login(username: string, password: string): Promise<Principal> {
   });
 }
 
+export interface RegisterPersonalInput {
+  username: string;
+  display_name: string;
+  password: string;
+}
+
+export function registerPersonal(input: RegisterPersonalInput): Promise<Principal> {
+  return authWrite(
+    apiJson<Principal & { session_token?: string }>('/auth/register-personal', {
+      method: 'POST',
+      body: JSON.stringify({ ...input, experience_mode: 'simple' }),
+    })
+  ).then((principal) => {
+    saveSessionToken(principal.session_token);
+    return principal;
+  });
+}
+
 /** Sessão atual; lança ApiError 401 quando não autenticado. */
 export function fetchMe(): Promise<Principal> {
   return apiJson<Principal>('/auth/me');
