@@ -829,31 +829,56 @@ fn body_string_or(body: &Value, key: &str, fallback: &str) -> String {
         _ => fallback.to_owned(),
     }
 }
-// 2. `POST /knowledge/index-text` sob lease (201).
+// 2. `POST /knowledge/index-text` sob lease (201), com outbox RAG atômica.
 async fn index_text(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), KnowledgeError> {
     let body = body_value(body);
+    let owner = session.username;
     let created = run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let doc = repo.build_indexed_document(&body, &now);
-        repo.index_document(&doc, &now)
+        let event = rag_upsert_event(&owner, &doc);
+        repo.index_document_with_rag(&doc, &event, &now)
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(created)))
+    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
+    let name = created.get("name").and_then(Value::as_str).unwrap_or("");
+    let workspace = rag_workspace_for_owner(&session.username);
+    let still_pending = pending.iter().any(|event| {
+        event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+            && event.get("source_ref").and_then(Value::as_str) == Some(name)
+    });
+    let mut response = created;
+    if let Some(map) = response.as_object_mut() {
+        map.insert("rag_indexed".to_owned(), Value::Bool(!still_pending));
+        map.insert("vector_sync_pending".to_owned(), Value::Bool(still_pending));
+    }
+    Ok((StatusCode::CREATED, Json(response)))
 }
-// 6. `DELETE /knowledge/documents/:name` sob lease (sempre 200).
+// 6. `DELETE /knowledge/documents/:name` sob lease, com exclusão vetorial durável.
 async fn delete_document(
     State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, KnowledgeError> {
+    let owner = session.username;
+    let name_for_write = name.clone();
     run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
-        repo.delete_document(&name, &now)
+        let event = rag_delete_event(&owner, &name_for_write);
+        repo.delete_document_with_rag(&name_for_write, &event, &now)
     })
     .await?;
-    Ok(Json(serde_json::json!({ "deleted": true })))
+    let pending = flush_rag_outbox(&state, 50).await.unwrap_or_default();
+    let workspace = rag_workspace_for_owner(&session.username);
+    let still_pending = pending.iter().any(|event| {
+        event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+            && event.get("source_ref").and_then(Value::as_str) == Some(name.as_str())
+    });
+    Ok(Json(json!({ "deleted": true, "rag_deleted": !still_pending, "vector_sync_pending": still_pending })))
 }
 // 8. `POST /brain/memories` sob lease (201; 400 antes do lease).
 async fn create_memory(
