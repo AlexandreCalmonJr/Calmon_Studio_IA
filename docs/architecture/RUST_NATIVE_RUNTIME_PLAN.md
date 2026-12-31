@@ -708,3 +708,10 @@ Consequência: não é seguro remover calmon-node nem resources/server.mjs do bu
 - GET /workflows agora lê snapshots SQLite (saved_workflows e workflow_runs) diretamente, sem depender de headers do Express.
 - GET /office/state permanece dependente do estado em memória do Express; não remover o Node enquanto esse estado não tiver persistência/dono nativo.
 - Escritas de workflows seguem protegidas pelo writer/lease; nenhum perfil de runtime foi alterado.
+
+
+### Fase 5A — system/security flags (31/12/2026)
+
+- Onboarding e modo de isolamento de rede agora podem ser lidos do snapshot SQLite sem headers Node; headers internos permanecem aceitos durante a transição.
+- As operações de conclusão do onboarding e kill-switch usam SQLite como fallback de leitura e continuam gravando sob writer/lease.
+- Logs do servidor e bundle de diagnósticos continuam bloqueios porque dependem de estado em memória ainda não migrado.
