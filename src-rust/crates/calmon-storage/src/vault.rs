@@ -545,10 +545,10 @@ impl VaultRepository {
         model: &str,
         evidence: &Value,
     ) -> Result<(), StorageError> {
-        let owner = crate::workflows::js_trim(owner_user_id);
-        let key_id = crate::workflows::js_trim(key_id);
-        let provider = crate::workflows::js_trim(provider);
-        let model = crate::workflows::js_trim(model);
+        let owner = crate::js_trim(owner_user_id);
+        let key_id = crate::js_trim(key_id);
+        let provider = crate::js_trim(provider);
+        let model = crate::js_trim(model);
         if owner.is_empty() || key_id.is_empty() || provider.is_empty() || model.is_empty() {
             return Err(StorageError::InvalidPath(
                 "Evidência de capacidade exige proprietário, conexão, provedor e modelo.".into(),
