@@ -585,8 +585,8 @@ impl VaultRepository {
                 "Registro de capacidades persistido não possui a lista models esperada.".into(),
             ))?;
         models.retain(|entry| {
-            entry.get("key_id").and_then(Value::as_str) != Some(key_id.as_str())
-                || entry.get("model").and_then(Value::as_str) != Some(model.as_str())
+            entry.get("key_id").and_then(Value::as_str) != Some(key_id)
+                || entry.get("model").and_then(Value::as_str) != Some(model)
         });
         models.push(serde_json::json!({
             "key_id": key_id,
