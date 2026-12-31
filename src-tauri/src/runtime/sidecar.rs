@@ -1144,13 +1144,22 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
                 .to_string_lossy()
                 .into_owned(),
         ));
-        let bundled_worker_python = resource_dir.join("python").join("python.exe");
-        if bundled_worker_python.is_file() {
+        // O frontdoor Rust também é dono do Python Worker. Resolve o
+        // interpretador com a mesma precedência do backend standalone e aceita
+        // o layout Windows (python.exe) ou Linux (bin/python3).
+        let bundled_python = bundled_python_home(resource_dir);
+        let python_runtime = resolve(
+            std::env::var(PYTHON_HOME_ENV).ok().as_deref(),
+            std::env::var(PYTHON_BIN_ENV).ok().as_deref(),
+            bundled_python.as_deref(),
+        );
+        if let Some(binary) = python_runtime.binary.as_ref() {
             axum_env.push((
                 "CALMON_PYTHON_BIN".to_owned(),
-                bundled_worker_python.to_string_lossy().into_owned(),
+                binary.to_string_lossy().into_owned(),
             ));
         }
+        axum_env.extend(python_runtime.env_pairs());
         let axum = match spawn_managed(
             &axum_binary,
             &[],
