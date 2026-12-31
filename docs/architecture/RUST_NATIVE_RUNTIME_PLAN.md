@@ -698,7 +698,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 
 ### Fase 5 — bloqueios concretos para runtime sem Node (31/12/2026)
 
-A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. A revisão encontrou endpoints do frontend sem rota Rust nativa (ontology, personal channels, Hugging Face search/install e operações centrais de Media) e domínios que ainda dependem de headers/estado do Express (integrations, workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
+A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. Ontology agora possui adapter HTTP nativo para sidecar loopback, mas segue PARCIAL até empacotamento/validação do sidecar. Permanecem sem rotas nativas Personal Channels, Hugging Face search/install e operações centrais de Media. Outros domínios ainda dependem de headers/estado do Express (workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
 
 Consequência: não é seguro remover calmon-node nem resources/server.mjs do bundle ainda. Node continua permitido apenas como ferramenta de build do Vite; a remoção do runtime depende de concluir os lotes 5A–5E e de comprovar a execução standalone das capacidades consumidas pelo frontend oficial.
 
@@ -715,3 +715,11 @@ Consequência: não é seguro remover calmon-node nem resources/server.mjs do bu
 - Onboarding e modo de isolamento de rede agora podem ser lidos do snapshot SQLite sem headers Node; headers internos permanecem aceitos durante a transição.
 - As operações de conclusão do onboarding e kill-switch usam SQLite como fallback de leitura e continuam gravando sob writer/lease.
 - Logs do servidor e bundle de diagnósticos continuam bloqueios porque dependem de estado em memória ainda não migrado.
+
+### Fase 5B — Ontology Anything (31/12/2026)
+
+- O Axum registra GET `/api/v1/ontology/status` e POST `/api/v1/ontology/extract`.
+- O destino é obtido exclusivamente de `ONTOLOGY_ANYTHING_URL`, restrito a loopback e sem redirects; o frontend não pode fornecer URL de destino.
+- Sessão, CSRF, password-change guard, timeout, limites de payload/resposta e erros tipados foram implementados.
+- O sidecar continua um executável/serviço local separado; sua inclusão e resolução no bundle Windows/Linux não foram comprovadas. A Fase 5 não está concluída.
+- Testes unitários adicionados, não executados; nenhuma compilação/homologação foi realizada.
