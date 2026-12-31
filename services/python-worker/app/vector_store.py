@@ -210,7 +210,7 @@ def _backup_rag_sqlite_before_migration(db_path: Path) -> Path:
 
 
 def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
-    """Reconhece schemas RAG e cria a outbox v2 somente após backup verificado."""
+    """Reconhece schemas RAG e migra a outbox v3 somente após backup verificado."""
     if db_path is None or not db_path.exists():
         return
 
