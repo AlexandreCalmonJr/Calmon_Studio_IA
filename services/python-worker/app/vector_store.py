@@ -539,8 +539,17 @@ class OpenClawVectorStore:
         resolved_base = base_dir.resolve()
         synced: list[dict[str, Any]] = []
         for filename in ALLOWED_OPENCLAW_FILES:
-            candidate = (resolved_base / filename).resolve()
-            if not str(candidate).startswith(str(resolved_base) + "/") or not candidate.is_file():
+            original = resolved_base / filename
+            # Não seguir symlinks: a sincronização deve permanecer confinada
+            # ao diretório OpenClaw em Windows, Linux e macOS.
+            if original.is_symlink():
+                continue
+            candidate = original.resolve()
+            try:
+                candidate.relative_to(resolved_base)
+            except ValueError:
+                continue
+            if not candidate.is_file():
                 continue
             content = candidate.read_text(encoding="utf-8")
             synced.append(
