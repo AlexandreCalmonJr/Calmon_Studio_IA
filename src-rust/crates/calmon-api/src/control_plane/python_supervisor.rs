@@ -1819,6 +1819,20 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn token_worker_rejeita_diretorio_symlink_sem_escrever_fora_da_raiz() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let redirected = root.path().join(".calmon-brain");
+        if std::os::unix::fs::symlink(outside.path(), &redirected).is_err() {
+            return;
+        }
+
+        assert!(ensure_worker_token(root.path()).is_err());
+        assert!(!outside.path().join("python-worker").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn token_worker_rejeita_symlink() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("target");
