@@ -881,13 +881,15 @@ impl ProcessTreeGuard {
                 unsafe { TerminateJobObject(job, 1); CloseHandle(job); }
                 return Err(format!("não foi possível criar monitor do Job Object ({error})"));
             }
+            let monitor_process_thread = monitor_process;
+            let monitor_job_thread = monitor_job;
             if let Err(error) = std::thread::Builder::new()
                 .name("calmon-process-tree-monitor".to_owned())
                 .spawn(move || unsafe {
-                    let _ = WaitForSingleObject(monitor_process, INFINITE);
-                    let _ = TerminateJobObject(monitor_job, 1);
-                    let _ = CloseHandle(monitor_process);
-                    let _ = CloseHandle(monitor_job);
+                    let _ = WaitForSingleObject(monitor_process_thread, INFINITE);
+                    let _ = TerminateJobObject(monitor_job_thread, 1);
+                    let _ = CloseHandle(monitor_process_thread);
+                    let _ = CloseHandle(monitor_job_thread);
                 })
             {
                 unsafe { CloseHandle(monitor_process); CloseHandle(monitor_job); TerminateJobObject(job, 1); CloseHandle(job); }
