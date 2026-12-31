@@ -286,9 +286,13 @@ impl ProcessSpawner for StdProcessSpawner {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("Falha ao iniciar o servidor Python: {error}"))?;
+        let mut child = command.spawn().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                format!("executable_not_found: Falha ao iniciar o servidor Python: {error}")
+            } else {
+                format!("Falha ao iniciar o servidor Python: {error}")
+            }
+        })?;
 
         let stderr_tail = Arc::new(Mutex::new(String::new()));
         if let Some(stderr) = child.stderr.take() {
@@ -957,11 +961,26 @@ impl PythonSupervisor {
             Ok(process) => process,
             Err(message) => {
                 tracing::warn!(error = %message, "falha ao iniciar o sidecar Python");
-                let mut shared = self.shared();
-                shared.last_error = Some(message);
-                shared.pid = None;
-                shared.state = SidecarState::Unavailable;
-                shared.unavailable = true;
+                let permanent = message.starts_with("executable_not_found:");
+                {
+                    let mut shared = self.shared();
+                    shared.last_error = Some(
+                        message.strip_prefix("executable_not_found: ")
+                            .unwrap_or(&message)
+                            .to_owned(),
+                    );
+                    shared.pid = None;
+                    shared.started_at = None;
+                    shared.state = if permanent {
+                        SidecarState::Unavailable
+                    } else {
+                        SidecarState::Starting
+                    };
+                    shared.unavailable = permanent;
+                }
+                if !permanent {
+                    self.schedule_restart(message).await;
+                }
                 return;
             }
         };
@@ -1743,9 +1762,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn erro_de_spawn_vira_unavailable_com_last_error() {
+    async fn falha_transitoria_de_spawn_reagenda_com_backoff() {
         let spawner = Arc::new(FakeSpawner::new());
-        spawner.fail_next("python não encontrado");
+        spawner.fail_next("erro temporário ao criar processo");
+        let probe = Arc::new(FakeProbe::new(false));
+        let supervisor = supervisor(test_config().with_max_restarts(1), &spawner, &probe);
+
+        assert!(supervisor.start().await);
+        wait_until(|| {
+            supervisor.status().state == "running"
+                && supervisor.status().restarts == 1
+                && spawner.processes().len() == 1
+        }).await;
+
+        assert_eq!(supervisor.status().pid, Some(1_000));
+        assert_eq!(supervisor.status().last_error, None);
+        assert_eq!(spawner.invocations().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn executavel_ausente_vira_unavailable_sem_loop_de_restart() {
+        let spawner = Arc::new(FakeSpawner::new());
+        spawner.fail_next("executable_not_found: python não encontrado");
         let probe = Arc::new(FakeProbe::new(false));
         let supervisor = supervisor(test_config(), &spawner, &probe);
 
@@ -1754,7 +1792,8 @@ mod tests {
         assert_eq!(status.state, "unavailable");
         assert_eq!(status.last_error.as_deref(), Some("python não encontrado"));
         assert_eq!(status.pid, None);
-        assert_eq!(supervisor.started_at(), None);
+        assert_eq!(status.restarts, 0);
+        assert!(spawner.processes().is_empty());
     }
 
     #[tokio::test]
