@@ -717,6 +717,32 @@ async fn read_rag_outbox(state: &AppState) -> Result<Vec<Value>, KnowledgeError>
 
 /// Entrega operações pendentes ao Worker e confirma cada uma sob o lease
 /// Knowledge. Falha de rede conserva a operação para uma próxima tentativa.
+/// Inicia a reconciliação contínua da outbox RAG no processo dono do Worker.
+/// A fila é durável no SQLite; falhas de rede/Worker não removem eventos e
+/// serão tentadas novamente no próximo ciclo. A execução é best-effort e nunca
+/// bloqueia o startup da API.
+pub fn autostart_rag_outbox(state: &AppState) {
+    if state.knowledge_writer.is_none() {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        loop {
+            match flush_rag_outbox(&state, 50).await {
+                Ok(pending) if !pending.is_empty() => {
+                    tracing::debug!(pending = pending.len(), "Outbox RAG ainda possui operações pendentes");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(error = ?error, "Reconciliação automática da outbox RAG falhou; nova tentativa será realizada");
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        }
+    });
+}
+
 async fn flush_rag_outbox(
     state: &AppState,
     limit: usize,
