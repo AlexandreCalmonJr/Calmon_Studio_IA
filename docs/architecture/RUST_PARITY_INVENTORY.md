@@ -1642,3 +1642,20 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 - Nenhum teste/build foi executado.
 
 **Classificação:** PARCIAL — busca e instalação/SSE implementadas estaticamente; dependência do Ollama local, compatibilidade do modelo e homologação continuam abertas.
+
+
+## Atualização de evidências — Fases 3 e 4 (31/12/2026)
+
+### Workspace / Knowledge / RAG
+- `GET /workspace/projects/:id/export-zip` já filtra por associação explícita `project_id`; registros legados sem associação são recusados com 409 em vez de exportados globalmente. A recuperação dos legados continua pendente.
+- `GET /workspace/projects/:id/file` mantém compatibilidade do header, mas filtra a projeção IDE por projeto; sem header, usa o catálogo SQLite e path guard no filesystem.
+- Consultas vetoriais agora filtram resultados Chroma contra IDs ainda presentes no SQLite do Worker. Quando nenhum vetor válido permanece, o ranking lexical do SQLite é usado. Isso evita devolver chunks obsoletos, mas não cria outbox/reindexação automática.
+- Pendências: outbox durável SQLite↔Chroma; reconciliação após reinício; identidade de origem consistente entre upload/index-text/pastas; migração não destrutiva dos nomes legados; ciclo de pacote/referências/rollback e federação sem estado Express.
+
+### Python Worker / Supervisor
+- Readiness pós-spawn: implementado; estado permanece Starting até health 2xx, timeout de 20 s.
+- Health periódico: implementado a cada 5 s enquanto processo está Running; falha inicia encerramento e recovery/backoff.
+- Token: provisionamento persistente e fail-closed implementado; Rust e Python compartilham diretório de dados/token.
+- Pendências: ACL explícita Windows; aguardar/recolher processo morto antes de tentar novo spawn após falha de health/timeout; capability health por recurso; dependências/modelos/binários reproduzíveis no bundle Windows/Linux; testes de contrato e smoke tests ainda não executados.
+
+**Classificação:** Fase 3 e Fase 4 permanecem PARCIAIS. Não houve build, teste, typecheck, lint, cargo fmt, Clippy, migração ou acesso a banco real nesta rodada.
