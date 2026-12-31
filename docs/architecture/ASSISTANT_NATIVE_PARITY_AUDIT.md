@@ -28,13 +28,13 @@
 ### Bloqueios que impedem declarar paridade integral
 
 - **Aprovações, undo e auditoria do Control Plane:** os stores do gateway continuam em memória. O AuditSink existe como ponto de extensão, mas o runtime padrão não o conecta a uma persistência SQLite; aprovação pendente, ledger de undo e parte da auditoria não sobrevivem a reinício. Não habilitar ações críticas com a expectativa de recuperação durável.
-- **Air-gapped:** o fluxo bloqueia chamadas externas, mas ainda não seleciona e executa automaticamente um runtime local elegível nesse modo. O bloqueio é seguro, porém a capacidade local de IA fica indisponível.
+- **Air-gapped:** agora permite apenas runtime identificado como modelo local Ollama (tag com `:` e sem `/`), bloqueia runtime externo e desabilita tool-calling. Sem runtime local elegível, falha fechado sem fallback cloud. A seleção automática e a homologação ainda estão pendentes.
 - **Resposta estruturada do Live:** a desambiguação do Maestro é propagada; control, pendingApproval e card ainda não são produzidos pelo resultado simplificado do comando.
 - **Conectores específicos:** rotas e capacidades externas que ainda dependem do Express ou de serviços não integrados ao runtime Axum não são consideradas paridade. Devem permanecer explicitamente indisponíveis até receberem cliente, credenciais, timeout, política e tratamento de erro nativos.
 
 ### Critério de conclusão
 
-O pipeline comum e a remoção da ponte Express do Live estão implementados. A Fase 2 **não deve ser marcada como paridade integral** enquanto persistência/recuperação de aprovações, undo e auditoria, seleção local air-gapped e os contratos estruturados do Live permanecerem pendentes. Não houve build, teste, cargo fmt, Clippy, execução de migrações ou acesso a banco real.
+O pipeline comum e a remoção da ponte Express do Live estão implementados. A Fase 2 **não deve ser marcada como paridade integral** enquanto persistência/recuperação de aprovações, undo e auditoria, seleção automática/homologação local air-gapped e os contratos estruturados do Live permanecerem pendentes. Não houve build, teste, cargo fmt, Clippy, execução de migrações ou acesso a banco real.
 
 ---
 # Auditoria de paridade — Assistant Rust
