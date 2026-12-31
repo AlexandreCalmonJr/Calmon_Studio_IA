@@ -28,6 +28,22 @@ pub const WORKER_TOKEN_HEADER: &str = "X-Worker-Token";
 pub const DEFAULT_TIMEOUT_MS: u64 = 2_500;
 /// Piso de timeout.
 pub const MIN_TIMEOUT_MS: u64 = 400;
+/// Limite defensivo para respostas do Worker, incluindo artefatos base64.
+pub const MAX_WORKER_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+
+static WORKER_HTTP_CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+
+fn shared_worker_http_client() -> Option<reqwest::Client> {
+    WORKER_HTTP_CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                // O token interno nunca deve acompanhar um redirect para outro host.
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .ok()
+        })
+        .clone()
+}
 
 /// Configuração do cliente (URL já normalizada + token opcional).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -385,7 +401,7 @@ async fn call_worker_raw_inner(
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
-    let client = reqwest::Client::builder().build().ok()?;
+    let client = shared_worker_http_client()?;
     let mut request = if method.eq_ignore_ascii_case("POST") {
         client.post(&url)
     } else {
@@ -398,11 +414,20 @@ async fn call_worker_raw_inner(
     if let Some(body) = body {
         request = request.json(body);
     }
-    let response = request.send().await.ok()?;
-    if !response.status().is_success() {
+    let mut response = request.send().await.ok()?;
+    if !response.status().is_success()
+        || response.content_length().is_some_and(|size| size > MAX_WORKER_RESPONSE_BYTES as u64)
+    {
         return None;
     }
-    response.json::<Value>().await.ok()
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_WORKER_RESPONSE_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice::<Value>(&bytes).ok()
 }
 
 /// Timeout das operações pesadas (ingestão, TTS, transcrição, hardware).
