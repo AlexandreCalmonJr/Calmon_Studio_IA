@@ -854,10 +854,6 @@ fn normalize_hf_model_tag(raw: &str) -> Option<String> {
     (valid_owner && valid_model).then_some(candidate)
 }
 
-fn sse_event(value: Value) -> Result<Event, Infallible> {
-    Ok(Event::default().data(value.to_string()))
-}
-
 async fn install_huggingface(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -893,7 +889,7 @@ async fn install_huggingface(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty() && value.len() <= 200)
-        .unwrap_or(&model_tag)
+        .unwrap_or(model_tag.as_str())
         .to_owned();
 
     let ollama_base = active_ollama_url(&state, &headers).await?;
