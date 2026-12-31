@@ -1406,3 +1406,17 @@ A revisão do código atualiza a classificação de alguns itens antes descritos
 - O encerramento foi reforçado: antes, Tauri matava apenas o processo líder (Node/Axum), podendo deixar descendentes vivos. Agora cada processo gerenciado inicia em grupo próprio no Unix; no Windows é associado a um Job Object com KILL_ON_JOB_CLOSE. O encerramento termina o grupo/Job Object, aguarda o líder e aplica hard-stop aos membros remanescentes.
 - Se não for possível associar o processo ao Job Object no Windows, o spawn falha fechado. No Linux, Tauri e o Worker usam parent-death signal com verificação de corrida; os descendentes também herdam o grupo de processos do backend. No Windows, um monitor acompanha a saída do processo líder e termina o Job Object se ele cair inesperadamente.
 - **Não homologado:** builds e smoke tests Windows/Linux, incluindo confirmar que o Python Worker desaparece ao fechar o app e após falha do backend, continuam pendentes de autorização.
+
+
+## Fase 6 — retirada efetiva do Node do runtime desktop (31/12/2026)
+
+**Implementação estática aplicada nesta rodada; homologação ainda pendente.** Por autorização expressa do usuário, o caminho Tauri de produção foi promovido para iniciar exclusivamente o backend Rust/Axum, sem flag opt-in.
+
+- `src-tauri/src/commands/backend.rs`: produção agora resolve e inicia somente `calmon-api`; não resolve `calmon-node`, não procura `server.mjs` e não chama `start_sidecar`.
+- `src-tauri/tauri.conf.json`: `externalBin` contém somente `binaries/calmon-api`; o recurso `server.mjs` foi removido. Python e blueprints continuam empacotados.
+- `scripts/desktop/prepare-sidecar.mjs`: prepara somente Axum + Python Worker/runtime; não copia Node nem exige bundle Express.
+- `scripts/desktop/build-tauri.mjs`: não gera `server.standalone.mjs`; prepara o binário Rust e o Python.
+- Desenvolvimento: Tauri continua servindo o frontend Vite; o backend de desenvolvimento é Axum em `127.0.0.1:4310`, iniciado separadamente com `npm run axum:dev` (ou configurado via `CALMON_TAURI_DEV_URL`).
+- Node/npm continuam necessários na máquina de desenvolvimento/CI para Vite e scripts; não são empacotados nem necessários na máquina final.
+
+**Limite importante:** esta alteração remove Node do caminho de execução e do bundle Tauri, mas não conclui a paridade funcional das Fases 2–5. Módulos ainda parciais podem não funcionar no runtime Rust-only. Não declarar o produto pronto para produção sem smoke test Windows/Linux, verificação do banco existente, login, chamadas frontend-server, Worker e shutdown. Nenhum build/test foi executado nesta rodada.
