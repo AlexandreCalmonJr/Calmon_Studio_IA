@@ -1,5 +1,8 @@
 # Plano de runtime nativo Rust — Calmon Studio 4.0
 
+> **Precedência documental (31/12/2026):** a atualização mais recente intitulada “Corte de escopo/prioridade — Fases 3 e 4” prevalece sobre apontamentos históricos de pendências anteriores. O RAG agora tem outbox v3 implementada estaticamente; o preparador Python agora contém runtimes pinados para Windows/Linux x64/ARM64. Nenhuma dessas alterações foi homologada por execução.
+
+
 **Estado:** planejamento técnico baseado no código da branch `fix/sqlite-quarantine-preserve-original`.
 **Escopo:** desktop Windows/Linux, single-user, local-first.
 **Regra:** não remover componentes nem ativar o runtime nativo por padrão até que os critérios de prontidão sejam cumpridos.
