@@ -3475,6 +3475,7 @@ async fn chat_completion(
         &session.username,
         Some(prepared.requested_model.as_str()),
         Some(prepared.turn.agent.role.as_str()),
+        false,
     )
     .await
     .ok_or_else(|| ApiError::service_unavailable(
