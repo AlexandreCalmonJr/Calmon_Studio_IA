@@ -368,7 +368,10 @@ pub(crate) async fn resolve_chat_runtime(
             .timeout(std::time::Duration::from_secs(7))
             .build()
             .ok()?;
-        let probe = crate::provider_probe::fetch_ollama_local_models(&probe_client, &ollama_base).await;
+        let probe_base = ollama_base.trim_end_matches('/')
+            .strip_suffix("/v1")
+            .unwrap_or(ollama_base.trim_end_matches('/'));
+        let probe = crate::provider_probe::fetch_ollama_local_models(&probe_client, probe_base).await;
         if !probe.reachable || probe.models.is_empty() {
             return None;
         }
@@ -6861,6 +6864,7 @@ mod tests {
             model: "runtime-model".to_owned(),
             max_steps: 2,
             fallback_clients: Vec::new(),
+            is_local: false,
         };
         (
             state.with_assistant_loop(Arc::new(runtime)),
