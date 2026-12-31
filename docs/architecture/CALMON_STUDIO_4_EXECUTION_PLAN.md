@@ -44,14 +44,31 @@ Cada capacidade precisa ter: contrato frontend, rota Rust, autenticação/autori
 **Saída:** startup local seguro e matriz de persistência por domínio.
 
 ### Fase 2 — Maestro, Assistant e IA Studio/Live
-1. Criar matriz `intent → classificador → executor → permissão → resultado`.
-2. Completar intents já existentes, começando pelos determinísticos locais.
-3. Unificar o caminho de execução entre IA Studio e Live.
-4. Fechar contexto, streaming, cancelamento, erros, aprovações, auditoria e recuperação.
-5. Remover dependência de intenção via Express somente após equivalência funcional.
-6. Não criar integrações novas; usar apenas capacidades já previstas no produto.
 
-**Saída:** cada intent existente com executor real ou bloqueio explícito.
+**Estado: ABERTA — implementação parcial; não homologada.**
+
+Blocos executados nesta rodada:
+1. O adaptador Live encaminha `control`, `disambiguation`, `pendingApproval` e `card` quando esses campos existem no resultado estruturado do Maestro. Nenhum campo é inventado.
+2. O plano e a auditoria foram reconciliados com o código atual, classificando os bloqueios de persistência, ACK, Air-Gapped e conectores.
+3. A matriz de intents foi atualizada para separar executor real de mera classificação/resposta textual.
+
+Bloqueios ainda existentes:
+- Aprovações, auditoria e Undo não têm persistência/recuperação durável integrada ao Gateway. O Undo atual usa closures, que não podem ser serializadas com segurança.
+- O núcleo comum não produz todos os campos estruturados do Live em todos os fluxos.
+- Tauri devolve resultado IPC ao frontend, mas não existe ACK correlacionado ao comando no backend.
+- Air-Gapped ainda depende de heurística de nome do runtime; catálogo autoritativo e seleção automática não foram comprovados.
+- Intents com conectores sem cliente nativo, credenciais ou política permanecem BLOQUEADAS/PARCIAIS.
+
+Próximos requisitos técnicos obrigatórios:
+- Repositório Control Plane versionado, writer/lease, backup e recuperação fail-closed.
+- Undo tipado, versionado e serializável; nunca persistir closures.
+- Protocolo `commandId → desktop.action.ack` com owner/session, deduplicação, timeout e resultado.
+- Seleção Air-Gapped por metadados reais do catálogo/HybridRouter e runtime comprovadamente local.
+- Executor e contrato completo para cada conector antes de promover intent a PARIDADE.
+
+**Saída da fase:** cada intent existente com executor real ou bloqueio explícito. A fase não pode ser encerrada enquanto os bloqueios transversais acima estiverem abertos. Não iniciar Fase 3 antes do fechamento.
+
+**Validação:** nenhum build, teste, `cargo fmt`, Clippy, migração ou acesso a banco real foi executado.
 
 ### Fase 3 — Brain, Knowledge, agentes e workspace
 1. Fechar leitura/escrita de memória e workspaces.
