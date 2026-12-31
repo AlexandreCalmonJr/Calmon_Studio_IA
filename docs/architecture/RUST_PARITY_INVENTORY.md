@@ -1,4 +1,9 @@
 # Inventário inicial de paridade — runtime Rust nativo
+## Atualização de fechamento da Fase 2 — 31/12/2026
+
+A auditoria específica está em `docs/architecture/ASSISTANT_NATIVE_PARITY_AUDIT.md`. Estado consolidado: Fase 2 **ABERTA**. O adaptador Live encaminha campos estruturados opcionais quando o Maestro os fornece; persistência durável de approvals/audit/undo, ACK Tauri correlacionado, seleção Air-Gapped por metadados autoritativos e conectores sem executor permanecem pendentes. Não interpretar presença de rota/handler como paridade. Nenhum teste/build/format/Clippy foi executado.
+
+
 
 **Branch:** `fix/sqlite-quarantine-preserve-original`  
 **Escopo:** desktop Windows/Linux, single-user, local-first.  
