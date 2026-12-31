@@ -11,6 +11,7 @@ import hashlib
 import math
 import re
 import threading
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ _SQL_IMPORT_LOCK = threading.Lock()
 _SQL_IMPORT_ATTEMPTED = False
 Base: Any = None
 OpenClawDocumentRow: Any = None
+OpenClawRagOutboxRow: Any = None
 
 
 def _define_orm() -> Any:
@@ -49,11 +51,23 @@ def _define_orm() -> Any:
         token_estimate = Column(Integer, nullable=False, default=0)
         created_at = Column(DateTime(timezone=True), nullable=False)
 
-    return base, OpenClawDocumentRow
+    class OpenClawRagOutboxRow(base):  # type: ignore[misc, valid-type]
+        __tablename__ = "openclaw_rag_outbox"
+
+        id = Column(String(32), primary_key=True)
+        workspace_slug = Column(String(64), nullable=False)
+        source_ref = Column(String(255), nullable=False)
+        operation = Column(String(16), nullable=False)
+        created_at = Column(DateTime(timezone=True), nullable=False, index=True)
+        attempts = Column(Integer, nullable=False, default=0)
+        last_error = Column(Text, nullable=True)
+
+    return base, OpenClawDocumentRow, OpenClawRagOutboxRow
 
 
-RAG_SQLITE_SCHEMA_VERSION = 1
+RAG_SQLITE_SCHEMA_VERSION = 2
 RAG_SQLITE_TABLE = "openclaw_rag_documents"
+RAG_SQLITE_OUTBOX_TABLE = "openclaw_rag_outbox"
 RAG_SQLITE_COLUMNS = {
     "id",
     "workspace_slug",
@@ -75,7 +89,7 @@ def _sqlite_file_from_url(database_url: str) -> Path | None:
     return Path(raw).expanduser().resolve()
 
 
-def _verify_rag_sqlite_schema(connection: Any) -> bool:
+def _verify_rag_sqlite_documents_schema(connection: Any) -> bool:
     table = connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
         (RAG_SQLITE_TABLE,),
@@ -103,14 +117,42 @@ def _verify_rag_sqlite_schema(connection: Any) -> bool:
     }.issubset(indexes)
 
 
+def _verify_rag_sqlite_schema(connection: Any) -> bool:
+    if not _verify_rag_sqlite_documents_schema(connection):
+        return False
+    table = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (RAG_SQLITE_OUTBOX_TABLE,),
+    ).fetchone()
+    if table is None:
+        return False
+    columns = {
+        row[1]
+        for row in connection.execute(
+            f'PRAGMA table_info("{RAG_SQLITE_OUTBOX_TABLE}")'
+        ).fetchall()
+    }
+    indexes = {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?",
+            (RAG_SQLITE_OUTBOX_TABLE,),
+        ).fetchall()
+    }
+    return {
+        "id", "workspace_slug", "source_ref", "operation",
+        "created_at", "attempts", "last_error",
+    }.issubset(columns) and "ix_openclaw_rag_outbox_created_at" in indexes
+
+
 def _backup_rag_sqlite_before_migration(db_path: Path) -> Path:
-    """Cria cópia consistente do RAG SQLite antes de registrar schema v1."""
+    """Cria cópia consistente do RAG SQLite antes de qualquer migração."""
     import sqlite3
     import time
 
     backup_dir = db_path.parent / "backups" / "python-rag"
     backup_dir.mkdir(parents=True, exist_ok=True)
-    backup_path = backup_dir / f"{db_path.stem}-pre-v1-{time.time_ns()}.db"
+    backup_path = backup_dir / f"{db_path.stem}-pre-migration-{time.time_ns()}.db"
 
     source = sqlite3.connect(str(db_path), timeout=5.0)
     target = None
@@ -155,7 +197,7 @@ def _backup_rag_sqlite_before_migration(db_path: Path) -> Path:
 
 
 def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
-    """Reconhece schema v1 ou exige backup antes de adotá-lo."""
+    """Reconhece schemas RAG e cria a outbox v2 somente após backup verificado."""
     if db_path is None or not db_path.exists():
         return
 
@@ -181,31 +223,66 @@ def _prepare_rag_sqlite_schema(db_path: Path | None) -> None:
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             ).fetchone()[0]
         )
+        documents_ok = _verify_rag_sqlite_documents_schema(connection)
         schema_ok = _verify_rag_sqlite_schema(connection)
         if user_version == RAG_SQLITE_SCHEMA_VERSION:
             if not schema_ok:
-                raise RuntimeError("RAG SQLite declara v1, mas tabela, colunas ou índices esperados estão ausentes")
+                raise RuntimeError("RAG SQLite declara v2, mas tabela, colunas ou índices esperados estão ausentes")
             return
-        if schema_ok:
-            # Schema legado reconhecido: backup antes de registrar a baseline.
-            pass
-        elif table_count > 0 and connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (RAG_SQLITE_TABLE,),
-        ).fetchone():
-            raise RuntimeError(
-                "RAG SQLite legado tem estrutura parcial/desconhecida; backup manual e auditoria necessários"
-            )
+        if user_version == 1 and not documents_ok:
+            raise RuntimeError("RAG SQLite declara v1, mas o catálogo documental está incompleto")
+        if user_version == 0 and table_count > 0 and not documents_ok:
+            has_rag_table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (RAG_SQLITE_TABLE,),
+            ).fetchone()
+            if has_rag_table:
+                raise RuntimeError(
+                    "RAG SQLite legado tem estrutura parcial/desconhecida; backup manual e auditoria necessários"
+                )
+        needs_upgrade = documents_ok or schema_ok
     finally:
         connection.close()
 
     if table_count > 0:
         _backup_rag_sqlite_before_migration(db_path)
 
+    if needs_upgrade:
+        migration = sqlite3.connect(str(db_path), timeout=5.0)
+        try:
+            migration.execute("PRAGMA busy_timeout=5000")
+            migration.execute("BEGIN IMMEDIATE")
+            migration.execute(
+                """
+                CREATE TABLE IF NOT EXISTS openclaw_rag_outbox (
+                    id VARCHAR(32) PRIMARY KEY,
+                    workspace_slug VARCHAR(64) NOT NULL,
+                    source_ref VARCHAR(255) NOT NULL,
+                    operation VARCHAR(16) NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT
+                )
+                """
+            )
+            migration.execute(
+                "CREATE INDEX IF NOT EXISTS ix_openclaw_rag_outbox_created_at "
+                "ON openclaw_rag_outbox(created_at)"
+            )
+            migration.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
+            migration.commit()
+            if not _verify_rag_sqlite_schema(migration):
+                raise RuntimeError("Migração RAG v2 não produziu o schema/outbox esperados")
+        except Exception:
+            migration.rollback()
+            raise
+        finally:
+            migration.close()
+
 
 def _load_sqlalchemy() -> bool:
     """Importa SQLAlchemy e define o ORM no máximo uma vez (thread-safe)."""
-    global _SQL_IMPORT_ATTEMPTED, Base, OpenClawDocumentRow
+    global _SQL_IMPORT_ATTEMPTED, Base, OpenClawDocumentRow, OpenClawRagOutboxRow
     if _SQL_IMPORT_ATTEMPTED:
         return Base is not None
     with _SQL_IMPORT_LOCK:
@@ -215,9 +292,9 @@ def _load_sqlalchemy() -> bool:
         if not HAS_SQLALCHEMY:
             return False
         try:
-            Base, OpenClawDocumentRow = _define_orm()
+            Base, OpenClawDocumentRow, OpenClawRagOutboxRow = _define_orm()
         except ImportError:  # pragma: no cover - instalação quebrada
-            Base, OpenClawDocumentRow = None, None
+            Base, OpenClawDocumentRow, OpenClawRagOutboxRow = None, None, None
         return Base is not None
 
 
@@ -307,6 +384,7 @@ class OpenClawVectorStore:
         self._session_factory: Any = None
         self._sql_lock = threading.Lock()
         self._chroma_lock = threading.Lock()
+        self._outbox_lock = threading.Lock()
         self._sql_ready = False
         self._chroma_ready = False
 
@@ -336,7 +414,14 @@ class OpenClawVectorStore:
 
     def _ensure_storage(self) -> None:
         self._ensure_sql()
-        self._ensure_chroma()
+        try:
+            self._ensure_chroma()
+        except Exception:
+            # O catálogo SQLite continua disponível; a outbox mantém a
+            # sincronização pendente para recuperação quando o Chroma voltar.
+            return
+        if self._chroma_client is not None and self._session_factory is not None:
+            self._reconcile_pending()
 
     def _init_sql(self) -> None:
         if not _load_sqlalchemy():
@@ -360,7 +445,7 @@ class OpenClawVectorStore:
                     verify.execute("PRAGMA busy_timeout=5000")
                     verify.execute("PRAGMA journal_mode=WAL")
                     if not _verify_rag_sqlite_schema(verify):
-                        raise RuntimeError("RAG SQLite não corresponde ao schema v1 após inicialização")
+                        raise RuntimeError("RAG SQLite não corresponde ao schema v2 após inicialização")
                     verify.execute(f"PRAGMA user_version={RAG_SQLITE_SCHEMA_VERSION}")
                     verify.commit()
                 finally:
@@ -461,10 +546,21 @@ class OpenClawVectorStore:
                             created_at=now,
                         )
                     )
+                session.add(
+                    OpenClawRagOutboxRow(
+                        id=uuid.uuid4().hex,
+                        workspace_slug=workspace_slug,
+                        source_ref=source_ref,
+                        operation="upsert",
+                        created_at=now,
+                    )
+                )
                 session.commit()
+            self._reconcile_pending()
 
         collection = self._collection_for(workspace_slug)
-        if collection is not None:
+        if collection is not None and self._session_factory is None:
+            collection.delete(where={"source_ref": source_ref})
             collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
 
         return {
@@ -480,6 +576,7 @@ class OpenClawVectorStore:
         self._ensure_storage()
         deleted_chunks = 0
         if self._session_factory is not None:
+            now = datetime.now(timezone.utc)
             with self._session_factory() as session:
                 deleted_chunks = (
                     session.query(OpenClawDocumentRow)
@@ -489,10 +586,20 @@ class OpenClawVectorStore:
                     )
                     .delete(synchronize_session=False)
                 )
+                session.add(
+                    OpenClawRagOutboxRow(
+                        id=uuid.uuid4().hex,
+                        workspace_slug=workspace_slug,
+                        source_ref=source_ref,
+                        operation="delete",
+                        created_at=now,
+                    )
+                )
                 session.commit()
+            self._reconcile_pending()
 
         collection = self._collection_for(workspace_slug)
-        if collection is not None:
+        if collection is not None and self._session_factory is None:
             collection.delete(where={"source_ref": source_ref})
 
         return {
@@ -500,6 +607,83 @@ class OpenClawVectorStore:
             "source_ref": source_ref,
             "chunks_deleted": deleted_chunks,
         }
+
+    def _reconcile_pending(self, limit: int = 50) -> int:
+        """Aplica a outbox SQLite no Chroma; operações repetidas são idempotentes."""
+        if self._session_factory is None or self._chroma_client is None:
+            return 0
+        processed = 0
+        with self._outbox_lock:
+            with self._session_factory() as session:
+                pending = (
+                    session.query(OpenClawRagOutboxRow)
+                    .order_by(OpenClawRagOutboxRow.created_at, OpenClawRagOutboxRow.id)
+                    .limit(max(1, min(500, limit)))
+                    .all()
+                )
+                events = [
+                    (item.id, item.workspace_slug, item.source_ref)
+                    for item in pending
+                ]
+
+            for event_id, workspace_slug, source_ref in events:
+                try:
+                    with self._session_factory() as session:
+                        rows = (
+                            session.query(OpenClawDocumentRow)
+                            .filter(
+                                OpenClawDocumentRow.workspace_slug == workspace_slug,
+                                OpenClawDocumentRow.source_ref == source_ref,
+                            )
+                            .order_by(OpenClawDocumentRow.id)
+                            .all()
+                        )
+                        canonical = [
+                            (row.id, row.content, row.heading)
+                            for row in rows
+                        ]
+
+                    collection = self._collection_for(workspace_slug)
+                    if collection is None:
+                        break
+                    # Remove chunks antigos antes do upsert. Isso também limpa
+                    # chunks que deixaram de existir após uma resegmentação.
+                    collection.delete(where={"source_ref": source_ref})
+                    if canonical:
+                        texts = [content for _, content, _ in canonical]
+                        embeddings = self.embed_texts(texts)
+                        metadatas = [
+                            {
+                                "workspace_slug": workspace_slug,
+                                "source_ref": source_ref,
+                                "heading": heading,
+                            }
+                            for _, _, heading in canonical
+                        ]
+                        collection.upsert(
+                            ids=[chunk_id for chunk_id, _, _ in canonical],
+                            documents=texts,
+                            embeddings=embeddings,
+                            metadatas=metadatas,
+                        )
+
+                    with self._session_factory() as session:
+                        event = session.get(OpenClawRagOutboxRow, event_id)
+                        if event is not None:
+                            session.delete(event)
+                            session.commit()
+                    processed += 1
+                except Exception as exc:
+                    # Mantém o evento pendente; uma falha depois do upsert e
+                    # antes do ack será repetida com delete+upsert idempotentes.
+                    with self._session_factory() as session:
+                        event = session.get(OpenClawRagOutboxRow, event_id)
+                        if event is not None:
+                            event.attempts = int(event.attempts or 0) + 1
+                            event.last_error = str(exc)[:1000]
+                            session.commit()
+                    break
+        return processed
 
     def query(
         self,
