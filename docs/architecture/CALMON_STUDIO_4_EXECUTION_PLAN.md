@@ -1420,3 +1420,20 @@ A revisão do código atualiza a classificação de alguns itens antes descritos
 - Node/npm continuam necessários na máquina de desenvolvimento/CI para Vite e scripts; não são empacotados nem necessários na máquina final.
 
 **Limite importante:** esta alteração remove Node do caminho de execução e do bundle Tauri, mas não conclui a paridade funcional das Fases 2–5. Módulos ainda parciais podem não funcionar no runtime Rust-only. Não declarar o produto pronto para produção sem smoke test Windows/Linux, verificação do banco existente, login, chamadas frontend-server, Worker e shutdown. Nenhum build/test foi executado nesta rodada.
+
+
+## Registro de compilação Windows — correções do lote calmon-api (31/12/2026)
+
+O log `erros-build-desktop.txt` enviado durante a geração desktop apontou erros de integração no crate `calmon-api` (46 diagnósticos do compilador, incluindo ocorrências repetidas) após o `calmon-storage` compilar. Foram aplicadas correções estáticas na branch de trabalho:
+
+- Win32 timezone: constantes `TIME_ZONE_ID_STANDARD` e `TIME_ZONE_ID_DAYLIGHT` definidas com os valores da API Win32, sem imports inexistentes.
+- Assistant/Maestro: import do roteador movido para `control_plane::maestro_engine`; `AssistantError` recebeu implementação de `Display`.
+- Brain: dependência direta `rusqlite` declarada no `calmon-api`; erros de `WorkspaceRegistryError` convertidos para erro HTTP interno sem chamar método inexistente.
+- Agents: erros dos métodos de repositório convertidos para `StorageError` dentro das closures de leitura; normalização CRLF/LF corrigida.
+- Chat/Models: chamadas de `resolve_chat_runtime` atualizadas para a assinatura de cinco argumentos; fallback clients restaurados no loop; runtime local envolvido em `Arc`.
+- Knowledge/RAG: identificadores usados pelas closures preservados por clones explícitos.
+- Python Supervisor: agendamento de restart tornou-se síncrono (não há operação assíncrona dentro dele), evitando a cadeia de futures recursivas não-`Send`.
+- Web Search: middleware de sessão agora recebe `AppState` via `from_fn_with_state`.
+- Provider probe: validação passou a inspecionar os valores JSON dentro de `is_some_and`, sem devolver referências para temporários.
+
+**Estado:** correções gravadas na branch e verificadas estaticamente por leitura dos arquivos remotos. Não houve nova compilação, testes ou homologação após essas alterações. Os avisos não fatais do log original permanecem para revisão posterior; a próxima evidência necessária é um novo build Windows.
