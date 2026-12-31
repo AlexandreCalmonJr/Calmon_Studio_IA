@@ -1208,3 +1208,11 @@ A auditoria endpoint a endpoint começou usando exclusivamente frontend-server/s
 - Preservados o formato de resposta, os templates estáticos e a regra de limit (default 20, clamp 1–60).
 - Testes de contrato ajustados para popular SQLite e consultar sem headers internos; não foram executados.
 - GET /office/state continua parcial porque os status/agendamento da mesa e sessões recentes são estado em memória do Express sem projeção persistida comprovada. A próxima implementação deve criar persistência transacional desses dados, não copiar headers nem criar defaults que apaguem estado.
+
+
+### Fase 5A — segundo lote: system/security flags (31/12/2026)
+
+- GET /system/onboarding e GET /system/resources passaram a usar o namespace security_flags no SQLite quando os headers internos legados não são enviados; headers válidos continuam aceitos no proxy para preservar compatibilidade.
+- POST /system/onboarding/complete e POST /system/kill-switch também resolvem o estado inicial do SQLite quando não recebem o header completo, evitando exigir o processo Express para ler as flags antes da escrita.
+- As mutações continuam sob security_writer/lease e persistência transacional. Testes para fallback, defaults e headers inválidos foram atualizados/adicionados, mas não executados.
+- Permanecem pendentes: server-logs/clear, diagnostics-bundle e outros campos de system que ainda só existem em memória; não foram substituídos por valores inventados.
