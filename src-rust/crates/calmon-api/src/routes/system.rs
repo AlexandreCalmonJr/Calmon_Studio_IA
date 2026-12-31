@@ -2746,8 +2746,8 @@ mod tests {
             &[("x-calmon-session", SESSION)],
         )
         .await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(json["code"], "service_unavailable");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json, serde_json::json!({ "completed": false }));
     }
     #[tokio::test]
     async fn onboarding_com_header_invalido_responde_400() {
@@ -2961,7 +2961,8 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json["offline_mode_active"], false);
         let invalid = send(
             state,
             Method::GET,
@@ -3366,7 +3367,8 @@ mod tests {
             Some("{}"),
         )
         .await;
-        assert_eq!(missing_header.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(missing_header.status, StatusCode::OK);
+        assert_eq!(missing_header.json["status"], "triggered");
         let invalid_header = send(
             state.clone(),
             Method::POST,
@@ -3439,7 +3441,8 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing_header.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(missing_header.status, StatusCode::OK);
+        assert_eq!(missing_header.json, json!({"completed": true}));
         let auditor_allowed = send(
             state.clone(),
             Method::POST,
