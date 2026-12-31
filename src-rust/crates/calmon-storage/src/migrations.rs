@@ -120,7 +120,10 @@ pub fn run_migrations(
     verify_declared_migrations(&tx, migrations)?;
 
     let mut report = MigrationReport::default();
-    for migration in migrations.iter().filter(|migration| migration.version > current) {
+    for migration in migrations {
+        if migration.version <= current {
+            continue;
+        }
         tx.execute_batch(migration.sql)?;
         tx.execute(
             "INSERT INTO calmon_schema_migrations(version,name,checksum,mode,applied_at) VALUES(?1,?2,?3,'applied',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
