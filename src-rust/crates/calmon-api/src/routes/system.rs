@@ -1363,11 +1363,26 @@ async fn onboarding(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<calmon_contracts::OnboardingResponse>, SystemRouteError> {
-    let flags = resolve_security_flags(&state, &headers).await?;
-    let completed = flags
-        .get("onboardingCompleted")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let completed = if headers.contains_key(ONBOARDING_HEADER) {
+        let raw = required_state_header(&headers, ONBOARDING_HEADER, "invalid_onboarding_header")?;
+        match raw.trim() {
+            "1" => true,
+            "0" => false,
+            _ => {
+                return Err(ApiError::bad_request(
+                    "invalid_onboarding_header",
+                    format!("Header {ONBOARDING_HEADER} deve ser \"1\" ou \"0\"."),
+                )
+                .into())
+            }
+        }
+    } else {
+        resolve_security_flags(&state, &headers)
+            .await?
+            .get("onboardingCompleted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     Ok(Json(calmon_contracts::OnboardingResponse { completed }))
 }
 fn required_state_header<'a>(
@@ -1412,11 +1427,19 @@ async fn resources(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, SystemRouteError> {
-    let flags = resolve_security_flags(&state, &headers).await?;
-    let offline_mode_active = flags
-        .get("networkIsolated")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let offline_mode_active = if headers.contains_key(NETWORK_ISOLATED_HEADER) {
+        flag_header(
+            &headers,
+            NETWORK_ISOLATED_HEADER,
+            "invalid_network_isolated_header",
+        )?
+    } else {
+        resolve_security_flags(&state, &headers)
+            .await?
+            .get("networkIsolated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     let (total_bytes, free_bytes) = memory_bytes().unwrap_or((0, 0));
     let total_mb = js_round(total_bytes as f64 / (1024.0 * 1024.0));
     let free_mb = js_round(free_bytes as f64 / (1024.0 * 1024.0));
