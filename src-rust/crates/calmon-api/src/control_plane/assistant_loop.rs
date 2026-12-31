@@ -257,6 +257,9 @@ pub struct AssistantRuntime {
     pub max_steps: usize,
     /// Clientes alternativos permitidos pela política de custo/privacidade.
     pub fallback_clients: Vec<(OpenAiClient, String)>,
+    /// Origem explicitamente local, determinada pelo resolvedor (não pelo nome
+    /// do modelo). Air-Gapped só pode usar runtimes com este marcador.
+    pub is_local: bool,
 }
 
 impl std::fmt::Debug for AssistantRuntime {
@@ -265,6 +268,7 @@ impl std::fmt::Debug for AssistantRuntime {
             .debug_struct("AssistantRuntime")
             .field("client", &self.client)
             .field("model", &self.model)
+            .field("is_local", &self.is_local)
             .field("max_steps", &self.max_steps)
             .field("fallback_count", &self.fallback_clients.len())
             .finish()
@@ -300,6 +304,10 @@ impl AssistantRuntime {
             model,
             max_steps,
             fallback_clients: Vec::new(),
+            is_local: url::Url::parse(&base_url)
+                .ok()
+                .and_then(|url| url.host_str().map(|host| host == "localhost" || host == "127.0.0.1" || host == "::1"))
+                .unwrap_or(false),
         })
     }
 }
