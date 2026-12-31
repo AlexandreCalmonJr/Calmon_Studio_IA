@@ -990,3 +990,80 @@ A divergência documental foi reconciliada por inspeção estática:
 **Status:** IMPLEMENTAÇÃO PRINCIPAL INTEGRADA; FASE 2 AINDA NÃO FECHADA COMO PARIDADE INTEGRAL. Os itens pendentes estão explicitamente bloqueados e não devem ser tratados como funcionalidades concluídas. Nenhum build, teste, `cargo fmt`, Clippy, migração ou acesso a banco real foi executado.
 
 **Próxima ação dentro da Fase 2:** integrar persistência segura do Control Plane (aprovações/auditoria e recuperação de undo) sem bypass do WriterCoordinator; em seguida fechar seleção local air-gapped, envelope Live e ACK desktop. A Fase 3 só começa após esses bloqueios da Fase 2 serem resolvidos ou formalmente reclassificados com autorização.
+
+
+---
+
+## Atualização de execução — Fases 3, 4 e 6 (31/12/2026)
+
+Esta atualização substitui qualquer indicação anterior de que a Fase 3 seria a única frente em execução. Foi feita nova leitura estática dos handlers, supervisor Python, contratos do Worker e configuração Tauri na branch atual. Não foram executados builds, testes, formatação, Clippy, migrações ou acesso a bancos reais.
+
+### Fase 3 — estado após revisão complementar
+
+**Estado: PARCIAL — não encerrada.**
+
+Itens confirmados por leitura estática:
+- `GET /workspace/projects/:id/file` já tem fallback standalone: quando os headers internos não chegam, lê o catálogo de projetos do snapshot SQLite e resolve o arquivo pelo caminho do projeto; mantém a preferência pelo snapshot IDE quando o header existe.
+- `GET /workspace/projects/:id/export-zip` já usa snapshots SQLite para recuperar arquivos/projetos no caminho standalone.
+- As projeções `agents_list`, versões, rotas e memórias têm mecanismos de leitura SQLite; rotas e memórias de agentes usam filtro de proprietário.
+- Exportação de pacote de agente lê core, referências e catálogo do SQLite; importação/restauração e referências usam repositórios de storage e validações próprias.
+- Notebooks já possuem rotas Rust com leitura SQLite, sessão e filtro por owner; as escritas são expostas apenas quando o writer/lease de notebooks está configurado.
+- O caminho físico do projeto e os arquivos IDE têm verificações de caminho no domínio Workspace; a existência desses guards precisa continuar sendo coberta por testes Windows/Linux.
+
+Pendências que impedem fechar:
+1. A revisão não comprovou isolamento de proprietário em todo o ciclo Workspace (listagem, file, export, preview, restore e operações IDE). O projeto é single-user local-first, mas a sessão ainda deve ser a autoridade e não se deve confiar em IDs/path vindos do cliente.
+2. A identidade de documento no catálogo Knowledge ainda pode colidir por nome entre upload, index-text e pastas diferentes. O RAG Python usa a chave composta workspace_slug + source_ref, mas o catálogo SQLite precisa de identidade de origem consistente e migração não destrutiva.
+3. SQLite Knowledge e índices Python/Chroma ainda não têm protocolo transacional de reconciliação. Ingestão grava SQLite antes de atualizar Chroma; se Chroma falhar, uma consulta pode preferir a coleção antiga. Exclusão também precisa de reconciliação de falhas parciais. Não apagar o registro SQLite quando o Worker estiver indisponível.
+4. Ainda não foi comprovada a restauração integral de blueprints/pacotes e rollback de todas as referências físicas, nem a auditoria transacional das operações.
+5. O ciclo completo Workspace/Knowledge/Agents (criar → alterar → indexar → exportar → restaurar → reiniciar) continua sem evidência de integração executada.
+
+**Decisão:** os itens estruturais já presentes foram reclassificados como implementados estaticamente; os critérios de isolamento, identidade composta, reconciliação e recuperação permanecem abertos. Não marcar Fase 3 como concluída.
+
+### Fase 4 — Python Worker
+
+**Estado: PARCIAL — integração estrutural presente, ciclo operacional não homologado.**
+
+Confirmado:
+- FastAPI expõe health e endpoints de RAG, sincronização OpenClaw, embeddings, voz e artefatos.
+- Endpoints internos protegidos usam comparação constante de token e falham fechado se o token não estiver configurado.
+- O supervisor Rust resolve o Worker completo antes do sidecar legado, inicia o processo com ambiente limpo/allowlist, mantém estado, observa saída, aplica backoff e encerra o processo.
+- A configuração Tauri inclui recursos Python e o backend Rust define `CALMON_PYTHON_WORKER_ROOT` e diretório de dados.
+- A sincronização OpenClaw usa caminho relativo canônico e recusa symlinks.
+- STT e TTS são capacidades opcionais: Faster-Whisper depende de pacote/modelo local; Kokoro/Piper dependem de pacotes, binários e arquivos de modelo. A resposta de capabilities informa disponibilidade sem garantir execução.
+
+Pendências técnicas:
+1. O supervisor marca o filho como `Running` logo após spawn; não aguarda um health/readiness bem-sucedido do processo recém-iniciado antes de anunciar estado pronto. O probe inicial só detecta um Worker externo já existente. Implementar handshake pós-spawn, timeout e transição explícita para `Unavailable/Degraded` antes de considerar a capacidade disponível.
+2. A monitorização contínua observa encerramento do processo, mas não comprova falha de aplicação com processo ainda vivo; adicionar probe periódico e recuperação controlada sem criar múltiplos Workers.
+3. A geração/partilha do token deve ser consistente entre Rust e Python em instalação limpa, permissões restritas no Windows/Linux e falha de escrita. O fallback Python atual pode gerar token efêmero se não conseguir persistir, causando divergência com o cliente Rust; isso deve falhar fechado ou usar um contrato de provisionamento único.
+4. O health atual é informativo, mas `kind=full` não deve ser interpretado como prova de que embeddings/STT/TTS/artefatos estão disponíveis. O estado por capacidade precisa ser consumido pelo diagnóstico e pelo frontend sem afirmar disponibilidade falsa.
+5. Confirmar timeout, limite de payload, cancelamento e limpeza de arquivos temporários para todos os endpoints pesados; transcrição deve rejeitar áudio fora dos formatos suportados com erro previsível.
+6. Confirmar que os recursos de modelos e dependências Python são empacotados de forma reproduzível em Windows/Linux, com perfil core e perfil opcional, sem downloads silenciosos no primeiro uso.
+7. Adicionar/fechar testes de contrato Rust↔Python, startup lento, worker morto, health degradado, token ausente/divergente, modelo ausente/offline e shutdown. Os testes existentes não foram executados.
+
+**Decisão:** não declarar Fase 4 concluída. A integração existe, mas readiness pós-spawn, health contínuo, token provisioning e empacotamento dos recursos de IA são bloqueios reais.
+
+### Fase 6 — Runtime Rust-only e empacotamento
+
+**Estado: BLOQUEADA PARA ATIVAÇÃO COMO PADRÃO; preparação parcial.**
+
+Confirmado:
+- Tauri já possui caminho de inicialização direta do binário `calmon-api`, sem resolver Node ou `server.mjs`.
+- O caminho nativo prepara diretório de dados, segredos no cofre do SO, log, porta loopback, recursos de blueprints e Worker Python, e aguarda readiness do backend Axum.
+- O pacote atual ainda declara `calmon-node` e `resources/server.mjs` em `tauri.conf.json`.
+- A inicialização Rust nativa continua opt-in por `CALMON_NATIVE_RUST_RUNTIME=1`; o caminho padrão de produção ainda resolve e inicia Node/Express.
+- O build do frontend oficial usa Vite/TypeScript e pode continuar usando Node apenas em build-time; isso não implica Node no runtime instalado.
+
+Bloqueios para retirar Node com segurança:
+1. O launcher nativo atualmente ativa automaticamente 21 domínios de escrita e `CALMON_SQLITE_AUTO_MIGRATE=1`. Não alterar esse comportamento nem torná-lo default sem executar os testes de migração, leases, rollback, schema e persistência em fixtures temporárias.
+2. A Fase 2 continua aberta (Control Plane durável, ACK desktop e conectores); a Fase 3 continua aberta (reconciliação Knowledge/RAG e ciclo Workspace/Agents); a Fase 4 continua aberta (Worker readiness/token/recursos); a Fase 5 ainda não foi homologada. Portanto, não existe evidência suficiente para remover o fallback Node de produção e declarar paridade.
+3. O bundle precisa garantir que o binário Axum e o Worker Python sejam resolvidos em Windows/Linux, que o Python incluído tenha dependências necessárias, que o shutdown encerre os dois processos e que não haja dependência de Node instalado no sistema.
+4. Atualizador assinado ainda está sem chave pública configurada e não pode ser tratado como pronto para distribuição automática.
+
+**Decisão:** não remover `calmon-node` nem `server.mjs` nesta rodada. Fazer isso agora deixaria o caminho padrão sem backend completo comprovado ou forçaria a ativação de escritores/migrações sem homologação. O caminho Rust nativo permanece disponível para validação controlada, mas não está aprovado como runtime de distribuição.
+
+### Próxima sequência objetiva
+1. Implementar readiness pós-spawn e probe contínuo do Python Worker; corrigir provisionamento do token.
+2. Implementar reconciliação durável SQLite↔RAG e identidade composta de documentos sem apagar dados legados.
+3. Fechar autorização por sessão/owner no ciclo Workspace e pacotes de agentes.
+4. Fechar Fase 2 e executar a matriz de paridade da Fase 5 antes de alterar o runtime padrão.
+5. Validar Tauri + Axum + Python em fixtures e Windows/Linux; só então remover Node/server.mjs do bundle final.
