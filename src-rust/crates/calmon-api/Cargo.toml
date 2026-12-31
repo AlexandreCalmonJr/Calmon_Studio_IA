@@ -11,6 +11,7 @@ calmon-services.workspace = true
 # `writer`: caminho de escrita em runtime, usado SÓ sob o lease do domínio
 # skills quando CALMON_RUST_WRITES=skills (porta G9).
 calmon-storage = { workspace = true, features = ["writer"] }
+rusqlite = { version = "0.32", default-features = false }
 axum.workspace = true
 tokio.workspace = true
 hyper.workspace = true
