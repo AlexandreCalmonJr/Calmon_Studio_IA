@@ -1543,17 +1543,19 @@ mod tests {
     }
     #[tokio::test]
     async fn workflows_com_sessao_valida_devolve_envelope_byte_a_byte() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let runs = runs_json(21);
+        let workflows: Vec<serde_json::Value> = serde_json::from_str(WORKFLOWS_RAW).unwrap();
+        let runs_value: Vec<serde_json::Value> = serde_json::from_str(&runs).unwrap();
+        calmon_storage::WorkflowsRepository::writable(fixture.db.path())
+            .unwrap()
+            .save_state_snapshots(&workflows, &runs_value, "2026-12-31T00:00:00Z")
+            .unwrap();
         let response = request(
             state,
             Method::GET,
             "/api/v1/workflows",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Workflows", WORKFLOWS_RAW),
-                ("X-Calmon-Workflow-Runs", &runs),
-            ],
+            &[("x-calmon-session", SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::OK);
@@ -1567,17 +1569,21 @@ mod tests {
                 r#"{{"workflows":{WORKFLOWS_RAW},"runs":{expected_runs},"templates":{templates}}}"#
             )
         );
-        // O corte é o do Express (slice(0, 20)) e os templates mantêm a ordem.
         assert_eq!(response.json["runs"].as_array().unwrap().len(), 20);
         assert_eq!(response.json["runs"][19]["id"], "run_19");
         assert_eq!(response.json["templates"][0]["id"], "tpl-morning-briefing");
         assert_eq!(response.json["templates"][4]["id"], "tpl-research-pptx");
     }
-    #[tokio::test]
+        #[tokio::test]
     async fn workflows_aplicam_o_limit_da_query_como_o_express() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, fixture) = authenticated_app().await;
         let runs = runs_json(21);
-        // `Number(req.query.limit)` + clamp 1..60; ausente/NaN → 20.
+        let workflows: Vec<serde_json::Value> = serde_json::from_str(WORKFLOWS_RAW).unwrap();
+        let runs_value: Vec<serde_json::Value> = serde_json::from_str(&runs).unwrap();
+        calmon_storage::WorkflowsRepository::writable(fixture.db.path())
+            .unwrap()
+            .save_state_snapshots(&workflows, &runs_value, "2026-12-31T00:00:00Z")
+            .unwrap();
         let cases: &[(&str, usize)] = &[
             ("/api/v1/workflows", 20),
             ("/api/v1/workflows?limit=5", 5),
@@ -1588,9 +1594,7 @@ mod tests {
             ("/api/v1/workflows?limit=1e1", 10),
             ("/api/v1/workflows?limit=0x10", 16),
             ("/api/v1/workflows?limit=-3", 1),
-            // Repetido vira `1,2` (o `String(array)` do JS) → NaN → 20.
             ("/api/v1/workflows?limit=1&limit=2", 20),
-            // Clamp em 60, mas só há 21 execuções no header.
             ("/api/v1/workflows?limit=100", 21),
         ];
         for (uri, expected) in cases {
@@ -1598,11 +1602,7 @@ mod tests {
                 state.clone(),
                 Method::GET,
                 uri,
-                &[
-                    ("x-calmon-session", SESSION),
-                    ("X-Calmon-Workflows", "[]"),
-                    ("X-Calmon-Workflow-Runs", &runs),
-                ],
+                &[("x-calmon-session", SESSION)],
             )
             .await;
             assert_eq!(response.status, StatusCode::OK, "{uri}");
@@ -1613,7 +1613,7 @@ mod tests {
             );
         }
     }
-    #[tokio::test]
+        #[tokio::test]
     async fn cancelamento_marca_a_execucao_ativa_e_responde_200() {
         let (state, _fixture) = authenticated_app().await;
         let guard = state.workflow_runs.begin("wf_ativo");
@@ -1708,23 +1708,6 @@ mod tests {
         );
     }
     #[tokio::test]
-    async fn workflows_sem_header_de_estado_responde_503() {
-        let (state, _fixture) = authenticated_app().await;
-        let response = request(
-            state,
-            Method::GET,
-            "/api/v1/workflows",
-            &[("x-calmon-session", SESSION), ("X-Calmon-Workflows", "[]")],
-        )
-        .await;
-        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(response.json["code"], "service_unavailable");
-        assert!(response.json["detail"]
-            .as_str()
-            .unwrap()
-            .contains("x-calmon-workflow-runs"));
-    }
-    #[tokio::test]
     async fn office_state_sem_header_de_mesa_ativa_responde_503() {
         let (state, _fixture) = authenticated_app().await;
         let response = request(
@@ -1740,47 +1723,6 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "service_unavailable");
-    }
-    #[tokio::test]
-    async fn workflows_com_header_json_invalido_responde_400() {
-        let (state, _fixture) = authenticated_app().await;
-        for raw in ["{nao-e-json", r#"{"a":1}"#] {
-            let response = request(
-                state.clone(),
-                Method::GET,
-                "/api/v1/workflows",
-                &[
-                    ("x-calmon-session", SESSION),
-                    ("X-Calmon-Workflows", raw),
-                    ("X-Calmon-Workflow-Runs", "[]"),
-                ],
-            )
-            .await;
-            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{raw}");
-            assert_eq!(response.json["code"], "invalid_workflows_header", "{raw}");
-            assert_eq!(response.json["detail"], response.json["error"], "{raw}");
-        }
-    }
-    #[tokio::test]
-    async fn workflows_com_header_acima_do_teto_responde_400() {
-        let (state, _fixture) = authenticated_app().await;
-        let oversized = format!(
-            r#"["{}"]"#,
-            "x".repeat(super::MAX_WORKFLOW_RUNS_HEADER_BYTES)
-        );
-        let response = request(
-            state,
-            Method::GET,
-            "/api/v1/workflows",
-            &[
-                ("x-calmon-session", SESSION),
-                ("X-Calmon-Workflows", "[]"),
-                ("X-Calmon-Workflow-Runs", &oversized),
-            ],
-        )
-        .await;
-        assert_eq!(response.status, StatusCode::BAD_REQUEST);
-        assert_eq!(response.json["code"], "invalid_workflow_runs_header");
     }
     #[tokio::test]
     async fn office_state_com_mesa_ativa_invalida_responde_400() {
