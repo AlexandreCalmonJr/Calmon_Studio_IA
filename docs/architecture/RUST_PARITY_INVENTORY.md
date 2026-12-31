@@ -1700,3 +1700,10 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 - Modelos grandes, perfil Python completo e health funcional de capacidades opcionais foram estacionados; não são requisito para fechar o Worker core.
 
 Nenhum build, teste, typecheck, lint, `cargo fmt` ou Clippy foi executado nesta atualização.
+
+## Atualização de continuidade — Fase 4 (31/12/2026)
+
+- **Token do Worker:** read_worker_token agora rejeita symlinks nos diretórios .calmon-brain/python-worker e no arquivo; endurece diretórios e arquivo antes de ler. Windows usa DACL protegida via SetNamedSecurityInfoW, permitindo proprietário, SYSTEM e Administradores locais. POSIX aplica 0700 aos diretórios e 0600 ao arquivo. Falha de ACL/permissão resulta em ausência de token (fail-closed).
+- **Provisionamento:** ensure_worker_token protege os diretórios antes de criar o arquivo e aplica a ACL/modo ao token antes de devolvê-lo. O teste existente verifica também 0700 nos diretórios Unix; não executado.
+- **Launcher:** removida a suposição resources/python/python.exe no modo frontdoor. Frontdoor e Axum standalone agora compartilham a resolução Python, suportando python.exe em Windows e bin/python3 em Linux e mantendo a precedência de CALMON_PYTHON_HOME/PYTHON_BIN do usuário.
+- **Não homologado:** APIs Win32, DACL efetiva, instalação do runtime e wheels, startup/readiness/shutdown/restart Windows/Linux não foram executados. Não classificar a Fase 4 como concluída.
