@@ -214,7 +214,7 @@ async fn rag_delete(
         })?;
         let workspace = rag_workspace_for_owner(&session.username);
         let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
-            vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+            vec![json!({ "workspace_slug": workspace.clone(), "source_ref": name })]
         });
         let still_pending = pending.iter().any(|event| {
             event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
@@ -849,7 +849,7 @@ async fn index_text(
     let name = created.get("name").and_then(Value::as_str).unwrap_or("");
     let workspace = rag_workspace_for_owner(&session.username);
     let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
-        vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+        vec![json!({ "workspace_slug": workspace.clone(), "source_ref": name })]
     });
     let still_pending = pending.iter().any(|event| {
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
@@ -878,7 +878,7 @@ async fn delete_document(
     .await?;
     let workspace = rag_workspace_for_owner(&session.username);
     let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
-        vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+        vec![json!({ "workspace_slug": workspace.clone(), "source_ref": name })]
     });
     let still_pending = pending.iter().any(|event| {
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
@@ -1412,7 +1412,7 @@ async fn upload_document(
     let name = created.get("name").and_then(Value::as_str).unwrap_or("");
     let workspace = rag_workspace_for_owner(&session.username);
     let pending = flush_rag_outbox(&state, 50).await.unwrap_or_else(|_| {
-        vec![json!({ "workspace_slug": workspace, "source_ref": name })]
+        vec![json!({ "workspace_slug": workspace.clone(), "source_ref": name })]
     });
     let still_pending = pending.iter().any(|event| {
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
@@ -1476,7 +1476,7 @@ async fn index_folder(
     let workspace = rag_workspace_for_owner(&session.username);
     let pending = flush_rag_outbox(&state, 100).await.unwrap_or_else(|_| {
         file_refs.iter().map(|name| json!({
-            "workspace_slug": workspace,
+            "workspace_slug": workspace.clone(),
             "source_ref": name,
         })).collect()
     });
