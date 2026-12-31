@@ -1111,14 +1111,14 @@ Inspeção direta dos arquivos:
 
 | Módulo | Código atual | Estado real |
 |---|---|---|
-| `ontology_router.rs` | Handlers list/upsert retornam HTTP 200 estático; `router()` retorna Router vazio | Nenhuma rota registrada; nenhuma ontologia lida ou gravada |
+| `ontology_router.rs` | Registra GET status e POST extract; valida payload/limites e encaminha apenas para sidecar loopback configurado | Contrato HTTP nativo implementado; extração depende do sidecar local e ainda não foi compilada/homologada |
 | `personal_channels_router.rs` | Handlers list/register retornam HTTP 200 estático; `router()` vazio | Nenhuma rota registrada; nenhum canal pessoal implementado |
 | `assistant_command_handler.rs` | Handler command/intents retorna 200 estático; `router()` vazio | Nenhuma rota registrada; comando unificado não implementado |
 | `assistant_intents.rs` | Handlers list/resolve retornam 200 estático; `router()` vazio | Nenhuma rota registrada; intenções não implementadas |
 | `assistant_media_command.rs` | Handler retorna 200 estático; `router()` vazio | Nenhuma rota registrada; comando de mídia não implementado |
 | `python_artifacts_router.rs` | Registra `POST /python-artifacts`; handler retorna 200 estático | Endpoint falso-positivo: responde sucesso sem gerar/recuperar artefato |
 
-**Decisão imediata:** não contar esses módulos como rotas migradas. Para `python-artifacts`, substituir o 200 estático por 501 explícito enquanto não houver implementação, ou implementar contrato real antes de expor a rota. Para os routers vazios, manter fora da contagem de paridade e criar contratos/handlers antes de ligá-los.
+**Decisão imediata:** não contar módulos com respostas estáticas como rotas migradas. Ontology deixou de ser router vazio e agora possui adapter real para o sidecar local, classificado como PARCIAL até validação e disponibilidade do sidecar. Personal Channels continua fora da contagem de paridade. Para `python-artifacts`, substituir o 200 estático por 501 explícito enquanto não houver implementação, ou implementar contrato real antes de expor a rota.
 
 ### 19.3 Riscos e próximos passos
 
@@ -1529,12 +1529,12 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 | Media: assets, image generation, video jobs, video file e delete | O router Rust só expõe listagem de planilhas e leitura de metadados de job de vídeo via headers. Galeria, geração de imagem/vídeo, arquivo binário e exclusão não estão registrados | AUSENTE/PARCIAL |
 | Remote control: system-action, WOL, media, input, slides, screen-peek, ring, battery, notifications, upload, clipboard e status | Rotas existem, mas router inteiro depende de remote_control_writer; parte de notification/upload/clipboard/status exige realtime/WS; perfil admin | PARCIAL |
 | System/diagnostics: health, sidecar, metrics, resources, onboarding, webhooks, logs, approvals e diagnostics | GET onboarding e resources agora usam security_flags do SQLite quando headers de compatibilidade não chegam; health/update-check são nativos; logs/diagnostics e parte do sidecar ainda dependem do estado Node/supervisor | PARCIAL |
-| Ontology: GET /ontology/status, POST /ontology/extract | O frontend oficial chama ambos; ontology_router::router está vazio e os handlers list/upsert existentes não são registrados nem correspondem ao contrato | AUSENTE |
+| Ontology: GET /ontology/status, POST /ontology/extract | Ambos registrados; status verifica transporte do sidecar; extract valida JSON, nome, MIME, Base64, limite 8 MiB e resposta até 16 MiB, com timeout e destino loopback sem redirects | PARCIAL (sidecar externo ao processo, sem compilação/homologação) |
 | Personal channels: GET /assistant/channels, PUT|DELETE /assistant/channels/:channel, POST /assistant/channels/:channel/test | O frontend oficial chama os contratos; não há rotas correspondentes registradas no Axum. personal_channels_router contém apenas handlers stub e retorna router vazio | AUSENTE |
 
 ### Lacunas prioritárias encontradas
 
-1. Ausência real de rotas: ontology, personal channels, Hugging Face search/install e operações principais de Media.
+1. Ausência real de rotas: personal channels, Hugging Face search/install e operações principais de Media. Ontology agora tem adapter HTTP, mas depende do sidecar local e ainda não está homologado.
 2. Dependência de estado Express: integrations, workflows/office, partes de models/hardware, system diagnostics e media metadata continuam recebendo dados por headers internos.
 3. Escritas condicionais: notebooks, workflows, presentations, remote-control, integrations, models, voice e studios/extensions só ficam nativas quando seus writers/leases estão habilitados. Isso precisa ser tratado no perfil final do runtime, não confundido com cobertura automática.
 4. Dependências especializadas: Worker Python e modelos locais para voz/artefatos; runtimes/provedores externos para IA e geração; realtime/WS para remote-control.
@@ -1543,7 +1543,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 ### Ordem de implementação aprovada para a continuação da Fase 5
 
 - 5A: eliminar dependências de headers/estado Express dos módulos com dados que já possuem fonte SQLite/repositório.
-- 5B: implementar rotas ausentes de ontology e personal channels com contratos explícitos, sem persistir segredos em texto claro.
+- 5B: Ontology ganhou adapter nativo para sidecar loopback; falta validar o sidecar empacotado/operacional. Personal Channels continua pendente de schema próprio, criptografia, merge parcial, mascaramento e testes reais dos três provedores.
 - 5C: modelos/Hugging Face e media, separando acesso externo, tarefas assíncronas, arquivos binários e persistência durável.
 - 5D: fechar dependências restantes de notebooks, workflows, studios, voice, remote-control e system/diagnostics.
 - 5E: matriz final de paridade e critérios de runtime standalone.
@@ -1611,3 +1611,21 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 ### Decisão de escopo
 
 A auditoria documental da Fase 5 está consolidada para orientar a próxima autorização. **A Fase 5 permanece ABERTA e NÃO CONCLUÍDA funcionalmente.** Não foram alterados código, contratos do frontend, routers, bancos ou empacotamento. Não remover Node nesta condição.
+
+### Fase 5B — Ontology Anything (31/12/2026)
+
+**Implementado na branch, sem compilação ou homologação:**
+- `src-rust/crates/calmon-api/src/routes/ontology_router.rs` agora registra `GET /api/v1/ontology/status` e `POST /api/v1/ontology/extract`.
+- O status considera disponível qualquer resposta HTTP do sidecar, inclusive 404 na raiz, reproduzindo o contrato de health de transporte consumido pela UI.
+- A extração encaminha o payload para `{ONTOLOGY_ANYTHING_URL}/v1/ontology/extract`. A URL vem apenas do ambiente e aceita somente HTTP(S) em loopback (`localhost`, IPv4/IPv6 loopback); credenciais, query, fragmentos e hosts externos são recusados.
+- Redirects são desabilitados para impedir que o sidecar redirecione a chamada para destinos externos.
+- Sessão, CSRF e password-change guard protegem os dois endpoints.
+- O payload valida nome de arquivo sem caminho, MIME, opções, Base64 e limite de 8 MiB decodificados. A resposta é limitada a 16 MiB e 30 segundos de timeout (connect 2 s).
+- Testes unitários de tamanho Base64 e restrição loopback foram adicionados; **não executados**.
+- Dependência operacional ainda necessária: binário/serviço Ontology Anything em loopback, configurado por `ONTOLOGY_ANYTHING_URL`. O Worker Python não foi usado como substituto, pois não possui esse mecanismo de extração.
+
+**Classificação:** PARCIAL — contrato Axum implementado estaticamente; dependência do sidecar, compilação e homologação continuam abertas.
+
+**Commits desta implementação:** `8f83ee2d`, `4d0d03cb`, `1595dd12`.
+
+**Personal Channels permanece AUSENTE:** inspeção confirmou que o frontend exige GET/PUT/DELETE/test para Google, WhatsApp e Telegram. Não foi identificada tabela/repositório próprio no schema Rust atual; não será reutilizado `provider_vault_keys` para armazenar credenciais de canais com semântica incompatível. A implementação exige schema versionado, cifra autenticada, merge parcial, mascaramento, env fallback e validadores reais por provedor.
