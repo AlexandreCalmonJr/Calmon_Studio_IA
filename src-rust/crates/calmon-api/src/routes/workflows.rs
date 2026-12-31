@@ -3,7 +3,7 @@
 // | Rota | Situação | Motivo |
 // |---|---|---|
 // | `GET /api/v1/office/state` | **migrada** | só lê `serverState.officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` (estado via headers) |
-// | `GET /api/v1/workflows` | **migrada** | só lê `serverState.savedWorkflows`/`workflowRuns` (estado via headers) + `workflowTemplates` estático; `?limit=` 1..60 como o Node |
+// | `GET /api/v1/workflows` | **migrada standalone** | lê snapshots `saved_workflows`/`workflow_runs` do SQLite via `WorkflowsRepository` + `workflowTemplates` estático; `?limit=` 1..60 como o Node |
 // | `POST /api/v1/workflows` | **migrada sob flag** | escrita no SQLite (snapshot + espelho `workflows`); `CALMON_RUST_WRITES=workflows` |
 // | `POST /api/v1/workflows/generate` | **migrada sob flag** | parser determinístico do Flow Architect (sem IA) + escrita |
 // | `PUT /api/v1/workflows/:id` | **migrada sob flag** | muta o fluxo do snapshot e persiste |
@@ -24,10 +24,10 @@
 // `workflows` e emite os eventos WS pela ponte; o estado em memória do
 // escritório (`officeAgentStatuses`, `activeRoundtable`, `recentRoundtables`)
 // continua no Express.
-// As 2 leituras recebem o estado atual do Node por headers internos injetados
-// pelo proxy (`server.ts`), com teto de tamanho e validação; nada é truncado —
-// se o estado não couber, o header é omitido e o Axum responde 503 para o
-// proxy cair no Express.
+// A leitura de `/workflows` consulta diretamente os snapshots SQLite. Apenas
+// `/office/state` ainda recebe o estado atual do Node por headers internos
+// injetados pelo proxy (`server.ts`), com teto de tamanho e validação; nada é
+// truncado — se o estado não couber, o header é omitido e o Axum responde 503.
 // `GET /workflows` também devolve `templates`. A lista é uma constante privada
 // de `workflowsRouter.ts` (não exportada), então o proxy não consegue
 // repassá-la sem editar o router; ela foi portada para [`WORKFLOW_TEMPLATES_JSON`]
