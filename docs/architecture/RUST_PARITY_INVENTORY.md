@@ -1665,3 +1665,15 @@ A auditoria documental da Fase 5 está consolidada para orientar a próxima auto
 - Foi extraída a filtragem de hits vetoriais para helper puro `_canonical_vector_hits`.
 - Adicionado `services/python-worker/tests/test_vector_store_consistency.py` cobrindo descarte de vetores obsoletos e retorno vazio quando nenhum ID permanece no SQLite.
 - Os testes foram adicionados, mas não executados por decisão de manter a homologação para a Fase 7.
+
+
+## Revisão de evidências — continuação das Fases 3 e 4 (31/12/2026)
+
+- **Agentes/pacotes:** revisão de `calmon-storage/src/agents.rs` confirma transação SQLite, owner+role, limites de referências, staging/rename do workspace, auditoria e rollback do diretório quando o commit falha. Há teste de sincronização/rollback existente, não executado. Reclassificar ciclo de pacote/referências como implementado estaticamente, sujeito a homologação Windows/Linux e revisão de falha na finalização do backup.
+- **Workspace export:** continua filtrando apenas `project_id` explícito; arquivos antigos sem vínculo retornam conflito e precisam de estratégia de migração não destrutiva.
+- **RAG:** vetores retornados são filtrados pelo catálogo SQLite. Ainda não há fila/outbox de operações pendentes nem rotina durável de reconstrução do Chroma; vetores faltantes podem degradar para busca lexical.
+- **Supervisor:** `handle_exit` agora mata e aguarda o filho até STOP_TIMEOUT antes de liberar o slot. Se não encerrar, marca Degraded e não agenda outro processo. Teste de regressão adicionado, não executado.
+- **Token Windows:** arquivo tem permissões POSIX restritas no Unix; ACL Windows explícita ainda não implementada/comprovada.
+- **Health:** endpoint expõe flags de storage/Chroma/embeddings/voz/STT/artefatos; flags não comprovam que cada operação está funcional.
+
+**Classificação atual:** Fase 3 PARCIAL; Fase 4 PARCIAL. Sem build, teste, typecheck, lint, formatação ou homologação nesta rodada.
