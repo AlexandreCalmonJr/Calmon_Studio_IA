@@ -226,18 +226,18 @@ async fn git_history(
         "date": now_iso(&state).await?,
     }])))
 }
-async fn preview(Path(id): Path<String>, headers: HeaderMap) -> Result<Html<String>, ApiError> {
-    let raw = state_header(
-        &headers,
-        WORKSPACE_PROJECTS_HEADER,
-        MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
-        "invalid_workspace_projects_header",
-    )?;
-    let projects = parse_array(
-        raw,
-        WORKSPACE_PROJECTS_HEADER,
-        "invalid_workspace_projects_header",
-    )?;
+async fn preview(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Html<String>, ApiError> {
+    let projects = match headers.get(WORKSPACE_PROJECTS_HEADER) {
+        Some(_) => {
+            let raw = state_header(&headers, WORKSPACE_PROJECTS_HEADER, MAX_WORKSPACE_PROJECTS_HEADER_BYTES, "invalid_workspace_projects_header")?;
+            parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?
+        }
+        None => load_workspace_projects_from_storage(&state).await?,
+    };
     let title = projects
         .iter()
         .find(|project| matches!(project.get("id"), Some(Value::String(value)) if value == &id))
