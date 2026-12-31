@@ -431,7 +431,10 @@ async fn project_file(
     };
     if let Some(file) = files
         .iter()
-        .find(|file| matches!(file.get("path"), Some(Value::String(path)) if path == &file_path))
+        .find(|file| {
+            matches!(file.get("path"), Some(Value::String(path)) if path == &file_path)
+                && file.get("project_id").and_then(Value::as_str) == Some(id.as_str())
+        })
     {
         // `res.json({path, content, source})`: chave com valor `undefined` é omitida.
         let mut body = serde_json::Map::new();
@@ -2066,10 +2069,19 @@ mod tests {
         {
             let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
             repo.save_namespace(
+                calmon_storage::WORKSPACE_PROJECTS_NAMESPACE,
+                &serde_json::json!([
+                    {"id":"p1","name":"Projeto A"},
+                    {"id":"p2","name":"Projeto B"}
+                ]),
+            )
+            .unwrap();
+            repo.save_namespace(
                 calmon_storage::IDE_FILES_NAMESPACE,
                 &serde_json::json!([
-                    {"path":"src/a.ts","language":"typescript","content":"const a = 1;","protected":false},
-                    {"path":".env","language":"text","content":"SEGREDO=1","protected":true}
+                    {"project_id":"p1","path":"src/a.ts","language":"typescript","content":"const a = 1;","protected":false},
+                    {"project_id":"p2","path":"src/segredo-outro-projeto.ts","language":"typescript","content":"não exportar","protected":false},
+                    {"project_id":"p1","path":".env","language":"text","content":"SEGREDO=1","protected":true}
                 ]),
             )
             .unwrap();
@@ -2097,6 +2109,7 @@ mod tests {
         let entries = crate::control_plane::zip::read_zip(&bytes).unwrap();
         let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
         assert!(names.contains(&"src/a.ts"), "{names:?}");
+        assert!(!names.contains(&"src/segredo-outro-projeto.ts"), "{names:?}");
         assert!(names.contains(&"README.calmon.md"));
         // Segredo bloqueado pelo `isProtectedSecretPath`.
         assert!(!names.contains(&".env"));
