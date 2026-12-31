@@ -698,7 +698,7 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 
 ### Fase 5 — bloqueios concretos para runtime sem Node (31/12/2026)
 
-A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. Ontology agora possui adapter HTTP nativo para sidecar loopback, mas segue PARCIAL até empacotamento/validação do sidecar. Permanecem sem rotas nativas Personal Channels, Hugging Face install/SSE e operações centrais de Media. A busca Hugging Face já consulta a API pública pelo Axum. Outros domínios ainda dependem de headers/estado do Express (workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
+A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. Ontology agora possui adapter HTTP nativo para sidecar loopback, mas segue PARCIAL até empacotamento/validação do sidecar. Permanecem sem rotas nativas Personal Channels e operações centrais de Media. Hugging Face search e install/SSE já estão registrados no Axum; instalação usa Ollama `/api/pull` e exige admin/developer. Outros domínios ainda dependem de headers/estado do Express (workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
 
 Consequência: não é seguro remover calmon-node nem resources/server.mjs do bundle ainda. Node continua permitido apenas como ferramenta de build do Vite; a remoção do runtime depende de concluir os lotes 5A–5E e de comprovar a execução standalone das capacidades consumidas pelo frontend oficial.
 
@@ -727,4 +727,4 @@ Consequência: não é seguro remover calmon-node nem resources/server.mjs do bu
 
 - GET `/api/v1/models/huggingface/search` consulta API pública fixa, filtra GGUF e normaliza o resultado para o frontend-server.
 - A busca aplica sessão/CSRF/password-change guard, timeout, limites de consulta/resposta e não segue redirects.
-- POST install/SSE continua bloqueado até integrar de forma segura com o Ollama local e validar a referência do modelo.
+- POST install/SSE chama o Ollama local resolvido do perfil ativo, valida referência HF e emite progresso real. Ainda falta homologar cancelamento/desconexão, downloads longos, versões Ollama e quantizações.
