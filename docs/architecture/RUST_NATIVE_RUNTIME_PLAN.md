@@ -701,3 +701,10 @@ A correção da exportação não será feita inferindo propriedade de arquivo a
 A matriz oficial frontend-server × Axum está em RUST_PARITY_INVENTORY.md. A revisão encontrou endpoints do frontend sem rota Rust nativa (ontology, personal channels, Hugging Face search/install e operações centrais de Media) e domínios que ainda dependem de headers/estado do Express (integrations, workflows/office, hardware/model state, system diagnostics e media metadata). Também existem escritas condicionadas a writers e capacidades externas/Worker.
 
 Consequência: não é seguro remover calmon-node nem resources/server.mjs do bundle ainda. Node continua permitido apenas como ferramenta de build do Vite; a remoção do runtime depende de concluir os lotes 5A–5E e de comprovar a execução standalone das capacidades consumidas pelo frontend oficial.
+
+
+### Fase 5A — workflow list standalone (31/12/2026)
+
+- GET /workflows agora lê snapshots SQLite (saved_workflows e workflow_runs) diretamente, sem depender de headers do Express.
+- GET /office/state permanece dependente do estado em memória do Express; não remover o Node enquanto esse estado não tiver persistência/dono nativo.
+- Escritas de workflows seguem protegidas pelo writer/lease; nenhum perfil de runtime foi alterado.
