@@ -57,7 +57,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use calmon_services::python_worker::{
     call_worker_route, normalize_worker_url, read_worker_token,
-    secure_worker_token_directory, secure_worker_token_file, PythonWorkerConfig,
+    secure_worker_token_directory, secure_worker_token_file,
+    validate_worker_token_directories, PythonWorkerConfig,
     DEFAULT_PYTHON_WORKER_URL,
 };
 use serde::{Deserialize, Serialize};
@@ -619,6 +620,8 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
     let parent = path
         .parent()
         .ok_or_else(|| "Diretório do token do Python Worker inválido.".to_owned())?;
+    validate_worker_token_directories(app_root)
+        .map_err(|error| format!("Caminho do token do Python Worker inválido: {error}"))?;
     std::fs::create_dir_all(parent)
         .map_err(|error| format!("Não foi possível criar o diretório do token do Worker: {error}"))?;
     let brain_dir = parent
