@@ -1443,45 +1443,35 @@ async fn index_folder(
     .await
     .map_err(|_| ApiError::internal("Tarefa de leitura da pasta falhou."))??;
     let indexed_count = files.len();
-    let rag_files = files.clone();
-    run_knowledge_write(&state, move |repo| {
+    let owner = session.username.clone();
+    let file_refs = run_knowledge_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let docs: Vec<Value> = files
             .iter()
             .map(|file| build_folder_document(file, &now))
             .collect();
-        repo.replace_documents(&docs, &now)
+        let rag_events: Vec<Value> = docs
+            .iter()
+            .map(|doc| rag_upsert_event(&owner, doc))
+            .collect();
+        let refs = docs
+            .iter()
+            .filter_map(|doc| doc.get("name").and_then(Value::as_str).map(str::to_owned))
+            .collect::<Vec<_>>();
+        repo.replace_documents_with_rag(&docs, &rag_events, &now)?;
+        Ok(refs)
     })
     .await?;
 
-    // O SQLite/Rust é a fonte documental principal. Depois do commit, espelha
-    // cada arquivo no índice vetorial Python sem desfazer a indexação principal
-    // quando o Worker estiver indisponível.
-    let config = state.python_worker.as_deref().cloned()
-        .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
-    let mut rag_indexed_count = 0usize;
-    for file in rag_files {
-        let source_ref = js_slice(&file.rel_name, 255);
-        let payload = json!({
-            "workspace_slug": rag_workspace_for_owner(&session.username),
-            "source_ref": source_ref,
-            "content": file.content,
-            "metadata": {
-                "category": file.category,
-                "owner_user_id": session.username,
-            },
-        });
-        if calmon_services::python_worker::call_worker_route(
-            &config,
-            "/rag/ingest",
-            "POST",
-            Some(&payload),
-            Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
-        ).await.is_some() {
-            rag_indexed_count += 1;
-        }
-    }
-    let rag_failed_count = indexed_count.saturating_sub(rag_indexed_count);
+    // A outbox é gravada junto com os documentos. Se o Worker estiver offline,
+    // a operação permanece no SQLite e será retomada na próxima chamada RAG.
+    let pending = flush_rag_outbox(&state, 100).await.unwrap_or_default();
+    let workspace = rag_workspace_for_owner(&session.username);
+    let rag_failed_count = pending.iter().filter(|event| {
+        event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+            && event.get("source_ref").and_then(Value::as_str).is_some_and(|source| file_refs.iter().any(|name| name == source))
+    }).count();
+    let rag_indexed_count = indexed_count.saturating_sub(rag_failed_count);
     Ok(Json(json!({
         "status": "indexed",
         "folder": raw_folder,
