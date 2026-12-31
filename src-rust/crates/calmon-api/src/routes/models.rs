@@ -375,10 +375,13 @@ pub(crate) async fn resolve_chat_runtime(
         if !probe.reachable || probe.models.is_empty() {
             return None;
         }
-        let selected = requested
-            .filter(|wanted| !matches!(wanted.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini"))
-            .and_then(|wanted| probe.models.iter().find(|candidate| candidate.name.eq_ignore_ascii_case(wanted)))
-            .or_else(|| probe.models.first())?;
+        let explicit_local = requested
+            .filter(|wanted| !matches!(wanted.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini"));
+        let selected = if let Some(wanted) = explicit_local {
+            probe.models.iter().find(|candidate| candidate.name.eq_ignore_ascii_case(wanted))?
+        } else {
+            probe.models.first()?
+        };
         let model = selected.name.clone();
         let base = if ollama_base.trim_end_matches('/').ends_with("/v1") {
             ollama_base.trim_end_matches('/').to_owned()
