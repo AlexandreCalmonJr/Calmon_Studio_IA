@@ -99,7 +99,7 @@ def test_partial_existing_rag_table_is_rejected(tmp_path) -> None:
     assert not (tmp_path / "backups" / "python-rag").exists()
 
 
-def test_v1_rag_schema_migrates_to_v2_after_verified_backup(tmp_path) -> None:
+def test_v1_rag_schema_migrates_to_v3_after_verified_backup(tmp_path) -> None:
     db_path = tmp_path / "brain_rag.db"
     _create_complete_rag_schema(db_path)
     with sqlite3.connect(db_path) as connection:
