@@ -2616,6 +2616,14 @@ pub(crate) async fn run_assistant_command(
             .await
             {
                 Ok(summary) => {
+                    if !summary.unavailable_models.is_empty() {
+                        crate::routes::models::record_unavailable_chat_models(
+                            state,
+                            &session.username,
+                            &summary.unavailable_models,
+                        )
+                        .await;
+                    }
                     state.assistant_metrics.record_inference(
                         &summary.model_used,
                         summary.latency_ms,

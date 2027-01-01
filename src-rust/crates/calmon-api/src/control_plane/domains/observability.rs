@@ -203,7 +203,7 @@ mod tests {
 
     fn gateway_with_observability(db_path: PathBuf) -> (Arc<ToolGateway>, Arc<Mutex<QaState>>) {
         let mut gateway = new_gateway();
-        let creative_state = creative::register(&mut gateway);
+        let creative_state = creative::register(&mut gateway, None);
         let _design =
             crate::control_plane::domains::design::register(&mut gateway, Some(creative_state));
         let qa_state = qa::register(&mut gateway, db_path.clone());

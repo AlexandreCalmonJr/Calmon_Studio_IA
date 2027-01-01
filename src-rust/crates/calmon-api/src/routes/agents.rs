@@ -194,9 +194,8 @@ pub fn router(state: AppState) -> Router<AppState> {
                 post(apply_model_recommendations),
             );
     }
-    if state.assistant_loop.is_some() {
-        routes = routes.route("/api/v1/agents/{role}/playground", post(agent_playground));
-    }
+    // O playground resolve o provedor pelo cofre do usuário, como o chat.
+    routes = routes.route("/api/v1/agents/{role}/playground", post(agent_playground));
     if state.agents_writer.is_some() && state.assistant_loop.is_some() {
         routes = routes
             .route("/api/v1/agents/{role}/stream", post(agent_stream))
@@ -1296,7 +1295,7 @@ async fn create_agent(
         }
         created.insert("version".to_owned(), Value::from(1));
         created.insert("updated_at".to_owned(), Value::String(now));
-        let created = Value::Object(created);
+        let mut created = Value::Object(created);
         agents.insert(0, created.clone());
         if let Some(Value::Array(installed)) = created.get("installed_skills") {
             for (index, skill_name) in installed.iter().enumerate() {
@@ -1400,6 +1399,77 @@ async fn create_agent(
                         skill.insert("updated_at".to_owned(), Value::String(now));
                         skills.insert(0, Value::Object(skill));
                     }
+                }
+            }
+        }
+        // Todo especialista novo recebe as skills dos estúdios, para usar as
+        // ferramentas do Estúdio e publicar a mídia gerada no chat.
+        let created_role_text = created
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if !created_role_text.is_empty() {
+            let now_skills = repo.now_iso().map_err(storage_error)?;
+            for template in calmon_storage::studio_skills_for_role(&created_role_text, &now_skills) {
+                let existing = skills.iter().position(|skill| {
+                    skill.get("id").and_then(Value::as_str) == Some(template.id.as_str())
+                });
+                match existing {
+                    Some(index) => {
+                        let skill = &mut skills[index];
+                        let mut assigned = skill
+                            .get("assigned_agents")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        let role_value = Value::String(created_role_text.clone());
+                        if !assigned.contains(&role_value) {
+                            assigned.push(role_value);
+                            set_field(skill, "assigned_agents", Value::Array(assigned));
+                            set_field(skill, "updated_at", Value::String(now_skills.clone()));
+                        }
+                    }
+                    None => {
+                        if let Ok(value) = serde_json::to_value(&template) {
+                            skills.insert(0, value);
+                        }
+                    }
+                }
+            }
+            if let Some(agent) = agents.first_mut() {
+                let names: Vec<Value> = skills
+                    .iter()
+                    .filter(|skill| {
+                        skill
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| id.starts_with("studio_"))
+                            && skill
+                                .get("assigned_agents")
+                                .and_then(Value::as_array)
+                                .is_some_and(|list| {
+                                    list.iter()
+                                        .any(|item| item.as_str() == Some(created_role_text.as_str()))
+                                })
+                    })
+                    .filter_map(|skill| skill.get("name").cloned())
+                    .collect();
+                let mut installed = agent
+                    .get("installed_skills")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                for name in names {
+                    if !installed.contains(&name) {
+                        installed.push(name);
+                    }
+                }
+                set_field(agent, "installed_skills", Value::Array(installed));
+            }
+            if let Some(agent) = agents.first() {
+                if let Some(installed) = agent.get("installed_skills").cloned() {
+                    set_field(&mut created, "installed_skills", installed);
                 }
             }
         }
@@ -3605,6 +3675,7 @@ async fn agent_stream(
 struct AgentTurn {
     agent: crate::control_plane::turn_context::TurnAgent,
     turn: crate::control_plane::turn_context::BuiltTurnContext,
+    runtime: std::sync::Arc<crate::control_plane::assistant_loop::AssistantRuntime>,
     model: String,
     requested_model: String,
 }
@@ -3707,18 +3778,34 @@ async fn load_agent_turn(
     let requested_model = turn.runtime.resolved_model.requested_model.clone();
     let runtime = match state.assistant_loop.clone() {
         Some(runtime) => runtime,
-        None => {
-            return Err(
-                ApiError::service_unavailable("Runtime do assistente não configurado.")
-                    .into_response(),
-            )
-        }
+        None => match crate::routes::models::resolve_chat_runtime(
+            state,
+            owner,
+            Some(requested_model.as_str()),
+            Some(role),
+            false,
+        )
+        .await
+        {
+            Some(runtime) => runtime,
+            None => {
+                return Err((
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({
+                        "code": "provider_unavailable",
+                        "error": "Nenhum provedor de IA ativo foi encontrado no cofre. Configure uma conexão em Configurações > Chaves de API."
+                    })),
+                )
+                    .into_response())
+            }
+        },
     };
     let model =
         crate::control_plane::assistant_loop::runtime_model_for(&requested_model, &runtime.model);
     Ok(AgentTurn {
         agent,
         turn,
+        runtime,
         model,
         requested_model,
     })
@@ -3732,10 +3819,7 @@ async fn run_agent_inference(
     session_id: &str,
 ) -> Result<crate::control_plane::assistant_loop::AssistantTurnResult, String> {
     use crate::control_plane::assistant_loop::{run_assistant_turn, AssistantLoopOptions};
-    let runtime = state
-        .assistant_loop
-        .clone()
-        .ok_or_else(|| "Runtime do assistente não configurado.".to_owned())?;
+    let runtime = agent_turn.runtime.clone();
     let history: Vec<calmon_services::provider::ChatMessage> = agent_turn
         .turn
         .runtime
@@ -3841,6 +3925,14 @@ async fn agent_playground(
                 .into_response()
         }
     };
+    if !result.unavailable_models.is_empty() {
+        crate::routes::models::record_unavailable_chat_models(
+            &state,
+            &session.username,
+            &result.unavailable_models,
+        )
+        .await;
+    }
     let latency_ms = (started.elapsed().as_millis() as i64).max(1);
     let text = result.text;
     let mut out = Map::new();
@@ -4194,7 +4286,8 @@ mod tests {
             client,
             model: "test-model".to_owned(),
             max_steps: 2,
-        fallback_clients: Vec::new(),
+            fallback_clients: Vec::new(),
+            is_local: false,
         })
     }
     /// Semeia o agente `tutor` no `agents_list` e a tabela `app_tasks` usada

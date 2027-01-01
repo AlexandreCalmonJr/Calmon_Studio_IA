@@ -318,21 +318,68 @@ async fn resolve_permissions_matrix(
         _ => Ok(Vec::new()),
     }
 }
+async fn read_json_array_snapshot(
+    state: &AppState,
+    namespace: &str,
+) -> Result<Vec<Value>, ApiError> {
+    use sqlx::Row;
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable(format!(
+            "Storage SQLite não configurado para {namespace}."
+        ))
+    })?;
+    let row = storage
+        .fetch_optional(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+            &[calmon_storage::Param::Text(namespace.to_owned())],
+        )
+        .await
+        .map_err(|_| ApiError::internal(format!("Falha ao ler {namespace} do SQLite.")))?;
+    let parsed = row
+        .and_then(|row| row.get::<Option<String>, _>("payload_json"))
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    match parsed {
+        Some(Value::Array(items)) => Ok(items),
+        _ => Ok(Vec::new()),
+    }
+}
 // ----------------------------------------------------------------- leituras
-// 1. `GET /security/cyber-shield-status`.
-async fn cyber_shield_status(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let network_isolated = flag_header(
-        &headers,
-        NETWORK_ISOLATED_HEADER,
-        "invalid_network_isolated_header",
-    )?;
-    let kill_switch_active =
-        flag_header(&headers, KILL_SWITCH_HEADER, "invalid_kill_switch_header")?;
-    let pending_approvals = count_header(
-        &headers,
-        PENDING_APPROVALS_HEADER,
-        "invalid_pending_approvals_header",
-    )?;
+// 1. `GET /security/cyber-shield-status`: headers do proxy quando presentes;
+// sem o proxy, lê `security_flags` e `approvals` do SQLite.
+async fn cyber_shield_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let has_any_header = headers.contains_key(NETWORK_ISOLATED_HEADER)
+        || headers.contains_key(KILL_SWITCH_HEADER)
+        || headers.contains_key(PENDING_APPROVALS_HEADER);
+    let (network_isolated, kill_switch_active, pending_approvals) = if has_any_header {
+        (
+            flag_header(
+                &headers,
+                NETWORK_ISOLATED_HEADER,
+                "invalid_network_isolated_header",
+            )?,
+            flag_header(&headers, KILL_SWITCH_HEADER, "invalid_kill_switch_header")?,
+            count_header(
+                &headers,
+                PENDING_APPROVALS_HEADER,
+                "invalid_pending_approvals_header",
+            )?,
+        )
+    } else {
+        let flags = resolve_security_flags(&state, &headers).await?;
+        let approvals = read_json_array_snapshot(&state, "approvals").await?;
+        let pending = approvals
+            .iter()
+            .filter(|item| item.get("status").and_then(Value::as_str) == Some("pending"))
+            .count() as u64;
+        (
+            flag_of(&flags, "networkIsolated"),
+            flag_of(&flags, "killSwitchActive"),
+            pending,
+        )
+    };
     let mut out = Map::new();
     out.insert(
         "status".to_owned(),
@@ -466,37 +513,78 @@ async fn red_team(
     out.insert("recommendations".to_owned(), Value::Array(recommendations));
     Ok(Json(Value::Object(out)))
 }
-// 7. `GET /security/permissions-matrix`.
-async fn permissions_matrix(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let rules = json_array_header(
-        &headers,
-        PERMISSIONS_MATRIX_HEADER,
-        MAX_PERMISSIONS_MATRIX_HEADER_BYTES,
-        "invalid_permissions_matrix_header",
-    )?;
-    let vault_locked = flag_header(&headers, VAULT_LOCKED_HEADER, "invalid_vault_locked_header")?;
+// 7. `GET /security/permissions-matrix`: headers do proxy quando presentes;
+// sem o proxy, lê `permissions_matrix` e `security_flags` do SQLite.
+async fn permissions_matrix(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let rules = resolve_permissions_matrix(&state, &headers).await?;
+    let vault_locked = if headers.contains_key(VAULT_LOCKED_HEADER) {
+        flag_header(&headers, VAULT_LOCKED_HEADER, "invalid_vault_locked_header")?
+    } else {
+        let flags = resolve_security_flags(&state, &headers).await?;
+        flag_of(&flags, "vaultLocked")
+    };
     let mut out = Map::new();
     out.insert("rules".to_owned(), Value::Array(rules));
     out.insert("vault_locked".to_owned(), Value::Bool(vault_locked));
     Ok(Json(Value::Object(out)))
 }
-// 9. `GET /security/sentinel` (`getSentinelStatePayload()`).
-async fn sentinel_state(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    let vault_locked = flag_header(&headers, VAULT_LOCKED_HEADER, "invalid_vault_locked_header")?;
-    let kill_switch = flag_header(&headers, KILL_SWITCH_HEADER, "invalid_kill_switch_header")?;
-    let pii_shield = flag_header(&headers, PII_SHIELD_HEADER, "invalid_pii_shield_header")?;
-    let quarantined = json_array_header(
-        &headers,
-        QUARANTINED_AGENTS_HEADER,
-        MAX_QUARANTINED_AGENTS_HEADER_BYTES,
-        "invalid_quarantined_agents_header",
-    )?;
-    let incidents = json_array_header(
-        &headers,
-        SENTINEL_INCIDENTS_HEADER,
-        MAX_SENTINEL_INCIDENTS_HEADER_BYTES,
-        "invalid_sentinel_incidents_header",
-    )?;
+// 9. `GET /security/sentinel` (`getSentinelStatePayload()`): headers do proxy
+// quando presentes; sem o proxy, lê flags e `sentinel_incidents` do SQLite.
+async fn sentinel_state(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let need_flags = !headers.contains_key(VAULT_LOCKED_HEADER)
+        || !headers.contains_key(KILL_SWITCH_HEADER)
+        || !headers.contains_key(PII_SHIELD_HEADER)
+        || !headers.contains_key(QUARANTINED_AGENTS_HEADER);
+    let flags = if need_flags {
+        resolve_security_flags(&state, &headers).await?
+    } else {
+        Value::Null
+    };
+    let vault_locked = if headers.contains_key(VAULT_LOCKED_HEADER) {
+        flag_header(&headers, VAULT_LOCKED_HEADER, "invalid_vault_locked_header")?
+    } else {
+        flag_of(&flags, "vaultLocked")
+    };
+    let kill_switch = if headers.contains_key(KILL_SWITCH_HEADER) {
+        flag_header(&headers, KILL_SWITCH_HEADER, "invalid_kill_switch_header")?
+    } else {
+        flag_of(&flags, "killSwitchActive")
+    };
+    let pii_shield = if headers.contains_key(PII_SHIELD_HEADER) {
+        flag_header(&headers, PII_SHIELD_HEADER, "invalid_pii_shield_header")?
+    } else {
+        flag_of(&flags, "piiShieldEnabled")
+    };
+    let quarantined = if headers.contains_key(QUARANTINED_AGENTS_HEADER) {
+        json_array_header(
+            &headers,
+            QUARANTINED_AGENTS_HEADER,
+            MAX_QUARANTINED_AGENTS_HEADER_BYTES,
+            "invalid_quarantined_agents_header",
+        )?
+    } else {
+        flags
+            .get("quarantinedAgents")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let incidents = if headers.contains_key(SENTINEL_INCIDENTS_HEADER) {
+        json_array_header(
+            &headers,
+            SENTINEL_INCIDENTS_HEADER,
+            MAX_SENTINEL_INCIDENTS_HEADER_BYTES,
+            "invalid_sentinel_incidents_header",
+        )?
+    } else {
+        read_json_array_snapshot(&state, "sentinel_incidents").await?
+    };
     let mut out = Map::new();
     out.insert("vault_locked".to_owned(), Value::Bool(vault_locked));
     out.insert("kill_switch_active".to_owned(), Value::Bool(kill_switch));
@@ -1300,9 +1388,26 @@ mod tests {
         );
         assert_eq!(response.content_type.as_deref(), Some("application/json"));
     }
+    fn seed_snapshot(fixture: &Fixture, namespace: &str, payload: &str) {
+        let repo = calmon_storage::SecurityRepository::writable(fixture.db.path()).unwrap();
+        repo.connection()
+            .execute(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) \
+                 VALUES (?1, ?2, '2026-01-01T00:00:00.000Z') \
+                 ON CONFLICT(namespace) DO UPDATE SET payload_json = excluded.payload_json",
+                (namespace, payload),
+            )
+            .unwrap();
+    }
     #[tokio::test]
-    async fn status_sem_header_responde_503_e_invalido_400() {
-        let (state, _fixture) = security_app().await;
+    async fn status_sem_header_le_do_sqlite_e_invalido_400() {
+        let (state, fixture) = security_app().await;
+        seed_snapshot(&fixture, "security_flags", FLAGS);
+        seed_snapshot(
+            &fixture,
+            "approvals",
+            r#"[{"id":"ap1","status":"pending"},{"id":"ap2","status":"pending"},{"id":"ap3","status":"approved"}]"#,
+        );
         let missing = request(
             state.clone(),
             Method::GET,
@@ -1311,8 +1416,17 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(missing.json["code"], "service_unavailable");
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(
+            missing.json,
+            json!({
+                "status": "protected",
+                "network_isolated": false,
+                "kill_switch_active": false,
+                "pending_approvals": 2,
+                "active_policies": 4
+            })
+        );
         let invalid = request(
             state,
             Method::GET,
@@ -1416,6 +1530,47 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["rules"][0]["agent_role"], "coding_agent");
         assert_eq!(response.json["vault_locked"], true);
+    }
+    #[tokio::test]
+    async fn permissions_matrix_sem_headers_le_do_sqlite() {
+        let (state, fixture) = security_app().await;
+        seed_snapshot(&fixture, "permissions_matrix", MATRIX);
+        seed_snapshot(&fixture, "security_flags", FLAGS);
+        let response = request(
+            state,
+            Method::GET,
+            "/api/v1/security/permissions-matrix",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["rules"][0]["agent_role"], "coding_agent");
+        assert_eq!(response.json["vault_locked"], true);
+    }
+    #[tokio::test]
+    async fn sentinel_sem_headers_le_do_sqlite() {
+        let (state, fixture) = security_app().await;
+        seed_snapshot(&fixture, "security_flags", FLAGS);
+        seed_snapshot(
+            &fixture,
+            "sentinel_incidents",
+            r#"[{"id":"inc_1","severity":"high"},{"id":"inc_2"}]"#,
+        );
+        let response = request(
+            state,
+            Method::GET,
+            "/api/v1/security/sentinel",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["vault_locked"], true);
+        assert_eq!(response.json["kill_switch_active"], false);
+        assert_eq!(response.json["pii_shield_enabled"], true);
+        assert_eq!(response.json["quarantined_agents"], json!([]));
+        assert_eq!(response.json["incidents"].as_array().unwrap().len(), 2);
     }
     #[tokio::test]
     async fn escritas_nao_sao_expostas_sem_a_flag() {

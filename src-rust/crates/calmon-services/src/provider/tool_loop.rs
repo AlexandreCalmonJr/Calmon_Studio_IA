@@ -253,6 +253,8 @@ pub struct ToolLoopResult {
     pub fallback_occurred: bool,
     /// Índice da alternativa usada, na lista recebida pelo loop.
     pub fallback_index: Option<usize>,
+    /// Modelos que retornaram HTTP 404 antes do primeiro stream.
+    pub unavailable_models: Vec<String>,
 }
 
 /// Executa o ciclo rodada → ferramentas → rodada até a resposta final,
@@ -276,6 +278,7 @@ where
     let mut model_used = request.model.clone().unwrap_or_default();
     let mut fallback_occurred = false;
     let mut fallback_index = None;
+    let mut unavailable_models: Vec<String> = Vec::new();
 
     for step in 0..max_steps {
         if options
@@ -298,6 +301,9 @@ where
         let stream = match active_client.stream_chat(round_request.clone()).await {
             Ok(stream) => stream,
             Err(first_error) if step == 0 && retryable_before_stream(&first_error) => {
+                if model_unavailable_error(&first_error) && !model_used.is_empty() {
+                    unavailable_models.push(model_used.clone());
+                }
                 let mut last_error = first_error;
                 let mut connected = None;
                 for (candidate_index, (fallback_client, fallback_model)) in options.fallbacks.iter().enumerate() {
@@ -313,6 +319,12 @@ where
                             break;
                         }
                         Err(error) if retryable_before_stream(&error) => {
+                            if model_unavailable_error(&error)
+                                && !fallback_model.is_empty()
+                                && !unavailable_models.contains(fallback_model)
+                            {
+                                unavailable_models.push(fallback_model.clone());
+                            }
                             last_error = error;
                         }
                         Err(error) => return Err(ToolLoopError::Provider(error)),
@@ -373,7 +385,13 @@ where
         model_used,
         fallback_occurred,
         fallback_index,
+        unavailable_models,
     })
+}
+
+/// HTTP 404 indica modelo ou função não liberada para a conta.
+fn model_unavailable_error(error: &ProviderError) -> bool {
+    matches!(error, ProviderError::Http { status: 404, .. })
 }
 
 /// Erros transitórios na abertura HTTP do primeiro stream.
@@ -381,7 +399,11 @@ where
 fn retryable_before_stream(error: &ProviderError) -> bool {
     match error {
         ProviderError::Network(_) | ProviderError::Timeout(_) => true,
-        ProviderError::Http { status, .. } => *status == 429 || (500..=599).contains(status),
+        // 404 em provedor multi-modelo normalmente é modelo/function não
+        // disponível na conta: tenta o próximo modelo candidato do cofre.
+        ProviderError::Http { status, .. } => {
+            *status == 404 || *status == 429 || (500..=599).contains(status)
+        }
         ProviderError::InvalidConfig(_)
         | ProviderError::StreamInterrupted(_)
         | ProviderError::Stream(_) => false,
@@ -554,7 +576,7 @@ fn accumulate_usage(total: &mut Option<Usage>, round: Option<Usage>) {
 
 #[cfg(test)]
 mod failover_policy_tests {
-    use super::retryable_before_stream;
+    use super::{model_unavailable_error, retryable_before_stream};
     use crate::provider::ProviderError;
 
     #[test]
@@ -568,6 +590,18 @@ mod failover_policy_tests {
         assert!(retryable_before_stream(&ProviderError::Http {
             status: 503,
             message: "unavailable".into(),
+        }));
+        assert!(retryable_before_stream(&ProviderError::Http {
+            status: 404,
+            message: "model not found for account".into(),
+        }));
+        assert!(model_unavailable_error(&ProviderError::Http {
+            status: 404,
+            message: "model not found for account".into(),
+        }));
+        assert!(!model_unavailable_error(&ProviderError::Http {
+            status: 429,
+            message: "rate limited".into(),
         }));
         assert!(!retryable_before_stream(&ProviderError::Http {
             status: 400,

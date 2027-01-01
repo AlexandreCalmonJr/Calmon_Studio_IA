@@ -339,6 +339,33 @@ export function validateCronSchedule(expr: string): boolean {
   return parts.every((p) => /^(\*|\d+(-\d+)?(,\d+(-\d+)?)*)(\/\d+)?$/.test(p));
 }
 
+/**
+ * Título legível do fluxo gerado: usa um nome conhecido quando a rotina é
+ * reconhecível e, fora isso, a primeira frase do pedido (cortada em 52).
+ * Mesma regra de `friendly_workflow_title` no Rust (contrato de equivalência).
+ */
+function friendlyWorkflowTitle(clean: string): string {
+  const lower = clean.toLowerCase();
+  const has = (words: string[]) => words.some((word) => lower.includes(word));
+  const known = has(['resumo matinal', 'briefing matinal'])
+    ? 'Resumo Matinal'
+    : has(['golpe', 'phishing', 'link suspeito', 'links suspeitos'])
+      ? 'Verificação de Links e Golpes'
+      : has(['planilha', 'gastos', 'despesas'])
+        ? 'Relatório em Planilha'
+        : has(['inglês', 'ingles'])
+          ? 'Estudo de Inglês'
+          : has(['slide', 'apresenta', 'powerpoint', 'pptx'])
+            ? has(['pesquis'])
+              ? 'Pesquisa e Slides'
+              : 'Apresentação de Slides'
+            : null;
+  if (known) return known;
+  const firstLine = clean.split(/[.!?;\n]/)[0]?.trim() ?? '';
+  if (!firstLine) return 'Fluxo Criado com Flow Architect';
+  return firstLine.length > 52 ? `${firstLine.slice(0, 49)}...` : firstLine;
+}
+
 export function parseWorkflowPromptToGraph(prompt: string): GeneratedWorkflowDraft {
   const clean = (prompt || '').trim();
   const norm = normalizeToken(clean);
@@ -466,11 +493,8 @@ export function parseWorkflowPromptToGraph(prompt: string): GeneratedWorkflowDra
   });
   connections.push({ id: `conn-${prevId}-${actionId}`, fromNodeId: prevId, toNodeId: actionId });
 
-  const shortTitle =
-    clean.length > 52 ? `${clean.slice(0, 49)}...` : clean || 'Fluxo Criado com Flow Architect';
-
   return {
-    title: shortTitle,
+    title: friendlyWorkflowTitle(clean),
     description: clean || 'Rotina automatizada gerada pelo Agente Flow Architect.',
     schedule_cron: scheduleCron,
     schedule_label: scheduleLabel,

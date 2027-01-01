@@ -1409,7 +1409,8 @@ mod tests {
             client,
             model: "test-model".to_owned(),
             max_steps: 1,
-        fallback_clients: Vec::new(),
+            fallback_clients: Vec::new(),
+            is_local: false,
         })
     }
     #[tokio::test]

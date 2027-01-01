@@ -90,6 +90,22 @@ export interface ChatCitation {
   sourceType?: string;
 }
 
+export interface AgentOutput {
+  agent_role?: string;
+  agent_name?: string;
+  summary?: string;
+  objective?: string;
+  model_used?: string;
+  requested_model?: string;
+}
+
+export interface ChatOrchestrationInfo {
+  agentOutputs: AgentOutput[];
+  selectedAgents: string[];
+  mode?: string;
+  planSteps: string[];
+}
+
 export interface StreamChatOptions extends ChatSendOptions {
   prompt: string;
   sessionId: string;
@@ -107,6 +123,8 @@ export interface StreamChatOptions extends ChatSendOptions {
   onArtifactPayload?: (payload: Record<string, unknown>) => void;
   /** Citações do RAG de projeto (evento `done`). */
   onCitations?: (citations: ChatCitation[]) => void;
+  /** Pareceres dos especialistas e modo de orquestração (evento `done`). */
+  onOrchestration?: (info: ChatOrchestrationInfo) => void;
 }
 
 /** Lê um arquivo do navegador no formato aceito por `/chat/stream`. */
@@ -139,6 +157,12 @@ interface StreamEvent {
   artifact?: { id?: string; title?: string; filename?: string } | null;
   artifact_payload?: Record<string, unknown> | null;
   citations?: unknown[];
+  task_data?: {
+    agent_outputs?: AgentOutput[];
+    selected_agents?: unknown[];
+    orchestration_mode?: string;
+    plan_steps?: unknown[];
+  } | null;
 }
 
 export async function streamChat(options: StreamChatOptions): Promise<void> {
@@ -159,6 +183,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
     onArtifact,
     onArtifactPayload,
     onCitations,
+    onOrchestration,
   } = options;
   const res = await apiFetch('/chat/stream', {
     method: 'POST',
@@ -266,6 +291,24 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
               .filter((citation) => citation.title)
           : [];
         if (citations.length > 0) onCitations?.(citations);
+        const task = event.task_data;
+        if (task && typeof task === 'object' && onOrchestration) {
+          const agentOutputs = Array.isArray(task.agent_outputs)
+            ? task.agent_outputs.filter(
+                (item): item is AgentOutput => Boolean(item) && typeof item === 'object'
+              )
+            : [];
+          const selectedAgents = Array.isArray(task.selected_agents)
+            ? task.selected_agents.map((item) => String(item || '').trim()).filter(Boolean)
+            : [];
+          const planSteps = Array.isArray(task.plan_steps)
+            ? task.plan_steps.map((item) => String(item || '').trim()).filter(Boolean)
+            : [];
+          const mode = String(task.orchestration_mode || '').trim() || undefined;
+          if (agentOutputs.length > 0 || selectedAgents.length > 1 || (mode && mode !== 'single')) {
+            onOrchestration({ agentOutputs, selectedAgents, mode, planSteps });
+          }
+        }
         if (
           event.artifact_payload &&
           typeof event.artifact_payload === 'object' &&

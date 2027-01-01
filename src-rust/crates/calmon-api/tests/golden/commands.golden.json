@@ -70,6 +70,16 @@
           "universal": false
         },
         {
+          "id": "creative.slides",
+          "title": "Gerar slides",
+          "description": "Cria uma apresentação (slides) a partir de uma descrição.",
+          "examples": [
+            "Gera slides sobre produtividade",
+            "Cria uma apresentação do produto"
+          ],
+          "universal": false
+        },
+        {
           "id": "creative.spreadsheet",
           "title": "Criar planilha",
           "description": "Transforma dados em planilha.",

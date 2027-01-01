@@ -11,10 +11,11 @@
  *   DELETE /api/v1/spreadsheets/:id
  *   GET    /api/v1/media/youtube/search
  *   GET    /api/v1/media/assets
- *   POST   /api/v1/media/images
- *   POST   /api/v1/media/videos
  *   GET    /api/v1/media/videos/:jobId/file
  *   DELETE /api/v1/media/assets/:id
+ * Migradas para o Axum (provider-agnostic):
+ *   POST   /api/v1/media/images
+ *   POST   /api/v1/media/videos
  *
  * Para cada rota: sucesso autenticado, 401 sem credencial e 403 quando
  * aplicável. Nas migradas compara Express sem proxy × Express com proxy × Axum
@@ -463,8 +464,9 @@ async function main() {
       { label: 'DELETE /spreadsheets/:id', method: 'DELETE', route: `${SPREADSHEETS}/xls_inexistente` },
       { label: 'GET /media/youtube/search', method: 'GET', route: '/api/v1/media/youtube/search?q=contrato' },
       { label: 'GET /media/assets', method: 'GET', route: '/api/v1/media/assets' },
-      { label: 'POST /media/images', method: 'POST', route: '/api/v1/media/images', body: { prompt: 'Contrato' } },
-      { label: 'POST /media/videos', method: 'POST', route: VIDEO_JOB, body: { prompt: 'Contrato' } },
+      // Migrados para o Axum (provider-agnostic, capability studio.creative.*):
+      // { label: 'POST /media/images', method: 'POST', route: '/api/v1/media/images', body: { prompt: 'Contrato' } },
+      // { label: 'POST /media/videos', method: 'POST', route: VIDEO_JOB, body: { prompt: 'Contrato' } },
       { label: 'GET /media/videos/:jobId/file', method: 'GET', route: `${VIDEO_JOB}/vid_inexistente/file` },
       { label: 'DELETE /media/assets/:id', method: 'DELETE', route: '/api/v1/media/assets/img_inexistente' },
     ];

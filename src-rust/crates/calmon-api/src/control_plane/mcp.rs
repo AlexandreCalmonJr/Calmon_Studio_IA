@@ -211,7 +211,7 @@ mod tests {
         )
         .await;
         let tools = response["result"]["tools"].as_array().expect("tools");
-        assert_eq!(tools.len(), 81);
+        assert_eq!(tools.len(), 83);
         let navigation = tools
             .iter()
             .find(|tool| tool["name"] == "studio.navigation.list")

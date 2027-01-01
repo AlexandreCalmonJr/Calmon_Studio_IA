@@ -255,6 +255,14 @@ pub fn describe_output(capability_id: &str, output: Option<&Value>) -> String {
             js_display(field(output, "job_id")),
             nullish_or(field(output, "estimated_cost_usd"), "0")
         ),
+        "studio.creative.generate_music" => format!(
+            "Job de áudio criado ({}).",
+            js_display(field(output, "job_id"))
+        ),
+        "studio.creative.generate_slides" => format!(
+            "Job de slides criado ({}).",
+            js_display(field(output, "job_id"))
+        ),
         "studio.creative.create_spreadsheet" => format!(
             "Planilha \"{}\" criada com {} linha(s).",
             js_display(field(output, "title")),

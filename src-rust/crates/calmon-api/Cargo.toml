@@ -33,6 +33,8 @@ reqwest.workspace = true
 rustls.workspace = true
 # Hash canônico da entrada de ferramenta (fatia 3c, mesmo sha2 do calmon-storage).
 sha2 = "0.10"
+# Codificação base64 dos artefatos gerados (imagens/áudio) em data URL.
+base64 = "0.22"
 # Entropia dos ids de aprovação/undo/auditoria (mesma versão já no lockfile).
 getrandom = "0.2"
 thiserror.workspace = true

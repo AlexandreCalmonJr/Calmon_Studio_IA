@@ -752,6 +752,181 @@ impl SkillsRepository {
                 })?;
         Ok(format!("skill_{millis}_{suffix}"))
     }
+
+    /// Semeia as skills dos estúdios (idempotente por id).
+    ///
+    /// Cada skill libera as ferramentas `studio.creative.*` para os agentes
+    /// (todas as skills ativas do agente somam em `allowed_tools`) e orienta
+    /// o agente a publicar no chat a mídia gerada. Skills já existentes não
+    /// são sobrescritas para preservar edições do usuário.
+    pub fn ensure_studio_skills_sync(
+        &self,
+        state: &mut SkillsStateInput,
+        now: &str,
+    ) -> Result<usize, StorageError> {
+        let mut roles: Vec<String> = state
+            .agents
+            .iter()
+            .map(|agent| agent.role.clone())
+            .filter(|role| !role.is_empty())
+            .collect();
+        if roles.is_empty() {
+            roles.push("calmon_master".to_owned());
+        }
+        let studio_skills = studio_skill_definitions(&roles, now);
+        let mut added = 0usize;
+        for skill in studio_skills {
+            if state.skills.iter().any(|existing| existing.id == skill.id) {
+                continue;
+            }
+            state.skills.push(skill);
+            added += 1;
+        }
+        if added == 0 {
+            return Ok(0);
+        }
+        for agent in &mut state.agents {
+            agent.installed_skills = state
+                .skills
+                .iter()
+                .filter(|skill| {
+                    skill.is_approved
+                        && skill
+                            .assigned_agents
+                            .iter()
+                            .any(|role| role == &agent.role)
+                })
+                .map(|skill| skill.name.clone())
+                .collect();
+        }
+        self.persist_skills_state_sync(state, now)?;
+        Ok(added)
+    }
+}
+
+/// Skills dos estúdios atribuídas a um papel (usado ao criar agente novo).
+pub fn studio_skills_for_role(role: &str, now: &str) -> Vec<SkillState> {
+    let roles = vec![role.to_owned()];
+    studio_skill_definitions(&roles, now)
+}
+
+/// Definições das quatro skills dos estúdios para os papéis informados.
+fn studio_skill_definitions(roles: &[String], now: &str) -> Vec<SkillState> {
+    let tools_comuns = [
+        "studio_creative_list",
+        "studio_creative_refine",
+        "studio_creative_export",
+    ];
+    vec![
+        studio_skill_state(
+            "studio_imagem",
+            "Estúdio de Imagem",
+            "estudio-imagem",
+            "Gera imagens no Estúdio de Imagem e apresenta a mídia no chat.",
+            "Quando o usuário pedir para criar, desenhar ou gerar uma imagem.",
+            &["imagem", "gerar", "desenhar", "ilustração", "foto", "arte"],
+            "Use as ferramentas do Estúdio de Imagem.\n1. Chame studio_creative_generate_image com prompt e aspect_ratio (1:1, 4:3, 16:9 ou 9:16).\n2. O job roda em segundo plano. Consulte studio_creative_list (kind 'image') para ver o status e o result_url.\n3. Quando houver result_url, mostre no chat com ![...](url) e diga o que foi gerado.\n4. Informe o job_id e, se falhar, o erro retornado.",
+            &["studio_creative_generate_image"],
+            &tools_comuns,
+            roles,
+            now,
+        ),
+        studio_skill_state(
+            "studio_video",
+            "Estúdio de Vídeo",
+            "estudio-video",
+            "Gera vídeos no Estúdio de Vídeo e apresenta a mídia no chat.",
+            "Quando o usuário pedir para criar ou gerar um vídeo.",
+            &["vídeo", "gerar", "animação", "clipe"],
+            "Use as ferramentas do Estúdio de Vídeo.\n1. Chame studio_creative_generate_video com prompt e aspect_ratio.\n2. O job roda em segundo plano. Consulte studio_creative_list (kind 'video') para ver o status e o result_url.\n3. Quando houver result_url, mostre no chat com ![...](url) e diga o que foi gerado.\n4. Informe o job_id e o custo estimado.",
+            &["studio_creative_generate_video"],
+            &tools_comuns,
+            roles,
+            now,
+        ),
+        studio_skill_state(
+            "studio_audio",
+            "Estúdio de Voz e Música",
+            "estudio-audio",
+            "Gera música e áudio no Estúdio de Voz e Música e apresenta o resultado no chat.",
+            "Quando o usuário pedir para gerar música, áudio ou uma faixa de voz.",
+            &["música", "áudio", "voz", "faixa", "canção"],
+            "Use as ferramentas do Estúdio de Voz e Música.\n1. Chame studio_creative_generate_music com o prompt.\n2. O job roda em segundo plano. Consulte studio_creative_list (kind 'music') para ver o status e o result_url.\n3. Quando houver result_url, mostre no chat com ![...](url) e diga o que foi gerado.\n4. Informe o job_id.",
+            &["studio_creative_generate_music"],
+            &tools_comuns,
+            roles,
+            now,
+        ),
+        studio_skill_state(
+            "studio_slides",
+            "Estúdio de Slides",
+            "estudio-slides",
+            "Gera apresentações e planilhas no Estúdio e mostra o resultado no chat.",
+            "Quando o usuário pedir slides, apresentação ou planilha.",
+            &["slides", "apresentação", "planilha", "tabela", "deck"],
+            "Use as ferramentas do Estúdio de Slides.\n1. Chame studio_creative_generate_slides com prompt e aspect_ratio.\n2. O job roda em segundo plano. Consulte studio_creative_list (kind 'slides') para ver o status e o result_url.\n3. Quando houver result_url, mostre no chat com ![...](url) e diga o que foi gerado.\n4. Para tabelas, use studio_creative_create_spreadsheet com title, columns e rows.",
+            &["studio_creative_generate_slides", "studio_creative_create_spreadsheet"],
+            &tools_comuns,
+            roles,
+            now,
+        ),
+    ]
+}
+
+/// Monta uma skill de estúdio com os campos extras do catálogo.
+#[allow(clippy::too_many_arguments)]
+fn studio_skill_state(
+    id: &str,
+    name: &str,
+    slug: &str,
+    description: &str,
+    when_to_use: &str,
+    keywords: &[&str],
+    instructions: &str,
+    tools: &[&str],
+    tools_comuns: &[&str],
+    agents: &[String],
+    now: &str,
+) -> SkillState {
+    let mut extra = serde_json::Map::new();
+    extra.insert("slug".to_owned(), Value::String(slug.to_owned()));
+    extra.insert(
+        "when_to_use".to_owned(),
+        Value::String(when_to_use.to_owned()),
+    );
+    extra.insert(
+        "keywords_json".to_owned(),
+        Value::String(serde_json::json!(keywords).to_string()),
+    );
+    extra.insert(
+        "body_markdown".to_owned(),
+        Value::String(instructions.to_owned()),
+    );
+    let mut allowed_tools: Vec<String> = tools.iter().map(|tool| (*tool).to_owned()).collect();
+    for tool in tools_comuns {
+        if !allowed_tools.iter().any(|item| item == tool) {
+            allowed_tools.push((*tool).to_owned());
+        }
+    }
+    SkillState {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        version: Some("1.0.0".to_owned()),
+        origin: Some("builtin".to_owned()),
+        license: Some("MIT".to_owned()),
+        description: Some(description.to_owned()),
+        domain: Some("creative".to_owned()),
+        allowed_tools: Some(allowed_tools),
+        required_permissions: Some(vec!["skills:read".to_owned()]),
+        assigned_agents: agents.to_vec(),
+        content_hash: Some(format!("sha256:studio_{slug}")),
+        is_approved: true,
+        is_revoked: Some(false),
+        instructions: Some(instructions.to_owned()),
+        created_at: Some(now.to_owned()),
+        updated_at: Some(now.to_owned()),
+        extra,
+    }
 }
 
 fn map_skill(row: &rusqlite::Row<'_>) -> rusqlite::Result<Skill> {
@@ -1353,5 +1528,47 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .await
             .unwrap_err();
         assert!(matches!(err, StorageError::Rusqlite(_)));
+    }
+
+    #[tokio::test]
+    async fn skills_dos_estudios_sao_semeadas_uma_vez_e_liberam_ferramentas() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.connection()
+            .execute(
+                "INSERT INTO agents (role, name, handle, updated_at) \
+                 VALUES ('calmon_master', 'Maestro', '@maestro', '2026-01-01T00:00:00.000Z')",
+                [],
+            )
+            .unwrap();
+        let mut state = repo.load_skills_state().unwrap();
+        let now = "2026-01-02T00:00:00.000Z";
+        let added = repo.ensure_studio_skills_sync(&mut state, now).unwrap();
+        assert_eq!(added, 4);
+        let imagem = state
+            .skills
+            .iter()
+            .find(|skill| skill.id == "studio_imagem")
+            .expect("skill de imagem");
+        assert!(imagem.is_approved);
+        assert!(imagem.assigned_agents.contains(&"calmon_master".to_owned()));
+        assert!(imagem
+            .allowed_tools
+            .as_ref()
+            .unwrap()
+            .contains(&"studio_creative_generate_image".to_owned()));
+        assert!(state.agents[0]
+            .installed_skills
+            .contains(&"Estúdio de Imagem".to_owned()));
+        // Segunda chamada não duplica.
+        assert_eq!(repo.ensure_studio_skills_sync(&mut state, now).unwrap(), 0);
+        let persisted = repo.load_skills_state().unwrap();
+        assert_eq!(
+            persisted
+                .skills
+                .iter()
+                .filter(|skill| skill.id.starts_with("studio_"))
+                .count(),
+            4
+        );
     }
 }

@@ -54,10 +54,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/web-search/providers", get(list_providers))
         .route("/api/v1/web-search/search", post(search_web))
         .route("/api/v1/web-search/test/{key_id}", post(test_provider))
-        .route_layer(middleware::from_fn_with_state(state.clone(), require_session))
-        .route_layer(middleware::from_fn(csrf_origin_guard))
+        // Mesma ordem dos outros domínios: a última camada aplicada roda
+        // primeiro, então `require_session` precisa ser a última.
         .route_layer(middleware::from_fn(require_password_change_cleared))
-        .with_state(state)
+        .route_layer(middleware::from_fn(csrf_origin_guard))
+        .route_layer(middleware::from_fn_with_state(state, require_session))
 }
 
 async fn list_providers(

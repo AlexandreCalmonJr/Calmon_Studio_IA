@@ -5,6 +5,7 @@ import {
   Download,
   Folder,
   FolderPlus,
+  MessageSquare,
   PanelRightClose,
   Pencil,
   Pin,
@@ -41,6 +42,8 @@ interface StudioDrawerProps {
   visible: boolean;
   onNewChat: () => void;
   onSelectAgent: (agent: AgentItem) => void;
+  /** Abre uma conversa direta (sessão dedicada) com o especialista. */
+  onOpenAgentChat: (agent: AgentItem) => void;
   /** Abre uma conversa existente em uma nova aba do chat. */
   onOpenConversation: (sessionId: string, title: string) => void;
   /** Recolhe a coluna de contexto (estado vive no App). */
@@ -65,6 +68,7 @@ export function StudioDrawer({
   visible,
   onNewChat,
   onSelectAgent,
+  onOpenAgentChat,
   onOpenConversation,
   onCollapse,
 }: StudioDrawerProps) {
@@ -278,17 +282,21 @@ export function StudioDrawer({
     }
   };
 
-  const chooseAgent = (agent: AgentLike) => {
+  const agentItem = (agent: AgentLike): AgentItem => {
     const mention = agent.handle?.startsWith('@')
       ? agent.handle
       : `@${(agent.proper_name || agent.name || agent.role).toLowerCase().replace(/\s+/g, '_')}`;
-    onSelectAgent({
+    return {
       id: agent.role,
       name: agent.proper_name || agent.name || agent.role,
       role: agent.mission || agent.category || 'Especialista',
       badge: mention,
       isCreated: Boolean(agent.is_custom),
-    });
+    };
+  };
+
+  const chooseAgent = (agent: AgentLike) => {
+    onSelectAgent(agentItem(agent));
   };
 
   return (
@@ -633,26 +641,40 @@ export function StudioDrawer({
             {visibleAgents.length === 0 ? (
               <p className="m-0 px-2.5 py-2 text-[11.5px] text-[#8C877E]">Nenhum agente encontrado.</p>
             ) : (
-              visibleAgents.map((agent) => (
-                <button
-                  key={agent.role}
-                  type="button"
-                  onClick={() => chooseAgent(agent)}
-                  className={itemButton}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[12.5px] font-medium text-[#1E1D1B]">
-                      {agent.proper_name || agent.name || agent.role}
-                    </span>
-                    <span className="shrink-0 text-[10px] text-[#8C877E]">
-                      {agent.is_custom ? 'Criado' : agent.handle || agent.category || 'núcleo'}
-                    </span>
-                  </span>
-                  <span className="mt-0.5 block truncate text-[10.5px] text-[#8C877E]">
-                    {agent.mission || agent.category || 'Especialista'}
-                  </span>
-                </button>
-              ))
+              visibleAgents.map((agent) => {
+                const label = agent.proper_name || agent.name || agent.role;
+                return (
+                  <div key={agent.role} className="flex items-start gap-1">
+                    <button
+                      type="button"
+                      onClick={() => chooseAgent(agent)}
+                      title={`Mencionar ${label} no chat`}
+                      className={`${itemButton} min-w-0 flex-1`}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[12.5px] font-medium text-[#1E1D1B]">
+                          {label}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-[#8C877E]">
+                          {agent.is_custom ? 'Criado' : agent.handle || agent.category || 'núcleo'}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10.5px] text-[#8C877E]">
+                        {agent.mission || agent.category || 'Especialista'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAgentChat(agentItem(agent))}
+                      title={`Conversar diretamente com ${label}`}
+                      aria-label={`Conversar diretamente com ${label}`}
+                      className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#6E6A63] transition-colors hover:bg-[#EFECE5] hover:text-[#1E1D1B] cursor-pointer"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5 stroke-[1.7]" />
+                    </button>
+                  </div>
+                );
+              })
             )}
           </>
         ) : (

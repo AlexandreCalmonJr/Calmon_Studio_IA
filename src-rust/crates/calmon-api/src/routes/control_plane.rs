@@ -3079,7 +3079,8 @@ mod tests {
                 .expect("cliente de teste"),
             model: "test-model".to_owned(),
             max_steps: 2,
-        fallback_clients: Vec::new(),
+            fallback_clients: Vec::new(),
+            is_local: false,
         })
     }
     #[tokio::test]

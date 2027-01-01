@@ -248,9 +248,14 @@ export function App() {
   };
 
   /** Abre uma conversa existente do backend em uma nova aba do chat. */
-  const openConversation = async (sessionId: string, title: string) => {
+  const openConversation = async (sessionId: string, title: string, agentRole?: string) => {
     const tabId = `tab-${Date.now()}`;
-    setTabs((prev) => [...prev, { id: tabId, title, messages: [] }]);
+    const dedicatedRole =
+      agentRole || (sessionId.startsWith('agent_') ? sessionId.slice('agent_'.length) : undefined);
+    setTabs((prev) => [
+      ...prev,
+      { id: tabId, title, messages: [], ...(dedicatedRole ? { agentRole: dedicatedRole } : {}) },
+    ]);
     setActiveTabId(tabId);
     sessionsRef.current.set(tabId, sessionId);
     try {
@@ -270,6 +275,19 @@ export function App() {
     } catch {
       // Histórico indisponível: a aba segue vinculada à sessão, só sem mensagens.
     }
+  };
+
+  /** Abre (ou reativa) uma sessão dedicada `agent_<role>` com um especialista. */
+  const handleOpenAgentChat = (agent: AgentItem) => {
+    setSelectedAgentPrompt(null);
+    const sessionId = `agent_${agent.id}`;
+    for (const [tabId, sid] of sessionsRef.current.entries()) {
+      if (sid === sessionId) {
+        setActiveTabId(tabId);
+        return;
+      }
+    }
+    void openConversation(sessionId, agent.name, agent.id);
   };
 
   const handleSendMessage = (tabId: string, content: string, options: ChatSendOptions = {}) => {
@@ -335,6 +353,12 @@ export function App() {
         onArtifactPayload: (payload) =>
           patchMessage(tabId, assistantId, () => ({ artifactPayload: payload })),
         onCitations: (citations) => patchMessage(tabId, assistantId, () => ({ citations })),
+        onOrchestration: (info) =>
+          patchMessage(tabId, assistantId, () => ({
+            agentOutputs: info.agentOutputs,
+            selectedAgents: info.selectedAgents,
+            orchestrationMode: info.mode,
+          })),
         onDone: (text) => {
           controllersRef.current.delete(tabId);
           markStreamFinished(tabId);
@@ -516,6 +540,7 @@ export function App() {
             visible={drawerVisible}
             onNewChat={handleNewTab}
             onSelectAgent={handleSelectAgent}
+            onOpenAgentChat={handleOpenAgentChat}
             onOpenConversation={(sessionId, title) => void openConversation(sessionId, title)}
             onCollapse={() => toggleDrawer(false)}
           />

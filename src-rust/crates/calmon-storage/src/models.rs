@@ -124,7 +124,7 @@ pub struct ExternalProviderMeta {
 }
 
 /// Ordem de `EXTERNAL_PROVIDER_IDS` (usada pelo payload de settings).
-pub const EXTERNAL_PROVIDER_IDS: [&str; 17] = [
+pub const EXTERNAL_PROVIDER_IDS: [&str; 20] = [
     "anthropic",
     "openai",
     "deepseek",
@@ -141,10 +141,13 @@ pub const EXTERNAL_PROVIDER_IDS: [&str; 17] = [
     "brave",
     "tavily",
     "exa",
+    "huggingface",
+    "freeai",
+    "free_ai",
     "custom",
 ];
 
-const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 17] = [
+const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 20] = [
     ExternalProviderMeta {
         id: "anthropic",
         name: "Anthropic (Claude)",
@@ -369,6 +372,57 @@ const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 17] = [
         protocol: "web_search",
         suggested_models: &[],
         docs_hint: "Busca semântica para agentes com resultados e highlights de páginas.",
+    },
+    ExternalProviderMeta {
+        id: "huggingface",
+        name: "Hugging Face",
+        short_label: "Hugging Face",
+        tier: "secondary",
+        default_base_url: "https://router.huggingface.co/v1",
+        default_model: "Qwen/Qwen2.5-7B-Instruct",
+        env_var: "HF_TOKEN",
+        key_prefix_hint: "hf_...",
+        protocol: "openai_compatible",
+        suggested_models: &[
+            "Qwen/Qwen2.5-7B-Instruct",
+            "meta-llama/Llama-3.1-8B-Instruct",
+        ],
+        docs_hint: "Inferência de modelos abertos via API compatível OpenAI.",
+    },
+    ExternalProviderMeta {
+        id: "freeai",
+        name: "FreeAI",
+        short_label: "FreeAI",
+        tier: "secondary",
+        default_base_url: "https://freeai.com/api/v1",
+        default_model: "auto/coding:free",
+        env_var: "FREEAI_API_KEY",
+        key_prefix_hint: "FreeAI token",
+        protocol: "openai_compatible",
+        suggested_models: &[
+            "auto/coding:free",
+            "auto/chat:free",
+            "auto/reasoning:free",
+        ],
+        docs_hint: "API gratuita compatível OpenAI, sem cartão de crédito e sem limite diário de requisições.",
+    },
+    ExternalProviderMeta {
+        id: "free_ai",
+        name: "Free.ai",
+        short_label: "Free.ai",
+        tier: "secondary",
+        default_base_url: "https://api.free.ai/v1",
+        default_model: "auto",
+        env_var: "FREE_AI_API_KEY",
+        key_prefix_hint: "sk-free-...",
+        protocol: "openai_compatible",
+        suggested_models: &[
+            "auto",
+            "qwen7b",
+            "qwen-coder",
+            "deepseek-r1",
+        ],
+        docs_hint: "Chat, imagem, vídeo, voz, música e tradução em uma só chave. Cota diária gratuita de 30.000 tokens.",
     },
     ExternalProviderMeta {
         id: "custom",

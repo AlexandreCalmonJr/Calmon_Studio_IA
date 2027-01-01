@@ -42,8 +42,12 @@ import {
   relativeWorkflowTime,
   runWorkflow,
   saveWorkflow,
+  describeSchedule,
+  scheduleCronFor,
+  scheduleLabelFor,
   workflowIsActive,
   type SavedWorkflow,
+  type ScheduleSelection,
   type WorkflowNode,
   type WorkflowNodeStatus,
   type WorkflowNodeType,
@@ -67,29 +71,48 @@ const NODE_ICON: Record<WorkflowNodeType, LucideIcon> = {
 };
 
 const NODE_TYPE_LABEL: Record<WorkflowNodeType, string> = {
-  trigger: 'Gatilho',
-  agent: 'IA Processamento',
-  condition: 'Condição',
+  trigger: 'Quando começar',
+  agent: 'Agente de IA',
+  condition: 'Se',
   action: 'Ação',
   note: 'Nota',
+};
+
+const SCHEDULE_WEEKDAY_OPTIONS = [
+  'Domingo',
+  'Segunda',
+  'Terça',
+  'Quarta',
+  'Quinta',
+  'Sexta',
+  'Sábado',
+];
+
+/** Minutos de 5 em 5; mantém o minuto atual se ele não estiver na lista. */
+const minuteOptionsFor = (minute: number): number[] => {
+  const base = Array.from({ length: 12 }, (_, index) => index * 5);
+  return base.includes(minute) ? base : [...base, minute].sort((a, b) => a - b);
 };
 
 const NODE_STATUS_LABEL: Record<WorkflowNodeStatus, string> = {
   idle: '',
   running: 'Executando…',
   success: 'OK',
+  warning: 'Aviso',
   error: 'Erro',
 };
 
 const NODE_STATUS_BADGE: Record<Exclude<WorkflowNodeStatus, 'idle'>, string> = {
   running: 'bg-[#FAF0D7] text-[#8C6822]',
   success: 'bg-[#E7F4EC] text-[#2F7A4D]',
+  warning: 'bg-[#FBF1DF] text-[#8A6A24]',
   error: 'bg-[#F9E7E5] text-[#B4473A]',
 };
 
 const RUN_STATUS_LABEL: Record<string, string> = {
   success: 'Sucesso',
   running: 'Executando',
+  warning: 'Aviso',
   error: 'Falha',
 };
 
@@ -135,7 +158,10 @@ export function FlowsPage() {
   const [zoom, setZoom] = useState(100);
   const [savedNotice, setSavedNotice] = useState(false);
   const [busy, setBusy] = useState<BusyAction | null>(null);
-  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'warning' | 'danger';
+    text: string;
+  } | null>(null);
   const [promptDraft, setPromptDraft] = useState('');
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<SavedWorkflow | null>(null);
@@ -143,6 +169,7 @@ export function FlowsPage() {
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [panMode, setPanMode] = useState(false);
   const [panning, setPanning] = useState(false);
+  const [customScheduleFlowId, setCustomScheduleFlowId] = useState<string | null>(null);
 
   const dragRef = useRef<{
     nodeId: string;
@@ -299,6 +326,18 @@ export function FlowsPage() {
   const cronInvalid = Boolean(
     selectedFlow?.schedule_enabled && !isValidCron(selectedFlow.schedule_cron ?? '')
   );
+  const scheduleSelection = describeSchedule(selectedFlow?.schedule_cron ?? '');
+  const scheduleCustom = Boolean(selectedFlow && customScheduleFlowId === selectedFlow.id);
+  const scheduleMode = scheduleCustom ? 'custom' : scheduleSelection.mode;
+  const applyScheduleSelection = (patch: Partial<ScheduleSelection>) => {
+    if (!selectedFlow) return;
+    const next: ScheduleSelection = { ...scheduleSelection, ...patch };
+    setCustomScheduleFlowId(null);
+    patchSelectedFlow({
+      schedule_cron: scheduleCronFor(next),
+      schedule_label: scheduleLabelFor(next),
+    });
+  };
 
   /** Aplica um fluxo recém-gerado (template ou texto livre) na tela. */
   const applyGenerated = async (prompt: string, label: string) => {
@@ -339,7 +378,7 @@ export function FlowsPage() {
     if (!prompt || busy) return;
     setBusy('generate');
     try {
-      await applyGenerated(prompt, 'Flow Architect montou');
+      await applyGenerated(prompt, 'Fluxo montado');
       setPromptDraft('');
     } catch (reason) {
       setFeedback({ tone: 'danger', text: errorMessage(reason, 'Falha ao gerar o fluxo.') });
@@ -352,7 +391,7 @@ export function FlowsPage() {
     if (busy) return;
     setBusy(`template:${template.id}`);
     try {
-      await applyGenerated(template.prompt_seed, 'Flow Architect montou');
+      await applyGenerated(template.prompt_seed, 'Fluxo montado');
     } catch (reason) {
       setFeedback({ tone: 'danger', text: errorMessage(reason, 'Falha ao gerar o fluxo.') });
     } finally {
@@ -384,7 +423,11 @@ export function FlowsPage() {
       await load();
       setSelectedRunId(run.id);
       setSelectedNodeId(null);
-      setFeedback({ tone: run.status === 'success' ? 'success' : 'danger', text: run.summary });
+      setFeedback({
+        tone:
+          run.status === 'success' ? 'success' : run.status === 'warning' ? 'warning' : 'danger',
+        text: run.summary,
+      });
     } catch (reason) {
       setFeedback({ tone: 'danger', text: errorMessage(reason, 'Falha ao executar o fluxo.') });
     } finally {
@@ -692,7 +735,7 @@ export function FlowsPage() {
               value={promptDraft}
               onChange={(event) => setPromptDraft(event.target.value)}
               rows={2}
-              aria-label="Descreva o fluxo para o Flow Architect"
+              aria-label="Descreva o fluxo em português"
               placeholder="Descreva a rotina em português: ex. Todo dia às 9h pesquisa tendências e monta slides"
               className="w-full resize-none rounded-xl bg-white border border-[#E5E0D6] px-2.5 py-2 text-[11.5px] text-[#1E1D1B] placeholder:text-[#9A948A] focus:outline-none focus:border-[#C9C2B6]"
             />
@@ -707,7 +750,7 @@ export function FlowsPage() {
               ) : (
                 <Zap className="w-3 h-3" />
               )}
-              Gerar com Flow Architect
+              Montar fluxo
             </button>
           </div>
         ) : null}
@@ -815,7 +858,7 @@ export function FlowsPage() {
                       className={`shrink-0 text-[10.5px] font-medium ${
                         run.status === 'success'
                           ? 'text-[#3A7D52]'
-                          : run.status === 'running'
+                          : run.status === 'running' || run.status === 'warning'
                             ? 'text-[#8C6822]'
                             : 'text-[#B4473A]'
                       }`}
@@ -909,18 +952,20 @@ export function FlowsPage() {
                   setShowNodeConfig(true);
                 }}
                 aria-pressed={showNodeConfig}
+                title="Resumo, horário e estrutura do fluxo"
                 className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-[#EFECE5] transition-colors cursor-pointer"
               >
                 <Zap className="w-3.5 h-3.5 text-[#6E6A63]" />
-                <span>Variáveis</span>
+                <span>Detalhes do fluxo</span>
               </button>
               <button
                 type="button"
                 onClick={() => setDrawerTab('Histórico')}
+                title="Execuções anteriores dos fluxos"
                 className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-[#EFECE5] transition-colors cursor-pointer"
               >
                 <History className="w-3.5 h-3.5 text-[#6E6A63]" />
-                <span>Histórico de Versões</span>
+                <span>Execuções</span>
               </button>
               <button
                 type="button"
@@ -1018,8 +1063,8 @@ export function FlowsPage() {
               type="button"
               onClick={handleAddNode}
               disabled={!selectedFlow}
-              title="Adicionar nó"
-              aria-label="Adicionar nó ao fluxo"
+              title="Adicionar passo"
+              aria-label="Adicionar passo ao fluxo"
               className="w-8 h-8 flex items-center justify-center text-[#57534E] hover:bg-[#F3F0EA] cursor-pointer disabled:opacity-50"
             >
               <SquarePlus className="w-3.5 h-3.5" />
@@ -1028,7 +1073,7 @@ export function FlowsPage() {
               type="button"
               onClick={() => setPanMode((prev) => !prev)}
               aria-pressed={panMode}
-              title="Mover canvas"
+              title="Mover a tela"
               className={`w-8 h-8 flex items-center justify-center cursor-pointer ${
                 panMode ? 'bg-[#F3F0EA] text-[#1E1D1B]' : 'text-[#57534E] hover:bg-[#F3F0EA]'
               }`}
@@ -1168,47 +1213,89 @@ export function FlowsPage() {
               </div>
             </div>
           ) : (
-            <div className="h-full min-h-[420px] flex flex-col items-center justify-center gap-3 p-10 text-center">
+            <div className="h-full min-h-[420px] flex flex-col items-center justify-center gap-4 p-10 text-center">
               <div className="w-10 h-10 rounded-2xl bg-[#EFECE5] flex items-center justify-center">
                 <Zap className="w-5 h-5 text-[#8C877E]" />
               </div>
-              <div>
-                <p className="m-0 text-[13.5px] font-medium text-[#1E1D1B]">
-                  {loading
-                    ? 'Carregando fluxos…'
-                    : selectedFlow
-                      ? 'Este fluxo ainda não tem nós'
-                      : 'Nenhum fluxo para exibir'}
-                </p>
-                <p className="m-0 mt-1 text-[12px] text-[#7A756C]">
-                  {loadError
-                    ? 'Não foi possível falar com o backend.'
-                    : selectedFlow
-                      ? 'Adicione um passo ou gere um fluxo a partir de um modelo.'
-                      : 'Crie um fluxo novo ou gere um a partir de um modelo.'}
-                </p>
-              </div>
-              {!loading ? (
-                <div className="flex items-center gap-2">
-                  {selectedFlow ? (
+              {loading ? (
+                <p className="m-0 text-[13.5px] font-medium text-[#1E1D1B]">Carregando fluxos…</p>
+              ) : loadError ? (
+                <>
+                  <p className="m-0 text-[13.5px] font-medium text-[#1E1D1B]">
+                    Não foi possível falar com o backend.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void load()}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
+                  >
+                    Tentar novamente
+                  </button>
+                </>
+              ) : selectedFlow ? (
+                <>
+                  <div>
+                    <p className="m-0 text-[13.5px] font-medium text-[#1E1D1B]">
+                      Este fluxo ainda não tem passos
+                    </p>
+                    <p className="m-0 mt-1 text-[12px] text-[#7A756C]">
+                      Adicione um passo ou use um modelo pronto na aba Modelos.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleAddNode}
                       className="px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
                     >
-                      Adicionar nó
+                      Adicionar passo
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => void handleCreate()}
-                    disabled={busy !== null}
-                    className="px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    Novo Fluxo
-                  </button>
-                </div>
-              ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setDrawerTab('Modelos')}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
+                    >
+                      Ver modelos
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="max-w-[430px]">
+                    <p className="m-0 text-[14px] font-semibold text-[#1E1D1B]">
+                      Como criar seu primeiro fluxo
+                    </p>
+                    <ol className="mt-2 mb-0 list-decimal pl-5 text-left text-[12px] leading-relaxed text-[#57534E]">
+                      <li>
+                        Abra a aba <strong>Modelos</strong> e escolha um fluxo pronto — ou descreva em
+                        português o que quer (&quot;Todo dia às 9h quero um resumo das minhas
+                        tarefas&quot;).
+                      </li>
+                      <li>Ajuste o horário e os passos, se quiser.</li>
+                      <li>
+                        Clique em <strong>Executar agora</strong> para testar.
+                      </li>
+                    </ol>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDrawerTab('Modelos')}
+                      className="px-3 py-1.5 rounded-xl bg-[#1E1D1B] text-white text-[12.5px] font-medium hover:bg-[#33312D] transition-colors cursor-pointer"
+                    >
+                      Ver modelos prontos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCreate()}
+                      disabled={busy !== null}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Criar do zero
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -1253,10 +1340,18 @@ export function FlowsPage() {
                           </span>
                           <span
                             className={`shrink-0 text-[10px] font-medium ${
-                              step.status === 'success' ? 'text-[#3A7D52]' : 'text-[#B4473A]'
+                              step.status === 'success'
+                                ? 'text-[#3A7D52]'
+                                : step.status === 'warning'
+                                  ? 'text-[#8C6822]'
+                                  : 'text-[#B4473A]'
                             }`}
                           >
-                            {step.status === 'success' ? 'OK' : 'Erro'}
+                            {step.status === 'success'
+                              ? 'OK'
+                              : step.status === 'warning'
+                                ? 'Aviso'
+                                : 'Erro'}
                           </span>
                         </div>
                         <p className="m-0 mt-1 text-[11px] leading-snug text-[#2C2A27]">
@@ -1319,7 +1414,7 @@ export function FlowsPage() {
                         onChange={(event) =>
                           patchNode(selectedNode.id, { title: event.target.value })
                         }
-                        aria-label="Título do nó"
+                        aria-label="Título do passo"
                         className={`${compactControl} h-7 px-2`}
                       />
                     </ConfigField>
@@ -1330,12 +1425,12 @@ export function FlowsPage() {
                           patchNode(selectedNode.id, { subtitle: event.target.value })
                         }
                         rows={2}
-                        aria-label="Descrição do nó"
+                        aria-label="Descrição do passo"
                         className={`${compactControl} resize-none px-2 py-1.5`}
                       />
                     </ConfigField>
                     {nodeType(selectedNode) === 'agent' ? (
-                      <ConfigField label="Prompt do Agente">
+                      <ConfigField label="O que o agente deve fazer">
                         <textarea
                           value={String(selectedNode.config?.prompt ?? '')}
                           onChange={(event) =>
@@ -1398,7 +1493,7 @@ export function FlowsPage() {
                     ) : null}
                     <ConfigField label="Conexões de saída">
                       {outgoingConnections.length === 0 ? (
-                        <p className="m-0 text-[10.5px] text-[#8C877E]">Nenhuma conexão.</p>
+                        <p className="m-0 text-[10.5px] text-[#8C877E]">Nenhum próximo passo.</p>
                       ) : (
                         <div className="flex flex-col gap-1">
                           {outgoingConnections.map((connection) => {
@@ -1435,7 +1530,7 @@ export function FlowsPage() {
                         aria-label="Conectar a um nó"
                         className={`${compactControl} mt-1 h-7 px-2`}
                       >
-                        <option value="">Conectar a…</option>
+                        <option value="">Escolher próximo passo…</option>
                         {selectedFlow.nodes
                           .filter(
                             (node) =>
@@ -1455,7 +1550,14 @@ export function FlowsPage() {
                     </ConfigField>
                     <div className="px-4 py-2.5 flex items-center justify-between gap-2">
                       <span className="text-[10.5px] text-[#8C877E]">
-                        Status: {selectedNode.status && selectedNode.status !== 'idle' ? selectedNode.status : 'pronto'}
+                        Status:{' '}
+                        {selectedNode.status === 'running'
+                          ? 'Executando…'
+                          : selectedNode.status === 'success'
+                            ? 'Concluído'
+                            : selectedNode.status === 'error'
+                              ? 'Erro'
+                              : 'Pronto'}
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -1470,8 +1572,8 @@ export function FlowsPage() {
                         <button
                           type="button"
                           onClick={handleDeleteNode}
-                          title="Excluir nó"
-                          aria-label="Excluir nó"
+                          title="Excluir passo"
+                          aria-label="Excluir passo"
                           className="w-6 h-6 rounded-md border border-[#E5E0D6] bg-white text-[#8C877E] hover:text-[#B4473A] hover:border-[#D9BDB8] flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -1508,32 +1610,118 @@ export function FlowsPage() {
                         label="Agendamento ativo do fluxo"
                       />
                     </div>
-                    <ConfigField label="Expressão cron">
-                      <input
-                        value={selectedFlow.schedule_cron ?? ''}
-                        onChange={(event) =>
-                          patchSelectedFlow({ schedule_cron: event.target.value })
-                        }
-                        placeholder="0 8 * * *"
-                        aria-label="Expressão cron do fluxo"
-                        className={`${compactControl} h-7 px-2 font-mono ${
-                          cronInvalid ? 'border-[#D9BDB8]' : ''
-                        }`}
-                      />
-                      {cronInvalid ? (
-                        <p className="m-0 mt-1 text-[10px] text-[#B4473A]">
-                          Cron inválido: use 5 campos (ex.: 0 8 * * *).
-                        </p>
-                      ) : null}
+                    <ConfigField label="Quando rodar">
+                      <select
+                        value={scheduleMode}
+                        onChange={(event) => {
+                          const nextMode = event.target.value as ScheduleSelection['mode'];
+                          if (nextMode === 'custom') {
+                            if (selectedFlow) setCustomScheduleFlowId(selectedFlow.id);
+                          } else {
+                            applyScheduleSelection({ mode: nextMode });
+                          }
+                        }}
+                        aria-label="Frequência do agendamento"
+                        className={`${compactControl} h-7 px-2`}
+                      >
+                        <option value="daily">Todo dia</option>
+                        <option value="weekdays">Dias úteis (seg a sex)</option>
+                        <option value="weekly">Toda semana</option>
+                        <option value="custom">Personalizado (avançado)</option>
+                      </select>
                     </ConfigField>
-                    <ConfigField label="Rótulo do agendamento">
+                    {scheduleMode === 'weekly' ? (
+                      <ConfigField label="Dia da semana">
+                        <select
+                          value={String(scheduleSelection.weekday)}
+                          onChange={(event) =>
+                            applyScheduleSelection({ weekday: Number(event.target.value) })
+                          }
+                          aria-label="Dia da semana do agendamento"
+                          className={`${compactControl} h-7 px-2`}
+                        >
+                          {SCHEDULE_WEEKDAY_OPTIONS.map((label, index) => (
+                            <option key={label} value={String(index)}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </ConfigField>
+                    ) : null}
+                    {scheduleMode === 'custom' ? (
+                      <ConfigField label="Expressão cron (avançado)">
+                        <input
+                          value={selectedFlow.schedule_cron ?? ''}
+                          onChange={(event) =>
+                            patchSelectedFlow({ schedule_cron: event.target.value })
+                          }
+                          placeholder="0 8 * * *"
+                          aria-label="Expressão cron do fluxo"
+                          className={`${compactControl} h-7 px-2 font-mono ${
+                            cronInvalid ? 'border-[#D9BDB8]' : ''
+                          }`}
+                        />
+                        {cronInvalid ? (
+                          <p className="m-0 mt-1 text-[10px] text-[#B4473A]">
+                            Cron inválido: use 5 campos (ex.: 0 8 * * *).
+                          </p>
+                        ) : (
+                          <p className="m-0 mt-1 text-[10px] text-[#8C877E]">
+                            5 campos: minuto hora dia mês dia-da-semana.
+                          </p>
+                        )}
+                      </ConfigField>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2 px-4 py-2.5">
+                        <div>
+                          <div className="mb-1 text-[10.5px] text-[#8C877E]">Hora</div>
+                          <select
+                            value={String(scheduleSelection.hour)}
+                            onChange={(event) =>
+                              applyScheduleSelection({ hour: Number(event.target.value) })
+                            }
+                            aria-label="Hora do agendamento"
+                            className={`${compactControl} h-7 px-1.5`}
+                          >
+                            {Array.from({ length: 24 }, (_, hour) => (
+                              <option key={hour} value={String(hour)}>
+                                {String(hour).padStart(2, '0')}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <div className="mb-1 text-[10.5px] text-[#8C877E]">Minuto</div>
+                          <select
+                            value={String(scheduleSelection.minute)}
+                            onChange={(event) =>
+                              applyScheduleSelection({ minute: Number(event.target.value) })
+                            }
+                            aria-label="Minuto do agendamento"
+                            className={`${compactControl} h-7 px-1.5`}
+                          >
+                            {minuteOptionsFor(scheduleSelection.minute).map((minute) => (
+                              <option key={minute} value={String(minute)}>
+                                {String(minute).padStart(2, '0')}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+                    {scheduleMode !== 'custom' && selectedFlow.schedule_label ? (
+                      <p className="m-0 px-4 pb-1 text-[10.5px] text-[#8C877E]">
+                        Resumo: {selectedFlow.schedule_label}
+                      </p>
+                    ) : null}
+                    <ConfigField label="Nome do horário (aparece na lista)">
                       <input
                         value={selectedFlow.schedule_label ?? ''}
                         onChange={(event) =>
                           patchSelectedFlow({ schedule_label: event.target.value })
                         }
-                        placeholder="Diariamente às 08:00"
-                        aria-label="Rótulo do agendamento"
+                        placeholder="Todo dia às 08:00"
+                        aria-label="Nome do horário do agendamento"
                         className={`${compactControl} h-7 px-2`}
                       />
                     </ConfigField>
@@ -1542,8 +1730,8 @@ export function FlowsPage() {
                       value={formatWorkflowDate(selectedFlow.last_run_at, 'Nunca executado')}
                     />
                     <ConfigRow
-                      label="Estrutura"
-                      value={`${selectedFlow.nodes.length} nós • ${selectedFlow.connections.length} conexões`}
+                      label="Tamanho"
+                      value={`${selectedFlow.nodes.length} passos • ${selectedFlow.connections.length} ligações`}
                     />
                   </>
                 ) : (

@@ -304,6 +304,13 @@ pub fn passes_csrf_origin_guard(
     if !token_ok {
         return false;
     }
+    // Origens loopback (127.0.0.1/localhost/[::1]) são inerentemente locais e
+    // não podem ser forjadas por um site remoto: aceita qualquer porta, inclusive
+    // a do Vite dev server (ex.: 127.0.0.1:5174), para que o chat do AI Studio
+    // funcione em desenvolvimento.
+    if is_loopback_origin(&origin) {
+        return true;
+    }
     allowed_csrf_origins(headers, configured_origins, is_production).contains(&origin)
 }
 
@@ -460,6 +467,22 @@ fn split_authority(authority: &str) -> (String, Option<&str>) {
         Some((host, port)) => (host.to_owned(), (!port.is_empty()).then_some(port)),
         None => (authority.to_owned(), None),
     }
+}
+
+/// Indica se a origem normalizada aponta para um endereço loopback
+/// (127.0.0.1/localhost/[::1]), independente da porta. Tais origens só podem
+/// vir de um processo local e não são forjáveis por um site remoto.
+fn is_loopback_origin(origin: &str) -> bool {
+    let Some((_, rest)) = origin.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
+    let (host, _) = split_authority(authority);
+    let host = host.trim_matches(|c| c == '[' || c == ']');
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
 }
 
 /// Igualdade em tempo constante com checagem de tamanho e de vazio

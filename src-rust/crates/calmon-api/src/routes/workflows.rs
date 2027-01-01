@@ -164,7 +164,18 @@ async fn list_workflows(
     }))
 }
 // Espelha `GET /office/state`: status por agente, mesa ativa e as 6 recentes.
-async fn office_state(headers: HeaderMap) -> Result<Json<OfficeStateResponse>, ApiError> {
+// Sem os headers do proxy (backend Rust nativo), usa o snapshot `office_state`
+// do SQLite quando existir; senão devolve o estado vazio inicial.
+async fn office_state(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<OfficeStateResponse>, ApiError> {
+    let has_any_header = headers.contains_key(OFFICE_STATUSES_HEADER)
+        || headers.contains_key(ACTIVE_ROUNDTABLE_HEADER)
+        || headers.contains_key(RECENT_ROUNDTABLES_HEADER);
+    if !has_any_header {
+        return Ok(Json(load_office_state_fallback(&state).await));
+    }
     let statuses_raw = state_header(
         &headers,
         OFFICE_STATUSES_HEADER,
@@ -211,6 +222,43 @@ async fn office_state(headers: HeaderMap) -> Result<Json<OfficeStateResponse>, A
         .take(6)
         .collect(),
     }))
+}
+async fn load_office_state_fallback(state: &AppState) -> OfficeStateResponse {
+    let snapshot = async {
+        use sqlx::Row;
+        let storage = state.storage.clone()?;
+        let row = storage
+            .fetch_optional(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'office_state'",
+                &[],
+            )
+            .await
+            .ok()??;
+        let raw: String = row.try_get("payload_json").ok()?;
+        serde_json::from_str::<Value>(&raw).ok()
+    }
+    .await;
+    let mut statuses = Vec::new();
+    let mut active_roundtable = Value::Null;
+    let mut recent_roundtables = Vec::new();
+    if let Some(Value::Object(map)) = snapshot {
+        if let Some(Value::Array(items)) = map.get("statuses") {
+            statuses = items.clone();
+        }
+        if let Some(value) = map.get("active_roundtable") {
+            if value.is_null() || value.is_object() {
+                active_roundtable = value.clone();
+            }
+        }
+        if let Some(Value::Array(items)) = map.get("recent_roundtables") {
+            recent_roundtables = items.clone();
+        }
+    }
+    OfficeStateResponse {
+        statuses,
+        active_roundtable,
+        recent_roundtables: recent_roundtables.into_iter().take(6).collect(),
+    }
 }
 fn parse_array(
     raw: &str,
@@ -583,9 +631,11 @@ async fn run_workflow(
 // Núcleo compartilhado de execução de um fluxo salvo.
 ///
 // Executa os nós do fluxo e persiste o run no snapshot: os nós `trigger`
-// validam o gatilho, os `agent` chamam o runtime OpenAI-compatible (com
-// fallback textual quando o provedor falha, como o Node) e os demais gravam
-// uma memória no Segundo Cérebro. `saved_workflows` (datas/status),
+// validam o gatilho, os `agent` chamam o runtime OpenAI-compatible (do
+// ambiente ou resolvido pelo cofre do usuário) e os demais gravam uma memória
+// no Segundo Cérebro. Quando a IA falha ou não há modelo, o passo fica com
+// `status: "warning"` e o motivo na saída (nunca um texto pronto como
+// sucesso); o run também vira `warning`. `saved_workflows` (datas/status),
 // `workflow_runs` e `brain_memories` são gravados sob o lease `workflows`.
 ///
 // Usado pelo handler HTTP e pelo executor do Agendador (`brain.rs`, rotina
@@ -680,6 +730,9 @@ pub(crate) async fn execute_saved_workflow(
     let mut step_results: Vec<Value> = Vec::new();
     let mut memories: Vec<Value> = Vec::new();
     let mut stopped_at: Option<String> = None;
+    // Avisos das etapas de agente (o passo final que apenas reflete o aviso
+    // não entra nesta conta).
+    let mut step_warnings = 0usize;
     // `activeWorkflowRuns.set(workflow.id, runState)` do Node; o guard remove
     // a entrada no Drop (o `finally` do runner).
     let run_guard = state.workflow_runs.begin(workflow_id);
@@ -691,6 +744,7 @@ pub(crate) async fn execute_saved_workflow(
         let node_type = node.get("type").and_then(Value::as_str).unwrap_or("");
         let node_title = node.get("title").and_then(Value::as_str).unwrap_or("");
         let mut condition_failed = false;
+        let mut step_status = "success";
         emit_realtime(
             state,
             "workflow_run_progress",
@@ -722,11 +776,6 @@ pub(crate) async fn execute_saved_workflow(
             }
             "agent" => {
                 let role = node.get("agentRole").and_then(Value::as_str).unwrap_or("");
-                let agent = catalog
-                    .agents
-                    .iter()
-                    .find(|agent| agent.role == role)
-                    .or_else(|| catalog.agents.first());
                 let node_prompt = format!(
                     "{}. Entregue um resumo prático em 3 tópicos curtos.",
                     node.get("config")
@@ -739,32 +788,122 @@ pub(crate) async fn execute_saved_workflow(
                             &description
                         })
                 );
-                match (runtime.as_ref(), agent) {
-                    (Some(runtime), Some(agent)) => {
-                        let requested = if agent.preferred_model.is_empty()
-                            || agent.preferred_model == "auto"
-                        {
-                            runtime.model.clone()
-                        } else {
-                            agent.preferred_model.clone()
-                        };
-                        match crate::routes::chat::plain_inference(
-                            &runtime.client,
-                            &requested,
-                            &agent.system_prompt,
-                            &node_prompt,
+                let agent = catalog
+                    .agents
+                    .iter()
+                    .find(|agent| agent.role == role)
+                    .or_else(|| catalog.agents.first());
+                match agent {
+                    None => {
+                        step_status = "warning";
+                        step_warnings += 1;
+                        format!(
+                            "Aviso: nenhum agente cadastrado para o papel \"{role}\". O passo \"{node_title}\" não foi executado."
                         )
-                        .await
-                        {
-                            Ok(text) => calmon_storage::js_slice(&text, 420),
-                            Err(_) => format!(
-                                "{node_title} concluiu a etapa com entregas estruturadas para \"{title}\"."
-                            ),
+                    }
+                    Some(agent) => {
+                        let agent_label = if !agent.proper_name.is_empty() {
+                            agent.proper_name.as_str()
+                        } else if !agent.name.is_empty() {
+                            agent.name.as_str()
+                        } else {
+                            agent.role.as_str()
+                        };
+                        let requested_auto = agent.preferred_model.is_empty()
+                            || agent.preferred_model == "auto";
+                        // Runtime do ambiente primeiro; sem ele, a IA configurada
+                        // no cofre do usuário (mesma resolução do chat).
+                        let (selected_runtime, from_env) = match runtime.as_ref() {
+                            Some(runtime) => (Some(runtime.clone()), true),
+                            None => {
+                                let requested = if requested_auto {
+                                    "auto"
+                                } else {
+                                    agent.preferred_model.as_str()
+                                };
+                                (
+                                    crate::routes::models::resolve_chat_runtime(
+                                        state,
+                                        owner,
+                                        Some(requested),
+                                        Some(agent.role.as_str()),
+                                        false,
+                                    )
+                                    .await,
+                                    false,
+                                )
+                            }
+                        };
+                        match selected_runtime {
+                            None => {
+                                step_status = "warning";
+                                step_warnings += 1;
+                                format!(
+                                    "Aviso: nenhum modelo de IA disponível para {agent_label} (papel \"{}\"). Configure uma chave em Modelos ou o modelo do assistente.",
+                                    agent.role
+                                )
+                            }
+                            Some(selected_runtime) => {
+                                // No cofre, vale o modelo que o resolvedor escolheu
+                                // (o preferido só é forçado quando veio do ambiente).
+                                let model = if from_env && !requested_auto {
+                                    agent.preferred_model.clone()
+                                } else {
+                                    selected_runtime.model.clone()
+                                };
+                                // Tenta o modelo principal e, se falhar, os
+                                // alternativos já autorizados pelo resolvedor.
+                                let mut attempts: Vec<(
+                                    &calmon_services::provider::OpenAiClient,
+                                    String,
+                                )> = vec![(&selected_runtime.client, model.clone())];
+                                for (client, fallback_model) in
+                                    selected_runtime.fallback_clients.iter().take(2)
+                                {
+                                    attempts.push((client, fallback_model.clone()));
+                                }
+                                let mut answer: Option<String> = None;
+                                let mut last_error = String::new();
+                                for (client, candidate) in attempts {
+                                    match crate::routes::chat::plain_inference(
+                                        client,
+                                        &candidate,
+                                        &agent.system_prompt,
+                                        &node_prompt,
+                                    )
+                                    .await
+                                    {
+                                        Ok(text) if !text.trim().is_empty() => {
+                                            answer =
+                                                Some(calmon_storage::js_slice(text.trim(), 420));
+                                            break;
+                                        }
+                                        Ok(_) => {
+                                            last_error = format!(
+                                                "a IA não retornou texto em {agent_label} (modelo {candidate})."
+                                            );
+                                        }
+                                        Err(reason) => {
+                                            last_error = format!(
+                                                "a IA falhou em {agent_label} (modelo {candidate}): {reason}"
+                                            );
+                                        }
+                                    }
+                                }
+                                match answer {
+                                    Some(text) => text,
+                                    None => {
+                                        step_status = "warning";
+                                        step_warnings += 1;
+                                        calmon_storage::js_slice(
+                                            &format!("Aviso: {last_error}"),
+                                            420,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                    _ => format!(
-                        "{node_title} concluiu a etapa com entregas estruturadas para \"{title}\"."
-                    ),
                 }
             }
             "condition" => {
@@ -802,6 +941,9 @@ pub(crate) async fn execute_saved_workflow(
                 }
             }
             _ => {
+                // O passo de entrega reflete os avisos das etapas anteriores:
+                // sem texto pronto de sucesso nem "Fluxo concluído" no cérebro.
+                let avisos_anteriores = step_warnings;
                 let joined = step_results
                     .iter()
                     .map(|step| {
@@ -824,9 +966,18 @@ pub(crate) async fn execute_saved_workflow(
                     .find_map(|node| node.get("agentRole").and_then(Value::as_str))
                     .unwrap_or("calmon_master");
                 let embedding_text = format!("{title} {description}");
+                let memory_title = if avisos_anteriores > 0 {
+                    format!("Fluxo com aviso: {title}")
+                } else {
+                    format!("Fluxo concluído: {title}")
+                };
+                let mut memory_tags = vec!["fluxo", "automacao", "flow-architect"];
+                if avisos_anteriores > 0 {
+                    memory_tags.push("aviso");
+                }
                 memories.push(serde_json::json!({
                     "id": format!("mem_wf_{}", hex_suffix(4)),
-                    "title": format!("Fluxo concluído: {title}"),
+                    "title": memory_title,
                     "content": content,
                     "layer": "private",
                     "owner_user_id": owner,
@@ -836,7 +987,7 @@ pub(crate) async fn execute_saved_workflow(
                     "source_kind": "chat_research",
                     "source_label": format!("Rotina · {title}"),
                     "source_url": Value::Null,
-                    "tags": ["fluxo", "automacao", "flow-architect"],
+                    "tags": memory_tags,
                     "pinned": false,
                     "confidence": 0.92,
                     "embedding": calmon_storage::embedding_value(
@@ -856,15 +1007,32 @@ pub(crate) async fn execute_saved_workflow(
                     )
                     .await;
                 }
-                "Resultado salvo automaticamente no Segundo Cérebro e notificação pronta."
-                    .to_owned()
+                if avisos_anteriores > 0 {
+                    step_status = "warning";
+                    let label = if avisos_anteriores == 1 {
+                        "1 aviso".to_owned()
+                    } else {
+                        format!("{avisos_anteriores} avisos")
+                    };
+                    let onde = if avisos_anteriores == 1 {
+                        "em etapa anterior"
+                    } else {
+                        "em etapas anteriores"
+                    };
+                    format!(
+                        "Aviso: o fluxo teve {label} {onde}; registro salvo no Segundo Cérebro como fluxo com aviso."
+                    )
+                } else {
+                    "Resultado salvo automaticamente no Segundo Cérebro e notificação pronta."
+                        .to_owned()
+                }
             }
         };
         let duration_ms = (t0.elapsed().as_millis() as i64).max(45);
         step_results.push(serde_json::json!({
             "node_id": node.get("id").cloned().unwrap_or(Value::Null),
             "title": node_title,
-            "status": "success",
+            "status": step_status,
             "output": output,
             "duration_ms": duration_ms,
         }));
@@ -883,7 +1051,19 @@ pub(crate) async fn execute_saved_workflow(
     // O `finally` do Node apaga a entrada antes de montar o run record.
     drop(run_guard);
     let finished_at = state.gateway.clock().now_iso();
-    let status = if cancelled { "error" } else { "success" };
+    let avisos = step_warnings;
+    let aviso_label = if avisos == 1 {
+        "1 aviso".to_owned()
+    } else {
+        format!("{avisos} avisos")
+    };
+    let status = if cancelled {
+        "error"
+    } else if avisos > 0 {
+        "warning"
+    } else {
+        "success"
+    };
     let summary = if cancelled {
         format!(
             "Fluxo \"{title}\" cancelado após {}/{} etapas.",
@@ -891,8 +1071,19 @@ pub(crate) async fn execute_saved_workflow(
             nodes.len()
         )
     } else if let Some(stopped) = &stopped_at {
-        format!(
+        let base = format!(
             "Fluxo \"{title}\" interrompido pela condição em \"{stopped}\" ({}/{} etapas).",
+            step_results.len(),
+            nodes.len()
+        );
+        if avisos > 0 {
+            format!("{base} {aviso_label} em etapas anteriores.")
+        } else {
+            base
+        }
+    } else if avisos > 0 {
+        format!(
+            "Fluxo \"{title}\" executado com {aviso_label} ({}/{} etapas).",
             step_results.len(),
             nodes.len()
         )
@@ -1707,6 +1898,36 @@ mod tests {
         );
     }
     #[tokio::test]
+    async fn office_state_sem_headers_le_do_snapshot_do_sqlite() {
+        let (state, fixture) = workflow_app().await;
+        let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        let snapshot = serde_json::json!({
+            "statuses": [{"agent_role": "atlas", "mood": "idle"}],
+            "active_roundtable": null,
+            "recent_roundtables": (0..7)
+                .map(|index| serde_json::json!({"id": format!("rt_{index}")}))
+                .collect::<Vec<_>>()
+        });
+        repo.connection()
+            .execute(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) \
+                 VALUES ('office_state', ?1, '2026-01-01T00:00:00.000Z')",
+                (snapshot.to_string(),),
+            )
+            .unwrap();
+        let response = request(
+            state,
+            Method::GET,
+            "/api/v1/office/state",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["statuses"][0]["agent_role"], "atlas");
+        assert_eq!(response.json["active_roundtable"], serde_json::Value::Null);
+        assert_eq!(response.json["recent_roundtables"].as_array().unwrap().len(), 6);
+    }
+    #[tokio::test]
     async fn office_state_sem_header_de_mesa_ativa_responde_503() {
         let (state, _fixture) = authenticated_app().await;
         let response = request(
@@ -1929,7 +2150,9 @@ mod tests {
         )
         .await;
         assert_eq!(run.status, StatusCode::OK);
-        assert_eq!(run.json["status"], "success");
+        // Sem agente cadastrado e sem IA no ambiente: a etapa vira aviso com o
+        // motivo (nunca um texto pronto marcado como sucesso).
+        assert_eq!(run.json["status"], "warning");
         assert_eq!(run.json["workflow_id"], id.as_str());
         assert!(run.json["id"].as_str().unwrap().starts_with("run_"));
         let steps = run.json["steps"].as_array().unwrap();
@@ -1938,18 +2161,24 @@ mod tests {
             steps[0]["output"],
             "Execução iniciada manualmente pelo painel Flow Architect."
         );
+        assert_eq!(steps[1]["status"], "warning");
         assert!(steps[1]["output"]
             .as_str()
             .unwrap()
-            .contains("concluiu a etapa"));
+            .starts_with("Aviso: nenhum agente cadastrado"));
+        // O passo de entrega reflete o aviso (não é sucesso com texto pronto).
+        assert_eq!(steps[2]["status"], "warning");
         assert!(steps[2]["output"]
             .as_str()
             .unwrap()
-            .contains("Segundo Cérebro"));
-        assert!(run.json["summary"].as_str().unwrap().contains("3/3 etapas"));
+            .starts_with("Aviso: o fluxo teve 1 aviso em etapa anterior"));
+        assert!(run.json["summary"]
+            .as_str()
+            .unwrap()
+            .contains("executado com 1 aviso (3/3 etapas)"));
         let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
         let saved = repo.load_workflows().unwrap();
-        assert_eq!(saved[0]["last_run_status"], "success");
+        assert_eq!(saved[0]["last_run_status"], "warning");
         assert_eq!(repo.load_runs().unwrap().len(), 1);
         let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
         let brain: Vec<serde_json::Value> = agents
@@ -1957,6 +2186,7 @@ mod tests {
             .unwrap()
             .unwrap_or_default();
         assert_eq!(brain.len(), 1);
+        assert_eq!(brain[0]["title"], "Fluxo com aviso: Fluxo Run");
         assert_eq!(brain[0]["agent_name"], "Flow Architect");
         assert_eq!(brain[0]["owner_user_id"], "ana");
         let missing = send(
@@ -1972,6 +2202,192 @@ mod tests {
             missing.json["detail"],
             "Fluxo não encontrado para execução."
         );
+    }
+    /// Remove (e restaura) as chaves de provedor do ambiente: cenário "sem modelo".
+    struct CleanProviderEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
+    impl Drop for CleanProviderEnv {
+        fn drop(&mut self) {
+            for (name, value) in self.0.drain(..) {
+                match value {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+        }
+    }
+    fn clean_provider_env() -> CleanProviderEnv {
+        let names = [
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "DEEPSEEK_API_KEY",
+            "NVIDIA_API_KEY",
+            "GROQ_API_KEY",
+            "OPENROUTER_API_KEY",
+            "XAI_API_KEY",
+            "CUSTOM_LLM_API_KEY",
+            "CUSTOM_LLM_BASE_URL",
+            "CUSTOM_LLM_MODEL",
+            "GEMINI_API_KEY",
+        ];
+        let saved = names
+            .iter()
+            .map(|name| (*name, std::env::var_os(name)))
+            .collect::<Vec<_>>();
+        for name in names {
+            std::env::remove_var(name);
+        }
+        CleanProviderEnv(saved)
+    }
+    #[tokio::test]
+    async fn agente_sem_modelo_vira_aviso_com_motivo_e_entrega_reflete_o_aviso() {
+        let _env = clean_provider_env();
+        let (state, fixture) = workflow_app_with(Some(seeded_agents())).await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workflows",
+            &auth,
+            Some(
+                r#"{"title":"Fluxo Sem Modelo","description":"teste","nodes":[
+                    {"id":"n1","title":"Gatilho","type":"trigger"},
+                    {"id":"n2","title":"Atlas","type":"agent","agentRole":"software_architect"},
+                    {"id":"n3","title":"Entrega","type":"memory"}
+                ]}"#,
+            ),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let id = created.json["id"].as_str().unwrap().to_owned();
+        let run = send(
+            state,
+            Method::POST,
+            &format!("/api/v1/workflows/{id}/run"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(run.status, StatusCode::OK, "{}", run.body);
+        assert_eq!(run.json["status"], "warning");
+        let steps = run.json["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[0]["status"], "success");
+        assert_eq!(steps[1]["status"], "warning");
+        let agent_output = steps[1]["output"].as_str().unwrap();
+        assert!(
+            agent_output.starts_with(
+                "Aviso: nenhum modelo de IA disponível para Atlas (papel \"software_architect\")"
+            ),
+            "{agent_output}"
+        );
+        assert!(
+            agent_output.contains("Configure uma chave em Modelos"),
+            "{agent_output}"
+        );
+        // O passo final reflete o aviso, sem texto pronto de sucesso.
+        assert_eq!(steps[2]["status"], "warning");
+        let final_output = steps[2]["output"].as_str().unwrap();
+        assert!(
+            final_output.starts_with("Aviso: o fluxo teve 1 aviso em etapa anterior"),
+            "{final_output}"
+        );
+        assert!(
+            !final_output.contains("Resultado salvo automaticamente"),
+            "{final_output}"
+        );
+        assert_eq!(
+            run.json["summary"],
+            "Fluxo \"Fluxo Sem Modelo\" executado com 1 aviso (3/3 etapas)."
+        );
+        // A memória é registrada como fluxo com aviso, não como "Fluxo concluído".
+        let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let brain: Vec<serde_json::Value> = agents
+            .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)
+            .unwrap()
+            .unwrap_or_default();
+        assert_eq!(brain.len(), 1);
+        assert_eq!(brain[0]["title"], "Fluxo com aviso: Fluxo Sem Modelo");
+        assert!(brain[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Aviso: nenhum modelo de IA disponível"));
+        assert!(brain[0]["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tag| tag == "aviso"));
+    }
+    #[tokio::test]
+    async fn agente_com_falha_da_ia_vira_aviso_com_o_motivo() {
+        let (state, fixture) = workflow_app_with(Some(seeded_agents())).await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        // Porta fechada: o provedor responde erro de conexão rápido.
+        let state = state
+            .with_workflows_writer(writer)
+            .with_assistant_loop(roundtable_runtime("http://127.0.0.1:1/v1".to_owned()));
+        let auth = [("x-calmon-session", SESSION)];
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workflows",
+            &auth,
+            Some(
+                r#"{"title":"Fluxo IA Falhou","description":"teste","nodes":[
+                    {"id":"n1","title":"Gatilho","type":"trigger"},
+                    {"id":"n2","title":"Atlas","type":"agent","agentRole":"software_architect"},
+                    {"id":"n3","title":"Entrega","type":"memory"}
+                ]}"#,
+            ),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let id = created.json["id"].as_str().unwrap().to_owned();
+        let run = send(
+            state,
+            Method::POST,
+            &format!("/api/v1/workflows/{id}/run"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(run.status, StatusCode::OK, "{}", run.body);
+        assert_eq!(run.json["status"], "warning");
+        let steps = run.json["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[1]["status"], "warning");
+        let agent_output = steps[1]["output"].as_str().unwrap();
+        assert!(
+            agent_output.starts_with("Aviso: a IA falhou em Atlas (modelo test-model): "),
+            "{agent_output}"
+        );
+        // O motivo do provedor aparece na saída (não é só "falhou").
+        assert!(
+            agent_output.len() > "Aviso: a IA falhou em Atlas (modelo test-model): ".len(),
+            "{agent_output}"
+        );
+        assert_eq!(steps[2]["status"], "warning");
+        let final_output = steps[2]["output"].as_str().unwrap();
+        assert!(
+            final_output.starts_with("Aviso: o fluxo teve 1 aviso em etapa anterior"),
+            "{final_output}"
+        );
+        assert_eq!(
+            run.json["summary"],
+            "Fluxo \"Fluxo IA Falhou\" executado com 1 aviso (3/3 etapas)."
+        );
+        let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let brain: Vec<serde_json::Value> = agents
+            .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)
+            .unwrap()
+            .unwrap_or_default();
+        assert_eq!(brain.len(), 1);
+        assert_eq!(brain[0]["title"], "Fluxo com aviso: Fluxo IA Falhou");
+        assert!(brain[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Aviso: a IA falhou em Atlas"));
     }
     #[tokio::test]
     async fn cancelamento_entre_nos_encerra_o_run_como_erro() {
@@ -2382,7 +2798,8 @@ mod tests {
             client,
             model: "test-model".to_owned(),
             max_steps: 1,
-        fallback_clients: Vec::new(),
+            fallback_clients: Vec::new(),
+            is_local: false,
         })
     }
     #[tokio::test]

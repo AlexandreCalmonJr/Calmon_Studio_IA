@@ -19,7 +19,9 @@ export default defineConfig({
       // O Axum público encaminha rotas adiadas ao Express interno.
       '/api': {
         target: apiProxyTarget,
-        changeOrigin: true,
+        // Mantém o Host/Origin do navegador (ex.: 127.0.0.1:5174) para o
+        // guard CSRF/Origin do backend aceitar a origem local de dev.
+        changeOrigin: false,
       },
       // A mesma frontdoor recebe o upgrade e encaminha o WebSocket ao Express.
       '/ws': {

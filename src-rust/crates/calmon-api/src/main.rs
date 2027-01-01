@@ -70,6 +70,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Skills dos estúdios (idempotente): libera as ferramentas do Estúdio
+    // para os agentes e orienta a publicar a mídia gerada no chat.
+    if db_path.is_file() {
+        let seed_path = db_path.clone();
+        match tokio::task::spawn_blocking(move || -> Result<usize, calmon_storage::StorageError> {
+            let repo = calmon_storage::SkillsRepository::writable(&seed_path)?;
+            let mut skills_state = repo.load_skills_state()?;
+            let now = repo.now_iso()?;
+            repo.ensure_studio_skills_sync(&mut skills_state, &now)
+        })
+        .await
+        {
+            Ok(Ok(added)) if added > 0 => {
+                tracing::info!(added, "Skills dos estúdios semeadas");
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(error = %error, "Falha ao semear as skills dos estúdios");
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "Falha ao semear as skills dos estúdios");
+            }
+        }
+    }
+
     // Servidor Python como componente de primeira classe: o supervisor sobe
     // o worker quando habilitado (mesmo autostart do Node).
     state = state.with_python_supervisor(Arc::new(

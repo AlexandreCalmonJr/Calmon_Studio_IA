@@ -2,8 +2,8 @@
 // ## Enumeração das 8 rotas
 // | Rota | Situação | Motivo |
 // |---|---|---|
-// | `GET /api/v1/skills` | **migrada** | só lê `serverState.skillsList`; o proxy injeta o estado no header interno |
-// | `GET /api/v1/skills/ponytail` | **migrada** | só lê `serverState.ponytailState` (estado pequeno no header) |
+// | `GET /api/v1/skills` | **migrada** | header interno do proxy ou snapshot `skills_list` do SQLite |
+// | `GET /api/v1/skills/ponytail` | **migrada** | header interno do proxy ou snapshot `ponytail_state` do SQLite |
 // | `POST /api/v1/skills/:id/toggle` | **migrada sob flag** | muta `skillsList` e persiste sob lease `skills` |
 // | `POST /api/v1/skills/:id/assign-agents` | **migrada sob flag** | muta `skillsList`/`agentsList` e persiste (skills + agents + agent_skills) |
 // | `POST /api/v1/skills/ponytail` | **migrada sob flag** | estado em memória de `AppState.ponytail`; o proxy atualiza a memória do Express com a resposta |
@@ -66,37 +66,93 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state, require_session));
     Router::new().merge(session_routes)
 }
-// Espelha `GET /skills`: devolve exatamente a lista que o Node enviou.
-async fn list_skills(headers: HeaderMap) -> Result<Json<Vec<SkillRecord>>, ApiError> {
-    let raw = state_header(
-        &headers,
-        SKILLS_LIST_HEADER,
-        MAX_SKILLS_LIST_HEADER_BYTES,
-        "invalid_skills_header",
-    )?;
-    let skills: Vec<SkillRecord> = serde_json::from_str(raw).map_err(|_| {
-        ApiError::bad_request(
+// Espelha `GET /skills`: usa o estado enviado pelo proxy (header interno)
+// quando presente; sem o proxy (backend Rust nativo), lê o snapshot
+// `skills_list` do SQLite, a mesma fonte que o Express carregava no boot.
+async fn list_skills(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if headers.contains_key(SKILLS_LIST_HEADER) {
+        let raw = state_header(
+            &headers,
+            SKILLS_LIST_HEADER,
+            MAX_SKILLS_LIST_HEADER_BYTES,
             "invalid_skills_header",
-            format!("Header {SKILLS_LIST_HEADER} deve ser o JSON da lista de habilidades."),
-        )
-    })?;
-    Ok(Json(skills))
+        )?;
+        let skills: Vec<SkillRecord> = serde_json::from_str(raw).map_err(|_| {
+            ApiError::bad_request(
+                "invalid_skills_header",
+                format!("Header {SKILLS_LIST_HEADER} deve ser o JSON da lista de habilidades."),
+            )
+        })?;
+        return Ok(Json(skills).into_response());
+    }
+    match load_skills_from_storage(&state).await {
+        // O snapshot é devolvido como está no banco (mesma lista que o Node
+        // servia), sem exigir todos os campos de `SkillRecord`.
+        Some(skills) => Ok(Json(skills).into_response()),
+        None => Err(ApiError::service_unavailable(format!(
+            "Estado indisponível: header interno {SKILLS_LIST_HEADER} ausente e snapshot skills_list ausente no SQLite."
+        ))),
+    }
 }
-// Espelha `GET /skills/ponytail`.
-async fn ponytail(headers: HeaderMap) -> Result<Json<PonytailState>, ApiError> {
-    let raw = state_header(
-        &headers,
-        PONYTAIL_STATE_HEADER,
-        MAX_PONYTAIL_STATE_HEADER_BYTES,
-        "invalid_ponytail_state_header",
-    )?;
-    let state: PonytailState = serde_json::from_str(raw).map_err(|_| {
-        ApiError::bad_request(
+// Snapshot `skills_list` do SQLite (fonte que o Express hidratava no boot).
+// Qualquer falha de leitura vira `None` para a rota responder 503.
+async fn load_skills_from_storage(state: &AppState) -> Option<Value> {
+    let storage = state.storage.clone()?;
+    let path = storage.path().to_path_buf();
+    let snapshot = tokio::task::spawn_blocking(move || -> Result<Value, StorageError> {
+        let repo = SkillsRepository::read_only(path)?;
+        let state = repo.load_skills_state()?;
+        serde_json::to_value(state.skills).map_err(StorageError::from)
+    })
+    .await
+    .ok()?
+    .ok()?;
+    snapshot.is_array().then_some(snapshot)
+}
+// Espelha `GET /skills/ponytail`: header do proxy quando presente; sem o
+// proxy (backend Rust nativo), lê o snapshot `ponytail_state` do SQLite.
+async fn ponytail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<PonytailState>, ApiError> {
+    if headers.contains_key(PONYTAIL_STATE_HEADER) {
+        let raw = state_header(
+            &headers,
+            PONYTAIL_STATE_HEADER,
+            MAX_PONYTAIL_STATE_HEADER_BYTES,
             "invalid_ponytail_state_header",
-            format!("Header {PONYTAIL_STATE_HEADER} deve ser o JSON do estado do ponytail."),
+        )?;
+        let parsed: PonytailState = serde_json::from_str(raw).map_err(|_| {
+            ApiError::bad_request(
+                "invalid_ponytail_state_header",
+                format!("Header {PONYTAIL_STATE_HEADER} deve ser o JSON do estado do ponytail."),
+            )
+        })?;
+        return Ok(Json(parsed));
+    }
+    match load_ponytail_from_storage(&state).await {
+        Some(parsed) => Ok(Json(parsed)),
+        None => Err(ApiError::service_unavailable(format!(
+            "Estado indisponível: header interno {PONYTAIL_STATE_HEADER} ausente e snapshot ponytail_state ausente no SQLite."
+        ))),
+    }
+}
+// Snapshot `ponytail_state` do SQLite (fallback sem o proxy Node).
+async fn load_ponytail_from_storage(state: &AppState) -> Option<PonytailState> {
+    use sqlx::Row;
+    let storage = state.storage.clone()?;
+    let row = storage
+        .fetch_optional(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'ponytail_state'",
+            &[],
         )
-    })?;
-    Ok(Json(state))
+        .await
+        .ok()??;
+    let raw: String = row.try_get("payload_json").ok()?;
+    serde_json::from_str(&raw).ok()
 }
 // Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade e não
 // há fallback local no Axum); não ASCII, acima do teto ou JSON inválido → 400.
@@ -849,8 +905,32 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .contains("x-calmon-skills-list"));
     }
     #[tokio::test]
-    async fn ponytail_sem_header_de_estado_responde_503() {
-        let (state, _fixture) = authenticated_app().await;
+    async fn skills_sem_header_le_do_snapshot_do_sqlite() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let response = request(
+            state,
+            Method::GET,
+            "/api/v1/skills",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(
+            response.json,
+            serde_json::from_str::<serde_json::Value>(SEED_SKILLS).unwrap()
+        );
+    }
+    #[tokio::test]
+    async fn ponytail_sem_header_le_do_snapshot_do_sqlite() {
+        let (state, fixture, _lease) = writable_app().await;
+        let repo = calmon_storage::SkillsRepository::writable(fixture.db.path()).unwrap();
+        repo.connection()
+            .execute(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) \
+                 VALUES ('ponytail_state', ?1, '2026-01-01T00:00:00.000Z')",
+                (PONYTAIL_RAW,),
+            )
+            .unwrap();
         let response = request(
             state,
             Method::GET,
@@ -858,8 +938,9 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             &[("x-calmon-session", SESSION)],
         )
         .await;
-        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(response.json["code"], "service_unavailable");
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.content_type.as_deref(), Some("application/json"));
+        assert_eq!(response.body, PONYTAIL_RAW);
     }
     #[tokio::test]
     async fn skills_com_header_json_invalido_responde_400() {

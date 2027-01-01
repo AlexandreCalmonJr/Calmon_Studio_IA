@@ -4184,7 +4184,11 @@ async fn execute_job_target(state: &AppState, job: &Value) -> Result<SchedulerEx
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let failed = run.get("status").and_then(Value::as_str) == Some("error");
+                // `warning`: etapa de IA sem modelo ou com falha do provedor.
+                let failed = matches!(
+                    run.get("status").and_then(Value::as_str),
+                    Some("error") | Some("warning")
+                );
                 Ok(SchedulerExecOutcome {
                     output: summary,
                     model_used: "workflow_runner".to_owned(),
@@ -8305,6 +8309,8 @@ mod tests {
             client,
             model: "test-model".to_owned(),
             max_steps: 1,
+            fallback_clients: Vec::new(),
+            is_local: false,
         })
     }
     #[tokio::test]

@@ -12,7 +12,7 @@
 // | 8 | `GET /models/hybrid-config` | sessão | header `X-Calmon-Hybrid-Config` + cofre/cookie/env | **migrada** (estado pelo header) |
 // | 9 | `POST /models/hybrid-config` | sessão | grava cofre (cifra) + cookie; devolve a config mutada | **migrada sob flag** (`models`, lease) |
 // | 10 | `POST /models/hybrid-config/test` | sessão | probes HTTP de provedores/Ollama | **migrada** |
-// | 11 | `GET /models/huggingface/curated` | sessão | `huggingface_connected` + perfil ativo (headers) | **migrada** |
+// | 11 | `GET /models/huggingface/curated` | sessão | `huggingface_connected` + perfil ativo (headers) ou snapshots `integration_connectors`/`hardware_profile` do SQLite | **migrada** |
 // | 12 | `GET /models/huggingface/search` | sessão | rede Hugging Face (API pública, timeout/limite) | migrada |
 // | 13 | `POST /models/huggingface/install` | sessão + admin/developer | SSE + Ollama `/api/pull` | migrada (stream de progresso; sem homologação) |
 // | 14 | `GET /models/agent-recommendations` | sessão | advisor (probe Ollama) via header interno | **migrada** |
@@ -210,44 +210,162 @@ fn auto_cloud_candidate_allowed(record: &EncryptedVaultRecord, model: &str) -> b
         .unwrap_or(false)
 }
 
+/// Domínio de trabalho usado para escolher o modelo mais adequado ao papel.
+fn agent_model_domain(agent_role: Option<&str>) -> &'static str {
+    let role = agent_role.unwrap_or_default().to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|needle| role.contains(needle));
+    if has(&["math", "matem", "fisica", "quimica", "science", "ciencia", "scientist"]) {
+        "math"
+    } else if has(&[
+        "security", "sentinel", "cyber", "audit", "privacy", "soc_", "incident", "threat",
+        "identity_access",
+    ]) {
+        "security"
+    } else if has(&[
+        "research", "analyst", "finance", "business", "econom", "invest", "mercado", "advisor",
+        "planilha",
+    ]) {
+        "research"
+    } else if has(&[
+        "design", "ux", "imag", "slide", "presentation", "creative", "video", "conteudo",
+        "content", "brand", "marca",
+    ]) {
+        "design"
+    } else if has(&[
+        "english", "tutor", "study", "enem", "pdf", "document", "contract", "contrato", "chef",
+        "nutri", "coach", "career", "carreira", "travel", "viagem",
+    ]) {
+        "study"
+    } else if has(&[
+        "code", "coder", "coding", "developer", "backend", "frontend", "software", "program",
+        "devops", "qa_", "test", "app", "automation", "network", "infra", "data_engineer", "cloud",
+    ]) {
+        "coding"
+    } else {
+        "general"
+    }
+}
+
+/// Descarta modelos de embedding, visão, áudio, classificação e moderação que
+/// aparecem no catálogo do provedor mas não atendem chat com texto.
+fn is_chat_capable_model(model: &str) -> bool {
+    let name = model.to_ascii_lowercase();
+    const NON_CHAT: &[&str] = &[
+        "embed",
+        "nvclip",
+        "gliner",
+        "video-detector",
+        "safety-guard",
+        "nemoguard",
+        "topic-control",
+        "nemoretriever",
+        "riva-translate",
+        "decider",
+        "calibration",
+        "cosmos-reason",
+        "decision-",
+        "arctic",
+        "moderation",
+        "whisper",
+        "rerank",
+        "transcribe",
+        "parakeet",
+        "deplot",
+        "neva",
+        "diffusion",
+        "sdxl",
+        "flux",
+        "tts",
+    ];
+    !NON_CHAT.iter().any(|needle| name.contains(needle))
+}
+
+/// Ranking explícito das famílias de modelos do catálogo por domínio do agente.
+fn model_family_score(name: &str, domain: &str) -> i32 {
+    let table: &[(&str, i32)] = match domain {
+        "security" => &[
+            ("kimi", 36), ("qwen", 28), ("ultra", 26), ("glm", 18), ("nano-omni", 16),
+            ("step-5", 15), ("lightning", 12), ("minimax", 10), ("inkling-2-small", 9),
+            ("gemma-3-12b", 7), ("super-vl", 6), ("inkling-2-mini", 6), ("bolt", 5),
+            ("gemma-3-4b", 4), ("starcoder", 3), ("laguna", 2),
+        ],
+        "research" => &[
+            ("kimi", 34), ("qwen", 28), ("ultra", 26), ("glm", 18), ("step-5", 16),
+            ("nano-omni", 14), ("lightning", 12), ("minimax", 10), ("inkling-2-small", 9),
+            ("gemma-3-12b", 7), ("super-vl", 6), ("inkling-2-mini", 6), ("bolt", 5),
+            ("gemma-3-4b", 4), ("starcoder", 3), ("laguna", 2),
+        ],
+        "math" => &[
+            ("qwen", 34), ("kimi", 30), ("ultra", 26), ("glm", 18), ("nano-omni", 15),
+            ("step-5", 13), ("lightning", 12), ("minimax", 10), ("gemma-3-12b", 8),
+            ("inkling-2-small", 8), ("super-vl", 5), ("inkling-2-mini", 6), ("bolt", 5),
+            ("gemma-3-4b", 5), ("starcoder", 4), ("laguna", 2),
+        ],
+        "coding" => &[
+            ("qwen", 36), ("laguna", 30), ("kimi", 22), ("ultra", 20), ("glm", 17),
+            ("step-5", 14), ("lightning", 13), ("starcoder", 12), ("minimax", 10),
+            ("inkling-2-small", 9), ("gemma-3-12b", 8), ("inkling-2-mini", 7),
+            ("bolt", 6), ("nano-omni", 6), ("super-vl", 5), ("gemma-3-4b", 4),
+        ],
+        "design" => &[
+            ("gemma-3-12b", 28), ("super-vl", 26), ("minimax", 18), ("glm", 17),
+            ("step-5", 14), ("lightning", 13), ("qwen", 11), ("gemma-3-4b", 11),
+            ("kimi", 10), ("inkling-2-small", 8), ("inkling-2-mini", 8), ("bolt", 7),
+            ("ultra", 7), ("nano-omni", 6), ("laguna", 4), ("starcoder", 2),
+        ],
+        "study" => &[
+            ("gemma-3-12b", 28), ("gemma-3-4b", 22), ("minimax", 18), ("lightning", 17),
+            ("bolt", 13), ("glm", 13), ("step-5", 11), ("kimi", 10), ("qwen", 10),
+            ("ultra", 8), ("inkling-2-small", 8), ("inkling-2-mini", 8), ("nano-omni", 7),
+            ("super-vl", 5), ("laguna", 3), ("starcoder", 2),
+        ],
+        _ => &[
+            ("kimi", 30), ("qwen", 28), ("ultra", 24), ("glm", 20), ("step-5", 17),
+            ("minimax", 15), ("lightning", 14), ("bolt", 9), ("gemma-3-12b", 9),
+            ("inkling-2-small", 9), ("nano-omni", 8), ("inkling-2-mini", 8),
+            ("super-vl", 6), ("gemma-3-4b", 5), ("laguna", 4), ("starcoder", 3),
+        ],
+    };
+    table
+        .iter()
+        .find(|(needle, _)| name.contains(needle))
+        .map(|(_, score)| *score)
+        .unwrap_or(0)
+}
+
 /// Pontuação heurística por função. Não representa benchmark nem certifica
 /// capacidades do modelo; apenas ordena modelos já habilitados/detectados.
 fn automatic_model_score(model: &str, agent_role: Option<&str>) -> i32 {
-    let role = agent_role.unwrap_or_default().to_ascii_lowercase();
-    let domain = if ["coder", "coding", "developer", "backend", "frontend", "program"]
-        .iter().any(|needle| role.contains(needle)) {
-        "coding"
-    } else if ["security", "sentinel", "cyber", "audit", "privacy"]
-        .iter().any(|needle| role.contains(needle)) {
-        "security"
-    } else if ["design", "creative", "image", "slide", "presentation", "ux"]
-        .iter().any(|needle| role.contains(needle)) {
-        "design"
-    } else if ["research", "analyst", "finance", "web", "science"]
-        .iter().any(|needle| role.contains(needle)) {
-        "research"
-    } else {
-        "general"
-    };
+    let domain = agent_model_domain(agent_role);
     let name = model.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
-    let mut value = 0_i32;
-    match domain {
-        "coding" => {
-            if has(&["coder", "code", "codestral", "devstral"]) { value += 12; }
-            if has(&["reason", "thinking", "deepseek-r1", "qwen3"]) { value += 3; }
-        }
-        "security" | "research" => {
-            if has(&["reason", "thinking", "pro", "opus", "sonnet", "deepseek-r1", "qwen3"]) { value += 10; }
-            if has(&["coder", "code"]) { value -= 2; }
-        }
-        "design" => {
-            if has(&["vision", "multimodal", "omni", "pro", "flash"]) { value += 9; }
-        }
-        _ => {
-            if has(&["pro", "reason", "thinking", "sonnet", "opus"]) { value += 7; }
-            if has(&["flash", "fast", "mini", "lite", "haiku"]) { value += 2; }
-        }
+    let mut value = model_family_score(&name, domain);
+    if value == 0 {
+        value = match domain {
+            "coding" => {
+                let mut score = 0;
+                if has(&["coder", "code", "codestral", "devstral"]) { score += 12; }
+                if has(&["reason", "thinking", "deepseek-r1", "qwen3"]) { score += 3; }
+                score
+            }
+            "security" | "research" | "math" => {
+                let mut score = 0;
+                if has(&["reason", "thinking", "pro", "opus", "sonnet", "deepseek-r1", "qwen3"]) { score += 10; }
+                if has(&["coder", "code"]) { score -= 2; }
+                score
+            }
+            "design" => {
+                let mut score = 0;
+                if has(&["vision", "multimodal", "omni", "pro", "flash"]) { score += 9; }
+                score
+            }
+            _ => {
+                let mut score = 0;
+                if has(&["pro", "reason", "thinking", "sonnet", "opus"]) { score += 7; }
+                if has(&["flash", "fast", "mini", "lite", "haiku"]) { score += 2; }
+                score
+            }
+        };
     }
     if has(&["preview", "experimental", "deprecated"]) { value -= 3; }
     if has(&["free"]) { value -= 1; }
@@ -302,13 +420,13 @@ fn has_explicit_capability_verdict(
         })
 }
 
-/// Seleciona somente entre modelos habilitados ou anunciados pela conexão.
-/// Evidência confirmada de geração de texto desempata antes da heurística nominal.
-fn automatic_model_for_agent(
+/// Seleciona os modelos utilizáveis da conexão em ordem de adequação ao papel.
+/// O primeiro é o melhor modelo para o agente; os seguintes viram fallback.
+fn automatic_models_for_agent(
     record: &EncryptedVaultRecord,
     agent_role: Option<&str>,
     capability_evidence: &Value,
-) -> String {
+) -> Vec<String> {
     let allow_paid = record.is_default
         || std::env::var("CALMON_ALLOW_PAID_AUTO_ROUTING")
             .map(|value| matches!(value.trim(), "1" | "true" | "yes"))
@@ -319,42 +437,127 @@ fn automatic_model_for_agent(
         record.enabled_models.clone()
     };
     candidates.retain(|model| {
-        !model.trim().is_empty()
-            && (allow_paid || model.to_ascii_lowercase().ends_with(":free"))
+        let clean = model.trim();
+        !clean.is_empty()
+            && (allow_paid || clean.to_ascii_lowercase().ends_with(":free"))
+            && is_chat_capable_model(clean)
             // O loop de chat usa ferramentas; não roteia automaticamente para
             // um modelo cuja conexão já comprovou que não aceita function calling.
             && !has_explicit_capability_verdict(
-                capability_evidence, &record.key_id, model, "tools", "unsupported",
+                capability_evidence, &record.key_id, clean, "tools", "unsupported",
+            )
+            && !has_explicit_capability_verdict(
+                capability_evidence, &record.key_id, clean, "text_generation", "unsupported",
             )
     });
     let default_model = record.default_model.trim();
+    if !default_model.is_empty()
+        && !candidates
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(default_model))
+        && (allow_paid || default_model.to_ascii_lowercase().ends_with(":free"))
+        && is_chat_capable_model(default_model)
+        && !has_explicit_capability_verdict(
+            capability_evidence, &record.key_id, default_model, "tools", "unsupported",
+        )
+        && !has_explicit_capability_verdict(
+            capability_evidence, &record.key_id, default_model, "text_generation", "unsupported",
+        )
+    {
+        candidates.push(default_model.to_owned());
+    }
     let is_default_model = |model: &str| {
         !default_model.is_empty() && model.eq_ignore_ascii_case(default_model)
     };
     candidates.sort_by(|left, right| {
-        // O modelo padrão escolhido pelo usuário tem prioridade no modo auto;
-        // a heurística só decide quando não há um padrão válido na conexão.
-        is_default_model(right)
-            .cmp(&is_default_model(left))
+        automatic_model_score(right, agent_role)
+            .cmp(&automatic_model_score(left, agent_role))
             .then_with(|| {
                 has_verified_text_generation(capability_evidence, &record.key_id, right)
                     .cmp(&has_verified_text_generation(capability_evidence, &record.key_id, left))
             })
-            .then_with(|| automatic_model_score(right, agent_role)
-                .cmp(&automatic_model_score(left, agent_role)))
+            .then_with(|| is_default_model(right).cmp(&is_default_model(left)))
             .then_with(|| left.cmp(right))
     });
-    candidates.into_iter().next().unwrap_or_else(|| {
-        if (allow_paid || record.default_model.to_ascii_lowercase().ends_with(":free"))
-            && !has_explicit_capability_verdict(
-                capability_evidence, &record.key_id, &record.default_model, "tools", "unsupported",
-            )
-        {
-            record.default_model.clone()
-        } else {
-            String::new()
+    candidates
+}
+
+/// Grava evidência de que os modelos retornaram 404 no chat e não estão
+/// liberados nesta conta, para o roteamento automático não repetir a tentativa.
+pub(crate) async fn record_unavailable_chat_models(
+    state: &AppState,
+    owner_user_id: &str,
+    models: &[String],
+) {
+    let mut wanted: Vec<String> = Vec::new();
+    for model in models {
+        let clean = model.trim();
+        if !clean.is_empty() && !wanted.iter().any(|known| known.eq_ignore_ascii_case(clean)) {
+            wanted.push(clean.to_owned());
         }
+    }
+    if wanted.is_empty() {
+        return;
+    }
+    let owner = owner_user_id.trim().to_owned();
+    if owner.is_empty() {
+        return;
+    }
+    let checked_at = probe_now_iso();
+    let _ = run_models_write(state, move |repo| {
+        let records = repo
+            .list_all_encrypted_provider_vault_records(&owner)
+            .map_err(|err| ModelsError::Api(storage_error(err)))?;
+        for model in &wanted {
+            let Some(record) = records.iter().filter(|record| record.is_active).find(|record| {
+                record.default_model.trim().eq_ignore_ascii_case(model)
+                    || record.detected_models.iter().any(|candidate| {
+                        candidate.trim().eq_ignore_ascii_case(model)
+                    })
+                    || record.enabled_models.iter().any(|candidate| {
+                        candidate.trim().eq_ignore_ascii_case(model)
+                    })
+            }) else {
+                continue;
+            };
+            let Some(provider_id) = normalize_provider_id(&record.provider) else {
+                continue;
+            };
+            let endpoint_host = url::Url::parse(&record.base_url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned));
+            let evidence = serde_json::json!({
+                "schema_version": 1,
+                "capabilities": {
+                    "text_generation": "unsupported",
+                    "streaming": Value::Null,
+                    "tools": Value::Null,
+                    "structured_output": Value::Null,
+                    "vision": Value::Null,
+                    "audio": Value::Null,
+                },
+                "probe": {
+                    "kind": "chat_completion_before_stream",
+                    "status_code": 404,
+                    "error": "modelo não disponível nesta conta",
+                },
+                "provider_protocol": "openai_compatible",
+                "endpoint_host": endpoint_host,
+                "checked_at": checked_at,
+                "evidence_source": "live_chat_fallback",
+            });
+            repo.record_provider_model_capability_evidence(
+                &owner,
+                &record.key_id,
+                provider_id,
+                model,
+                &evidence,
+            )
+            .map_err(|err| ModelsError::Api(storage_error(err)))?;
+        }
+        Ok(())
     })
+    .await;
 }
 
 /// Resolve o runtime de chat entre as conexões ativas do cofre do usuário.
@@ -415,31 +618,59 @@ pub(crate) async fn resolve_chat_runtime(
         }));
     }
     // Tags locais explícitos também são resolvidos apenas no Ollama loopback.
+    // Se o Ollama não estiver acessível ou não tiver o modelo, cai para o cofre
+    // de nuvem em vez de devolver um runtime local que falharia na rede.
     if let Some(model) = requested.filter(|model| model.contains(':') && !model.contains('/')) {
         let base = std::env::var("OLLAMA_OPENAI_BASE_URL")
             .ok()
             .or_else(|| std::env::var("OLLAMA_BASE_URL").ok())
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "http://127.0.0.1:11434/v1".to_owned());
-        let parsed = url::Url::parse(&base).ok()?;
-        if !matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1")) {
-            return None;
+        if let Ok(parsed) = url::Url::parse(&base) {
+            if matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1")) {
+                let probe_base = base
+                    .trim_end_matches('/')
+                    .strip_suffix("/v1")
+                    .unwrap_or(base.trim_end_matches('/'))
+                    .to_owned();
+                let model_available = match reqwest::Client::builder()
+                    .connect_timeout(std::time::Duration::from_secs(2))
+                    .timeout(std::time::Duration::from_secs(7))
+                    .build()
+                {
+                    Ok(probe_client) => {
+                        let probe = crate::provider_probe::fetch_ollama_local_models(
+                            &probe_client,
+                            &probe_base,
+                        )
+                        .await;
+                        probe.reachable
+                            && probe
+                                .models
+                                .iter()
+                                .any(|candidate| candidate.name.eq_ignore_ascii_case(model))
+                    }
+                    Err(_) => false,
+                };
+                if model_available {
+                    let base = if base.trim_end_matches('/').ends_with("/v1") {
+                        base.trim_end_matches('/').to_owned()
+                    } else {
+                        format!("{}/v1", base.trim_end_matches('/'))
+                    };
+                    let client = OpenAiClient::builder(base, "ollama".to_owned())
+                        .build()
+                        .ok()?;
+                    return Some(std::sync::Arc::new(AssistantRuntime {
+                        client,
+                        model: model.to_owned(),
+                        max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
+                        fallback_clients: Vec::new(),
+                        is_local: true,
+                    }));
+                }
+            }
         }
-        let base = if base.trim_end_matches('/').ends_with("/v1") {
-            base.trim_end_matches('/').to_owned()
-        } else {
-            format!("{}/v1", base.trim_end_matches('/'))
-        };
-        let client = OpenAiClient::builder(base, "ollama".to_owned())
-            .build()
-            .ok()?;
-        return Some(std::sync::Arc::new(AssistantRuntime {
-            client,
-            model: model.to_owned(),
-            max_steps: crate::control_plane::assistant_loop::DEFAULT_MAX_STEPS,
-            fallback_clients: Vec::new(),
-            is_local: true,
-        }));
     }
 
     let owner = owner_user_id.to_owned();
@@ -466,48 +697,79 @@ pub(crate) async fn resolve_chat_runtime(
     let explicit = requested.filter(|model| {
         !matches!(model.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini")
             && !calmon_storage::is_gemini_model_id(model)
+            // Tag local indisponível no Ollama não é modelo de nuvem: deixa o
+            // cofre escolher o modelo padrão/automático da conexão.
+            && !(model.contains(':') && !model.contains('/'))
     });
-    let mut vault_candidates = records
-        .iter()
-        .filter_map(|record| {
-            let provider = normalize_provider_id(&record.provider)?;
-            external_provider(provider)
-                .filter(|meta| meta.protocol == "openai_compatible")?;
-            let credential = credential_from_record(provider, record, key.as_ref()?)?;
-            let model = explicit
-                .map(str::to_owned)
-                .unwrap_or_else(|| automatic_model_for_agent(record, agent_role, &capability_evidence));
+    let mut vault_candidates = Vec::new();
+    for record in &records {
+        let Some(provider) = normalize_provider_id(&record.provider) else {
+            continue;
+        };
+        if !external_provider(provider).is_some_and(|meta| meta.protocol == "openai_compatible") {
+            continue;
+        }
+        let Some(key) = key.as_ref() else {
+            continue;
+        };
+        let Some(credential) = credential_from_record(provider, record, key) else {
+            continue;
+        };
+        let models: Vec<String> = if let Some(model) = explicit {
+            vec![model.to_owned()]
+        } else {
+            automatic_models_for_agent(record, agent_role, &capability_evidence)
+        };
+        for model in models {
             if model.trim().is_empty() {
-                return None;
+                continue;
             }
             if explicit.is_none() && !auto_cloud_candidate_allowed(record, &model) {
-                return None;
+                continue;
             }
-            let listed = record.enabled_models.iter().chain(record.detected_models.iter())
+            let listed = record
+                .enabled_models
+                .iter()
+                .chain(record.detected_models.iter())
                 .any(|candidate| candidate.eq_ignore_ascii_case(&model));
             let default_match = record.default_model.eq_ignore_ascii_case(&model);
             let score = if explicit.is_some() {
-                if listed { 1_000 } else if default_match { 900 } else if record.is_default { 10 } else { return None; }
+                if listed {
+                    1_000
+                } else if default_match {
+                    900
+                } else if record.is_default {
+                    10
+                } else {
+                    continue;
+                }
             } else {
-                automatic_model_score(&model, agent_role)
-                    + if has_verified_text_generation(&capability_evidence, &record.key_id, &model) { 100 } else { 0 }
-                    + if has_explicit_capability_verdict(&capability_evidence, &record.key_id, &model, "tools", "supported") { 25 } else { 0 }
-                    + if listed { 2 } else { 0 }
-                    + if record.is_default { 1 } else { 0 }
+                automatic_model_score(&model, agent_role) * 10
+                    + if has_verified_text_generation(&capability_evidence, &record.key_id, &model) { 3 } else { 0 }
+                    + if has_explicit_capability_verdict(&capability_evidence, &record.key_id, &model, "tools", "supported") { 2 } else { 0 }
+                    + if listed { 1 } else { 0 }
+                    + if default_match { 1 } else { 0 }
             };
-            Some((score, record.is_default, record.key_id.as_str(), credential, model))
-        })
-        .collect::<Vec<_>>();
+            vault_candidates.push((
+                score,
+                record.is_default,
+                record.key_id.clone(),
+                credential.clone(),
+                model,
+            ));
+        }
+    }
     vault_candidates.sort_by(|left, right| {
         right.0.cmp(&left.0)
             .then_with(|| right.1.cmp(&left.1))
-            .then_with(|| left.2.cmp(right.2))
+            .then_with(|| left.2.cmp(&right.2))
+            .then_with(|| left.4.cmp(&right.4))
     });
     // Constrói somente clientes elegíveis pela política de custo acima.
     // No modo automático, até dois backups são mantidos; escolha manual não
     // troca de provedor/modelo sem uma nova escolha explícita do usuário.
     let mut resolved_clients = Vec::new();
-    for (_, _, _, credential, model) in vault_candidates {
+    for (_, _, _, credential, model) in vault_candidates.into_iter().take(6) {
         if let Ok(client) = OpenAiClient::builder(credential.base_url, credential.api_key).build() {
             resolved_clients.push((client, model));
         }
@@ -515,7 +777,7 @@ pub(crate) async fn resolve_chat_runtime(
 
     let (client, model, fallback_clients) = if let Some((client, model)) = resolved_clients.first().cloned() {
         let fallbacks = if explicit.is_none() {
-            resolved_clients.into_iter().skip(1).take(2).collect()
+            resolved_clients.into_iter().skip(1).take(5).collect()
         } else {
             Vec::new()
         };
@@ -1013,34 +1275,95 @@ async fn install_huggingface(
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }
 
-// `GET /api/v1/models/huggingface/curated`.
-async fn curated_huggingface(headers: HeaderMap) -> Result<Json<Vec<CuratedHfModel>>, ApiError> {
-    let connected = flag_header(&headers, HF_CONNECTED_HEADER, "invalid_hf_connected_header")?;
+// `GET /api/v1/models/huggingface/curated`: headers do proxy quando presentes;
+// sem o proxy, lê os snapshots `integration_connectors` e `hardware_profile`
+// (ou os perfis padrão) do SQLite.
+async fn curated_huggingface(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<CuratedHfModel>>, ApiError> {
+    if headers.contains_key(HF_CONNECTED_HEADER) {
+        let connected = flag_header(&headers, HF_CONNECTED_HEADER, "invalid_hf_connected_header")?;
+        if !connected {
+            // O Express devolve `[]` antes de olhar o hardware.
+            return Ok(Json(Vec::new()));
+        }
+        let raw = state_header(
+            &headers,
+            HARDWARE_PROFILE_HEADER,
+            MAX_HARDWARE_PROFILE_HEADER_BYTES,
+            "invalid_hardware_profile_header",
+        )?;
+        let profile: Value = serde_json::from_str(raw).map_err(|_| {
+            ApiError::bad_request(
+                "invalid_hardware_profile_header",
+                format!("Header {HARDWARE_PROFILE_HEADER} deve ser um objeto JSON."),
+            )
+        })?;
+        if !profile.is_object() {
+            return Err(ApiError::bad_request(
+                "invalid_hardware_profile_header",
+                format!("Header {HARDWARE_PROFILE_HEADER} deve ser um objeto JSON."),
+            ));
+        }
+        return Ok(Json(curated_huggingface_for_hardware(
+            &HardwareProfile::from_json(&profile),
+        )));
+    }
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para models.")
+    })?;
+    let connectors = read_state_snapshot(storage, "integration_connectors").await?;
+    let connected = connectors
+        .as_ref()
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter().any(|connector| {
+                connector.get("id").and_then(Value::as_str) == Some("huggingface")
+                    && connector.get("connected").and_then(Value::as_bool) == Some(true)
+            })
+        })
+        .unwrap_or(false);
     if !connected {
-        // O Express devolve `[]` antes de olhar o hardware.
         return Ok(Json(Vec::new()));
     }
-    let raw = state_header(
-        &headers,
-        HARDWARE_PROFILE_HEADER,
-        MAX_HARDWARE_PROFILE_HEADER_BYTES,
-        "invalid_hardware_profile_header",
-    )?;
-    let profile: Value = serde_json::from_str(raw).map_err(|_| {
-        ApiError::bad_request(
-            "invalid_hardware_profile_header",
-            format!("Header {HARDWARE_PROFILE_HEADER} deve ser um objeto JSON."),
-        )
-    })?;
-    if !profile.is_object() {
-        return Err(ApiError::bad_request(
-            "invalid_hardware_profile_header",
-            format!("Header {HARDWARE_PROFILE_HEADER} deve ser um objeto JSON."),
-        ));
+    let persisted = read_state_snapshot(storage, HARDWARE_PROFILE_NAMESPACE).await?;
+    let mut hardware = match persisted {
+        Some(value) => HardwareState::from_json(&value),
+        None => HardwareState {
+            profiles: default_hardware_profiles(),
+            active_profile_id: "nb-engenharia".to_owned(),
+            connectivity: default_provider_connectivity(),
+            ollama_probe: OllamaProbe::default(),
+        },
+    };
+    if hardware.profiles.is_empty() {
+        hardware.profiles = default_hardware_profiles();
     }
+    let active = effective_hardware_profile(&hardware);
     Ok(Json(curated_huggingface_for_hardware(
-        &HardwareProfile::from_json(&profile),
+        &HardwareProfile::from_json(active),
     )))
+}
+// Snapshot JSON de `app_state_snapshots` para o fallback sem proxy.
+async fn read_state_snapshot(
+    storage: &ReadOnlyDb,
+    namespace: &str,
+) -> Result<Option<Value>, ApiError> {
+    let row = storage
+        .fetch_optional(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+            &[Param::Text(namespace.to_owned())],
+        )
+        .await
+        .map_err(storage_error)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let raw: String = row.try_get("payload_json").map_err(|err| {
+        ApiError::internal(format!("Falha ao ler {namespace} do SQLite: {err}"))
+    })?;
+    Ok(serde_json::from_str(&raw).ok())
 }
 // `GET /api/v1/models/agent-recommendations`.
 async fn agent_recommendations(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
@@ -2034,6 +2357,7 @@ fn get_env_provider_credential(provider: &str) -> Option<EnvCredential> {
     })
 }
 // Credencial resolvida (`ResolvedExternalCredential` do Node).
+#[derive(Clone)]
 struct ResolvedCredential {
     provider: String,
     api_key: String,
@@ -2577,6 +2901,29 @@ fn hybrid_config_from_headers(headers: &HeaderMap) -> Result<Map<String, Value>,
         ))),
     }
 }
+// Namespace persistido da configuração híbrida (o Node mantinha em memória;
+// o PUT do Rust grava aqui para a config sobreviver ao restart).
+const HYBRID_CONFIG_NAMESPACE: &str = "hybrid_config";
+const HYBRID_CONFIG_NAMESPACES: [&str; 2] = [HYBRID_CONFIG_NAMESPACE, "hybridConfig"];
+// Configuração híbrida atual: header do proxy (quando presente) → namespace
+// persistido no SQLite → defaults do boot do Express. Assim a rota funciona
+// no backend Rust nativo, sem o proxy Node.
+async fn load_hybrid_config_state(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Map<String, Value>, ModelsError> {
+    if headers.contains_key(HYBRID_CONFIG_HEADER) {
+        return hybrid_config_from_headers(headers);
+    }
+    if let Some(storage) = state.storage.clone() {
+        for namespace in HYBRID_CONFIG_NAMESPACES {
+            if let Some(Value::Object(map)) = read_app_state(&storage, namespace).await? {
+                return Ok(map);
+            }
+        }
+    }
+    Ok(default_hybrid_config())
+}
 // `{...serverState.hybridConfig, provider_name, default_model, base_url, has_api_key}`.
 fn hybrid_config_response(
     mut current: Map<String, Value>,
@@ -2608,7 +2955,7 @@ async fn get_hybrid_config(
     Extension(session): Extension<SessionUser>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ModelsError> {
-    let current = hybrid_config_from_headers(&headers)?;
+    let current = load_hybrid_config_state(&state, &headers).await?;
     let key = vault_key()?;
     let owner = session.username;
     let cookie_env = read_vault_cookie_envelope(&headers, &owner, &key);
@@ -2631,7 +2978,7 @@ async fn save_hybrid_config(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Response, ModelsError> {
     let Json(body) = body.map_err(|_| ModelsError::InvalidJson)?;
-    let current = hybrid_config_from_headers(&headers)?;
+    let current = load_hybrid_config_state(&state, &headers).await?;
     let provider_id = normalize_provider_id(&body_string(&body, "provider_name"));
     let raw_key = js_trim(&body_string(&body, "api_key")).to_owned();
     let base_url = js_trim(&body_string(&body, "base_url")).to_owned();
@@ -2730,6 +3077,12 @@ async fn save_hybrid_config(
         }
     }
     let payload = hybrid_config_response(next, default_external.as_ref());
+    let to_persist = payload.clone();
+    run_models_write(&state, move |repo| {
+        save_app_state(repo, HYBRID_CONFIG_NAMESPACE, &to_persist)?;
+        Ok(())
+    })
+    .await?;
     Ok(match cookie {
         Some(cookie) => json_with_cookie(StatusCode::OK, payload, &cookie),
         None => Json(payload).into_response(),
@@ -2747,7 +3100,7 @@ async fn test_hybrid_config(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Value>, ModelsError> {
     let Json(body) = body.map_err(|_| ModelsError::InvalidJson)?;
-    let current = hybrid_config_from_headers(&headers)?;
+    let current = load_hybrid_config_state(&state, &headers).await?;
     let provider_name = match body.get("provider_name") {
         Some(value) if js_truthy(value) => js_string(value),
         _ => current
@@ -3785,10 +4138,24 @@ async fn models_inventory(
         let selected_models: Vec<String> =
             match item.get("enabled_models").and_then(Value::as_array) {
                 Some(enabled) if !enabled.is_empty() => enabled.iter().map(js_list_item).collect(),
-                _ => match item.get("default_model").filter(|value| js_truthy(value)) {
-                    Some(default_model) => vec![js_string(default_model)],
-                    None => Vec::new(),
-                },
+                _ => {
+                    let mut list: Vec<String> = Vec::new();
+                    if let Some(default_model) = item.get("default_model").filter(|value| js_truthy(value)) {
+                        list.push(js_string(default_model));
+                    }
+                    if let Some(detected) = item.get("detected_models").and_then(Value::as_array) {
+                        for value in detected {
+                            let candidate = js_trim(&js_list_item(value)).to_owned();
+                            if !candidate.is_empty()
+                                && is_chat_capable_model(&candidate)
+                                && !list.iter().any(|model| model.eq_ignore_ascii_case(&candidate))
+                            {
+                                list.push(candidate);
+                            }
+                        }
+                    }
+                    list
+                }
             };
         let clean_selected: Vec<String> = selected_models
             .into_iter()
@@ -5073,7 +5440,7 @@ fn to_fixed_1(value: f64) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::{auto_cloud_candidate_allowed, has_explicit_capability_verdict, map_hf_search_result, normalize_hf_model_tag};
+    use super::{auto_cloud_candidate_allowed, automatic_models_for_agent, has_explicit_capability_verdict, map_hf_search_result, normalize_hf_model_tag};
     use calmon_storage::EncryptedVaultRecord;
 
 
@@ -5126,6 +5493,89 @@ mod tests {
         assert!(auto_cloud_candidate_allowed(&record, "vendor/model:free"));
         record.is_default = true;
         assert!(auto_cloud_candidate_allowed(&record, "vendor/model"));
+    }
+
+    fn nvidia_vault_record() -> EncryptedVaultRecord {
+        EncryptedVaultRecord {
+            key_id: "nvidia-principal".to_owned(),
+            owner_user_id: "owner".to_owned(),
+            provider: "nvidia".to_owned(),
+            label: "NVIDIA NIM".to_owned(),
+            encrypted_api_key: "cipher".to_owned(),
+            masked_key: "nvapi-••••8jOy".to_owned(),
+            base_url: "https://integrate.api.nvidia.com/v1".to_owned(),
+            default_model: "nvidia/nemotron-3.5-lightning-30b-a3b".to_owned(),
+            detected_models: vec![
+                "nvidia/nemotron-3.5-lightning-30b-a3b",
+                "bigcode/starcoder2-15b",
+                "google/gemma-3-12b-it",
+                "google/gemma-3-4b-it",
+                "minimaxai/minimax-m3.1-flash",
+                "moonshotai/kimi-k3.1-pro",
+                "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+                "nvidia/nemotron-3-ultra-550b-a55b",
+                "nvidia/nemotron-3.5-bolt-e4b",
+                "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                "poolside/laguna-xs-2.1",
+                "qwen/qwen4-35b-a3b",
+                "stepfun-ai/step-5-preview",
+                "thinkingmachines/inkling-2-mini",
+                "thinkingmachines/inkling-2-small",
+                "z-ai/glm-5.3-flash",
+                "nvidia/nv-embedqa-e5-v5",
+                "nvidia/llama-3.1-nemoguard-8b-content-safety",
+                "nvidia/parakeet-ctc-1.1b-asr",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            enabled_models: Vec::new(),
+            is_active: true,
+            is_default: true,
+        }
+    }
+
+    #[test]
+    fn escolhe_melhor_modelo_por_papel_entre_modelos_nvidia() {
+        let record = nvidia_vault_record();
+        let evidence = serde_json::json!({"models": []});
+        let top = |role: &str| {
+            automatic_models_for_agent(&record, Some(role), &evidence)
+                .into_iter()
+                .next()
+                .unwrap_or_default()
+        };
+        assert_eq!(top("sentinel_security"), "moonshotai/kimi-k3.1-pro");
+        assert_eq!(top("research_analyst"), "moonshotai/kimi-k3.1-pro");
+        assert_eq!(top("software_architect"), "qwen/qwen4-35b-a3b");
+        assert_eq!(top("math_tutor"), "qwen/qwen4-35b-a3b");
+        assert_eq!(top("ux_ui_designer"), "google/gemma-3-12b-it");
+        assert_eq!(top("english_tutor"), "google/gemma-3-12b-it");
+        let security = automatic_models_for_agent(&record, Some("sentinel_security"), &evidence);
+        assert!(security.iter().all(|model| !model.contains("embed")
+            && !model.contains("guard")
+            && !model.contains("parakeet")));
+        assert!(security.len() >= 6, "deve manter alternativas de fallback");
+    }
+
+    #[test]
+    fn modelo_marcado_indisponivel_por_404_e_pulado_no_roteamento() {
+        let record = nvidia_vault_record();
+        let evidence = serde_json::json!({
+            "schema_version": 1,
+            "models": [{
+                "key_id": "nvidia-principal",
+                "provider": "nvidia",
+                "model": "moonshotai/kimi-k3.1-pro",
+                "evidence": {
+                    "capabilities": { "text_generation": "unsupported" },
+                    "probe": { "status_code": 404 }
+                }
+            }]
+        });
+        let models = automatic_models_for_agent(&record, Some("sentinel_security"), &evidence);
+        assert!(!models.iter().any(|model| model == "moonshotai/kimi-k3.1-pro"));
+        assert_eq!(models.first().map(String::as_str), Some("qwen/qwen4-35b-a3b"));
     }
 
     #[test]
@@ -5635,8 +6085,21 @@ mod tests {
         assert_eq!(response.body, "[]");
     }
     #[tokio::test]
-    async fn curated_exige_header_de_conectividade_e_perfil() {
-        let (state, _fixture) = app().await;
+    async fn curated_sem_header_le_do_sqlite_e_valida_headers() {
+        let (state, fixture) = app().await;
+        seed_namespace(
+            fixture.db.path(),
+            "integration_connectors",
+            serde_json::json!([{"id": "huggingface", "connected": true}]),
+        );
+        seed_namespace(
+            fixture.db.path(),
+            "hardware_profile",
+            serde_json::json!({
+                "profiles": [{"id": "nb-1", "gpu_name": "RTX 4060", "vram_gb": 8, "ram_gb": 32, "is_active": true}],
+                "active_profile_id": "nb-1"
+            }),
+        );
         let missing_flag = send(
             state.clone(),
             Method::GET,
@@ -5645,7 +6108,12 @@ mod tests {
             "",
         )
         .await;
-        assert_eq!(missing_flag.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(missing_flag.status, StatusCode::OK, "{}", missing_flag.body);
+        assert_eq!(missing_flag.json.as_array().unwrap().len(), 6);
+        assert_eq!(
+            missing_flag.json[0]["id"],
+            "Qwen/Qwen2.5-Coder-7B-Instruct"
+        );
         let missing_profile = send(
             state.clone(),
             Method::GET,
@@ -6831,7 +7299,11 @@ mod tests {
             "",
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
+        // Sem o proxy Node, o GET usa o snapshot persistido ou os defaults.
+        assert_eq!(missing.status, StatusCode::OK, "{}", missing.body);
+        assert_eq!(missing.json["provider_name"], "gemini");
+        assert_eq!(missing.json["default_model"], "gemini-4-hydrogen");
+        assert_eq!(missing.json["max_budget_usd"], serde_json::json!(25));
         let invalid = send(
             state.clone(),
             Method::GET,
@@ -6920,6 +7392,35 @@ mod tests {
             gemini_test.json["error"],
             "GEMINI_API_KEY não encontrada no ambiente do servidor."
         );
+    }
+    #[tokio::test]
+    async fn hybrid_config_sem_header_le_snapshot_persistido() {
+        let (state, fixture) = app_with_writer().await;
+        seed_namespace(
+            fixture.db.path(),
+            "hybrid_config",
+            serde_json::json!({
+                "provider_name": "ollama",
+                "enabled": false,
+                "base_url": "http://127.0.0.1:11434",
+                "default_model": "llama3.2:3b",
+                "max_budget_usd": 7,
+                "current_spend_usd": 0.5
+            }),
+        );
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/models/hybrid-config",
+            &[("x-calmon-session", SESSION)],
+            "",
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["provider_name"], "ollama");
+        assert_eq!(response.json["enabled"], false);
+        assert_eq!(response.json["default_model"], "llama3.2:3b");
+        assert_eq!(response.json["max_budget_usd"], serde_json::json!(7));
     }
     #[tokio::test]
     async fn hardware_get_com_worker_anexa_scan_e_recomenda() {

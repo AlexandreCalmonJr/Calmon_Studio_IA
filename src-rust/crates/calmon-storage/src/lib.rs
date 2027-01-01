@@ -156,8 +156,8 @@ pub use security::{
     SENTINEL_INCIDENTS_NAMESPACE,
 };
 pub use skills::{
-    AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
-    SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
+    studio_skills_for_role, AgentState, CreateSkillInput, Skill, SkillLink, SkillState,
+    SkillSummary, SkillUpsert, SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
 };
 pub use studio_extensions::{
     evaluate_user_quota_status, extract_prompt_variables, postgres_readiness, sanitize_quota_patch,

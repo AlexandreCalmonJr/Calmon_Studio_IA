@@ -5855,6 +5855,113 @@
     }
   },
   {
+    "capabilityId": "studio.creative.generate_slides",
+    "input": {},
+    "ok": false,
+    "issues": [
+      {
+        "code": "invalid_type",
+        "path": [
+          "prompt"
+        ],
+        "message": "Invalid input: expected string, received undefined"
+      }
+    ],
+    "message": "prompt: Invalid input: expected string, received undefined"
+  },
+  {
+    "capabilityId": "studio.creative.generate_slides",
+    "input": {
+      "prompt": 12345
+    },
+    "ok": false,
+    "issues": [
+      {
+        "code": "invalid_type",
+        "path": [
+          "prompt"
+        ],
+        "message": "Invalid input: expected string, received number"
+      }
+    ],
+    "message": "prompt: Invalid input: expected string, received number"
+  },
+  {
+    "capabilityId": "studio.creative.generate_slides",
+    "input": {
+      "prompt": ""
+    },
+    "ok": false,
+    "issues": [
+      {
+        "code": "too_small",
+        "path": [
+          "prompt"
+        ],
+        "message": "Too small: expected string to have >=2 characters"
+      }
+    ],
+    "message": "prompt: Too small: expected string to have >=2 characters"
+  },
+  {
+    "capabilityId": "studio.creative.generate_slides",
+    "input": {
+      "prompt": "xxx",
+      "aspect_ratio": 12345
+    },
+    "ok": false,
+    "issues": [
+      {
+        "code": "invalid_type",
+        "path": [
+          "aspect_ratio"
+        ],
+        "message": "Invalid input: expected string, received number"
+      }
+    ],
+    "message": "aspect_ratio: Invalid input: expected string, received number"
+  },
+  {
+    "capabilityId": "studio.creative.generate_slides",
+    "input": {
+      "prompt": "xxx",
+      "aspect_ratio": "xxxxxxxxxxxxxxxxxxxxx"
+    },
+    "ok": false,
+    "issues": [
+      {
+        "code": "too_big",
+        "path": [
+          "aspect_ratio"
+        ],
+        "message": "Too big: expected string to have <=20 characters"
+      }
+    ],
+    "message": "aspect_ratio: Too big: expected string to have <=20 characters"
+  },
+  {
+    "capabilityId": "studio.creative.generate_slides",
+    "input": {
+      "prompt": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    "ok": true,
+    "data": {
+      "prompt": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    }
+  },
+  {
+    "capabilityId": "studio.creative.generate_slides",
+    "input": {
+      "prompt": "xxx",
+      "aspect_ratio": "😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    "ok": true,
+    "data": {
+      "prompt": "xxx",
+      "aspect_ratio": "😀😀😀😀😀😀😀😀😀😀😀"
+    }
+  },
+  {
     "capabilityId": "studio.creative.generate_music",
     "input": {},
     "ok": false,
@@ -6325,10 +6432,10 @@
         "path": [
           "kind"
         ],
-        "message": "Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\""
+        "message": "Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\"|\"slides\""
       }
     ],
-    "message": "kind: Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\""
+    "message": "kind: Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\"|\"slides\""
   },
   {
     "capabilityId": "studio.creative.list",
@@ -6342,10 +6449,10 @@
         "path": [
           "kind"
         ],
-        "message": "Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\""
+        "message": "Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\"|\"slides\""
       }
     ],
-    "message": "kind: Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\""
+    "message": "kind: Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\"|\"slides\""
   },
   {
     "capabilityId": "studio.creative.list",
@@ -11397,10 +11504,10 @@
         "path": [
           "kind"
         ],
-        "message": "Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\""
+        "message": "Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\"|\"slides\""
       }
     ],
-    "message": "kind: Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\""
+    "message": "kind: Invalid option: expected one of \"image\"|\"video\"|\"spreadsheet\"|\"music\"|\"slides\""
   },
   {
     "capabilityId": "studio.system.kill_switch",
@@ -11419,5 +11526,15 @@
       }
     ],
     "message": "reason: Too big: expected string to have <=500 characters"
+  },
+  {
+    "capabilityId": "web.search",
+    "input": {
+      "query": "xxx"
+    },
+    "ok": true,
+    "data": {
+      "query": "xxx"
+    }
   }
 ]

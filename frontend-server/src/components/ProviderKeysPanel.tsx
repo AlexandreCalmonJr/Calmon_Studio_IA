@@ -12,6 +12,7 @@ import {
   type ModelCapabilityEvidence,
   type VaultKey,
 } from '../lib/providerKeys';
+import { ProviderModelSelector } from './ProviderModelSelector';
 import {
   Alert,
   Badge,
@@ -24,10 +25,9 @@ import {
   Spinner,
   TextInput,
 } from './ui';
-
 type Feedback = { tone: 'success' | 'warning'; message: string } | null;
-
-/**
+interface EnabledModelsPerKey {[key: string]: string[];}
+/**
  * Página do cofre de chaves de provedores: listar mascaradas, adicionar,
  * testar, definir padrão e remover. A chave em texto nunca é exibida de volta.
  */
@@ -48,6 +48,8 @@ export function ProviderKeysPanel() {
   const [capabilityKey, setCapabilityKey] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<Record<string, ModelCapabilityEvidence[]>>({});
   const [loadingCapabilities, setLoadingCapabilities] = useState<string | null>(null);
+  const [enabledModelsPerKey, setEnabledModelsPerKey] = useState<EnabledModelsPerKey>({});
+  const [detectedModelsPerKey, setDetectedModelsPerKey] = useState<Record<string, string[]>>({});
   const isSearchProvider = ['brave', 'tavily', 'exa'].includes(provider);
 
   const load = useCallback(async () => {
@@ -79,6 +81,8 @@ export function ProviderKeysPanel() {
         apiKey,
         baseUrl: isSearchProvider ? undefined : baseUrl,
         defaultModel: isSearchProvider ? undefined : defaultModel,
+        detectedModels: detectedModelsPerKey[keyId] || [],
+        enabledModels: enabledModelsPerKey[keyId] || [],
         keyId,
         label,
       });
@@ -115,6 +119,7 @@ export function ProviderKeysPanel() {
       const detected = Array.isArray(result.models_detected)
         ? result.models_detected.filter((item): item is string => typeof item === 'string')
         : [];
+      setDetectedModelsPerKey((prev) => ({ ...prev, [keyId]: detected }))
       const detail = detected.length > 0
         ? ` Modelos encontrados: ${detected.slice(0, 8).join(', ')}${detected.length > 8 ? '…' : ''}.`
         : '';
@@ -342,6 +347,25 @@ export function ProviderKeysPanel() {
                     </div>
                       ) : null}
                     </>
+                  ) : null}
+                  {key.last_test_status === "ok" && !["brave", "tavily", "exa"].includes(key.provider) ? (
+                    <ProviderModelSelector
+                      provider={key.provider}
+                      discoveredModels={detectedModelsPerKey[key.key_id] || []}
+                      enabledModels={enabledModelsPerKey[key.key_id] || []}
+                      defaultModel={key.default_model || ""}
+                      onChangeEnabledModels={(next) => setEnabledModelsPerKey((prev) => ({ ...prev, [key.key_id]: next }))}
+                      onSelectDefaultModel={(modelId) => {
+                        setDefaultModel(modelId);
+                        setEnabledModelsPerKey((prev) => {
+                          const newEnabled = [...(prev[key.key_id] || [])];
+                          if (!newEnabled.includes(modelId)) {
+                            newEnabled.push(modelId);
+                          }
+                          return { ...prev, [key.key_id]: newEnabled };
+                        });
+                      }}
+                    />
                   ) : null}
                 </div>
               ))}

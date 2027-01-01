@@ -851,6 +851,47 @@ fn find_hour_match(norm: &str) -> Option<(u32, Option<u32>)> {
 }
 
 /// `parseWorkflowPromptToGraph` (multiOrchestrator.ts:262-401).
+/// Título legível do fluxo gerado: usa um nome conhecido quando a rotina é
+/// reconhecível e, fora isso, a primeira frase do pedido (cortada em 52).
+/// Mesma regra de `friendlyWorkflowTitle` no TypeScript (contrato de equivalência).
+fn friendly_workflow_title(clean: &str) -> String {
+    let lower = clean.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+    let known = if has(&["resumo matinal", "briefing matinal"]) {
+        Some("Resumo Matinal")
+    } else if has(&["golpe", "phishing", "link suspeito", "links suspeitos"]) {
+        Some("Verificação de Links e Golpes")
+    } else if has(&["planilha", "gastos", "despesas"]) {
+        Some("Relatório em Planilha")
+    } else if has(&["inglês", "ingles"]) {
+        Some("Estudo de Inglês")
+    } else if has(&["slide", "apresenta", "powerpoint", "pptx"]) {
+        if has(&["pesquis"]) {
+            Some("Pesquisa e Slides")
+        } else {
+            Some("Apresentação de Slides")
+        }
+    } else {
+        None
+    };
+    if let Some(title) = known {
+        return title.to_owned();
+    }
+    let first_line = clean
+        .split(|c| matches!(c, '.' | '!' | '?' | ';' | '\n'))
+        .next()
+        .unwrap_or(clean)
+        .trim();
+    if first_line.is_empty() {
+        return "Fluxo Criado com Flow Architect".to_owned();
+    }
+    if js_len(first_line) > 52 {
+        format!("{}...", js_slice(first_line, 49))
+    } else {
+        first_line.to_owned()
+    }
+}
+
 pub fn parse_workflow_prompt_to_graph(prompt: &str) -> Value {
     let clean = prompt.trim();
     let norm = normalize_token(clean);
@@ -1074,13 +1115,7 @@ pub fn parse_workflow_prompt_to_graph(prompt: &str) -> Value {
         ("toNodeId", Value::String(action_id.to_owned())),
     ]));
 
-    let short_title = if js_len(clean) > 52 {
-        format!("{}...", js_slice(clean, 49))
-    } else if clean.is_empty() {
-        "Fluxo Criado com Flow Architect".to_owned()
-    } else {
-        clean.to_owned()
-    };
+    let short_title = friendly_workflow_title(&clean);
 
     json_object(vec![
         ("title", Value::String(short_title)),
@@ -1192,6 +1227,7 @@ CREATE TABLE workflow_runs (
             "Toda segunda às 9h chama o Atlas para pesquisar tendências de IA e o Dante para montar slides PowerPoint",
         );
         assert_eq!(graph["schedule_enabled"], true);
+        assert_eq!(graph["title"], "Pesquisa e Slides");
         assert_eq!(graph["schedule_cron"], "0 9 * * 1");
         assert_eq!(graph["schedule_label"], "Semanalmente às 09:00");
         assert_eq!(graph["nodes"][0]["title"], "Agendamento Cron");
@@ -1211,6 +1247,7 @@ CREATE TABLE workflow_runs (
         let graph = parse_workflow_prompt_to_graph(
             "Todo dia às 7:30 quero um resumo matinal com minhas prioridades",
         );
+        assert_eq!(graph["title"], "Resumo Matinal");
         assert_eq!(graph["schedule_cron"], "30 7 * * *");
         assert_eq!(graph["schedule_label"], "Diariamente às 07:30");
         assert_eq!(graph["nodes"][1]["agentRole"], "calmon_master");

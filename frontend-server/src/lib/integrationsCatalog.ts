@@ -36,7 +36,10 @@ export const INTEGRATIONS_CATALOG: readonly IntegrationEntry[] = [
   { id: 'custom-openai-compatible', name: 'APIs personalizadas OpenAI-compatible', category: 'Modelos & IA', location: 'Chaves & Provedores › Personalizado', surface: 'novo', note: 'Endpoints HTTPS próprios, Mistral, Cloudflare e gateways compatíveis.' },
   { id: 'xai', name: 'xAI', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
   { id: 'deepseek', name: 'DeepSeek', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
-  { id: 'huggingface', name: 'Hugging Face', category: 'Modelos & IA', location: 'Hardware & Modelos › Disponíveis para baixar', surface: 'ambos' },
+  { id: 'huggingface', name: 'Hugging Face', category: 'Modelos & IA', location: 'Chaves & Provedores › Hugging Face', surface: 'novo' },
+  { id: 'huggingface-models', name: 'Hugging Face (download)', category: 'Modelos & IA', location: 'Hardware & Modelos › Disponíveis para baixar', surface: 'ambos' },
+  { id: 'freeai', name: 'FreeAI', category: 'Modelos & IA', location: 'Chaves & Provedores › FreeAI', surface: 'novo', note: 'API gratuita compatível OpenAI (auto/coding:free, auto/chat:free, auto/reasoning:free).' },
+  { id: 'free_ai', name: 'Free.ai', category: 'Modelos & IA', location: 'Chaves & Provedores › Free.ai', surface: 'novo', note: 'Chat, imagem, vídeo, voz, música e tradução com uma chave só; cota diária gratuita de 30.000 tokens.' },
 
   // Desenvolvimento
   { id: 'github-import', name: 'GitHub (importar repo)', category: 'Desenvolvimento', location: 'Git & Repositórios / Importar GitHub', surface: 'ambos' },

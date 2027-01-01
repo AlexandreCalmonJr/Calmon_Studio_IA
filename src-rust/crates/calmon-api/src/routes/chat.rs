@@ -1677,6 +1677,110 @@ struct PreparedChatStream {
     existing_session: Option<calmon_storage::ChatSessionDetail>,
     merged_settings: Map<String, Value>,
 }
+/// Aplica a configuração explícita de orquestração salva em `session_settings`.
+/// Sem a chave (ou com `enabled: false`), mantém o plano automático por menções.
+fn apply_orchestration_settings(
+    plan: &mut crate::control_plane::orchestration::MultiAgentPlan,
+    agents: &[crate::control_plane::turn_context::TurnAgent],
+    active_agent: Option<&crate::control_plane::orchestration::OrchestratorAgentRef>,
+    assistant_name: &str,
+    settings: &Map<String, Value>,
+) {
+    use crate::control_plane::orchestration::{
+        is_master_agent_role, resolve_master_agent, OrchestrationMode, OrchestratorAgentRef,
+    };
+    let Some(config) = settings.get("orchestration").and_then(Value::as_object) else {
+        return;
+    };
+    if !config.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
+        return;
+    }
+    let requested_roles: Vec<String> = config
+        .get("agents")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|role| !role.is_empty() && !is_master_agent_role(Some(role)))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let primary = active_agent
+        .cloned()
+        .unwrap_or_else(|| resolve_master_agent(agents, assistant_name));
+    let mut invoked = vec![primary.clone()];
+    for role in requested_roles.iter() {
+        if role == &primary.role {
+            continue;
+        }
+        let Some(agent) = agents.iter().find(|agent| &agent.role == role) else {
+            continue;
+        };
+        if invoked.iter().any(|item| item.role == agent.role) {
+            continue;
+        }
+        invoked.push(OrchestratorAgentRef::from_turn_agent(agent));
+    }
+    if invoked.len() < 2 {
+        return;
+    }
+    let mode = match config.get("mode").and_then(Value::as_str).unwrap_or("sequential") {
+        "parallel" => OrchestrationMode::Parallel,
+        "roundtable" => OrchestrationMode::Roundtable,
+        "deep_research" => OrchestrationMode::DeepResearch,
+        _ => OrchestrationMode::Sequential,
+    };
+    let names_list = invoked
+        .iter()
+        .map(OrchestratorAgentRef::display_name)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut steps: Vec<String> = Vec::new();
+    match mode {
+        OrchestrationMode::Roundtable => {
+            steps.push(format!("{assistant_name} convocou Mesa Redonda com: {names_list}"));
+            for (index, agent) in invoked.iter().enumerate() {
+                steps.push(format!("Rodada {}: parecer especializado de {}", index + 1, agent.display_name()));
+            }
+            steps.push(format!("Veredito consolidado por {assistant_name} e registro no Segundo Cérebro"));
+        }
+        OrchestrationMode::DeepResearch => {
+            steps.push("Decomposição da pesquisa em 3 frentes investigativas".to_owned());
+            steps.push(format!("Varredura web verificada com citações ({names_list})"));
+            steps.push("Síntese estruturada e destilação automática no Segundo Cérebro".to_owned());
+        }
+        OrchestrationMode::Parallel | OrchestrationMode::Sequential => {
+            steps.push(if mode == OrchestrationMode::Parallel {
+                format!("Execução paralela acionada por {assistant_name}: {names_list}")
+            } else {
+                format!("Encadeamento sequencial coordenado por {assistant_name}: {names_list}")
+            });
+            for (index, agent) in invoked.iter().enumerate() {
+                steps.push(format!("Etapa {}: {} ({})", index + 1, agent.display_name(), agent.name));
+            }
+        }
+        OrchestrationMode::Single => {}
+    }
+    let summary = match mode {
+        OrchestrationMode::Roundtable => format!("Mesa Redonda ({} especialistas)", invoked.len()),
+        OrchestrationMode::DeepResearch => "Deep Research multi-etapas com fontes".to_owned(),
+        OrchestrationMode::Parallel => format!("Multi-Orquestração Paralela ({names_list})"),
+        _ => format!("Multi-Orquestração Sequencial ({names_list})"),
+    };
+    plan.mode = mode;
+    plan.invoked_agents = invoked;
+    plan.steps = steps;
+    plan.summary = summary;
+    if mode == OrchestrationMode::DeepResearch
+        || plan.invoked_agents.iter().any(|agent| agent.role == "research_analyst")
+    {
+        plan.enable_web_search = true;
+    }
+}
+
 // Lê sessão/histórico/snapshots e monta o contexto do turno (como o Node antes do SSE).
 async fn prepare_chat_stream(
     state: &AppState,
@@ -1733,19 +1837,27 @@ async fn prepare_chat_stream(
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| crate::control_plane::orchestration::DEFAULT_ASSISTANT_NAME.to_owned());
     // Plano multiagente do turno (dono da sessão e agentes citados no pedido).
-    let plan = crate::control_plane::orchestration::plan_multi_agent_execution(
+    let active_agent = crate::control_plane::orchestration::resolve_session_agent(
+        &input.session_id,
+        &snapshots.agents,
+    );
+    let mut plan = crate::control_plane::orchestration::plan_multi_agent_execution(
         &input.prompt,
         &snapshots.agents,
         &assistant_name,
         &crate::control_plane::orchestration::PlanMultiAgentOptions {
-            active_agent: crate::control_plane::orchestration::resolve_session_agent(
-                &input.session_id,
-                &snapshots.agents,
-            ),
+            active_agent: active_agent.clone(),
             maestro_owned_intent: crate::control_plane::orchestration::is_maestro_owned_intent(
                 &input.prompt,
             ),
         },
+    );
+    apply_orchestration_settings(
+        &mut plan,
+        &snapshots.agents,
+        active_agent.as_ref(),
+        &assistant_name,
+        &merged_settings,
     );
     let candidate_role = plan.invoked_agents.first().map(|agent| agent.role.clone());
     let mut extra_notes = Vec::new();
@@ -2238,7 +2350,7 @@ async fn run_chat_stream_task(
         turn_input,
         plan,
         selected_agents,
-        model,
+        model: _,
         requested_model,
         assistant_name,
         workspace_project_name,
@@ -2246,6 +2358,11 @@ async fn run_chat_stream_task(
         existing_session,
         merged_settings,
     } = prepared;
+    // O runtime do cofre resolve o modelo concreto; nunca enviar `auto` ao provedor.
+    let model = crate::control_plane::assistant_loop::runtime_model_for(
+        &requested_model,
+        &runtime.model,
+    );
     let agent = turn.agent.clone();
     let agent_display_name = if agent.proper_name.is_empty() {
         agent.name.clone()
@@ -2497,6 +2614,20 @@ async fn run_chat_stream_task(
                 .collect::<Vec<_>>()
                 .join("\n")
         ));
+        let explicit_user_model = input
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| {
+                !value.is_empty()
+                    && !matches!(
+                        value.to_ascii_lowercase().as_str(),
+                        "auto" | "auto_hybrid" | "online" | "gemini"
+                    )
+                    && !calmon_storage::is_gemini_model_id(value)
+                    && !(value.contains(':') && !value.contains('/'))
+            })
+            .map(str::to_owned);
         for spec in &secondary_specs {
             if !budget.enter_delegation() {
                 break;
@@ -2521,19 +2652,43 @@ async fn run_chat_stream_task(
                 Some(session_id.clone()),
                 None,
             );
+            // Cada especialista recebe o melhor modelo para o seu papel; uma
+            // escolha manual do usuário no composer continua valendo para todos.
+            let specialist_runtime = if explicit_user_model.is_some() {
+                runtime.clone()
+            } else {
+                crate::routes::models::resolve_chat_runtime(
+                    &state,
+                    &session.username,
+                    Some("auto"),
+                    Some(&spec.role),
+                    false,
+                )
+                .await
+                .unwrap_or_else(|| runtime.clone())
+            };
+            let specialist_model = specialist_runtime.model.clone();
             match crate::control_plane::assistant_loop::run_secondary_agent_consultation(
-                &runtime.client,
-                &runtime.fallback_clients,
+                &specialist_runtime.client,
+                &specialist_runtime.fallback_clients,
                 state.gateway.clone(),
                 spec_ctx,
                 &prompt,
-                &model,
+                &specialist_model,
                 spec,
                 orchestration_mode,
             )
             .await
             {
                 Ok(summary) => {
+                    if !summary.unavailable_models.is_empty() {
+                        crate::routes::models::record_unavailable_chat_models(
+                            &state,
+                            &session.username,
+                            &summary.unavailable_models,
+                        )
+                        .await;
+                    }
                     state.assistant_metrics.record_inference(
                         &summary.model_used,
                         summary.latency_ms,
@@ -2545,14 +2700,15 @@ async fn run_chat_stream_task(
                         "agent_name": &display,
                         "objective": &spec_task,
                         "summary": &summary.text,
-                        "requested_model": &model,
+                        "requested_model": &specialist_model,
                         "model_used": &summary.model_used,
                         "fallback_occurred": summary.fallback_occurred,
                         "skills_used": [],
                     }));
                     multi_agent_notes.push(format!(
-                        "Parecer real de {display} ({} · modelo {model}):\n{}",
+                        "Parecer real de {display} ({} · modelo {}):\n{}",
                         spec.name,
+                        summary.model_used,
                         js_slice(&summary.text, 750)
                     ));
                 }
@@ -2562,7 +2718,7 @@ async fn run_chat_stream_task(
                         "agent_name": &display,
                         "objective": &spec_task,
                         "summary": format!("Especialista indisponível neste turno: {error}"),
-                        "requested_model": &model,
+                        "requested_model": &specialist_model,
                         "model_used": "indisponível",
                         "fallback_occurred": true,
                         "skills_used": [],
@@ -2617,7 +2773,18 @@ async fn run_chat_stream_task(
         .iter()
         .map(|item| js_len(&item.content))
         .sum();
-    let system_instruction = final_turn.runtime.system_instruction.clone();
+    let base_system_instruction = final_turn.runtime.system_instruction.clone();
+    let system_instruction = if crate::control_plane::orchestration::is_master_agent_role(Some(
+        agent.role.as_str(),
+    )) {
+        base_system_instruction
+    } else {
+        format!(
+            "Você é {agent_display_name}, o especialista {proper} ({role}) do Calmon Studio. Responda como este especialista, não como o Maestro.\n\n{base_system_instruction}",
+            proper = agent.name,
+            role = agent.role,
+        )
+    };
     let memory_summary = {
         let guard = state
             .domains
@@ -2811,11 +2978,20 @@ async fn run_chat_stream_task(
             return;
         }
     };
+    if !result.unavailable_models.is_empty() {
+        crate::routes::models::record_unavailable_chat_models(
+            &state,
+            &session.username,
+            &result.unavailable_models,
+        )
+        .await;
+    }
     let effective_model = if result.model_used.trim().is_empty() {
         model.clone()
     } else {
         result.model_used.clone()
     };
+    let fallback_occurred = result.fallback_occurred;
     state.assistant_metrics.record_inference(
         &effective_model,
         run_started.elapsed().as_secs_f64() * 1_000.0,
@@ -3081,7 +3257,7 @@ async fn run_chat_stream_task(
     } else {
         plan_steps.push("Executado com persona e diretivas do especialista".to_owned());
     }
-    plan_steps.push(format!("Execução CLOUD via {model} em {latency_ms} ms"));
+    plan_steps.push(format!("Execução CLOUD via {effective_model} em {latency_ms} ms"));
     plan_steps.push("Resposta validada".to_owned());
     let mut task_map = Map::new();
     task_map.insert("task_id".to_owned(), Value::String(task_id.clone()));
@@ -3104,7 +3280,7 @@ async fn run_chat_stream_task(
     );
     task_map.insert(
         "orchestration_mode".to_owned(),
-        Value::String("single".to_owned()),
+        Value::String(orchestration_mode.to_owned()),
     );
     task_map.insert("policy_verified".to_owned(), Value::Bool(true));
     task_map.insert("policy_violations".to_owned(), Value::Array(Vec::new()));
@@ -3125,12 +3301,12 @@ async fn run_chat_stream_task(
         "requested_model".to_owned(),
         Value::String(requested_model.clone()),
     );
-    task_map.insert("model_used".to_owned(), Value::String(model.clone()));
+    task_map.insert("model_used".to_owned(), Value::String(effective_model.clone()));
     task_map.insert(
         "model_source".to_owned(),
         Value::String(turn.runtime.resolved_model.source.clone()),
     );
-    task_map.insert("fallback_occurred".to_owned(), Value::Bool(false));
+    task_map.insert("fallback_occurred".to_owned(), Value::Bool(fallback_occurred));
     task_map.insert(
         "skills_used".to_owned(),
         serde_json::to_value(&turn.runtime.skills_used).unwrap_or(Value::Array(Vec::new())),
@@ -3211,7 +3387,7 @@ async fn run_chat_stream_task(
             telemetry.total_tokens,
             telemetry.estimated_cost_usd,
         ),
-        &model,
+        &effective_model,
         &task_id,
         &stored_task,
     )
@@ -3249,7 +3425,7 @@ async fn run_chat_stream_task(
     let telemetry_entry = telemetry_record(
         &task_id,
         &agent.role,
-        &model,
+        &effective_model,
         latency_ms,
         &prompt,
         &result.text,
@@ -3265,7 +3441,7 @@ async fn run_chat_stream_task(
     }
     let completed_run = run_runs_write(&state, {
         let run_id = run_id.clone();
-        let model = model.clone();
+        let model = effective_model.clone();
         let text = result.text.clone();
         let task_id = task_id.clone();
         move |repo| {
@@ -3310,11 +3486,11 @@ async fn run_chat_stream_task(
         "execution_mode": "CLOUD",
         "provider": "openai_compatible",
         "requested_model": &requested_model,
-        "model_used": &model,
+        "model_used": &effective_model,
         "model_source": &turn.runtime.resolved_model.source,
-        "fallback_occurred": false,
+        "fallback_occurred": fallback_occurred,
         "skills_used": &turn.runtime.skills_used,
-        "orchestration_mode": "single",
+        "orchestration_mode": orchestration_mode,
         "plan_steps": plan_steps_value,
         "selected_agents": &selected_agents,
         "classified_intent": &classified_intent,
@@ -4249,7 +4425,7 @@ mod tests {
     #[tokio::test]
     async fn busca_do_owner_e_lista_tasks_direto_do_sqlite() {
         let (state, fixture) = chat_app().await;
-        let found = send(state.clone(), Method.GET, "/api/v1/chat/search?query=resposta",
+        let found = send(state.clone(), Method::GET, "/api/v1/chat/search?query=resposta",
             &[("x-calmon-session", SESSION)], None).await;
         assert_eq!(found.status, StatusCode::OK);
         assert_eq!(found.json.as_array().unwrap().len(), 1);
@@ -4259,7 +4435,7 @@ mod tests {
              VALUES ('t1', 's1', 'fazer', 'completed', '{\"task_id\":\"t1\",\"user_prompt\":\"fazer\",\"status\":\"completed\"}', '2026-01-01T00:00:00.000Z')",
             [],
         ).unwrap();
-        let tasks = send(state, Method.GET, "/api/v1/tasks",
+        let tasks = send(state, Method::GET, "/api/v1/tasks",
             &[("x-calmon-session", SESSION)], None).await;
         assert_eq!(tasks.status, StatusCode::OK);
         assert_eq!(tasks.json[0]["id"], "t1");
@@ -4685,6 +4861,69 @@ mod tests {
             "Objeto não encontrado no storage."
         );
     }
+    #[test]
+    fn orquestracao_explicita_aceita_mais_de_tres_especialistas() {
+        use crate::control_plane::orchestration::{
+            plan_multi_agent_execution, select_secondary_agents, OrchestrationMode,
+            PlanMultiAgentOptions, DEFAULT_SECONDARY_AGENT_LIMIT,
+        };
+        let agent = |role: &str, name: &str, proper: &str, handle: &str| {
+            serde_json::from_value::<crate::control_plane::turn_context::TurnAgent>(json!({
+                "role": role,
+                "name": name,
+                "proper_name": proper,
+                "handle": handle,
+                "mission": "missão de teste",
+                "mascot": { "id": "m", "color": "#000000", "accessory": "", "mood": "idle" }
+            }))
+            .expect("agente de teste")
+        };
+        let agents = vec![
+            agent("calmon_master", "Maestro Orquestrador", "Maestro", "@maestro"),
+            agent("software_architect", "Arquiteto de Software", "Vega", "@vega"),
+            agent("sentinel_security", "Segurança & Auditoria", "Kira", "@kira"),
+            agent("ux_ui_designer", "Designer UX/UI", "Lia", "@lia"),
+            agent("research_analyst", "Pesquisa & Análise", "Atlas", "@atlas"),
+            agent("presentation_creator", "Slides & Apresentações", "Dante", "@dante"),
+        ];
+        let mut settings = serde_json::Map::new();
+        settings.insert(
+            "orchestration".to_owned(),
+            json!({
+                "enabled": true,
+                "mode": "roundtable",
+                "agents": [
+                    "software_architect",
+                    "sentinel_security",
+                    "ux_ui_designer",
+                    "research_analyst",
+                    "presentation_creator"
+                ]
+            }),
+        );
+        let mut plan = plan_multi_agent_execution(
+            "oi",
+            &agents,
+            "Calmon IA",
+            &PlanMultiAgentOptions::default(),
+        );
+        super::apply_orchestration_settings(&mut plan, &agents, None, "Calmon IA", &settings);
+        assert_eq!(plan.mode, OrchestrationMode::Roundtable);
+        assert_eq!(plan.invoked_agents.len(), 6);
+        assert_eq!(plan.invoked_agents[0].role, "calmon_master");
+        let secondary = select_secondary_agents(&plan, "calmon_master", DEFAULT_SECONDARY_AGENT_LIMIT);
+        assert_eq!(secondary.len(), 5);
+        assert_eq!(
+            secondary.iter().map(|agent| agent.role.as_str()).collect::<Vec<_>>(),
+            vec![
+                "software_architect",
+                "sentinel_security",
+                "ux_ui_designer",
+                "research_analyst",
+                "presentation_creator",
+            ]
+        );
+    }
     // ---- `POST /chat/stream` (SSE) contra um provedor falso ----
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
@@ -4772,6 +5011,7 @@ mod tests {
             model: "test-model".to_owned(),
             max_steps: 4,
             fallback_clients: Vec::new(),
+            is_local: false,
         };
         let (writer, lease_dir) = chat_writer(fixture.db.path(), 500);
         let state = state
@@ -5048,6 +5288,7 @@ mod tests {
             model: "meu-modelo".to_owned(),
             max_steps: 2,
             fallback_clients: Vec::new(),
+            is_local: false,
         };
         let com_runtime = send(
             state.with_assistant_loop(Arc::new(runtime)),

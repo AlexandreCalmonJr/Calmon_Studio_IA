@@ -169,7 +169,7 @@
       "id": "studio.creative.list",
       "namespace": "studio.creative",
       "title": "Listar jobs criativos",
-      "description": "Lista jobs de imagem, vídeo e planilha e seus status.",
+      "description": "Lista jobs de imagem, vídeo, planilha, música e slides e seus status.",
       "risk": "read",
       "undoable": false,
       "requiresApproval": false,
@@ -186,7 +186,8 @@
               "image",
               "video",
               "spreadsheet",
-              "music"
+              "music",
+              "slides"
             ]
           },
           "limit": {
@@ -321,6 +322,42 @@
         "creative",
         "media",
         "music"
+      ],
+      "latencyBudgetMs": 800
+    },
+    {
+      "id": "studio.creative.generate_slides",
+      "namespace": "studio.creative",
+      "title": "Gerar slides",
+      "description": "Cria um job de geração de apresentação (slides) e devolve job_id imediatamente.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4000
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative",
+        "slides"
       ],
       "latencyBudgetMs": 800
     },

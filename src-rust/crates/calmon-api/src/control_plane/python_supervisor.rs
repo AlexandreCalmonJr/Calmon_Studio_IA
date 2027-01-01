@@ -1496,8 +1496,8 @@ mod tests {
 
     use super::testing::{test_config, FakeProbe, FakeSpawner};
     use super::{
-        next_restart_delay, parse_sidecar_port, resolve_sidecar_command, PythonSupervisor,
-        PythonSupervisorConfig,
+        ensure_worker_token, next_restart_delay, parse_sidecar_port, read_worker_token,
+        resolve_sidecar_command, PythonSupervisor, PythonSupervisorConfig,
     };
 
     fn supervisor(

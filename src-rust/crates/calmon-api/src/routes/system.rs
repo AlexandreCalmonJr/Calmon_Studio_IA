@@ -248,7 +248,13 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(
             Router::new()
                 .route("/api/v1/system/update-check", get(update_check))
-                .route("/api/v1/system/health", get(health)),
+                .route("/api/v1/system/health", get(health))
+                // Contrato de prontidão consumido pelo launcher Tauri
+                // (`wait_for_readiness` em `src-tauri/src/runtime/health.rs`)
+                // e pelo harness de benchmark. Sem elas o desktop derruba o
+                // Axum após 30 s de probe falhando em /readyz.
+                .route("/livez", get(livez))
+                .route("/readyz", get(readyz)),
         )
 }
 // ------------------------------------------------------------------- papéis
@@ -1266,6 +1272,16 @@ async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 // `GET /system/health`.
+/// `GET /livez` — processo vivo (público, sem sessão).
+async fn livez() -> Json<Value> {
+    Json(json!({ "status": "ok" }))
+}
+
+/// `GET /readyz` — backend pronto para tráfego (público, sem sessão).
+async fn readyz() -> Json<Value> {
+    Json(json!({ "status": "ready" }))
+}
+
 async fn health(headers: HeaderMap) -> Result<Json<calmon_contracts::HealthResponse>, ApiError> {
     let global_killed = match headers.get(KILL_SWITCH_HEADER) {
         None => false,

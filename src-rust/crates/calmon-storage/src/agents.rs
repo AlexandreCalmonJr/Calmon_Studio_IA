@@ -438,6 +438,9 @@ pub fn infer_external_provider_from_model(model: &str) -> Option<&'static str> {
     if m.starts_with("grok-") {
         return Some("xai");
     }
+    if m.starts_with("auto/") && m.ends_with(":free") {
+        return Some("freeai");
+    }
     if m.starts_with("nvidia/")
         || m.starts_with("minimaxai/")
         || m.starts_with("moonshotai/")

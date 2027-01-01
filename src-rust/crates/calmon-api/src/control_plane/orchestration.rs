@@ -81,8 +81,9 @@ macro_rules! regex_matches {
 /// Nome padrão do assistente (`assistantName = 'Calmon IA'` no Node).
 pub const DEFAULT_ASSISTANT_NAME: &str = "Calmon IA";
 
-/// Limite padrão de secundários (`limit = 3` em `selectSecondaryAgents`).
-pub const DEFAULT_SECONDARY_AGENT_LIMIT: usize = 3;
+/// Limite padrão de secundários: cobre todo o catálogo de agentes, sem o
+/// corte fixo de 3 especialistas.
+pub const DEFAULT_SECONDARY_AGENT_LIMIT: usize = 64;
 
 // ---------------------------------------------------------------------------
 // Tipos do orquestrador (multiOrchestrator.ts)
@@ -2238,6 +2239,31 @@ mod tests {
         );
         assert_eq!(owned.invoked_agents[0], active);
         assert_eq!(owned.invoked_agents[1].role, "calmon_master");
+    }
+
+    #[test]
+    fn limite_padrao_permite_mais_de_tres_especialistas_secundarios() {
+        let plan = plan(
+            "@vega @kira @lia @atlas @dante avaliem o projeto",
+            &PlanMultiAgentOptions::default(),
+        );
+        let secondary = select_secondary_agents(
+            &plan,
+            "calmon_master",
+            DEFAULT_SECONDARY_AGENT_LIMIT,
+        );
+        assert_eq!(secondary.len(), 5);
+        assert!(DEFAULT_SECONDARY_AGENT_LIMIT > 3);
+        assert_eq!(
+            ref_roles(&secondary),
+            vec![
+                "software_architect",
+                "sentinel_security",
+                "ux_ui_designer",
+                "research_analyst",
+                "presentation_creator",
+            ]
+        );
     }
 
     #[test]

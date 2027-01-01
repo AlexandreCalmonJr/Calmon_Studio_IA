@@ -216,7 +216,7 @@ mod tests {
             ]),
         );
         let mut gateway = new_gateway();
-        creative::register(&mut gateway);
+        creative::register(&mut gateway, None);
         register(&mut gateway, db.path().to_path_buf());
         let gateway = Arc::new(gateway);
 

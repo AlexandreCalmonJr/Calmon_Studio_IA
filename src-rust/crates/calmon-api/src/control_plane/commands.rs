@@ -768,6 +768,22 @@ pub static COMMANDS: &[CommandDefinition] = &[
         universal: false,
     },
     CommandDefinition {
+        id: "creative.slides",
+        title: "Gerar slides",
+        description: "Cria uma apresentação (slides) a partir de uma descrição.",
+        capability_id: "studio.creative.generate_slides",
+        examples: &[
+            "Gera slides sobre produtividade",
+            "Cria uma apresentação do produto",
+        ],
+        patterns: &[
+            r"^(?:gera|gerar|cria|criar|faz|fazer)\s+(?:um\s+|uma\s+)?(?:slides|apresentacao|deck)\s*(?P<prompt>.*)$",
+        ],
+        slots: &[SLOT_PROMPT_VISUAL],
+        build_args: Some(prompt_args),
+        universal: false,
+    },
+    CommandDefinition {
         id: "creative.spreadsheet",
         title: "Criar planilha",
         description: "Transforma dados em planilha.",

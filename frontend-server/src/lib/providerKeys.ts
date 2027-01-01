@@ -8,6 +8,8 @@ export interface VaultKey {
   masked_key?: string;
   base_url?: string;
   default_model?: string;
+  detected_models?: string[];
+  enabled_models?: string[];
   is_active?: boolean;
   is_default?: boolean;
   last_test_status?: string;
@@ -32,6 +34,9 @@ export const PROVIDER_OPTIONS = [
   { id: 'brave', label: 'Brave Search' },
   { id: 'tavily', label: 'Tavily Search' },
   { id: 'exa', label: 'Exa Search' },
+  { id: 'huggingface', label: 'Hugging Face' },
+  { id: 'freeai', label: 'FreeAI' },
+  { id: 'free_ai', label: 'Free.ai' },
   { id: 'custom', label: 'Personalizado (OpenAI-compatible)' },
 ] as const;
 
@@ -43,6 +48,8 @@ export interface SaveVaultKeyInput {
   apiKey: string;
   baseUrl?: string;
   defaultModel?: string;
+  detectedModels?: string[];
+  enabledModels?: string[];
   keyId?: string;
   label?: string;
 }
@@ -57,6 +64,8 @@ export const saveVaultKey = (input: SaveVaultKeyInput): Promise<VaultKey> =>
       ...(input.label?.trim() ? { label: input.label.trim() } : {}),
       ...(input.baseUrl?.trim() ? { base_url: input.baseUrl.trim() } : {}),
       ...(input.defaultModel?.trim() ? { default_model: input.defaultModel.trim() } : {}),
+      ...(input.detectedModels?.length ? { detected_models: input.detectedModels } : {}),
+      ...(input.enabledModels?.length ? { enabled_models: input.enabledModels } : {}),
     }),
   });
 

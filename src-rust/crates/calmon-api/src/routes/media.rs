@@ -24,14 +24,17 @@
 // `{presets, items}`. `GET /media/videos/:jobId` espelha o job do Node: ausente
 // → 404 no envelope literal do Express (`{error, code}`); presente → 200
 // `{job}` com o JSON exatamente como o Node serializou.
+use axum::extract::{Extension, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use calmon_contracts::{ErrorCodeBody, SpreadsheetsResponse};
 use serde_json::Value;
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::routes::control_plane::tool_context;
+use crate::control_plane::gateway::ToolGateway;
 use crate::error::ApiError;
 use crate::state::AppState;
 // `SPREADSHEET_PRESETS` (constante estática) serializada pelo proxy.
@@ -53,6 +56,10 @@ pub fn router(state: AppState) -> Router<AppState> {
     let session_routes = Router::new()
         .route("/api/v1/spreadsheets", get(list_spreadsheets))
         .route("/api/v1/media/videos/{jobId}", get(video_job))
+        .route("/api/v1/media/images", post(generate_image))
+        .route("/api/v1/media/videos", post(generate_video))
+        .route("/api/v1/media/music", post(generate_music))
+        .route("/api/v1/media/slides", post(generate_slides))
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
@@ -161,6 +168,94 @@ async fn video_job(headers: HeaderMap) -> Result<Response, MediaError> {
     )
         .into_response())
 }
+/// POST /media/images — gera um job de imagem via capability agnóstica a
+/// provedor (OpenAI se OPENAI_API_KEY estiver definida, senão local:studio).
+async fn generate_image(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let body = body.map(|Json(v)| v).unwrap_or(Value::Null);
+    let gateway = state.gateway.as_ref();
+    let ctx = tool_context(gateway, &session, None, None, None);
+    let result = gateway
+        .invoke_capability("studio.creative.generate_image", Some(body), &ctx, None)
+        .await;
+    if result.status.as_str() != "executed" {
+        return Err(ApiError::bad_request(
+            "generation_failed",
+            result.error.unwrap_or_else(|| "Falha ao gerar imagem.".to_owned()),
+        ));
+    }
+    Ok(Json(result.output.unwrap_or(Value::Null)))
+}
+
+/// POST /media/videos — gera um job de vídeo via capability agnóstica a
+/// provedor (OpenAI se OPENAI_API_KEY estiver definida, senão local:studio).
+async fn generate_video(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let body = body.map(|Json(v)| v).unwrap_or(Value::Null);
+    let gateway = state.gateway.as_ref();
+    let ctx = tool_context(gateway, &session, None, None, None);
+    let result = gateway
+        .invoke_capability("studio.creative.generate_video", Some(body), &ctx, None)
+        .await;
+    if result.status.as_str() != "executed" {
+        return Err(ApiError::bad_request(
+            "generation_failed",
+            result.error.unwrap_or_else(|| "Falha ao gerar vídeo.".to_owned()),
+        ));
+    }
+    Ok(Json(result.output.unwrap_or(Value::Null)))
+}
+
+/// POST /media/music — gera um job de áudio via capability agnóstica a
+/// provedor (local:studio; OpenAI quando disponível).
+async fn generate_music(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let body = body.map(|Json(v)| v).unwrap_or(Value::Null);
+    let gateway = state.gateway.as_ref();
+    let ctx = tool_context(gateway, &session, None, None, None);
+    let result = gateway
+        .invoke_capability("studio.creative.generate_music", Some(body), &ctx, None)
+        .await;
+    if result.status.as_str() != "executed" {
+        return Err(ApiError::bad_request(
+            "generation_failed",
+            result.error.unwrap_or_else(|| "Falha ao gerar áudio.".to_owned()),
+        ));
+    }
+    Ok(Json(result.output.unwrap_or(Value::Null)))
+}
+
+/// POST /media/slides — gera um job de slides via capability agnóstica a
+/// provedor (OpenAI se OPENAI_API_KEY estiver definida, senão local:studio).
+async fn generate_slides(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let body = body.map(|Json(v)| v).unwrap_or(Value::Null);
+    let gateway = state.gateway.as_ref();
+    let ctx = tool_context(gateway, &session, None, None, None);
+    let result = gateway
+        .invoke_capability("studio.creative.generate_slides", Some(body), &ctx, None)
+        .await;
+    if result.status.as_str() != "executed" {
+        return Err(ApiError::bad_request(
+            "generation_failed",
+            result.error.unwrap_or_else(|| "Falha ao gerar slides.".to_owned()),
+        ));
+    }
+    Ok(Json(result.output.unwrap_or(Value::Null)))
+}
+
 fn created_at(value: &Value) -> &str {
     value
         .get("createdAt")
@@ -258,6 +353,37 @@ mod tests {
     }
     async fn get(uri: &str, headers: &[(&str, &str)]) -> Response {
         request(AppState::new("4.2.1"), Method::GET, uri, headers).await
+    }
+    async fn request_with_body(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        builder = builder.header("Content-Type", "application/json");
+        let response = build_app(state)
+            .oneshot(builder.body(Body::from(body.to_owned())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.to_str().unwrap().to_owned());
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        let json = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+        Response {
+            status,
+            content_type,
+            body,
+            json,
+        }
     }
     /// Estado com sessão válida. O `Fixture` precisa sobreviver ao teste para
     /// manter o banco temporário em disco.
@@ -481,7 +607,64 @@ mod tests {
         assert_eq!(response.json["code"], "password_change_required");
         assert_eq!(response.json["must_change_password"], true);
     }
-    /// As 9 rotas restantes continuam no Express: o Axum não pode expô-las.
+    #[tokio::test]
+    async fn post_media_images_chama_capability_provider_agnostic() {
+        let (state, _fixture) = authenticated_app().await;
+        let response = request_with_body(
+            state,
+            Method::POST,
+            "/api/v1/media/images",
+            &[("x-calmon-session", SESSION)],
+            r#"{"prompt":"gato laranja"}"#,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["kind"], "image");
+        assert_eq!(response.json["status"], "queued");
+        let provider = response.json["provider"].as_str().unwrap_or("");
+        assert!(
+            provider == "openai:gpt-image-1" || provider == "local:studio",
+            "provedor inesperado: {provider}"
+        );
+        assert!(response.json["job_id"].as_str().unwrap_or("").starts_with("job_"));
+    }
+
+    #[tokio::test]
+    async fn post_media_videos_chama_capability_provider_agnostic() {
+        let (state, _fixture) = authenticated_app().await;
+        let response = request_with_body(
+            state,
+            Method::POST,
+            "/api/v1/media/videos",
+            &[("x-calmon-session", SESSION)],
+            r#"{"prompt":"onda azul"}"#,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["kind"], "video");
+        assert_eq!(response.json["status"], "queued");
+        let provider = response.json["provider"].as_str().unwrap_or("");
+        assert!(
+            provider == "openai:gpt-image-1" || provider == "local:studio",
+            "provedor inesperado: {provider}"
+        );
+    }
+
+    #[tokio::test]
+    async fn post_media_images_sem_prompt_responde_400() {
+        let (state, _fixture) = authenticated_app().await;
+        let response = request_with_body(
+            state,
+            Method::POST,
+            "/api/v1/media/images",
+            &[("x-calmon-session", SESSION)],
+            r#"{"prompt":"   "}"#,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    }
+
+    /// As 7 rotas restantes continuam no Express: o Axum não pode expô-las.
     #[tokio::test]
     async fn dominio_media_adiado_nao_e_exposto_no_axum() {
         let (state, _fixture) = authenticated_app().await;
@@ -491,8 +674,6 @@ mod tests {
             (Method::DELETE, "/api/v1/spreadsheets/xls_1"),
             (Method::GET, "/api/v1/media/youtube/search?q=teste"),
             (Method::GET, "/api/v1/media/assets"),
-            (Method::POST, "/api/v1/media/images"),
-            (Method::POST, "/api/v1/media/videos"),
             (Method::GET, "/api/v1/media/videos/vid_1/file"),
             (Method::DELETE, "/api/v1/media/assets/img_1"),
         ];

@@ -271,6 +271,45 @@ export interface UseLiveModeResult {
   sendImage: (frame: CapturedFrame, prompt: string) => Promise<void>;
 }
 
+function resolveLiveNavigation(command: string): string | null {
+  const normalized = command
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  const rules: Array<[RegExp, string]> = [
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre|novo)\b.*\b(chat|conversa|conversas)\b|\b(chat)\b/, 'chat'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(tarefa|tarefas)\b/, 'tasks'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(fluxo|fluxos|workflow)\b/, 'workflows'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(agente|agentes)\b/, 'agents'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(aprovacao|aprovacoes|approvals?)\b/, 'approvals'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(skills?|habilidades?)\b/, 'skills'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(conhecimento|knowledge|base de conhecimento)\b/, 'knowledge'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(escritorio|office)\b/, 'office'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(estudio de midias?|midias?|imagens?|fotos?)\b/, 'media_studio'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(estudio de videos?|videos?)\b/, 'video_studio'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(estudio de apresentacoes?|apresentacoes?|slides?)\b/, 'presentation_studio'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(estudio de voz|voz e audio|voz|audio)\b/, 'voice_studio'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(estudio de aplicativos?|aplicativos?|app builder)\b/, 'app_builder'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(backend studio|backend)\b/, 'backend_studio'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(estudio de pacotes?|pacotes de marca|brand ?kits?)\b/, 'pack_studio'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(git|repositorios?)\b/, 'git'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(arquivos?|files?)\b/, 'files'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(biblioteca de prompts|prompts?)\b/, 'prompts'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(comparar modelos?|modo comparar|comparar)\b/, 'compare'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(artefatos?|workspace de artefatos)\b/, 'artifacts'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(ajuda|guias?|tutorial)\b/, 'learning'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(configuracao|configuracoes|ajuste|ajustes)\b/, 'settings'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(loja|pacote|pacotes)\b/, 'store'],
+    [/\b(abrir?|abra|ir para|vai para|mostrar?|mostre)\b.*\b(projeto|projetos)\b/, 'workspace'],
+    [/\b(abrir?|ir para|vai para|voltar para)\b.*\b(inicio|visao geral|home)\b/, 'overview'],
+  ];
+  for (const [regex, tab] of rules) {
+    if (regex.test(normalized)) return tab;
+  }
+  return null;
+}
+
 export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult {
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -303,6 +342,7 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
   });
   const levelRef = useRef(0);
   const generationRef = useRef(0);
+  const liveChatSessionIdRef = useRef<string>('');
   const busyRef = useRef(false);
   const startingRef = useRef(false);
   /** Transporte de entrada do turno: ÁudioWorklet (PCM) ou Web Speech. */
@@ -793,20 +833,39 @@ export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult
       const turnStartedAt = Date.now();
       appendLog(`Transcrição: "${transcript.slice(0, 160)}"`);
       appendTurn('user', transcript);
-      let reply: LiveReply;
-      try {
-        const client = clientRef.current;
-        if (!client) throw new LiveSessionError('unavailable', 'sessão Live indisponível', true);
-        reply = await client.sendText(transcript);
-      } catch (err) {
-        // WS indisponível: repete pelo HTTP de voz (mesmo caminho do HUD antigo).
-        if (!(err instanceof LiveSessionError) || !err.canFallbackToHttp) throw err;
-        appendLog(`WS indisponível (${err.code}); repetindo por HTTP /voice/converse.`);
-        reply = await apiJson<LiveReply>('/voice/converse', {
-          method: 'POST',
-          body: JSON.stringify({ transcript, practice_mode: 'general' }),
-        });
+      // Turno de texto do Modo Live usa o endpoint de chat do Axum (sincrono),
+      // em vez da rota adiada /voice/converse, para a resposta da IA funcionar.
+      appendLog('Consultando o assistente pelo chat do Axum...');
+      if (!liveChatSessionIdRef.current) {
+        liveChatSessionIdRef.current = `live_${Date.now().toString(36)}`;
       }
+      const chatResponse = await apiJson<Record<string, unknown>>('/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt: transcript,
+          session_id: liveChatSessionIdRef.current,
+        }),
+      });
+      const navTab = resolveLiveNavigation(transcript);
+      const agentMeta = (chatResponse.agent_meta ?? {}) as Record<string, unknown>;
+      const reply: LiveReply = {
+        reply: String(chatResponse.final_summary ?? chatResponse.reply ?? '').trim(),
+        action: navTab ? { type: 'navigate', tab: navTab } : null,
+        orchestration: {
+          mode: 'single',
+          agents:
+            agentMeta && Object.keys(agentMeta).length
+              ? [
+                  {
+                    role: String(agentMeta.role ?? ''),
+                    name: String(agentMeta.proper_name ?? agentMeta.name ?? ''),
+                    handle: String(agentMeta.handle ?? ''),
+                  },
+                ]
+              : [],
+          agent_outputs: [],
+        },
+      };
       if (gen !== generationRef.current) return;
       const replyText = String(reply.reply || '').trim();
       appendLog(`Resposta recebida (${replyText.length} caracteres).`);

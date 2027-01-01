@@ -93,7 +93,7 @@ pub fn register(
     let memory_state = memory::register(gateway);
     let live_state = live::register(gateway);
     let proactivity_state = proactivity::register(gateway);
-    let creative_state = creative::register(gateway);
+    let creative_state = creative::register(gateway, Some(db_path.clone()));
     let design_state = design::register(gateway, Some(creative_state.clone()));
     let knowledge_state = knowledge::register(gateway);
     let media_state = media::register(gateway);

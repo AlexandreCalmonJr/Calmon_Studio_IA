@@ -20,7 +20,12 @@ import {
 } from 'lucide-react';
 import { QUICK_COMMANDS, SUGGESTION_CARDS } from '../data/agents';
 import { fetchAgents, type AgentSummary } from '../lib/agents';
-import { readFileAsAttachment, type ChatAttachmentInput, type ChatSendOptions } from '../lib/chat';
+import {
+  readFileAsAttachment,
+  type AgentOutput,
+  type ChatAttachmentInput,
+  type ChatSendOptions,
+} from '../lib/chat';
 import { artifactDownloadUrl } from '../lib/executions';
 import { fetchModelsInventory } from '../lib/models';
 import { fetchAgentPlaybooks, type AgentPlaybookSpec } from '../lib/playbooks';
@@ -34,6 +39,8 @@ import { AssistantTimersPanel } from './AssistantTimersPanel';
 export interface ChatTab {
   id: string;
   title: string;
+  /** Papel do especialista quando a aba é uma sessão dedicada `agent_<role>`. */
+  agentRole?: string;
   messages: {
     id: string;
     role: 'user' | 'assistant';
@@ -51,6 +58,12 @@ export interface ChatTab {
     artifactPayload?: Record<string, unknown> | null;
     /** Citações do RAG de projeto (evento `done`). */
     citations?: Array<{ index: number; title: string; excerpt?: string; sourceType?: string }>;
+    /** Pareceres dos especialistas consultados pelo orquestrador. */
+    agentOutputs?: AgentOutput[];
+    /** Papéis dos agentes que participaram do turno. */
+    selectedAgents?: string[];
+    /** Modo de orquestração usado no turno. */
+    orchestrationMode?: string;
   }[];
 }
 
@@ -71,7 +84,129 @@ interface ChatWorkspaceProps {
   onNavigate?: (id: NavSectionId) => void;
 }
 
-const MODEL_MENU_LIMIT = 12;
+type OrchestrationModeOption = 'sequential' | 'parallel' | 'roundtable' | 'deep_research';
+
+const ORCHESTRATION_MODES: Array<{ value: OrchestrationModeOption; label: string }> = [
+  { value: 'sequential', label: 'Sequencial' },
+  { value: 'parallel', label: 'Paralela' },
+  { value: 'roundtable', label: 'Mesa redonda' },
+  { value: 'deep_research', label: 'Pesquisa profunda' },
+];
+
+const ORCHESTRATION_STORAGE_KEY = 'calmon_chat_orchestration';
+
+interface OrchestrationPrefs {
+  enabled: boolean;
+  mode: OrchestrationModeOption;
+  agents: string[];
+}
+
+function readOrchestrationPrefs(): OrchestrationPrefs {
+  try {
+    const raw = localStorage.getItem(ORCHESTRATION_STORAGE_KEY);
+    if (!raw) return { enabled: false, mode: 'sequential', agents: [] };
+    const parsed = JSON.parse(raw) as Partial<OrchestrationPrefs>;
+    const mode = ORCHESTRATION_MODES.some((item) => item.value === parsed.mode)
+      ? (parsed.mode as OrchestrationModeOption)
+      : 'sequential';
+    const agents = Array.isArray(parsed.agents)
+      ? parsed.agents.map((item) => String(item || '')).filter(Boolean)
+      : [];
+    return { enabled: parsed.enabled === true, mode, agents };
+  } catch {
+    return { enabled: false, mode: 'sequential', agents: [] };
+  }
+}
+
+/** Popover do botão geral de orquestração multiagente do chat. */
+function OrchestrationPopover({
+  enabled,
+  onToggle,
+  mode,
+  onModeChange,
+  agents,
+  selectedAgents,
+  onToggleAgent,
+}: {
+  enabled: boolean;
+  onToggle: () => void;
+  mode: OrchestrationModeOption;
+  onModeChange: (mode: OrchestrationModeOption) => void;
+  agents: AgentSummary[];
+  selectedAgents: string[];
+  onToggleAgent: (role: string) => void;
+}) {
+  return (
+    <div className="absolute left-0 mt-1.5 w-80 rounded-xl bg-white border border-[#E5E0D6] shadow-lg p-3 z-40">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="text-[12px] font-semibold text-[#1E1D1B]">Orquestração multiagente</div>
+          <div className="mt-0.5 text-[10.5px] leading-snug text-[#8C877E]">
+            O coordenador consulta os especialistas escolhidos em cada mensagem, sem limite de quantidade.
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-label="Ativar orquestração multiagente"
+          onClick={onToggle}
+          className={`shrink-0 rounded-full px-2 py-1 text-[10.5px] font-semibold transition-colors cursor-pointer ${
+            enabled ? 'bg-[#E9F2EC] text-[#2F6B4A]' : 'bg-[#F2EFE9] text-[#8C877E]'
+          }`}
+        >
+          {enabled ? 'Ativada' : 'Desligada'}
+        </button>
+      </div>
+      <label className="mt-3 flex items-center justify-between gap-2 text-[11.5px] text-[#4A4640]">
+        <span>Modo</span>
+        <select
+          aria-label="Modo de orquestração"
+          value={mode}
+          disabled={!enabled}
+          onChange={(event) => onModeChange(event.target.value as OrchestrationModeOption)}
+          className="h-6 rounded-md border border-[#E5E0D6] bg-white px-1.5 text-[11px] text-[#1E1D1B] focus:border-[#C9C2B6] focus:outline-none disabled:opacity-50"
+        >
+          {ORCHESTRATION_MODES.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="mt-2 text-[10.5px] font-medium text-[#8C877E]">
+        Especialistas ({selectedAgents.length})
+      </div>
+      <div className="mt-1 max-h-44 overflow-y-auto thin-scroll rounded-lg border border-[#EAE6DF] p-1">
+        {agents.length === 0 ? (
+          <p className="m-0 px-1.5 py-1 text-[11px] text-[#8C877E]">Nenhum especialista carregado.</p>
+        ) : (
+          agents.map((agent) => {
+            const active = selectedAgents.includes(agent.role);
+            return (
+              <button
+                key={agent.role}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onToggleAgent(agent.role)}
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11.5px] transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#E9F2EC] text-[#2F6B4A]'
+                    : 'text-[#4A4640] hover:bg-[#F7F5F0]'
+                }`}
+              >
+                <span className="truncate">{agent.proper_name || agent.name || agent.role}</span>
+                <span className="shrink-0 text-[10px] opacity-75">
+                  {agent.handle || agent.role}
+                </span>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Popover de especialistas do backend, usado nos dois composers. */
 function SpecialistsPopover({
@@ -198,6 +333,17 @@ export function ChatWorkspace({
   const [thinkingLevel, setThinkingLevel] = useState('AUTO');
   const [systemPromptOverride, setSystemPromptOverride] = useState('');
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const [initialOrchestration] = useState(readOrchestrationPrefs);
+  const [showOrchestrationMenu, setShowOrchestrationMenu] = useState(false);
+  const [orchestrationEnabled, setOrchestrationEnabled] = useState(
+    initialOrchestration.enabled
+  );
+  const [orchestrationMode, setOrchestrationMode] = useState<OrchestrationModeOption>(
+    initialOrchestration.mode
+  );
+  const [orchestrationAgents, setOrchestrationAgents] = useState<string[]>(
+    initialOrchestration.agents
+  );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -224,6 +370,38 @@ export function ChatWorkspace({
     };
   }, []);
 
+  // Mantém uma equipe padrão de 3 especialistas quando o usuário ainda não escolheu.
+  useEffect(() => {
+    if (backendAgents.length === 0) return;
+    setOrchestrationAgents((prev) => {
+      const candidates = backendAgents.filter((agent) => agent.role !== 'calmon_master');
+      const valid = prev.filter((role) => candidates.some((agent) => agent.role === role));
+      if (valid.length > 0) return valid;
+      const preferred = ['software_architect', 'sentinel_security', 'research_analyst'];
+      const picked = preferred.filter((role) => candidates.some((agent) => agent.role === role));
+      for (const agent of candidates) {
+        if (picked.length >= 3) break;
+        if (!picked.includes(agent.role)) picked.push(agent.role);
+      }
+      return picked.slice(0, 3);
+    });
+  }, [backendAgents]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        ORCHESTRATION_STORAGE_KEY,
+        JSON.stringify({
+          enabled: orchestrationEnabled,
+          mode: orchestrationMode,
+          agents: orchestrationAgents,
+        } satisfies OrchestrationPrefs)
+      );
+    } catch {
+      // storage indisponível: a escolha vale para a sessão atual
+    }
+  }, [orchestrationEnabled, orchestrationMode, orchestrationAgents]);
+
   // Modelos reais do backend para o seletor (local + nuvem, sem duplicatas).
   useEffect(() => {
     let cancelled = false;
@@ -243,6 +421,19 @@ export function ChatWorkspace({
   }, []);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const activeAgent = activeTab?.agentRole
+    ? backendAgents.find((agent) => agent.role === activeTab.agentRole)
+    : undefined;
+  const activeAgentName = activeAgent
+    ? activeAgent.proper_name || activeAgent.name || activeAgent.role
+    : '';
+  const specialistAgents = backendAgents.filter((agent) => agent.role !== 'calmon_master');
+  const toggleOrchestrationAgent = (role: string) => {
+    setOrchestrationAgents((prev) => {
+      if (prev.includes(role)) return prev.filter((item) => item !== role);
+      return [...prev, role];
+    });
+  };
   const isStreaming = activeTab ? streamingTabIds.includes(activeTab.id) : false;
   const lastAssistantId = activeTab
     ? [...activeTab.messages].reverse().find((message) => message.role === 'assistant')?.id
@@ -274,7 +465,7 @@ export function ChatWorkspace({
 
   // Popovers fecham ao clicar fora da própria raiz ou com Esc.
   useEffect(() => {
-    if (!showMentions && !showCommands && !showModelMenu && !showSettingsMenu) return;
+    if (!showMentions && !showCommands && !showModelMenu && !showSettingsMenu && !showOrchestrationMenu) return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       const root = target?.closest('[data-popover-root]')?.getAttribute('data-popover-root') ?? null;
@@ -284,6 +475,7 @@ export function ChatWorkspace({
       }
       if (root !== 'model') setShowModelMenu(false);
       if (root !== 'settings') setShowSettingsMenu(false);
+      if (root !== 'orchestration') setShowOrchestrationMenu(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -291,6 +483,7 @@ export function ChatWorkspace({
       setShowCommands(false);
       setShowModelMenu(false);
       setShowSettingsMenu(false);
+      setShowOrchestrationMenu(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -298,7 +491,7 @@ export function ChatWorkspace({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [showMentions, showCommands, showModelMenu, showSettingsMenu]);
+  }, [showMentions, showCommands, showModelMenu, showSettingsMenu, showOrchestrationMenu]);
 
   const canSend = Boolean(effectiveInput.trim() || pendingAttachments.length > 0);
 
@@ -367,6 +560,14 @@ export function ChatWorkspace({
         ...(systemPromptOverride.trim()
           ? { system_prompt_override: systemPromptOverride.trim() }
           : {}),
+        orchestration:
+          orchestrationEnabled && orchestrationAgents.length > 0
+            ? {
+                enabled: true,
+                mode: orchestrationMode,
+                agents: orchestrationAgents,
+              }
+            : { enabled: false },
       },
     });
     setPendingAttachments([]);
@@ -376,6 +577,7 @@ export function ChatWorkspace({
     setShowCommands(false);
     setShowModelMenu(false);
     setShowSettingsMenu(false);
+    setShowOrchestrationMenu(false);
   };
 
   const insertToken = (token: string) => {
@@ -426,7 +628,9 @@ export function ChatWorkspace({
               </h1>
             </div>
             <div className="text-[11.5px] text-[#7A756C] mt-0.5 pl-3.5">
-              {selectedModel || 'Automático'} (Agente)
+              {activeAgent
+                ? `Especialista ativo · ${activeAgentName}`
+                : `${selectedModel || 'Automático'} (Agente)`}
             </div>
           </div>
         </div>
@@ -466,6 +670,43 @@ export function ChatWorkspace({
             <span>Workspace</span>
           </button>
           <AssistantTimersPanel />
+
+          <div className="relative" data-popover-root="orchestration">
+            <button
+              type="button"
+              title="Orquestração multiagente"
+              aria-expanded={showOrchestrationMenu}
+              onClick={() => {
+                setShowOrchestrationMenu((value) => !value);
+                setShowSettingsMenu(false);
+                setShowModelMenu(false);
+              }}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                orchestrationEnabled
+                  ? 'bg-[#E9F2EC] text-[#2F6B4A]'
+                  : 'hover:bg-[#EFECE5]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 stroke-[1.7]" />
+              <span>Orquestração</span>
+              {orchestrationEnabled ? (
+                <span className="rounded-full bg-[#3A7D52] px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                  {orchestrationAgents.length + 1}
+                </span>
+              ) : null}
+            </button>
+            {showOrchestrationMenu ? (
+              <OrchestrationPopover
+                enabled={orchestrationEnabled}
+                onToggle={() => setOrchestrationEnabled((value) => !value)}
+                mode={orchestrationMode}
+                onModeChange={setOrchestrationMode}
+                agents={specialistAgents}
+                selectedAgents={orchestrationAgents}
+                onToggleAgent={toggleOrchestrationAgent}
+              />
+            ) : null}
+          </div>
 
           <div className="relative" data-popover-root="settings">
             <button
@@ -559,7 +800,7 @@ export function ChatWorkspace({
             </button>
             {showModelMenu && (
               <div className="absolute left-0 mt-1.5 max-h-72 w-56 overflow-y-auto thin-scroll rounded-xl bg-white border border-[#E5E0D6] shadow-lg py-1 z-30">
-                {[{ value: '', label: 'Automático (roteamento do backend)' }, ...availableModels.map((model) => ({ value: model, label: model }))].slice(0, MODEL_MENU_LIMIT + 1).map((option) => (
+                {[{ value: '', label: 'Automático (melhor modelo por agente)' }, ...availableModels.map((model) => ({ value: model, label: model }))].map((option) => (
                   <button
                     key={option.value || 'auto'}
                     type="button"
@@ -691,6 +932,33 @@ export function ChatWorkspace({
                             ))}
                           </div>
                         )}
+                        {msg.agentOutputs && msg.agentOutputs.length > 0 ? (
+                          <div className="mt-3 border-t border-[#EAE6DF] pt-2">
+                            <p className="m-0 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#8C877E]">
+                              Especialistas consultados ({msg.agentOutputs.length})
+                            </p>
+                            <div className="mt-1.5 flex flex-col gap-1">
+                              {msg.agentOutputs.map((output, index) => (
+                                <details
+                                  key={`${output.agent_role || output.agent_name || 'agente'}-${index}`}
+                                  className="rounded-lg border border-[#EAE6DF] bg-[#FDFBF7] px-2.5 py-1.5"
+                                >
+                                  <summary className="cursor-pointer text-[11.5px] font-medium text-[#4A4640]">
+                                    {output.agent_name || output.agent_role || 'Especialista'}
+                                    {output.model_used ? (
+                                      <span className="ml-1.5 text-[10px] font-normal text-[#8C877E]">
+                                        {output.model_used}
+                                      </span>
+                                    ) : null}
+                                  </summary>
+                                  <p className="m-0 mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-[#6E6A63]">
+                                    {output.summary || 'Sem parecer textual.'}
+                                  </p>
+                                </details>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
                       </>
                     ) : (
                       <>
@@ -758,7 +1026,7 @@ export function ChatWorkspace({
                         handleSend();
                       }
                     }}
-                    placeholder="Continue a conversa…"
+                    placeholder={activeAgent ? `Pergunte para ${activeAgentName}…` : 'Continue a conversa…'}
                     aria-label="Continuar a conversa"
                     className="max-h-32 flex-1 resize-none bg-transparent text-[13px] leading-relaxed text-[#1E1D1B] placeholder:text-[#8C877E] focus:outline-none"
                   />
@@ -799,11 +1067,18 @@ export function ChatWorkspace({
             <OrbAvatar size="lg" className="mb-5" />
 
             {/* Greeting */}
+            {activeAgent ? (
+              <div className="mb-2 rounded-full border border-[#D7E7DC] bg-[#E9F2EC] px-3 py-1 text-[11px] font-medium text-[#2F6B4A]">
+                Especialista ativo · {activeAgent.category || activeAgent.role}
+              </div>
+            ) : null}
             <h2 className="text-[29px] sm:text-[32px] font-medium tracking-[-0.02em] text-[#1E1D1B] text-center leading-tight">
-              Como posso ajudar hoje?
+              {activeAgent ? `Conversando com ${activeAgentName}` : 'Como posso ajudar hoje?'}
             </h2>
             <p className="mt-2.5 text-[13.5px] text-[#6E6A63] text-center max-w-[560px]">
-              Converse naturalmente, digite @ para chamar um especialista ou / para comandos rápidos.
+              {activeAgent
+                ? activeAgent.mission || 'Converse diretamente com este especialista, sem passar pelo Maestro.'
+                : 'Converse naturalmente, digite @ para chamar um especialista ou / para comandos rápidos.'}
             </p>
 
             {/* Chat Composer */}
@@ -821,7 +1096,11 @@ export function ChatWorkspace({
                       handleSend();
                     }
                   }}
-                  placeholder="Pergunte ao Calmon IA, digite @ para chamar um especialista..."
+                  placeholder={
+                    activeAgent
+                      ? `Pergunte para ${activeAgentName}...`
+                      : 'Pergunte ao Calmon IA, digite @ para chamar um especialista...'
+                  }
                   className="w-full resize-none bg-transparent text-[13.5px] text-[#1E1D1B] placeholder:text-[#8C877E] focus:outline-none leading-relaxed"
                 />
 

@@ -5,8 +5,8 @@
 import { apiJson } from './api';
 
 export type WorkflowNodeType = 'trigger' | 'agent' | 'condition' | 'action' | 'note';
-export type WorkflowNodeStatus = 'idle' | 'running' | 'success' | 'error';
-export type WorkflowLastRunStatus = 'idle' | 'running' | 'success' | 'error';
+export type WorkflowNodeStatus = 'idle' | 'running' | 'success' | 'warning' | 'error';
+export type WorkflowLastRunStatus = 'idle' | 'running' | 'success' | 'warning' | 'error';
 
 /** Nó como o backend persiste (`parseWorkflowPromptToGraph` + edições do canvas). */
 export interface WorkflowNode {
@@ -47,7 +47,8 @@ export interface SavedWorkflow {
 export interface WorkflowRunStep {
   node_id: string;
   title: string;
-  status: 'success' | 'error';
+  /** `warning`: a IA falhou ou não havia modelo; o motivo está em `output`. */
+  status: 'success' | 'warning' | 'error';
   output: string;
   duration_ms: number;
 }
@@ -57,7 +58,7 @@ export interface WorkflowRun {
   id: string;
   workflow_id: string;
   workflow_title: string;
-  status: 'running' | 'success' | 'error';
+  status: 'running' | 'success' | 'warning' | 'error';
   steps: WorkflowRunStep[];
   summary: string;
   started_at: string;
@@ -167,4 +168,75 @@ export function isValidCron(expr: string): boolean {
   const parts = String(expr || '').trim().split(/\s+/);
   if (parts.length !== 5) return false;
   return parts.every((part) => /^(\*|\d+(-\d+)?(,\d+(-\d+)?)*)(\/\d+)?$/.test(part));
+}
+
+/** Frequência do agendamento no seletor amigável do editor de fluxos. */
+export type ScheduleFrequency = 'daily' | 'weekdays' | 'weekly' | 'custom';
+
+export interface ScheduleSelection {
+  mode: ScheduleFrequency;
+  /** 0..23 */
+  hour: number;
+  /** 0..59 */
+  minute: number;
+  /** 0 = domingo .. 6 = sábado */
+  weekday: number;
+}
+
+export const SCHEDULE_WEEKDAY_LABELS = [
+  'Domingo',
+  'Segunda',
+  'Terça',
+  'Quarta',
+  'Quinta',
+  'Sexta',
+  'Sábado',
+];
+
+/** Traduz o cron salvo para o seletor amigável; o que não reconhece vira `custom`. */
+export function describeSchedule(cron?: string | null): ScheduleSelection {
+  const fallback: ScheduleSelection = { mode: 'daily', hour: 8, minute: 0, weekday: 1 };
+  const parts = String(cron ?? '').trim().split(/\s+/);
+  if (parts.length !== 5) return { ...fallback, mode: 'custom' };
+  const [minuteRaw, hourRaw, dayOfMonth, month, dayOfWeek] = parts;
+  if (!/^\d+$/.test(minuteRaw) || !/^\d+$/.test(hourRaw) || month !== '*') {
+    return { ...fallback, mode: 'custom' };
+  }
+  const minute = Number(minuteRaw);
+  const hour = Number(hourRaw);
+  if (minute > 59 || hour > 23) return { ...fallback, mode: 'custom' };
+  if (dayOfMonth === '*' && dayOfWeek === '*') {
+    return { mode: 'daily', hour, minute, weekday: 1 };
+  }
+  if (dayOfMonth === '*' && dayOfWeek === '1-5') {
+    return { mode: 'weekdays', hour, minute, weekday: 1 };
+  }
+  if (dayOfMonth === '*' && /^[0-6]$/.test(dayOfWeek)) {
+    return { mode: 'weekly', hour, minute, weekday: Number(dayOfWeek) };
+  }
+  return { ...fallback, mode: 'custom' };
+}
+
+/** Monta o cron de 5 campos a partir do seletor amigável. */
+export function scheduleCronFor(selection: ScheduleSelection): string {
+  const dayOfWeek =
+    selection.mode === 'weekdays'
+      ? '1-5'
+      : selection.mode === 'weekly'
+        ? String(selection.weekday)
+        : '*';
+  return `${selection.minute} ${selection.hour} * * ${dayOfWeek}`;
+}
+
+/** Texto em português do horário (o mesmo `schedule_label` gravado no fluxo). */
+export function scheduleLabelFor(selection: ScheduleSelection): string {
+  const time = `${String(selection.hour).padStart(2, '0')}:${String(selection.minute).padStart(2, '0')}`;
+  if (selection.mode === 'daily') return `Todo dia às ${time}`;
+  if (selection.mode === 'weekdays') return `Seg a sex às ${time}`;
+  if (selection.mode === 'weekly') {
+    const name = SCHEDULE_WEEKDAY_LABELS[selection.weekday]?.toLowerCase() ?? 'segunda';
+    const prefix = selection.weekday === 0 || selection.weekday === 6 ? 'Todo' : 'Toda';
+    return `${prefix} ${name} às ${time}`;
+  }
+  return time;
 }

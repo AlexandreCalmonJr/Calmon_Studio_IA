@@ -207,6 +207,29 @@
     }
   },
   {
+    "name": "studio_creative_generate_slides",
+    "description": "Gerar slides. Cria um job de geração de apresentação (slides) e devolve job_id imediatamente. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000
+        },
+        "aspect_ratio": {
+          "type": "string",
+          "maxLength": 20
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "studio_creative_create_spreadsheet",
     "description": "Criar planilha. Cria uma planilha CSV a partir de linhas fornecidas. Escrita reversível; o sistema registra undo.",
     "parameters": {
