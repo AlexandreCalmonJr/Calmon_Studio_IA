@@ -78,10 +78,10 @@ use axum::{Json, Router};
 use calmon_storage::{
     agent_memory_key, infer_external_provider_from_model, is_gemini_model_id,
     is_valid_agent_role_slug, js_len, js_number, js_slice, js_string, js_trim, js_truthy,
-    normalize_agent_role_slug, normalize_persisted_agent_memory_entries, normalize_reference_path,
-    AgentReference, AgentsRepository, StorageError, AGENTS_LIST_NAMESPACE,
-    AGENT_MEMORIES_NAMESPACE, AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE,
-    MAX_REFERENCE_BYTES,
+    normalize_agent_role_slug, normalize_owner_user_id, normalize_persisted_agent_memory_entries,
+    normalize_reference_path, AgentReference, AgentsRepository, StorageError,
+    AGENTS_LIST_NAMESPACE, AGENT_MEMORIES_NAMESPACE, AGENT_ROUTES_NAMESPACE,
+    AGENT_VERSIONS_NAMESPACE, MAX_REFERENCE_BYTES,
 };
 use regex::Regex;
 use serde::Deserialize;
@@ -1809,6 +1809,13 @@ fn agent_blueprints_root() -> Result<PathBuf, AgentsError> {
 
 fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsError> {
     let root = agent_blueprints_root()?;
+    read_blueprint_package_from(&root, role)
+}
+
+fn read_blueprint_package_from(
+    root: &std::path::Path,
+    role: &str,
+) -> Result<AgentBlueprintPackage, AgentsError> {
     let role = read_package_role(role)?;
     let dir = root.join(&role);
     let meta = std::fs::symlink_metadata(&dir).map_err(|error| {
@@ -1965,6 +1972,219 @@ fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsErr
         skill,
         references,
     })
+}
+
+fn seed_capture(pattern: &str, text: &str) -> Option<String> {
+    Regex::new(pattern)
+        .ok()?
+        .captures(text)?
+        .get(1)
+        .map(|value| {
+            value
+                .as_str()
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_owned()
+        })
+        .filter(|value| !value.is_empty())
+}
+
+fn blueprint_seed_agent(role: &str, package: &AgentBlueprintPackage, now: &str) -> Value {
+    let proper_name = seed_capture(r"(?m)^#\s+SOUL\s+[—–-]\s+(.+?)\s*$", &package.soul)
+        .unwrap_or_else(|| role.to_owned());
+    let handle = seed_capture(r"\(\s*(@[A-Za-z0-9_]+)\s*\)", &package.soul)
+        .unwrap_or_else(|| format!("@{role}"))
+        .to_lowercase();
+    let mission =
+        seed_capture(r"(?m)^##\s+Missão\s*\r?\n+\s*([^\r\n]+)", &package.soul).unwrap_or_default();
+    let category = seed_capture(r"(?m)^\s*calmon_domain:\s*([A-Za-z0-9_-]+)", &package.skill)
+        .unwrap_or_else(|| "geral".to_owned());
+    serde_json::json!({
+        "role": role,
+        "name": proper_name,
+        "proper_name": proper_name,
+        "handle": handle,
+        "category": category,
+        "mission": mission,
+        "preferred_model": "auto",
+        "routing_policy": "auto_hybrid",
+        "autonomy_level": "ask_approval",
+        "is_read_only": false,
+        "strict_focus": true,
+        "strict_topic": mission,
+        "delegation_targets": [],
+        "allowed_tools": [],
+        "system_prompt": package.soul,
+        "mascot": {
+            "id": "assistant_orb",
+            "color": "#38bdf8",
+            "accessory": "none",
+            "mood": "idle"
+        },
+        "version": 1,
+        "updated_at": now,
+        "is_custom": false,
+        "installed_skills": []
+    })
+}
+
+fn seed_workspace_dir(db_path: &std::path::Path, owner: &str, role: &str) -> PathBuf {
+    let data_root = db_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let digest = Sha256::digest(owner.as_bytes());
+    let owner_key: String = digest[..6]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    data_root
+        .join("workspaces")
+        .join(format!("u_{owner_key}"))
+        .join(format!("agent_{role}"))
+}
+
+fn load_blueprint_packages(
+    root: &std::path::Path,
+) -> Result<Vec<(String, AgentBlueprintPackage)>, String> {
+    let mut roles: Vec<String> = Vec::new();
+    let entries =
+        std::fs::read_dir(root).map_err(|error| format!("Falha ao ler blueprints: {error}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("Falha ao listar blueprints: {error}"))?;
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("Falha ao inspecionar blueprint: {error}"))?;
+        if !file_type.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('_') || name.starts_with('.') || !is_valid_agent_role_slug(&name) {
+            continue;
+        }
+        roles.push(name);
+    }
+    roles.sort();
+    if roles.is_empty() {
+        return Err("Nenhum blueprint encontrado na biblioteca.".to_owned());
+    }
+    let mut blueprints = Vec::new();
+    for role in &roles {
+        let package = read_blueprint_package_from(root, role)
+            .map_err(|error| format!("Blueprint {role} inválido: {}", error.into_message()))?;
+        blueprints.push((role.clone(), package));
+    }
+    Ok(blueprints)
+}
+
+fn seed_owner_blueprint_packages(
+    repo: &AgentsRepository,
+    db_path: &std::path::Path,
+    blueprints: &[(String, AgentBlueprintPackage)],
+    owner: &str,
+) -> Result<usize, String> {
+    let mut added = 0usize;
+    for (role, package) in blueprints {
+        let core = repo
+            .get_agent_core(owner, role)
+            .map_err(|error| error.to_string())?;
+        if !core.is_null() {
+            continue;
+        }
+        let workspace_dir = seed_workspace_dir(db_path, owner, role);
+        repo.import_agent_package_synced(
+            owner,
+            role,
+            &package.soul,
+            &package.memory,
+            &package.skill,
+            &package.references,
+            &workspace_dir,
+            Some((role.as_str(), 1, false)),
+            "system",
+            "agent_blueprint.seed",
+            &audit_detail(
+                "seed",
+                role,
+                serde_json::json!({ "source": "agent-blueprints", "owner": owner }),
+            ),
+        )
+        .map_err(|error| format!("Falha ao semear pacote {role} de {owner}: {error}"))?;
+        added += 1;
+    }
+    Ok(added)
+}
+
+/// Semeia os 44 blueprints versionados no SQLite (idempotente): cria apenas
+/// agentes ausentes em `agents_list` e pacotes ausentes em `agent_cores`.
+/// Não sobrescreve agentes nem pacotes existentes.
+pub fn seed_agent_blueprints(db_path: &std::path::Path) -> Result<usize, String> {
+    let root = agent_blueprints_root().map_err(AgentsError::into_message)?;
+    seed_agent_blueprints_from(db_path, &root)
+}
+
+/// Semeia os pacotes ausentes dos 44 blueprints para um dono específico.
+/// Chamado no primeiro acesso de usuários criados depois do boot.
+pub fn seed_agent_blueprint_packages_for_owner(
+    db_path: &std::path::Path,
+    owner_user_id: &str,
+) -> Result<usize, String> {
+    let root = agent_blueprints_root().map_err(AgentsError::into_message)?;
+    let blueprints = load_blueprint_packages(&root)?;
+    let repo = AgentsRepository::writable(db_path).map_err(|error| error.to_string())?;
+    let owner = normalize_owner_user_id(owner_user_id);
+    seed_owner_blueprint_packages(&repo, db_path, &blueprints, &owner)
+}
+
+fn seed_agent_blueprints_from(
+    db_path: &std::path::Path,
+    root: &std::path::Path,
+) -> Result<usize, String> {
+    let blueprints = load_blueprint_packages(root)?;
+    let repo = AgentsRepository::writable(db_path).map_err(|error| error.to_string())?;
+    let now = repo.now_iso().map_err(|error| error.to_string())?;
+    let mut agents: Vec<Value> = match repo
+        .load_namespace::<Value>(AGENTS_LIST_NAMESPACE)
+        .map_err(|error| error.to_string())?
+    {
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err("agents_list inválido no SQLite.".to_owned()),
+        None => Vec::new(),
+    };
+    let mut existing: std::collections::HashSet<String> = agents
+        .iter()
+        .filter_map(|item| item.get("role").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect();
+    let mut added = 0usize;
+    for (role, package) in &blueprints {
+        if existing.contains(role) {
+            continue;
+        }
+        agents.push(blueprint_seed_agent(role, package, &now));
+        existing.insert(role.clone());
+        added += 1;
+    }
+    if added > 0 {
+        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents))
+            .map_err(|error| error.to_string())?;
+    }
+
+    let mut owners: Vec<String> = repo
+        .list_active_owner_usernames()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|owner| normalize_owner_user_id(&owner))
+        .collect();
+    if owners.is_empty() {
+        owners.push("admin".to_owned());
+    }
+    owners.sort();
+    owners.dedup();
+    for owner in &owners {
+        seed_owner_blueprint_packages(&repo, db_path, &blueprints, owner)?;
+    }
+    Ok(added)
 }
 
 fn agent_package_workspace_dir(
@@ -4625,6 +4845,7 @@ async fn agent_task(
 }
 #[cfg(test)]
 mod tests {
+    use super::{seed_agent_blueprints_from, AgentsRepository, AGENTS_LIST_NAMESPACE};
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
@@ -6271,6 +6492,41 @@ mod tests {
             assert_eq!(response.json["code"], "service_unavailable", "{uri}");
         }
     }
+    #[test]
+    fn seed_agent_blueprints_instala_44_e_e_idempotente() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("brain.db");
+        let backups_dir = dir.path().join("backups");
+        calmon_storage::migrate_product_database_at_path(&db_path, &backups_dir, 1)
+            .expect("migrar banco temporário");
+        let blueprints = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .join("agent-blueprints");
+        let blueprints = std::fs::canonicalize(blueprints).unwrap();
+        let added = seed_agent_blueprints_from(&db_path, &blueprints).unwrap();
+        assert_eq!(added, 44);
+        let repo = AgentsRepository::read_only(&db_path).unwrap();
+        let agents: Vec<Value> = repo.load_namespace(AGENTS_LIST_NAMESPACE).unwrap().unwrap();
+        assert_eq!(agents.len(), 44);
+        let nyx = agents
+            .iter()
+            .find(|agent| agent["role"] == "ai_security_red_team")
+            .unwrap();
+        assert_eq!(nyx["category"], "seguranca");
+        assert!(!repo
+            .get_agent_core("admin", "sentinel_security")
+            .unwrap()
+            .is_null());
+        drop(repo);
+        assert_eq!(
+            seed_agent_blueprints_from(&db_path, &blueprints).unwrap(),
+            0
+        );
+        let repo = AgentsRepository::read_only(&db_path).unwrap();
+        let agents: Vec<Value> = repo.load_namespace(AGENTS_LIST_NAMESPACE).unwrap().unwrap();
+        assert_eq!(agents.len(), 44);
+    }
+
     #[tokio::test]
     async fn rotas_adiadas_continuam_fora_do_axum() {
         let (state, _fixture, _lease_dir) = agents_app_with_writer().await;

@@ -1456,7 +1456,7 @@ async fn password_login(
     let username = js_trim(&body_string(&body, "username")).to_lowercase();
     let password = body_string(&body, "password");
     let is_https = is_https(&headers);
-    run_auth_write(&state, move |manager| async move {
+    let result = run_auth_write(&state, move |manager| async move {
         let pool = lease_pool(&manager)?;
         check_auth_login_lockout(pool, &username).await?;
         let login = match manager
@@ -1485,7 +1485,10 @@ async fn password_login(
         }))
         .with_cookies(login.set_cookie))
     })
-    .await
+    .await;
+    let response = result?;
+    ensure_agent_packages_for_auth_response(&state, &response).await;
+    Ok(response)
 }
 // 4. `POST /auth/login`: token de administrador (`calmon_ADMIN_TOKEN`).
 async fn admin_token_login(
@@ -1504,7 +1507,7 @@ async fn admin_token_login(
     }
     let token = js_trim(&body_string(&body_value(body), "token")).to_owned();
     let is_https = is_https(&headers);
-    run_auth_write(&state, move |manager| async move {
+    let result = run_auth_write(&state, move |manager| async move {
         let login = manager
             .login_with_admin_token(&token, is_https)
             .await
@@ -1530,7 +1533,10 @@ async fn admin_token_login(
         }))
         .with_cookies(login.set_cookie))
     })
-    .await
+    .await;
+    let response = result?;
+    ensure_agent_packages_for_auth_response(&state, &response).await;
+    Ok(response)
 }
 // Corpo de erro do `POST /auth/bootstrap/exchange` por motivo.
 fn bootstrap_error(failure: BootstrapFailure) -> AuthRouteError {
@@ -1583,7 +1589,7 @@ async fn bootstrap_exchange(
     }
     let token = js_trim(&body_string(&body_value(body), "token")).to_owned();
     let is_https = is_https(&headers);
-    run_auth_write(&state, move |manager| async move {
+    let result = run_auth_write(&state, move |manager| async move {
         // O listener do Axum só existe em loopback (proxy ou processo local).
         let login = manager
             .exchange_bootstrap_token(&token, "127.0.0.1", &ip, is_https)
@@ -1600,7 +1606,10 @@ async fn bootstrap_exchange(
         }))
         .with_cookies(login.set_cookie))
     })
-    .await
+    .await;
+    let response = result?;
+    ensure_agent_packages_for_auth_response(&state, &response).await;
+    Ok(response)
 }
 // 6. `POST /auth/local`: auto-login do admin apenas em loopback.
 async fn local_login(
@@ -1623,7 +1632,7 @@ async fn local_login(
         ));
     }
     let is_https = is_https(&headers);
-    run_auth_write(&state, move |manager| async move {
+    let result = run_auth_write(&state, move |manager| async move {
         if local_security_enabled(manager.store().map(SqliteAuthRepository::pool)).await? {
             return Err(detail_error(
                 StatusCode::FORBIDDEN,
@@ -1649,8 +1658,52 @@ async fn local_login(
         }))
         .with_cookies(created.set_cookie))
     })
-    .await
+    .await;
+    let response = result?;
+    ensure_agent_packages_for_auth_response(&state, &response).await;
+    Ok(response)
 }
+// Garante os pacotes dos 44 agentes para o dono no primeiro acesso. Usa o
+// lease do domínio `agents`; falhas não bloqueiam a sessão já criada.
+async fn ensure_agent_packages_for_auth_response(state: &AppState, response: &AuthResponse) {
+    let username = response
+        .body
+        .get("user_id")
+        .or_else(|| response.body.get("username"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    if username.is_empty() {
+        return;
+    }
+    ensure_agent_packages_for_owner(state, &username).await;
+}
+
+async fn ensure_agent_packages_for_owner(state: &AppState, username: &str) {
+    let Some(writer) = state.agents_writer.clone() else {
+        return;
+    };
+    let owner = username.to_owned();
+    let result = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            crate::routes::agents::seed_agent_blueprint_packages_for_owner(db_path, &owner)
+        })
+    })
+    .await;
+    match result {
+        Ok(Ok(added)) if added > 0 => {
+            tracing::info!(owner = %username, added, "Pacotes de agentes semeados para usuário");
+        }
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => {
+            tracing::warn!(owner = %username, error = ?error, "Falha no lease de agents ao semear pacotes do usuário");
+        }
+        Err(error) => {
+            tracing::warn!(owner = %username, error = %error, "Falha ao aguardar seed de pacotes do usuário");
+        }
+    }
+}
+
 // Pool gravável do lease já aberto por [`run_auth_write`].
 fn lease_pool(manager: &AuthSessionManager) -> Result<&SqlitePool, AuthRouteError> {
     manager
@@ -1757,7 +1810,7 @@ async fn register_personal(
         ));
     }
     let is_https = is_https(&headers);
-    run_auth_write(&state, move |manager| async move {
+    let result = run_auth_write(&state, move |manager| async move {
         let pool = lease_pool(&manager)?;
         let (account, created) = manager
             .register_personal_user_with_session(&username, &display_name, &password, is_https)
@@ -1796,7 +1849,10 @@ async fn register_personal(
         }))
         .with_cookies(created.set_cookie))
     })
-    .await
+    .await;
+    let response = result?;
+    ensure_agent_packages_for_auth_response(&state, &response).await;
+    Ok(response)
 }
 // 19. `POST /auth/local-security/setup` (admin): configura/desliga o PIN ou a
 // credencial biométrica/facial.
@@ -2137,7 +2193,7 @@ async fn create_user(
             )
         })?
     };
-    run_auth_write(&state, move |manager| async move {
+    let result = run_auth_write(&state, move |manager| async move {
         let user = manager
             .create_user(&session, &username, &display_name, &password, role)
             .await
@@ -2158,7 +2214,10 @@ async fn create_user(
             "username": user.username,
         })))
     })
-    .await
+    .await;
+    let response = result?;
+    ensure_agent_packages_for_auth_response(&state, &response).await;
+    Ok(response)
 }
 // 14. `PUT /auth/users/:username/password` (admin).
 async fn reset_user_password(
@@ -2791,6 +2850,67 @@ mod tests {
             .unwrap()
             .starts_with("Muitas tentativas de login."));
     }
+    #[tokio::test]
+    async fn novo_usuario_recebe_pacotes_dos_44_agentes_no_primeiro_acesso() {
+        let blueprints =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../agent-blueprints");
+        std::env::set_var(
+            "CALMON_AGENT_BLUEPRINTS_DIR",
+            std::fs::canonicalize(blueprints).unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("brain.db");
+        let backups_dir = dir.path().join("backups");
+        calmon_storage::migrate_product_database_at_path(&db_path, &backups_dir, 1).unwrap();
+        let storage = calmon_storage::ReadOnlyDb::connect(&db_path).await.unwrap();
+        let lease_dir = tempfile::tempdir().unwrap();
+        let auth_writer = DomainWriter::new(
+            "auth",
+            &db_path,
+            Arc::new(WriterCoordinator::new(lease_dir.path())),
+            Duration::from_millis(2_000),
+        );
+        let agents_writer = DomainWriter::new(
+            "agents",
+            &db_path,
+            Arc::new(WriterCoordinator::new(lease_dir.path())),
+            Duration::from_millis(2_000),
+        );
+        let state = AppState::new("4.3.0")
+            .with_storage(Arc::new(storage))
+            .with_auth_writer(Arc::new(auth_writer))
+            .with_agents_writer(Arc::new(agents_writer));
+        let reply = send_full(
+            state,
+            Method::POST,
+            "/api/v1/auth/register-personal",
+            &json_body_headers(None),
+            Some(
+                r#"{"username":"novo.user","display_name":"Novo Usuário","password":"Senha@2026","experience_mode":"simple"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::CREATED);
+        assert_eq!(reply.json["user_id"], "novo.user");
+        let check = calmon_storage::ReadOnlyDb::connect(&db_path).await.unwrap();
+        let cores = check
+            .fetch_all(
+                "SELECT count(*) AS total FROM agent_cores WHERE owner_user_id = ?1",
+                &[calmon_storage::Param::Text("novo.user".to_owned())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(cores[0].get::<i64, _>("total"), 44);
+        let refs = check
+            .fetch_all(
+                "SELECT count(*) AS total FROM agent_references WHERE owner_user_id = ?1",
+                &[calmon_storage::Param::Text("novo.user".to_owned())],
+            )
+            .await
+            .unwrap();
+        assert!(refs[0].get::<i64, _>("total") > 0);
+    }
+
     #[tokio::test]
     async fn register_personal_cria_conta_perfil_progresso_e_sessao() {
         let (state, fixture, _lease) = writable_app().await;

@@ -66,6 +66,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Blueprints versionados (idempotente): garante os 44 agentes em
+    // `agents_list` e os pacotes em `agent_cores`, sem sobrescrever dados.
+    if db_path.is_file() {
+        let seed_path = db_path.clone();
+        match tokio::task::spawn_blocking(move || {
+            calmon_api::routes::agents::seed_agent_blueprints(&seed_path)
+        })
+        .await
+        {
+            Ok(Ok(added)) if added > 0 => {
+                tracing::info!(added, "Agentes de blueprint semeados");
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(error = %error, "Falha ao semear os agentes de blueprint");
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "Falha ao semear os agentes de blueprint");
+            }
+        }
+    }
+
     // Skills dos estúdios (idempotente): libera as ferramentas do Estúdio
     // para os agentes e orienta a publicar a mídia gerada no chat.
     if db_path.is_file() {

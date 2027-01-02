@@ -591,6 +591,19 @@ impl AgentsRepository {
         Ok(Self { conn })
     }
 
+    /// Usuários ativos do SQLite (donos que recebem pacotes de blueprint).
+    pub fn list_active_owner_usernames(&self) -> Result<Vec<String>, StorageError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT username FROM auth_users WHERE is_active = 1 ORDER BY username")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     /// `listAgentReferences(owner, role)`: `ORDER BY path ASC`.
     pub fn list_references(
         &self,
