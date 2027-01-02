@@ -380,6 +380,22 @@ pub(crate) fn load_list_entries(
         Err(err) => Err(storage_error(err)),
     }
 }
+
+// Na criação do primeiro agente em banco limpo os namespaces de catálogo
+// ainda não existem: ausência (`None`) vira lista vazia, sem inventar dados.
+fn load_list_entries_or_empty(
+    repo: &AgentsRepository,
+    namespace: &str,
+) -> Result<Vec<Value>, AgentsError> {
+    match repo.load_namespace::<Value>(namespace) {
+        Ok(Some(Value::Array(items))) => Ok(items),
+        Ok(None) => Ok(Vec::new()),
+        Ok(_) => Err(AgentsError::Api(ApiError::service_unavailable(format!(
+            "Estado indisponível: {namespace} ainda não foi semeado no SQLite."
+        )))),
+        Err(err) => Err(storage_error(err)),
+    }
+}
 // Lê um namespace de mapa (`agent_versions`) com a normalização do boot do
 // Node (`restoreMapFromNamespace`): pares `[chave, array]`, chave não vazia;
 // duplicatas mantêm a primeira posição e o último valor (semântica de `Map`).
@@ -861,18 +877,30 @@ async fn save_agent_reference(
             "Referência excede o limite de 256 KB.",
         ));
     }
-    let title = body
+    let raw_title = body
         .get("title")
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim()
         .to_owned();
-    let when_to_load = body
+    // Sem título explícito, deriva do primeiro `# Título` do markdown (mesmo
+    // fallback da importação de pacote e do editor Express).
+    let title = if raw_title.is_empty() {
+        reference_title_from_markdown(&content)
+    } else {
+        raw_title
+    };
+    let raw_when_to_load = body
         .get("when_to_load")
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim()
         .to_owned();
+    let when_to_load = if raw_when_to_load.is_empty() {
+        reference_when_to_load_from_markdown(&content)
+    } else {
+        raw_when_to_load
+    };
     if title.chars().count() > 200 || when_to_load.chars().count() > 500 {
         return Err(AgentsError::detail(
             StatusCode::BAD_REQUEST,
@@ -1282,8 +1310,8 @@ async fn create_agent(
         ));
     }
     let created = run_write_agents(&state, move |repo| {
-        let mut agents = load_list_entries(repo, AGENTS_LIST_NAMESPACE)?;
-        let mut skills = load_list_entries(repo, SKILLS_LIST_NAMESPACE)?;
+        let mut agents = load_list_entries_or_empty(repo, AGENTS_LIST_NAMESPACE)?;
+        let mut skills = load_list_entries_or_empty(repo, SKILLS_LIST_NAMESPACE)?;
         let mut versions = load_map_entries(repo, calmon_storage::AGENT_VERSIONS_NAMESPACE)?;
         let slug_source = match body.get("role") {
             Some(value) if js_truthy(value) => js_string(value),

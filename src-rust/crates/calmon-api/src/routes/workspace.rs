@@ -1916,17 +1916,50 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
         .iter()
         .filter(|file| file.get("project_id").and_then(Value::as_str) == Some(id.as_str()))
         .collect();
+    // Projetos importados ainda não têm registros em `ide_files`: exporta os
+    // arquivos listados em `project.files` a partir do disco, com a mesma
+    // allowlist de caminho e bloqueio de segredos.
+    let mut disk_files: Vec<(String, Vec<u8>)> = Vec::new();
     if scoped_files.is_empty() {
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({
-                "error": "project_files_unscoped",
-                "detail": "Este projeto ainda não possui arquivos com associação explícita. Os arquivos legados não serão exportados por inferência."
-            })),
-        )
-            .into_response();
+        if let Ok(root) = std::env::current_dir() {
+            for raw_path in project
+                .get("files")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let Ok(safe_rel) = normalize_safe_ide_path(raw_path) else {
+                    continue;
+                };
+                if calmon_storage::is_protected_secret_path(&safe_rel) {
+                    continue;
+                }
+                let Ok(resolved) = calmon_storage::resolve_safe_project_path(&root, &safe_rel)
+                else {
+                    continue;
+                };
+                let Ok(bytes) = std::fs::read(&resolved) else {
+                    continue;
+                };
+                disk_files.push((safe_rel, bytes));
+            }
+        }
+        if disk_files.is_empty() {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "project_files_unscoped",
+                    "detail": "Este projeto ainda não possui arquivos com associação explícita. Os arquivos legados não serão exportados por inferência."
+                })),
+            )
+                .into_response();
+        }
     }
     let mut zip = ZipWriter::new();
+    for (safe_rel, bytes) in &disk_files {
+        let _ = zip.add_entry(safe_rel, bytes, now_ms);
+    }
     for file in &scoped_files {
         let Some(raw_path) = file.get("path").and_then(Value::as_str) else {
             continue;

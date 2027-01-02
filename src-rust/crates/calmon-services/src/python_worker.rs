@@ -471,8 +471,11 @@ impl PythonWorker {
     }
 
     /// `POST /rag/query`.
+    ///
+    /// Usa timeout longo: a primeira consulta carrega o grafo RAG e o modelo de
+    /// embeddings, o que pode passar dos 2,5 s do timeout padrão.
     pub async fn rag_query(&self, body: &Value) -> Option<Value> {
-        self.post("/rag/query", body, DEFAULT_TIMEOUT_MS).await
+        self.post("/rag/query", body, LONG_TIMEOUT_MS).await
     }
 
     /// `POST /rag/extract-facts` (o corpo é `{transcript}`, como o

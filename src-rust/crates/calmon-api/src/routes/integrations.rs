@@ -234,11 +234,11 @@ async fn list_integrations(
             let connectors = repo
                 .load_connectors()
                 .map_err(|error| error.to_string())?
-                .ok_or_else(|| "Snapshot integration_connectors ausente.".to_owned())?;
+                .unwrap_or_else(IntegrationsRepository::default_connectors);
             let context_sets = repo
                 .load_context_sets()
                 .map_err(|error| error.to_string())?
-                .ok_or_else(|| "Snapshot context_sets ausente.".to_owned())?;
+                .unwrap_or_default();
             let hf_connected = connectors
                 .iter()
                 .find(|connector| {
@@ -406,6 +406,7 @@ async fn update_connector(
     let body = body_value(body);
     let updated = run_integrations_write(&state, move |repo| {
         let now = repo.now_iso()?;
+        repo.ensure_default_state(&now)?;
         repo.update_connector(&id, &body, &now)
     })
     .await?;
@@ -425,6 +426,7 @@ async fn create_context_set(
     let body = body_value(body);
     let created = run_integrations_write(&state, move |repo| {
         let now = repo.now_iso()?;
+        repo.ensure_default_state(&now)?;
         repo.create_context_set(&body, &now, None)
     })
     .await?;
@@ -439,6 +441,7 @@ async fn update_context_set_agents(
     let body = body_value(body);
     let updated = run_integrations_write(&state, move |repo| {
         let now = repo.now_iso()?;
+        repo.ensure_default_state(&now)?;
         repo.update_context_set_agents(&id, &body, &now)
     })
     .await?;
@@ -457,6 +460,7 @@ async fn delete_context_set(
 ) -> Result<Json<Value>, IntegrationsRouteError> {
     run_integrations_write(&state, move |repo| {
         let now = repo.now_iso()?;
+        repo.ensure_default_state(&now)?;
         repo.delete_context_set(&id, &now)
     })
     .await?;

@@ -2586,7 +2586,7 @@ async fn hybrid_search_payload(state: &AppState, payload: Value) -> Result<Value
                 "/rag/query",
                 "POST",
                 Some(&payload),
-                None,
+                Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
             )
             .await
             .ok_or_else(|| "Falha ao executar busca híbrida no Worker Python.".to_owned())
@@ -2948,7 +2948,7 @@ async fn memory_search(
                 "/rag/query",
                 "POST",
                 Some(&payload),
-                None,
+                Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
             )
             .await
             .ok_or_else(|| BrainRouteError::Body {
@@ -2995,7 +2995,7 @@ async fn python_status(
             &config, "/health", "GET", None, None,
         )
         .await
-        .ok_or_else(|| worker_error("Worker Python 3.11 indisponível no momento.".to_owned()))?;
+        .ok_or_else(|| worker_error("Worker Python indisponível no momento.".to_owned()))?;
         if let Some(object) = ping.as_object_mut() {
             object.insert(
                 "elapsed_ms".to_owned(),
@@ -3175,7 +3175,7 @@ async fn python_extract_facts(
             .extract_facts(&text)
             .await
             .ok_or_else(|| {
-                worker_error("Worker Python 3.11 indisponível no momento.".to_owned())
+                worker_error("Worker Python indisponível no momento.".to_owned())
             })?;
         (response, (started.elapsed().as_millis() as i64).max(0))
     };
@@ -3491,7 +3491,7 @@ async fn openclaw_sync(
     let response = calmon_services::python_worker::PythonWorker::new(config)
         .openclaw_sync(&json!({ "workspace_slug": workspace_slug }))
         .await
-        .ok_or_else(|| worker_error("Worker Python 3.11 indisponível no momento.".to_owned()))?;
+        .ok_or_else(|| worker_error("Worker Python indisponível no momento.".to_owned()))?;
     Ok(Json(response))
 }
 // Mensagem de erro de uma falha de escrita no workspace.
@@ -7804,7 +7804,7 @@ mod tests {
         assert_eq!(
             response.json,
             json!({
-                "error": "Worker Python 3.11 indisponível no momento.",
+                "error": "Worker Python indisponível no momento.",
                 "code": "internal_error",
             })
         );

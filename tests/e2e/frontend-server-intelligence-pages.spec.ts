@@ -1,6 +1,11 @@
 import http from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
-import { FRONTEND_URL, openFrontendApp } from './frontendServerAuth';
+import {
+  FRONTEND_URL,
+  deleteAgentViaApi,
+  ensureAgentViaApi,
+  openFrontendApp,
+} from './frontendServerAuth';
 
 /**
  * Funções adicionais da aba Inteligência do frontend novo contra o backend
@@ -49,53 +54,74 @@ test.describe('Frontend novo → backend: funções da aba Inteligência', () =>
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     const sidebar = page.locator('aside').first();
-
-    const agentsResponse = waitForApi(page, 'GET', '/api/v1/agents');
-    const quotaResponse = waitForApi(page, 'GET', '/api/v1/usage/quotas');
-    await sidebar.getByRole('button', { name: 'Agentes', exact: true }).click();
-    expect((await agentsResponse).status(), 'GET /agents').toBe(200);
-    expect((await quotaResponse).status(), 'GET /usage/quotas').toBe(200);
-
-    await expect(page.getByText(/agentes? ativos?/)).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page.getByRole('progressbar', { name: 'Uso da cota diária de requisições' })
-    ).toBeVisible();
-    await expect(page.getByText(/\d+ \/ \d+ requisições/)).toBeVisible();
-
-    // Busca filtra o diretório e mostra o estado vazio quando não há resultado.
-    const search = page.getByLabel('Buscar agentes');
-    await search.fill('zzz-agente-inexistente-e2e');
-    await expect(page.getByText('Nenhum agente corresponde aos filtros')).toBeVisible({
-      timeout: 10_000,
+    const agentName = `Maestro E2E ${Date.now()}`;
+    const ensured = await ensureAgentViaApi(page, {
+      role: `e2e_maestro_${Date.now()}`,
+      proper_name: agentName,
+      name: agentName,
+      mission: 'Agente criado pelo teste do diretório.',
     });
-    await search.fill('Maestro');
-    await expect(page.getByRole('heading', { name: 'Maestro', exact: true }).first()).toBeVisible();
-    await search.fill('');
 
-    // Abas do diretório.
-    await page.getByRole('tab', { name: 'Meus Agentes', exact: true }).click();
-    await expect(page.getByRole('tab', { name: 'Meus Agentes', exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
-    await page.getByRole('tab', { name: 'Modelos', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Maestro', exact: true }).first()).toBeVisible();
-    await page.getByRole('tab', { name: 'Todos', exact: true }).click();
+    try {
+      const agentsResponse = waitForApi(page, 'GET', '/api/v1/agents');
+      const quotaResponse = waitForApi(page, 'GET', '/api/v1/usage/quotas');
+      await sidebar.getByRole('button', { name: 'Agentes', exact: true }).click();
+      expect((await agentsResponse).status(), 'GET /agents').toBe(200);
+      expect((await quotaResponse).status(), 'GET /usage/quotas').toBe(200);
 
-    // Switch "Atualizações Automáticas" alterna estado local.
-    const autoSwitch = page.getByRole('switch').first();
-    await expect(autoSwitch).toHaveAttribute('aria-checked', 'true');
-    await autoSwitch.click();
-    await expect(autoSwitch).toHaveAttribute('aria-checked', 'false');
-    await autoSwitch.click();
-    await expect(autoSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByText(/agentes? ativos?/)).toBeVisible({ timeout: 15_000 });
+      await expect(
+        page.getByRole('progressbar', { name: 'Uso da cota diária de requisições' })
+      ).toBeVisible();
+      await expect(page.getByText(/\d+ \/ \d+ requisições/)).toBeVisible();
 
-    // Compartilhamento com a equipe fica desabilitado no modo single-user.
-    const shareSwitch = page.getByRole('switch', { name: /Compartilhar com a equipe/ });
-    await expect(shareSwitch).toBeDisabled();
-    await expect(page.getByText('Indisponível no modo single-user.')).toBeVisible();
+      // Busca filtra o diretório e mostra o estado vazio quando não há resultado.
+      const search = page.getByLabel('Buscar agentes');
+      await search.fill('zzz-agente-inexistente-e2e');
+      await expect(page.getByText('Nenhum agente corresponde aos filtros')).toBeVisible({
+        timeout: 10_000,
+      });
+      await search.fill(agentName);
+      await expect(
+        page.getByRole('heading', { name: agentName, exact: true }).first()
+      ).toBeVisible();
+      await search.fill('');
 
-    expect(pageErrors, 'erros JS em Agentes').toEqual([]);
+      // Abas do diretório: o agente criado é customizado e só aparece em Meus
+      // Agentes/Todos, não na aba de Modelos.
+      await page.getByRole('tab', { name: 'Meus Agentes', exact: true }).click();
+      await expect(
+        page.getByRole('tab', { name: 'Meus Agentes', exact: true })
+      ).toHaveAttribute('aria-selected', 'true');
+      await expect(
+        page.getByRole('heading', { name: agentName, exact: true }).first()
+      ).toBeVisible();
+      await page.getByRole('tab', { name: 'Modelos', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: agentName, exact: true })
+      ).toHaveCount(0);
+      await page.getByRole('tab', { name: 'Todos', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: agentName, exact: true }).first()
+      ).toBeVisible();
+
+      // Switch "Atualizações Automáticas" alterna estado local.
+      const autoSwitch = page.getByRole('switch').first();
+      await expect(autoSwitch).toHaveAttribute('aria-checked', 'true');
+      await autoSwitch.click();
+      await expect(autoSwitch).toHaveAttribute('aria-checked', 'false');
+      await autoSwitch.click();
+      await expect(autoSwitch).toHaveAttribute('aria-checked', 'true');
+
+      // Compartilhamento com a equipe fica desabilitado no modo single-user.
+      const shareSwitch = page.getByRole('switch', { name: /Compartilhar com a equipe/ });
+      await expect(shareSwitch).toBeDisabled();
+      await expect(page.getByText('Indisponível no modo single-user.')).toBeVisible();
+
+      expect(pageErrors, 'erros JS em Agentes').toEqual([]);
+    } finally {
+      if (ensured.created) await deleteAgentViaApi(page, ensured.role);
+    }
   });
 
   test('Editar Agente: salva configuração, executa o playground e restaura versão', async ({
@@ -110,6 +136,12 @@ test.describe('Frontend novo → backend: funções da aba Inteligência', () =>
     page.on('pageerror', (error) => pageErrors.push(error.message));
     const sidebar = page.locator('aside').first();
     let role = '';
+    await ensureAgentViaApi(page, {
+      role: 'calmon_master',
+      proper_name: 'Maestro',
+      name: 'Maestro',
+      mission: 'Orquestrador do hub.',
+    });
 
     try {
       await sidebar.getByRole('button', { name: 'Agentes', exact: true }).click();
@@ -214,6 +246,18 @@ test.describe('Frontend novo → backend: funções da aba Inteligência', () =>
     const sidebar = page.locator('aside').first();
     const createdIds: string[] = [];
     let originalPonytail = '';
+    await ensureAgentViaApi(page, {
+      role: 'calmon_master',
+      proper_name: 'Maestro',
+      name: 'Maestro',
+      mission: 'Orquestrador do hub.',
+    });
+    const ensuredKira = await ensureAgentViaApi(page, {
+      role: 'sentinel_security',
+      proper_name: 'Kira',
+      name: 'Kira',
+      mission: 'Sentinela de segurança.',
+    });
 
     try {
       const skillsResponse = waitForApi(page, 'GET', '/api/v1/skills');
@@ -365,6 +409,7 @@ test.describe('Frontend novo → backend: funções da aba Inteligência', () =>
       for (const id of createdIds) {
         await api(page, 'DELETE', `/api/v1/skills/${id}`).catch(() => undefined);
       }
+      if (ensuredKira.created) await deleteAgentViaApi(page, ensuredKira.role);
     }
   });
 
@@ -613,10 +658,10 @@ test.describe('Frontend novo → backend: funções da aba Inteligência', () =>
       await expect(autoSwitch).toHaveAttribute('aria-checked', String(originalAutoDistill));
 
       // Recuperação semântica (RAG) sobre os documentos indexados.
-      const ragResponse = waitForApi(page, 'POST', '/api/v1/knowledge/search');
+      const ragResponse = waitForApi(page, 'POST', '/api/v1/knowledge/rag/query');
       await page.getByLabel('Consulta de recuperação').fill('Calmon');
       await page.getByRole('button', { name: 'Buscar', exact: true }).click();
-      expect((await ragResponse).status(), 'POST /knowledge/search').toBe(200);
+      expect((await ragResponse).status(), 'POST /knowledge/rag/query').toBe(200);
       await expect(page.getByText(/Resultados de Recuperação \(/)).toBeVisible({
         timeout: 15_000,
       });

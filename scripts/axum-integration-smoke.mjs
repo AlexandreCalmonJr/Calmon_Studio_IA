@@ -21,6 +21,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXE = process.platform === 'win32' ? 'calmon-api.exe' : 'calmon-api';
+const VENV_PYTHON =
+  process.platform === 'win32'
+    ? path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+    : path.join(ROOT, '.venv', 'bin', 'python3');
+const PYTHON_BIN =
+  process.env.CALMON_PYTHON_BIN || (fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : '');
+const WORKER_TOKEN = '0123456789abcdef'.repeat(4);
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'E2EAdminPassword123!';
 const WRITES =
   'skills,notebooks,workflows,workspace,knowledge,packs,maestro,remote-control,studios,studio-extensions,agents,chat,security,auth,voice,assistant,brain,integrations,models,brand-kits,presentations';
@@ -53,7 +60,7 @@ function freePort() {
 }
 
 async function waitForHealth(base, child, logs) {
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
       throw new Error(`Axum encerrou antes do health check (código ${child.exitCode}).\n${logs.join('')}`);
@@ -66,17 +73,23 @@ async function waitForHealth(base, child, logs) {
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`Axum não respondeu health em 30s.\n${logs.join('')}`);
+  throw new Error(`Axum não respondeu health em 60s.\n${logs.join('')}`);
 }
 
-function startBackend(binary, port, dataDir, logs) {
+function startBackend(binary, port, dataDir, workerPort, logs) {
   const child = spawn(binary, [], {
     env: {
       ...process.env,
       CALMON_AXUM_PORT: String(port),
       CALMON_AXUM_STANDALONE: '1',
       CALMON_SQLITE_AUTO_MIGRATE: '1',
-      CALMON_ENABLE_PYTHON_WORKER: '0',
+      // O Worker Python sobe junto com o Axum (autostart).
+      CALMON_ENABLE_PYTHON_WORKER: '1',
+      CALMON_PYTHON_WORKER_ROOT: ROOT,
+      CALMON_APP_ROOT: dataDir,
+      INTERNAL_WORKER_TOKEN: WORKER_TOKEN,
+      PYTHON_SIDECAR_URL: `http://127.0.0.1:${workerPort}`,
+      ...(PYTHON_BIN ? { CALMON_PYTHON_BIN: PYTHON_BIN } : {}),
       CALMON_RUST_WRITES: WRITES,
       SQLITE_DATA_DIR: dataDir,
       ADMIN_PASSWORD,
@@ -129,17 +142,37 @@ async function login(base) {
   return { cookies, csrf };
 }
 
+async function waitForWorker(base, session, child, logs) {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(`Axum encerrou esperando o Worker Python (código ${child.exitCode}).\n${logs.join('')}`);
+    }
+    const response = await fetch(`${base}/api/v1/brain/python/status`, {
+      headers: { cookie: session.cookies },
+    });
+    if (response.status === 200) {
+      const body = await response.json();
+      if (body.worker?.status === 'online') return body;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`Worker Python não ficou online em 20s.\n${logs.join('')}`);
+}
+
 async function main() {
   const binary = axumBinary();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-axum-smoke-'));
   const port = await freePort();
+  const workerPort = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const logs = [];
   console.log(`[smoke] binário: ${binary}`);
-  console.log(`[smoke] porta: ${port} · dados: ${dataDir}`);
+  console.log(`[smoke] porta: ${port} · worker: ${workerPort} · dados: ${dataDir}`);
 
-  let child = startBackend(binary, port, dataDir, logs);
+  let child = startBackend(binary, port, dataDir, workerPort, logs);
   let ok = false;
+  let lastSession = null;
   try {
     await waitForHealth(base, child, logs);
     console.log('✓ health público');
@@ -160,11 +193,28 @@ async function main() {
     console.log('✓ login inválido rejeitado');
 
     const session = await login(base);
+    lastSession = session;
     const me = await fetch(`${base}/api/v1/auth/me`, { headers: { cookie: session.cookies } });
     assert(me.status === 200, `/auth/me autenticado deveria ser 200, veio ${me.status}`);
     const meBody = await me.json();
     assert(meBody.username === 'admin', `/auth/me inesperado: ${JSON.stringify(meBody)}`);
     console.log('✓ sessão local + /auth/me');
+
+    // Worker Python sobe junto com o Axum (autostart) e responde online.
+    const workerStatus = await waitForWorker(base, session, child, logs);
+    assert(
+      workerStatus.worker?.status === 'online',
+      `Worker Python deveria estar online: ${JSON.stringify(workerStatus).slice(0, 400)}`,
+    );
+    const sidecar = await fetch(`${base}/api/v1/system/sidecar`, {
+      headers: { cookie: session.cookies },
+    });
+    const sidecarBody = await sidecar.json().catch(() => ({}));
+    assert(
+      sidecar.status === 200 && ['running', 'external'].includes(sidecarBody.state),
+      `/system/sidecar inesperado: ${sidecar.status} ${JSON.stringify(sidecarBody)}`,
+    );
+    console.log(`✓ Worker Python online (sidecar ${sidecarBody.state})`);
 
     const errorRoute = await fetch(`${base}/api/v1/rota-que-nao-existe`);
     const errorBody = await errorRoute.json().catch(() => ({}));
@@ -204,11 +254,25 @@ async function main() {
     assert(workflowId, `resposta sem id de workflow: ${JSON.stringify(createdBody)}`);
     console.log(`✓ escrita SQLite (workflow ${workflowId})`);
 
+    // Encerra o Worker Python antes do restart para validar o ciclo de vida.
+    const stopSidecar = await fetch(`${base}/api/v1/system/sidecar/stop`, {
+      method: 'POST',
+      headers: {
+        cookie: session.cookies,
+        Origin: base,
+        'x-csrf-token': session.csrf,
+      },
+    });
+    assert(stopSidecar.status === 200, `stop do sidecar falhou: ${stopSidecar.status}`);
+
     // Reinicia o processo apontando para o mesmo diretório de dados.
     await stopBackend(child);
-    child = startBackend(binary, port, dataDir, logs);
+    child = startBackend(binary, port, dataDir, workerPort, logs);
     await waitForHealth(base, child, logs);
     const session2 = await login(base);
+    lastSession = session2;
+    await waitForWorker(base, session2, child, logs);
+    console.log('✓ Worker Python sobe de novo após restart');
     const list = await fetch(`${base}/api/v1/workflows`, {
       headers: { cookie: session2.cookies },
     });
@@ -221,6 +285,16 @@ async function main() {
     );
     console.log('✓ persistência SQLite entre reinícios');
 
+    if (lastSession) {
+      await fetch(`${base}/api/v1/system/sidecar/stop`, {
+        method: 'POST',
+        headers: {
+          cookie: lastSession.cookies,
+          Origin: base,
+          'x-csrf-token': lastSession.csrf,
+        },
+      }).catch(() => undefined);
+    }
     await stopBackend(child);
     assert(child.exitCode !== null || child.signalCode !== null, 'backend não encerrou após sinal de término');
     console.log('✓ encerramento do backend');

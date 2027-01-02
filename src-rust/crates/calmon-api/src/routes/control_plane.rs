@@ -203,6 +203,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             );
     }
     let session_routes = session_routes
+        .route("/api/v1/control-plane/server/info", get(server_info))
         .route("/api/v1/control-plane/proactivity", get(proactivity_status))
         .route(
             "/api/v1/control-plane/proactivity/suggest",
@@ -242,6 +243,29 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state, require_session));
     Router::new().merge(session_routes)
 }
+/// `GET /control-plane/server/info`: informações reais do processo e do runtime.
+async fn server_info(State(state): State<AppState>) -> Json<Value> {
+    let uptime_seconds = crate::routes::system::runtime_uptime_seconds();
+    let has_upstream = state
+        .frontdoor
+        .as_ref()
+        .is_some_and(|config| config.upstream.is_some());
+    Json(json!({
+        "name": "calmon-studio",
+        "version": state.app_version,
+        "runtime": "rust-axum",
+        "deployment": if has_upstream { "frontdoor" } else { "standalone" },
+        "pid": std::process::id(),
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "uptime_seconds": uptime_seconds,
+        "websocket_native": state.native_ws,
+        "storage_configured": state.storage.is_some(),
+        "capabilities": manifest().capabilities.len(),
+        "commands": manifest().commands.len(),
+    }))
+}
+
 // `requireRole('admin')` do Express para a decisão de aprovação.
 async fn require_admin_role(request: Request, next: Next) -> Response {
     match require_role(&[Role::Admin], request, next).await {
@@ -2382,6 +2406,7 @@ mod tests {
         let (state, _fixture) = app().await;
         for (method, uri) in [
             (Method::GET, "/api/v1/control-plane/health"),
+            (Method::GET, "/api/v1/control-plane/server/info"),
             (Method::GET, "/api/v1/control-plane/capabilities"),
             (Method::GET, "/api/v1/control-plane/commands"),
             (Method::GET, "/api/v1/control-plane/commands/help"),
@@ -2450,6 +2475,33 @@ mod tests {
         let manifest = super::manifest();
         assert_eq!(response.json["capabilities"], manifest.capabilities.len());
         assert_eq!(response.json["commands"], manifest.commands.len());
+    }
+    #[tokio::test]
+    async fn server_info_devolve_dados_reais_do_processo() {
+        let (state, _fixture) = app().await;
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/control-plane/server/info",
+            &auth_headers(),
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["name"], "calmon-studio");
+        assert_eq!(response.json["runtime"], "rust-axum");
+        assert_eq!(response.json["version"], "4.2.1");
+        assert_eq!(response.json["pid"], std::process::id());
+        assert_eq!(response.json["platform"], std::env::consts::OS);
+        assert_eq!(response.json["arch"], std::env::consts::ARCH);
+        assert!(response.json["uptime_seconds"].is_number());
+        assert!(response.json["websocket_native"].is_boolean());
+        assert_eq!(response.json["storage_configured"], true);
+        assert_eq!(
+            response.json["capabilities"],
+            super::manifest().capabilities.len()
+        );
+        assert_eq!(response.json["commands"], super::manifest().commands.len());
     }
     #[tokio::test]
     async fn capabilities_filtra_por_namespace_risk_e_tag() {

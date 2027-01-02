@@ -1207,12 +1207,17 @@ pub async fn collect_route_metrics(request: Request, next: Next) -> Response {
     response
 }
 
-/// GET /system/metrics: agrega métricas locais e consulta a fila real do Worker.
-async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
-    let uptime_seconds = RUNTIME_STARTED
+/// Tempo de vida do processo do servidor (iniciado em `initialize_runtime_metrics`).
+pub(crate) fn runtime_uptime_seconds() -> f64 {
+    RUNTIME_STARTED
         .get_or_init(Instant::now)
         .elapsed()
-        .as_secs_f64();
+        .as_secs_f64()
+}
+
+/// GET /system/metrics: agrega métricas locais e consulta a fila real do Worker.
+async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
+    let uptime_seconds = runtime_uptime_seconds();
     let mut route_metrics = ROUTE_METRICS
         .get_or_init(|| Mutex::new(BTreeMap::new()))
         .lock()

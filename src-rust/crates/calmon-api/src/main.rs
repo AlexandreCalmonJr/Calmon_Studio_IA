@@ -91,6 +91,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Semeia identidade/perfil padrão e o workspace inicial em banco limpo
+    // (idempotente; não altera dados existentes).
+    if db_path.is_file() {
+        let seed_path = db_path.clone();
+        match tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let repo = calmon_storage::BrainRepository::writable(&seed_path)
+                .map_err(|error| error.to_string())?;
+            repo.ensure_default_identity_and_profile()
+                .map_err(|error| error.to_string())?;
+            let workspaces_dir = seed_path
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("workspaces");
+            let registry = calmon_storage::WorkspaceRegistry::open(&seed_path, workspaces_dir)
+                .map_err(|error| error.to_string())?;
+            registry
+                .ensure_default_workspace()
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })
+        .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(error = %error, "Falha ao semear o Cérebro padrão");
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "Falha ao semear o Cérebro padrão");
+            }
+        }
+    }
+
     // Servidor Python como componente de primeira classe: o supervisor sobe
     // o worker quando habilitado (mesmo autostart do Node).
     state = state.with_python_supervisor(Arc::new(

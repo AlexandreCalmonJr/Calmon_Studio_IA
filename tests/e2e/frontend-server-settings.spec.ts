@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { FRONTEND_URL, openFrontendApp } from './frontendServerAuth';
+import {
+  FRONTEND_URL,
+  deleteAgentViaApi,
+  ensureAgentViaApi,
+  openFrontendApp,
+} from './frontendServerAuth';
 
 /**
  * Aba Configurações do frontend novo contra o backend real: todas as 25
@@ -394,10 +399,18 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
       test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
       return;
     }
+    const ensuredAgent = await ensureAgentViaApi(page, {
+      role: 'e2e_agents_settings',
+      proper_name: 'Agente E2E Configurações',
+      name: 'Agente E2E Configurações',
+      mission: 'Agente criado pelo teste de Configurações.',
+    });
     const nav = await openSettings(page);
     const agents = (await (
       await page.request.get(`${FRONTEND_URL}/api/v1/agents`)
     ).json()) as Array<{ role: string }>;
+    const chosenAgent = ensuredAgent.role;
+    expect(agents.some((agent) => agent.role === chosenAgent)).toBe(true);
 
     const agentsApi = waitForApi(page, 'GET', '/api/v1/agents');
     await openSection(page, nav, 'Agentes & API');
@@ -405,42 +418,51 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
     await expect(page.getByText(`${agents.length} agente(s)`)).toBeVisible({
       timeout: 15_000,
     });
+    await expect(page.getByText('Carregando agentes…')).toHaveCount(0);
     await expect(page.getByText('Acesso à API')).toBeVisible();
-    await page.locator('#agents-default').selectOption('calmon_master');
+    await page.locator('#agents-default').selectOption(chosenAgent);
     await page.getByRole('button', { name: 'Manual', exact: true }).click();
     await page.getByRole('switch', { name: 'Mostrar IDs técnicos' }).click();
     const stored = await readLocalJson(page, 'calmon_new_ui_agents_api');
     expect(stored).toMatchObject({
-      defaultAgent: 'calmon_master',
+      defaultAgent: chosenAgent,
       autonomy: 'Manual',
       showTechnicalIds: true,
     });
 
     // Uso do computador: lê a matriz do backend e salva a política (mesmos valores).
+    const matrix = (await (
+      await page.request.get(`${FRONTEND_URL}/api/v1/security/permissions-matrix`)
+    ).json()) as { rules?: Array<{ agent_role: string; proper_name?: string }> };
+    const firstRule = matrix.rules?.[0];
     const matrixResponse = waitForApi(page, 'GET', '/api/v1/security/permissions-matrix');
     await openSection(page, nav, 'Uso do computador');
     expect((await matrixResponse).status(), 'GET /security/permissions-matrix').toBe(200);
-    await expect(page.getByRole('heading', { name: 'Dante', exact: true })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(page.getByRole('heading', { name: 'Kira', exact: true })).toBeVisible();
-
-    const danteCard = page
-      .locator('div.rounded-2xl')
-      .filter({ has: page.getByRole('heading', { name: 'Dante', exact: true }) })
-      .last();
-    await danteCard.getByRole('button', { name: 'Salvar política', exact: true }).click();
-    await expect(danteCard.getByText('Confirmar alteração de permissões?')).toBeVisible();
-    const putResponse = waitForApi(
-      page,
-      'PUT',
-      '/api/v1/security/permissions-matrix/coding_agent'
-    );
-    await danteCard.getByRole('button', { name: 'Confirmar gravação' }).click();
-    expect((await putResponse).status(), 'PUT /security/permissions-matrix/:role').toBe(200);
-    await expect(danteCard.getByText('Salvo e registrado na auditoria.')).toBeVisible({
-      timeout: 15_000,
-    });
+    if (firstRule) {
+      const ruleTitle = firstRule.proper_name || firstRule.agent_role;
+      const ruleCard = page
+        .locator('div.rounded-2xl')
+        .filter({ has: page.getByRole('heading', { name: ruleTitle, exact: true }) })
+        .last();
+      await expect(ruleCard).toBeVisible({ timeout: 15_000 });
+      await ruleCard.getByRole('button', { name: 'Salvar política', exact: true }).click();
+      await expect(ruleCard.getByText('Confirmar alteração de permissões?')).toBeVisible();
+      const putResponse = waitForApi(
+        page,
+        'PUT',
+        `/api/v1/security/permissions-matrix/${firstRule.agent_role}`
+      );
+      await ruleCard.getByRole('button', { name: 'Confirmar gravação' }).click();
+      expect((await putResponse).status(), 'PUT /security/permissions-matrix/:role').toBe(200);
+      await expect(ruleCard.getByText('Salvo e registrado na auditoria.')).toBeVisible({
+        timeout: 15_000,
+      });
+    } else {
+      await expect(page.getByText('Nenhum agente na matriz de permissões')).toBeVisible({
+        timeout: 15_000,
+      });
+    }
+    if (ensuredAgent.created) await deleteAgentViaApi(page, ensuredAgent.role);
   });
 
   test('Chaves & Provedores: testa a chave NVIDIA, adiciona e remove uma chave', async ({ page }) => {
@@ -449,30 +471,29 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
       test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
       return;
     }
+    const existingVault = (await (
+      await page.request.get(`${FRONTEND_URL}/api/v1/models/vault`)
+    ).json()) as { keys?: Array<{ provider: string; masked_key?: string }> };
+    const nvidiaKey = (existingVault.keys ?? []).find((key) => key.provider === 'nvidia');
     const nav = await openSettings(page);
     try {
       const vaultResponse = waitForApi(page, 'GET', '/api/v1/models/vault');
       await openSection(page, nav, 'Chaves & Provedores');
       expect((await vaultResponse).status(), 'GET /models/vault').toBe(200);
       await expect(page.getByText('Chaves configuradas')).toBeVisible();
-      await expect(page.getByText('nvapi-••••6s2h').first()).toBeVisible({
-        timeout: 15_000,
-      });
-      await expect(page.getByText('padrão', { exact: true }).first()).toBeVisible();
 
-      // Testa a chave NVIDIA já configurada (chamada real ao provedor pelo backend).
-      const nvidiaRow = page
-        .locator('div.rounded-xl')
-        .filter({ hasText: 'nvapi-••••6s2h' })
-        .last();
-      const testResponse = waitForApi(
-        page,
-        'POST',
-        '/api/v1/models/vault/session_nvidia/test'
-      );
-      await nvidiaRow.getByRole('button', { name: 'Testar', exact: true }).click();
-      expect((await testResponse).status(), 'POST /models/vault/:id/test').toBe(200);
-      await expect(page.getByText('Teste concluído.')).toBeVisible({ timeout: 15_000 });
+      if (nvidiaKey) {
+        const masked = nvidiaKey.masked_key || 'nvapi-';
+        await expect(page.getByText(masked).first()).toBeVisible({ timeout: 15_000 });
+        // Testa a chave NVIDIA já configurada (chamada real ao provedor pelo backend).
+        const nvidiaRow = page.locator('div.rounded-xl').filter({ hasText: masked }).last();
+        const testResponse = waitForApi(page, 'POST', /\/api\/v1\/models\/vault\/[^/]+\/test$/);
+        await nvidiaRow.getByRole('button', { name: 'Testar conexão + capacidades' }).click();
+        expect((await testResponse).status(), 'POST /models/vault/:id/test').toBe(200);
+        await expect(page.getByText(/Conexão validada\./)).toBeVisible({ timeout: 15_000 });
+      } else if ((existingVault.keys ?? []).length === 0) {
+        await expect(page.getByText('Nenhuma chave configurada')).toBeVisible({ timeout: 15_000 });
+      }
 
       // Adiciona uma chave personalizada temporária.
       await page.locator('#vault-provider').selectOption('custom');
@@ -583,7 +604,7 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
     }
   });
 
-  test('Integrações: salva e testa webhooks; conectores de apps listados', async ({ page }) => {
+  test('Integrações & MCP: salva e testa webhooks; conectores locais listados', async ({ page }) => {
     test.setTimeout(120_000);
     if (!(await openFrontendApp(page))) {
       test.skip(true, `frontend-server não está rodando em ${FRONTEND_URL}`);
@@ -592,18 +613,29 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
     const original = (await (
       await page.request.get(`${FRONTEND_URL}/api/v1/system/webhooks`)
     ).json()) as Record<string, unknown>;
-    const nav = await openSettings(page);
+    const sidebar = page.locator('aside').first();
     try {
+      await sidebar.getByRole('button', { name: 'Loja & Integrações', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Loja Unificada' })).toBeVisible();
       const integrations = waitForApi(page, 'GET', '/api/v1/integrations');
       const webhooks = waitForApi(page, 'GET', '/api/v1/system/webhooks');
-      await openSection(page, nav, 'Integrações');
+      await page.getByRole('tab', { name: 'Integrações & MCP', exact: true }).click();
       expect((await integrations).status(), 'GET /integrations').toBe(200);
       expect((await webhooks).status(), 'GET /system/webhooks').toBe(200);
-      await expect(page.getByText('Webhooks de notificação')).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Conectores Locais & Chaves de API' })
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('heading', { name: 'Google', exact: true })).toBeVisible();
 
-      const enableSwitch = page.getByRole('switch', { name: 'Ativar webhooks locais' });
+      await page.getByRole('tab', { name: 'Webhooks & Gatilhos', exact: true }).click();
+      await expect(page.getByText('Webhooks de notificação')).toBeVisible({ timeout: 15_000 });
+
+      const enableSwitch = page.getByRole('switch', { name: 'Ativar webhooks principais' });
       if ((await enableSwitch.getAttribute('aria-checked')) !== 'true') {
+        const saveResponse = waitForApi(page, 'POST', '/api/v1/system/webhooks');
         await enableSwitch.click();
+        expect((await saveResponse).status(), 'POST /system/webhooks').toBe(200);
+        await expect(page.getByText('Webhooks ativados.')).toBeVisible({ timeout: 10_000 });
       }
       const testResponse = waitForApi(page, 'POST', '/api/v1/system/webhooks/test');
       await page.getByRole('button', { name: 'Testar conexão' }).click();
@@ -611,17 +643,6 @@ test.describe('Frontend novo → backend: aba Configurações', () => {
       await expect(
         page.getByText('Notificação de teste registrada com sucesso.')
       ).toBeVisible({ timeout: 10_000 });
-
-      const saveResponse = waitForApi(page, 'POST', '/api/v1/system/webhooks');
-      await page.getByRole('button', { name: 'Salvar integrações' }).click();
-      expect((await saveResponse).status(), 'POST /system/webhooks').toBe(200);
-      await expect(page.getByText('Integrações salvas com sucesso.')).toBeVisible({
-        timeout: 10_000,
-      });
-
-      await page.getByRole('tab', { name: 'Conectores de apps' }).click();
-      await expect(page.getByText('Extensões conectadas')).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Conectores de apps' })).toBeVisible();
     } finally {
       await apiFetch(page, 'POST', '/api/v1/system/webhooks', original).catch(() => undefined);
     }

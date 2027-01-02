@@ -60,6 +60,7 @@ function SwitchRow({
  */
 export function AgentsApiPanel() {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [loading, setLoading] = useState(true);
   const [principal, setPrincipal] = useState<Principal | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ApiPrefs>(loadPrefs);
@@ -71,6 +72,7 @@ export function AgentsApiPanel() {
       if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value);
       else setLoadError('Não foi possível carregar os agentes.');
       if (meRes.status === 'fulfilled') setPrincipal(meRes.value);
+      setLoading(false);
     });
     return () => {
       cancelled = true;
@@ -103,7 +105,9 @@ export function AgentsApiPanel() {
             </Badge>
           ))}
           {agents.length === 0 && !loadError ? (
-            <span className="text-[12px] text-[#7A756C]">Carregando agentes…</span>
+            <span className="text-[12px] text-[#7A756C]">
+              {loading ? 'Carregando agentes…' : 'Nenhum agente instalado.'}
+            </span>
           ) : null}
         </div>
         <Field label="Agente padrão" htmlFor="agents-default">

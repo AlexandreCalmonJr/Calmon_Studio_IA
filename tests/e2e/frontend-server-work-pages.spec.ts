@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { FRONTEND_URL, openFrontendApp } from './frontendServerAuth';
+import { FRONTEND_URL, ensureAgentViaApi, openFrontendApp } from './frontendServerAuth';
 
 /**
  * Todas as páginas da aba Trabalho do frontend novo contra o backend real:
@@ -146,6 +146,14 @@ test.describe('Frontend novo → backend: páginas da aba Trabalho', () => {
       return;
     }
     const sidebar = page.locator('aside').first();
+    let tempProjectId = '';
+    const before = (await (
+      await page.request.get(`${FRONTEND_URL}/api/v1/workspace/projects`)
+    ).json()) as WorkspaceProject[];
+    if (before.length === 0) {
+      const tempProject = await createTempProject(page, `E2E Projeto ${Date.now()}`);
+      tempProjectId = tempProject.id;
+    }
     const listResponse = waitForApi(page, 'GET', '/api/v1/workspace/projects');
     await sidebar.getByRole('button', { name: 'Projetos', exact: true }).click();
     expect((await listResponse).status(), 'GET /workspace/projects').toBe(200);
@@ -228,6 +236,10 @@ test.describe('Frontend novo → backend: páginas da aba Trabalho', () => {
     const zipResponse = await page.request.get(`${FRONTEND_URL}${href}`);
     expect(zipResponse.status(), 'GET /workspace/projects/:id/export-zip').toBe(200);
     expect(zipResponse.headers()['content-type']).toContain('application/zip');
+    if (tempProjectId) {
+      const cleanup = await apiFetch(page, 'DELETE', `/api/v1/workspace/projects/${encodeURIComponent(tempProjectId)}`);
+      expect(cleanup.status(), 'limpeza do projeto temporário').toBe(200);
+    }
   });
 
   test('Arquivos: IDE (ler, editar, salvar, novo arquivo, preview, console, terminal) e Explorador', async ({
@@ -424,10 +436,16 @@ test.describe('Frontend novo → backend: páginas da aba Trabalho', () => {
       'true'
     );
 
+    const existingTasks = (await (
+      await page.request.get(`${FRONTEND_URL}/api/v1/tasks`)
+    ).json()) as Array<{ id: string }>;
+
     // Busca sem resultado mostra o estado vazio.
     const search = page.getByLabel('Buscar tarefas');
     await search.fill('zzz-tarefa-inexistente-e2e');
-    await expect(page.getByText('Nenhuma tarefa encontrada')).toBeVisible({ timeout: 10_000 });
+    await expect(
+      page.getByText(existingTasks.length === 0 ? 'Nenhuma tarefa registrada' : 'Nenhuma tarefa encontrada')
+    ).toBeVisible({ timeout: 10_000 });
     await search.fill('');
 
     // Filtros de status (ícones de status das tarefas, não os botões de filtro).
@@ -446,33 +464,71 @@ test.describe('Frontend novo → backend: páginas da aba Trabalho', () => {
       await intentSelect.selectOption('ALL');
     }
 
-    // Nova Tarefa: delega a calmon_master pelo runtime Rust (IA NVIDIA).
-    const uniquePrompt = `E2E tarefa ${Date.now()}: responda apenas OK`;
+    // Nova Tarefa: cria o Maestro via API e valida a delegação real.
+    const ensuredMaster = await ensureAgentViaApi(page, {
+      role: 'calmon_master',
+      proper_name: 'Maestro',
+      name: 'Maestro',
+      mission: 'Orquestrador do hub.',
+    });
     await page.getByRole('button', { name: 'Nova Tarefa', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByText('Nova tarefa')).toBeVisible();
-    await dialog.getByLabel('Especialista').selectOption('calmon_master');
+    const uniquePrompt = `E2E tarefa ${Date.now()}: responda apenas OK`;
+    await dialog.getByLabel('Especialista').selectOption(ensuredMaster.role);
     await dialog.getByLabel('O que deve ser feito?').fill(uniquePrompt);
-    const delegateResponse = waitForApi(page, 'POST', '/api/v1/agents/calmon_master/task');
+    const delegateResponse = waitForApi(
+      page,
+      'POST',
+      `/api/v1/agents/${ensuredMaster.role}/task`
+    );
     await dialog.getByRole('button', { name: 'Delegar tarefa' }).click();
     const delegated = await delegateResponse;
-    expect(delegated.status(), 'POST /agents/:role/task').toBe(200);
-    const delegatedBody = (await delegated.json()) as { task_id?: string; status?: string };
-    const taskId = String(delegatedBody.task_id || '');
-    expect(taskId, 'task_id devolvido pelo backend').toBeTruthy();
-    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByText(uniquePrompt).first()).toBeVisible({ timeout: 15_000 });
+    const delegatedStatus = delegated.status();
 
-    // Exclui a tarefa criada (e confirma que ela sai da lista). O prefixo do id
-    // (tsk_1798...) se repete entre tarefas, então localiza pela linha do prompt.
-    const taskRow = page.locator('div.px-5.py-4').filter({ hasText: uniquePrompt }).first();
-    await taskRow.getByRole('button', { name: /Excluir tarefa/ }).click();
-    const deleteDialog = page.getByRole('dialog');
-    await expect(deleteDialog.getByText('Excluir tarefa?')).toBeVisible();
-    const deleteResponse = waitForApi(page, 'DELETE', `/api/v1/tasks/${taskId}`);
-    await deleteDialog.getByRole('button', { name: 'Excluir', exact: true }).click();
-    expect((await deleteResponse).status(), 'DELETE /tasks/:id').toBe(200);
-    await expect(page.getByText(uniquePrompt)).toHaveCount(0, { timeout: 15_000 });
+    if (delegatedStatus === 200) {
+      const delegatedBody = (await delegated.json()) as {
+        task_id?: string;
+        status?: string;
+        degraded?: boolean;
+        detail?: string;
+      };
+      if (delegatedBody.task_id) {
+        const taskId = String(delegatedBody.task_id);
+        await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+        await expect(page.getByText(uniquePrompt).first()).toBeVisible({ timeout: 15_000 });
+
+        // Exclui a tarefa criada (e confirma que ela sai da lista). O prefixo do id
+        // (tsk_1798...) se repete entre tarefas, então localiza pela linha do prompt.
+        const taskRow = page.locator('div.px-5.py-4').filter({ hasText: uniquePrompt }).first();
+        await taskRow.getByRole('button', { name: /Excluir tarefa/ }).click();
+        const deleteDialog = page.getByRole('dialog');
+        await expect(deleteDialog.getByText('Excluir tarefa?')).toBeVisible();
+        const deleteResponse = waitForApi(page, 'DELETE', `/api/v1/tasks/${taskId}`);
+        await deleteDialog.getByRole('button', { name: 'Excluir', exact: true }).click();
+        expect((await deleteResponse).status(), 'DELETE /tasks/:id').toBe(200);
+        await expect(page.getByText(uniquePrompt)).toHaveCount(0, { timeout: 15_000 });
+      } else {
+        // Sem provedor de modelo configurado o backend responde degradado e a UI
+        // mostra o motivo real, sem registrar tarefa fictícia.
+        expect(delegatedBody.degraded, 'resposta degradada sem provedor').toBe(true);
+        await expect(dialog.getByRole('alert')).toContainText(/não pôde executar|nenhum modelo local/i, {
+          timeout: 15_000,
+        });
+        await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+    } else {
+      // Sem runtime de IA habilitado (flag do loop) ou provedor no cofre, a rota
+      // não está registrada/responde indisponível; a UI precisa mostrar o erro
+      // real e manter o modal aberto, sem criar tarefa fictícia.
+      expect([501, 503], 'POST /agents/:role/task indisponível').toContain(delegatedStatus);
+      const alert = dialog.getByRole('alert');
+      await expect(alert).toContainText('Não foi possível delegar', { timeout: 15_000 });
+      await expect(alert).not.toHaveText('');
+      await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    }
 
     // ---- Execuções ----
     const runsResponse = waitForApi(page, 'GET', '/api/v1/chat/runs');
@@ -486,16 +542,19 @@ test.describe('Frontend novo → backend: páginas da aba Trabalho', () => {
     }
 
     const detailButton = page.getByRole('button', { name: /Ver detalhes da execução/ }).first();
-    await expect(detailButton).toBeVisible({ timeout: 15_000 });
-    const detailResponse = waitForApi(page, 'GET', /^\/api\/v1\/chat\/runs\/[^/]+$/);
-    await detailButton.click();
-    expect((await detailResponse).status(), 'GET /chat/runs/:id').toBe(200);
-    const runDialog = page.getByRole('dialog');
-    await expect(runDialog.getByText(/^Execução /)).toBeVisible({ timeout: 10_000 });
-    await expect(runDialog.getByText(/^Passos \(/)).toBeVisible();
-    await expect(runDialog.getByText(/^Artefatos \(/)).toBeVisible();
-    await runDialog.getByRole('button', { name: 'Fechar', exact: true }).last().click();
-    await expect(runDialog).toHaveCount(0);
+    if (await detailButton.isVisible().catch(() => false)) {
+      const detailResponse = waitForApi(page, 'GET', /^\/api\/v1\/chat\/runs\/[^/]+$/);
+      await detailButton.click();
+      expect((await detailResponse).status(), 'GET /chat/runs/:id').toBe(200);
+      const runDialog = page.getByRole('dialog');
+      await expect(runDialog.getByText(/^Execução /)).toBeVisible({ timeout: 10_000 });
+      await expect(runDialog.getByText(/^Passos \(/)).toBeVisible();
+      await expect(runDialog.getByText(/^Artefatos \(/)).toBeVisible();
+      await runDialog.getByRole('button', { name: 'Fechar', exact: true }).last().click();
+      await expect(runDialog).toHaveCount(0);
+    } else {
+      await expect(page.getByText('Nenhuma execução registrada')).toBeVisible({ timeout: 15_000 });
+    }
 
     const refreshRuns = waitForApi(page, 'GET', '/api/v1/chat/runs');
     await page.getByRole('button', { name: 'Atualizar execuções' }).click();

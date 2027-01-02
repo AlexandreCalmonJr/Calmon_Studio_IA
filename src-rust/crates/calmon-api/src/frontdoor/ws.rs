@@ -9,10 +9,11 @@
 //! autenticação, laço da conexão) → `control_plane/realtime.rs` (barramento).
 //!
 //! Modos:
-//! - `CALMON_RUST_WS=1`: o Axum valida o handshake, autentica (cookie
-//!   `calmon_session`, `X-calmon-Session` ou `Authorization: Bearer`, nessa
-//!   precedência), responde 101 e atende a conexão localmente. A rota `/ws`
-//!   é registrada também no runtime standalone quando a flag está ligada.
+//! - `CALMON_RUST_WS=1` ou `CALMON_AXUM_STANDALONE=1` (salvo `CALMON_RUST_WS=0`):
+//!   o Axum valida o handshake, autentica (cookie `calmon_session`,
+//!   `X-calmon-Session` ou `Authorization: Bearer`, nessa precedência), responde
+//!   101 e atende a conexão localmente. A rota `/ws` é registrada também no
+//!   runtime standalone quando o servidor nativo está ligado.
 //! - Sem a flag: túnel TCP cru para o Express, exatamente como antes (o `ws`
 //!   do Node negocia compressão, subprotocolos e trata as mensagens).
 //!

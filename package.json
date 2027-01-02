@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "tauri dev",
     "dev:frontend-server": "npm --prefix frontend-server run dev -- --host 127.0.0.1 --port 5174 --strictPort",
-    "sidecar:worker": "uvicorn --app-dir services/python-worker app.main:app --host 127.0.0.1 --port 8001",
+    "sidecar:worker": "node scripts/sidecar-worker.mjs",
     "sidecar:install": "node scripts/sidecar-install.mjs",
     "sidecar:install:full": "node scripts/sidecar-install.mjs --profile full",
     "sidecar:check": "node scripts/sidecar-install.mjs --check",

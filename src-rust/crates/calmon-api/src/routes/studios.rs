@@ -102,6 +102,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/backend-studio/databases/{project_id}",
             get(backend_databases),
         )
+        .route("/api/v1/backend-studio/routes", get(backend_routes))
         .route("/api/v1/backend-studio/sql/inspect", post(sql_inspect))
         .route("/api/v1/backend-studio/sql/query", post(sql_query))
         .route("/api/v1/backend-studio/sql/audit", post(sql_audit))
@@ -332,6 +333,71 @@ async fn list_coding_messages(
     let messages = run_read(&state, move |repo| repo.list_coding_messages(&id)).await?;
     Ok(Json(json!({ "messages": messages })))
 }
+/// Contrato documentado das rotas reais do backend (método, caminho, área e
+/// resumo). É a fonte da aba "Rotas" do Backend Studio.
+const BACKEND_ROUTE_CONTRACTS: &[(&str, &str, &str, &str)] = &[
+    ("GET", "/api/v1/system/health", "Sistema", "Saúde dos componentes do runtime."),
+    ("GET", "/api/v1/system/metrics", "Sistema", "Métricas de processo, rotas e fila."),
+    ("GET", "/api/v1/system/sidecar", "Sistema", "Estado do worker Python."),
+    ("POST", "/api/v1/auth/password-login", "Autenticação", "Login por senha."),
+    ("POST", "/api/v1/auth/logout", "Autenticação", "Encerra a sessão atual."),
+    ("GET", "/api/v1/auth/session", "Autenticação", "Sessão autenticada."),
+    ("GET", "/api/v1/models", "IA", "Inventário de modelos online e locais."),
+    ("GET", "/api/v1/models/vault", "IA", "Lista chaves mascaradas do cofre."),
+    ("POST", "/api/v1/models/vault", "IA", "Cadastra chave de provedor."),
+    ("GET", "/api/v1/chat/preflight", "IA", "Prontidão do chat e provedores."),
+    ("POST", "/api/v1/chat/stream", "IA", "Envia mensagem com streaming."),
+    ("GET", "/api/v1/skills", "Inteligência", "Lista habilidades dos agentes."),
+    ("GET", "/api/v1/skills/ponytail", "Inteligência", "Política global Ponytail."),
+    ("GET", "/api/v1/agents", "Inteligência", "Lista agentes disponíveis."),
+    ("GET", "/api/v1/integrations", "Integrações", "Conectores e context sets."),
+    ("GET", "/api/v1/brain/info", "Cérebro", "Identidade e diagnósticos do Cérebro."),
+    ("GET", "/api/v1/brain/schema", "Cérebro", "Schema e contagens do SQLite."),
+    ("GET", "/api/v1/brain/workspaces", "Cérebro", "Perfis isolados de memória."),
+    ("GET", "/api/v1/brain/profiles", "Cérebro", "Perfis de conexão do Cérebro."),
+    ("GET", "/api/v1/brain/lanes", "Cérebro", "Jobs das lanes seriais."),
+    ("GET", "/api/v1/brain/mcp/servers", "Cérebro", "Servidores MCP registrados."),
+    ("GET", "/api/v1/control-plane/health", "Control Plane", "Saúde e kill switch."),
+    ("GET", "/api/v1/control-plane/capabilities", "Control Plane", "Catálogo de capacidades."),
+    ("GET", "/api/v1/control-plane/commands", "Control Plane", "Comandos disponíveis."),
+    ("GET", "/api/v1/control-plane/live/sessions", "Control Plane", "Sessões do Modo Live."),
+    ("GET", "/api/v1/control-plane/metrics/summary", "Control Plane", "Resumo de métricas."),
+    ("GET", "/api/v1/control-plane/server/info", "Control Plane", "Informações do servidor."),
+    ("GET", "/api/v1/media/assets", "Mídia", "Galeria de imagens e vídeos."),
+    ("POST", "/api/v1/media/images", "Mídia", "Inicia geração de imagem."),
+    ("POST", "/api/v1/media/videos", "Mídia", "Inicia geração de vídeo."),
+    ("GET", "/api/v1/media/videos/{jobId}", "Mídia", "Consulta job de vídeo."),
+    ("POST", "/api/v1/media/music", "Mídia", "Gera áudio por provedor."),
+    ("POST", "/api/v1/media/slides", "Mídia", "Gera slides por provedor."),
+    ("GET", "/api/v1/spreadsheets", "Mídia", "Lista planilhas geradas."),
+    ("GET", "/api/v1/backend-studio/routes", "Backend Studio", "Contrato de rotas do backend."),
+    ("GET", "/api/v1/backend-studio/databases/{projectId}", "Backend Studio", "Bancos SQLite locais."),
+    ("POST", "/api/v1/backend-studio/sql/inspect", "Backend Studio", "Inspeciona schema de um banco."),
+    ("POST", "/api/v1/backend-studio/sql/query", "Backend Studio", "Executa consulta somente leitura."),
+    ("POST", "/api/v1/backend-studio/sql/audit", "Backend Studio", "Audita plano da consulta."),
+    ("POST", "/api/v1/backend-studio/sql/apply-draft", "Backend Studio", "Aplica DDL em cópia descartável."),
+    ("GET", "/api/v1/mock-server/endpoints", "Backend Studio", "Lista endpoints simulados."),
+    ("POST", "/api/v1/mock-server/endpoints", "Backend Studio", "Cria endpoint simulado."),
+    ("DELETE", "/api/v1/mock-server/endpoints/{id}", "Backend Studio", "Remove endpoint simulado."),
+    ("GET", "/api/v1/git/repos", "Git", "Repositórios monitorados."),
+];
+
+/// `GET /backend-studio/routes`: devolve o contrato das rotas reais do backend.
+async fn backend_routes() -> Json<Value> {
+    let routes: Vec<Value> = BACKEND_ROUTE_CONTRACTS
+        .iter()
+        .map(|(method, path, tag, summary)| {
+            json!({
+                "method": method,
+                "path": path,
+                "tag": tag,
+                "summary": summary,
+            })
+        })
+        .collect();
+    Json(json!({ "routes": routes }))
+}
+
 // 8. `GET /mock-server/endpoints` (estado do Node via header interno).
 async fn list_mock_endpoints(
     State(state): State<AppState>,
@@ -3835,6 +3901,39 @@ mod tests {
         assert_eq!(missing.json["path"], "/nada");
         // O wrapper do /api do Express acrescenta o code do status.
         assert_eq!(missing.json["code"], "not_found");
+    }
+    #[tokio::test]
+    async fn backend_studio_routes_devolve_contrato_real() {
+        let (state, _fixture) = studios_app().await;
+        let unauth = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/backend-studio/routes",
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(unauth.status, StatusCode::UNAUTHORIZED);
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/backend-studio/routes",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        let routes = response.json["routes"].as_array().unwrap();
+        assert!(!routes.is_empty());
+        assert!(routes.iter().any(|route| {
+            route["method"] == "GET" && route["path"] == "/api/v1/backend-studio/routes"
+        }));
+        for route in routes {
+            assert!(route["method"].is_string());
+            assert!(route["path"].as_str().is_some_and(|path| path.starts_with("/api/v1/")));
+            assert!(route["tag"].is_string());
+            assert!(route["summary"].is_string());
+        }
     }
     async fn studios_app() -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;

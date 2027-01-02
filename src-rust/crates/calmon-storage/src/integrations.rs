@@ -25,7 +25,7 @@
 use std::path::Path;
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::write_support::ImmediateTx;
 use crate::StorageError;
@@ -216,6 +216,54 @@ impl IntegrationsRepository {
         Ok(self
             .load_namespace(CONTEXT_SETS_NAMESPACE)?
             .and_then(|value| value.as_array().cloned()))
+    }
+
+    /// Catálogo padrão de conectores da Loja (equivalente ao boot do Express).
+    pub fn default_connectors() -> Vec<Value> {
+        let items = [
+            ("github", "GitHub", "Repositórios, pull requests e issues."),
+            ("figma", "Figma", "Arquivos e componentes de design."),
+            ("huggingface", "Hugging Face", "Modelos e conjuntos de dados de IA."),
+            ("google", "Google", "Serviços da conta Google."),
+            ("gmail", "Gmail", "Leitura e envio de e-mails."),
+            ("google_drive", "Google Drive", "Arquivos e pastas no Drive."),
+            ("google_calendar", "Google Calendar", "Agenda e eventos."),
+            ("slack", "Slack", "Canais e mensagens do workspace."),
+            ("notion", "Notion", "Páginas e bases de conhecimento."),
+            ("outlook", "Outlook", "E-mails e agenda da conta Microsoft."),
+        ];
+        items
+            .into_iter()
+            .map(|(id, name, tagline)| {
+                json!({
+                    "id": id,
+                    "name": name,
+                    "tagline": tagline,
+                    "connected": false,
+                    "masked_token": "",
+                    "target_ref": "",
+                    "allowed_agents": []
+                })
+            })
+            .collect()
+    }
+
+    /// Garante os snapshots dos dois namespaces antes de uma escrita: bancos
+    /// limpos (sem `app_state_snapshots` de integrações) recebem o catálogo padrão.
+    pub fn ensure_default_state(&self, now: &str) -> Result<(), IntegrationsError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        if self.load_connectors()?.is_none() {
+            self.save_namespace(
+                INTEGRATION_CONNECTORS_NAMESPACE,
+                &Value::Array(Self::default_connectors()),
+                now,
+            )?;
+        }
+        if self.load_context_sets()?.is_none() {
+            self.save_namespace(CONTEXT_SETS_NAMESPACE, &Value::Array(Vec::new()), now)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     fn required_connectors(&self) -> Result<Vec<Value>, IntegrationsError> {

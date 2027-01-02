@@ -82,8 +82,9 @@ test.describe('Frontend novo → backend: Fluxos e Agendador', () => {
       await expect(
         page.getByRole('switch', { name: 'Agendamento ativo do fluxo' })
       ).toHaveAttribute('aria-checked', 'true');
+      await page.getByLabel('Frequência do agendamento').selectOption('custom');
       await page.getByLabel('Expressão cron do fluxo').fill('0 9 * * *');
-      await page.getByLabel('Rótulo do agendamento').fill('Diariamente às 09:00');
+      await page.getByLabel('Nome do horário do agendamento').fill('Diariamente às 09:00');
 
       const saveResponse = waitForApi(page, 'PUT', `/api/v1/workflows/${created.id}`);
       await page.getByRole('button', { name: /Salvar Fluxo/ }).click();
@@ -112,14 +113,14 @@ test.describe('Frontend novo → backend: Fluxos e Agendador', () => {
       });
 
       // Adiciona um nó pelo canvas vazio e edita o passo.
-      await page.getByRole('button', { name: 'Adicionar nó', exact: true }).click();
-      await page.getByLabel('Título do nó').fill('Passo E2E');
+      await page.getByRole('button', { name: 'Adicionar passo', exact: true }).first().click();
+      await page.getByLabel('Título do passo').fill('Passo E2E');
       const saveNodeResponse = waitForApi(page, 'PUT', `/api/v1/workflows/${created.id}`);
       await page.getByRole('button', { name: /Salvar Fluxo/ }).click();
       expect((await saveNodeResponse).status(), 'PUT nó editado').toBe(200);
 
       // Segundo nó pelo controle do canvas e reconexão pelo editor do primeiro.
-      await page.getByRole('button', { name: 'Adicionar nó ao fluxo' }).click();
+      await page.getByRole('button', { name: 'Adicionar passo ao fluxo' }).click();
       await page.getByRole('button', { name: /Passo E2E/ }).first().click();
       await page.getByRole('button', { name: /Remover conexão para/ }).click();
       await page.getByLabel('Conectar a um nó').selectOption({ label: 'Novo passo' });
@@ -162,7 +163,7 @@ test.describe('Frontend novo → backend: Fluxos e Agendador', () => {
       await expect(page.getByText(/interrompido pela condição/).first()).toBeVisible();
 
       // Desliga o agendamento: a rotina espelhada sai do Agendador.
-      await page.getByRole('button', { name: 'Variáveis' }).click();
+      await page.getByRole('button', { name: 'Detalhes do fluxo' }).click();
       await page.getByRole('switch', { name: 'Agendamento ativo do fluxo' }).click();
       const saveOffResponse = waitForApi(page, 'PUT', `/api/v1/workflows/${created.id}`);
       await page.getByRole('button', { name: /Salvar Fluxo/ }).click();
@@ -201,7 +202,7 @@ test.describe('Frontend novo → backend: Fluxos e Agendador', () => {
       // Modelos: gera um fluxo pelo Flow Architect a partir do primeiro template.
       await page.getByRole('button', { name: 'Modelos', exact: true }).click();
       const generateResponse = waitForApi(page, 'POST', '/api/v1/workflows/generate');
-      await drawer.locator('.overflow-y-auto').first().getByRole('button').first().click();
+      await drawer.getByRole('button', { name: /•/ }).first().click();
       const generatedResponse = await generateResponse;
       expect(generatedResponse.status(), 'POST /workflows/generate').toBe(201);
       const generated = (await generatedResponse.json()) as { id: string; nodes: unknown[] };
@@ -212,10 +213,10 @@ test.describe('Frontend novo → backend: Fluxos e Agendador', () => {
       // Flow Architect por texto livre.
       await page.getByRole('button', { name: 'Modelos', exact: true }).click();
       await page
-        .getByLabel('Descreva o fluxo para o Flow Architect')
+        .getByLabel('Descreva o fluxo em português')
         .fill('Todo dia às 8h revisar minhas tarefas e salvar um resumo no cérebro');
       const promptResponse = waitForApi(page, 'POST', '/api/v1/workflows/generate');
-      await page.getByRole('button', { name: 'Gerar com Flow Architect' }).click();
+      await page.getByRole('button', { name: 'Montar fluxo' }).click();
       const promptedResponse = await promptResponse;
       expect(promptedResponse.status(), 'POST /workflows/generate (texto livre)').toBe(201);
       const prompted = (await promptedResponse.json()) as { id: string };

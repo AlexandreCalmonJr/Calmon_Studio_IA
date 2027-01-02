@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { FRONTEND_URL, openFrontendApp } from './frontendServerAuth';
+import { FRONTEND_URL, ensureAgentViaApi, openFrontendApp } from './frontendServerAuth';
 
 /**
  * Aba Inteligência do frontend novo contra o backend real: Agentes (painel do
@@ -45,6 +45,12 @@ test.describe('Frontend novo → backend: aba Inteligência', () => {
       return;
     }
     const sidebar = page.locator('aside').first();
+    await ensureAgentViaApi(page, {
+      role: 'calmon_master',
+      proper_name: 'Maestro',
+      name: 'Maestro',
+      mission: 'Orquestrador do hub.',
+    });
 
     const agentsResponse = waitForApi(page, 'GET', '/api/v1/agents');
     const configResponse = waitForApi(page, 'GET', '/api/v1/models/hybrid-config');
@@ -80,6 +86,12 @@ test.describe('Frontend novo → backend: aba Inteligência', () => {
       return;
     }
     const sidebar = page.locator('aside').first();
+    await ensureAgentViaApi(page, {
+      role: 'calmon_master',
+      proper_name: 'Maestro',
+      name: 'Maestro',
+      mission: 'Orquestrador do hub.',
+    });
     await sidebar.getByRole('button', { name: 'Agentes', exact: true }).click();
     const createdRoles: string[] = [];
 

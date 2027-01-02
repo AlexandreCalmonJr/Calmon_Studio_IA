@@ -164,6 +164,48 @@ impl BrainRepository {
             })?)
     }
 
+    /// Semeia identidade e perfil local padrão em banco limpo, como o boot do
+    /// Node (`brain_identity` + `brain_profiles`). Não sobrescreve dados existentes.
+    pub fn ensure_default_identity_and_profile(&self) -> Result<(), StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let now = self.now_iso()?;
+        let identity_count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM brain_identity", [], |row| row.get(0))?;
+        if identity_count == 0 {
+            let id = format!("brain_local_{}", self.random_hex(4)?);
+            let name = std::env::var("BRAIN_NAME")
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "Esta Máquina · Local (Sem Docker)".to_owned());
+            self.conn.execute(
+                "INSERT INTO brain_identity
+                  (id, name, mode, schema_version, database_engine, assistant_name, mdns_service, created_at, updated_at)
+                 VALUES (?1, ?2, 'local_sqlite', '2.3.0', 'SQLite WAL + FTS5 + Vetores', 'calmon', '_calmon-brain._tcp.local', ?3, ?3)",
+                params![id, name, now],
+            )?;
+        }
+        let profile_count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM brain_profiles", [], |row| row.get(0))?;
+        if profile_count == 0 {
+            self.conn.execute(
+                "INSERT INTO brain_profiles
+                  (id, name, base_url, mode, database_engine, description, is_default, is_local_current, is_active,
+                   status, latency_ms, last_checked_at, capabilities_json, version, created_at, updated_at)
+                 VALUES ('brain_local_primary', 'Esta Máquina · Local (Sem Docker)', 'http://localhost:3000',
+                   'local_sqlite', 'SQLite WAL + sqlite-vec',
+                   'Banco local leve em pasta única (~/Calmon-Brain). Ideal para uso direto sem precisar instalar Docker.',
+                   1, 1, 1, 'online', NULL, NULL,
+                   '[\"sqlite-wal\",\"gemini-cloud\"]', '3.8.0-dual', ?1, ?1)",
+                params![now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     // ==================== LEITURAS ====================
 
     /// `store.listBrainProfiles()`: `{activeProfileId, profiles}`.

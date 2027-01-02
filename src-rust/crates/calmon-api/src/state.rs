@@ -729,7 +729,10 @@ impl AppState {
         state.frontdoor = FrontdoorConfig::from_env().map(Arc::new);
         // O WebSocket nativo é independente do frontdoor: no runtime standalone
         // o próprio Axum também precisa registrar e atender `/ws`.
-        state.native_ws = native_ws_flag(std::env::var("CALMON_RUST_WS").ok().as_deref());
+        let explicit_ws = std::env::var("CALMON_RUST_WS").ok();
+        let standalone =
+            std::env::var("CALMON_AXUM_STANDALONE").ok().as_deref() == Some("1");
+        state.native_ws = native_ws_flag(explicit_ws.as_deref(), standalone);
         state.internal_event_token = std::env::var("CALMON_INTERNAL_EVENT_TOKEN")
             .ok()
             .and_then(|raw| InternalToken::new(raw.trim()));
@@ -822,10 +825,14 @@ impl AppState {
     }
 }
 
-/// `CALMON_RUST_WS=1` (com trim, como as demais flags): só o valor `1` liga o
-/// servidor WebSocket nativo.
-fn native_ws_flag(value: Option<&str>) -> bool {
-    matches!(value.map(str::trim), Some("1"))
+/// `CALMON_RUST_WS` explícito (`1` liga, `0` desliga) vence; sem a variável,
+/// o servidor WebSocket nativo segue o modo standalone (`CALMON_AXUM_STANDALONE=1`).
+fn native_ws_flag(value: Option<&str>, standalone: bool) -> bool {
+    match value.map(str::trim) {
+        Some("1") => true,
+        Some("0") => false,
+        _ => standalone,
+    }
 }
 
 #[cfg(test)]
@@ -837,11 +844,12 @@ mod tests {
 
     #[test]
     fn flag_do_servidor_nativo() {
-        assert!(native_ws_flag(Some("1")));
-        assert!(native_ws_flag(Some(" 1 ")));
-        assert!(!native_ws_flag(Some("0")));
-        assert!(!native_ws_flag(Some("")));
-        assert!(!native_ws_flag(None));
+        assert!(native_ws_flag(Some("1"), false));
+        assert!(native_ws_flag(Some(" 1 "), false));
+        assert!(!native_ws_flag(Some("0"), true));
+        assert!(!native_ws_flag(Some(""), false));
+        assert!(!native_ws_flag(None, false));
+        assert!(native_ws_flag(None, true));
     }
 
     #[test]

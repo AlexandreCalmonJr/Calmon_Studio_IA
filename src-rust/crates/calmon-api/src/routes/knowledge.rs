@@ -290,7 +290,7 @@ async fn rag_query(
         "/rag/query",
         "POST",
         Some(&payload),
-        None,
+        Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
     )
     .await
     .ok_or_else(|| {

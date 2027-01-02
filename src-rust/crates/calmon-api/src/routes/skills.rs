@@ -135,9 +135,13 @@ async fn ponytail(
     }
     match load_ponytail_from_storage(&state).await {
         Some(parsed) => Ok(Json(parsed)),
-        None => Err(ApiError::service_unavailable(format!(
-            "Estado indisponível: header interno {PONYTAIL_STATE_HEADER} ausente e snapshot ponytail_state ausente no SQLite."
-        ))),
+        None => Ok(Json(PonytailState {
+            level: "senior".to_owned(),
+            active: true,
+            description:
+                "Política global de minimalismo técnico: reutilize código, use a biblioteca padrão e evite dependências redundantes."
+                    .to_owned(),
+        })),
     }
 }
 // Snapshot `ponytail_state` do SQLite (fallback sem o proxy Node).

@@ -37,7 +37,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use calmon_contracts::{ErrorCodeBody, SpreadsheetsResponse};
-use serde_json::Value;
+use serde_json::{json, Value};
 // `SPREADSHEET_PRESETS` (constante estática) serializada pelo proxy.
 const SPREADSHEET_PRESETS_HEADER: &str = "x-calmon-spreadsheet-presets";
 // Specs do `spreadsheetStore` (na ordem do Map) serializadas pelo proxy.
@@ -56,6 +56,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha.
     let session_routes = Router::new()
         .route("/api/v1/spreadsheets", get(list_spreadsheets))
+        .route("/api/v1/media/assets", get(list_media_assets))
         .route("/api/v1/media/videos/{jobId}", get(video_job))
         .route("/api/v1/media/images", post(generate_image))
         .route("/api/v1/media/videos", post(generate_video))
@@ -265,6 +266,133 @@ async fn generate_slides(
     Ok(Json(result.output.unwrap_or(Value::Null)))
 }
 
+const MAX_GALLERY_IMAGES: usize = 24;
+const MAX_GALLERY_VIDEOS: usize = 12;
+
+fn gemini_configured() -> bool {
+    std::env::var("GEMINI_API_KEY")
+        .ok()
+        .is_some_and(|value| !value.trim().is_empty())
+}
+
+fn metadata_text<'a>(job: &'a crate::control_plane::domains::creative::CreativeJob, key: &str) -> Option<&'a str> {
+    job.metadata
+        .as_ref()
+        .and_then(|meta| meta.get(key))
+        .and_then(Value::as_str)
+}
+
+fn image_asset_from_job(job: &crate::control_plane::domains::creative::CreativeJob) -> Value {
+    let data_url = job.result_url.clone().unwrap_or_default();
+    let mime_type = data_url
+        .strip_prefix("data:")
+        .and_then(|rest| rest.split(';').next())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("image/png");
+    let mut asset = serde_json::Map::new();
+    asset.insert("id".to_owned(), Value::String(job.id.clone()));
+    asset.insert("kind".to_owned(), Value::String("image".to_owned()));
+    asset.insert("prompt".to_owned(), Value::String(job.prompt.clone()));
+    asset.insert("model".to_owned(), Value::String(job.provider.clone()));
+    asset.insert(
+        "aspectRatio".to_owned(),
+        Value::String(metadata_text(job, "aspect_ratio").unwrap_or("1:1").to_owned()),
+    );
+    if let Some(size) = metadata_text(job, "image_size") {
+        asset.insert("imageSize".to_owned(), Value::String(size.to_owned()));
+    }
+    asset.insert("mimeType".to_owned(), Value::String(mime_type.to_owned()));
+    asset.insert("dataUrl".to_owned(), Value::String(data_url));
+    asset.insert("editedFromReference".to_owned(), Value::Bool(false));
+    asset.insert("createdAt".to_owned(), Value::String(job.created_at.clone()));
+    Value::Object(asset)
+}
+
+fn video_asset_from_job(job: &crate::control_plane::domains::creative::CreativeJob) -> Value {
+    let status = match job.status.as_str() {
+        "completed" => "completed",
+        "failed" => "failed",
+        _ => "running",
+    };
+    let data_or_url = job.result_url.clone();
+    let mime_type = data_or_url
+        .as_deref()
+        .and_then(|value| value.strip_prefix("data:"))
+        .and_then(|rest| rest.split(';').next())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("video/mp4")
+        .to_owned();
+    let mut asset = serde_json::Map::new();
+    asset.insert("id".to_owned(), Value::String(job.id.clone()));
+    asset.insert("kind".to_owned(), Value::String("video".to_owned()));
+    asset.insert("prompt".to_owned(), Value::String(job.prompt.clone()));
+    asset.insert("model".to_owned(), Value::String(job.provider.clone()));
+    asset.insert(
+        "aspectRatio".to_owned(),
+        Value::String(metadata_text(job, "aspect_ratio").unwrap_or("16:9").to_owned()),
+    );
+    asset.insert(
+        "duration".to_owned(),
+        Value::String(metadata_text(job, "duration").unwrap_or("8s").to_owned()),
+    );
+    asset.insert(
+        "resolution".to_owned(),
+        Value::String(metadata_text(job, "resolution").unwrap_or("720p").to_owned()),
+    );
+    asset.insert("status".to_owned(), Value::String(status.to_owned()));
+    asset.insert(
+        "progressMessage".to_owned(),
+        Value::String(job.status.clone()),
+    );
+    if let Some(url) = data_or_url {
+        asset.insert("videoUrl".to_owned(), Value::String(url));
+        asset.insert("mimeType".to_owned(), Value::String(mime_type));
+    }
+    if let Some(error) = job
+        .metadata
+        .as_ref()
+        .and_then(|meta| meta.get("error"))
+        .and_then(Value::as_str)
+    {
+        asset.insert("error".to_owned(), Value::String(error.to_owned()));
+    }
+    asset.insert("createdAt".to_owned(), Value::String(job.created_at.clone()));
+    if status == "completed" {
+        asset.insert("completedAt".to_owned(), Value::String(job.updated_at.clone()));
+    }
+    Value::Object(asset)
+}
+
+/// `GET /media/assets`: galeria real com as imagens e os jobs de vídeo
+/// gerados neste processo (o estado criativo compartilhado do gateway).
+async fn list_media_assets(State(state): State<AppState>) -> Json<Value> {
+    let jobs = {
+        let creative = state
+            .domains
+            .creative
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        creative.jobs.clone()
+    };
+    let images: Vec<Value> = jobs
+        .iter()
+        .filter(|job| job.kind == "image")
+        .take(MAX_GALLERY_IMAGES)
+        .map(image_asset_from_job)
+        .collect();
+    let videos: Vec<Value> = jobs
+        .iter()
+        .filter(|job| job.kind == "video")
+        .take(MAX_GALLERY_VIDEOS)
+        .map(video_asset_from_job)
+        .collect();
+    Json(json!({
+        "gemini_configured": gemini_configured(),
+        "images": images,
+        "videos": videos,
+    }))
+}
+
 fn created_at(value: &Value) -> &str {
     value
         .get("createdAt")
@@ -317,6 +445,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
+    use serde_json::json;
     use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     const PRESETS_RAW: &str = r#"[{"id":"financeiro_mensal","title":"Controle Financeiro Mensal","sheetNames":["Receitas","Despesas"]}]"#;
@@ -676,7 +805,67 @@ mod tests {
         assert_eq!(response.status, StatusCode::BAD_REQUEST);
     }
 
-    /// As 7 rotas restantes continuam no Express: o Axum não pode expô-las.
+    #[tokio::test]
+    async fn media_assets_vazio_tem_galeria_real() {
+        let (state, _fixture) = authenticated_app().await;
+        let response = request(
+            state,
+            Method::GET,
+            "/api/v1/media/assets",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert!(response.json["gemini_configured"].is_boolean());
+        assert_eq!(response.json["images"], json!([]));
+        assert_eq!(response.json["videos"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn media_assets_lista_imagens_e_videos_gerados() {
+        let (state, _fixture) = authenticated_app().await;
+        let image = request_with_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/media/images",
+            &[("x-calmon-session", SESSION)],
+            r#"{"prompt":"gato laranja","aspectRatio":"16:9"}"#,
+        )
+        .await;
+        assert_eq!(image.status, StatusCode::OK, "{}", image.body);
+        let image_id = image.json["job_id"].as_str().unwrap().to_owned();
+        let video = request_with_body(
+            state.clone(),
+            Method::POST,
+            "/api/v1/media/videos",
+            &[("x-calmon-session", SESSION)],
+            r#"{"prompt":"onda azul","aspectRatio":"9:16"}"#,
+        )
+        .await;
+        assert_eq!(video.status, StatusCode::OK, "{}", video.body);
+        let video_id = video.json["job_id"].as_str().unwrap().to_owned();
+        let gallery = request(
+            state,
+            Method::GET,
+            "/api/v1/media/assets",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
+        assert_eq!(gallery.status, StatusCode::OK, "{}", gallery.body);
+        let images = gallery.json["images"].as_array().unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["id"], image_id);
+        assert_eq!(images[0]["kind"], "image");
+        assert_eq!(images[0]["prompt"], "gato laranja");
+        let videos = gallery.json["videos"].as_array().unwrap();
+        assert_eq!(videos.len(), 1);
+        assert_eq!(videos[0]["id"], video_id);
+        assert_eq!(videos[0]["kind"], "video");
+        assert_eq!(videos[0]["status"], "running");
+        assert_eq!(videos[0]["prompt"], "onda azul");
+    }
+
+    /// As 6 rotas restantes continuam no Express: o Axum não pode expô-las.
     #[tokio::test]
     async fn dominio_media_adiado_nao_e_exposto_no_axum() {
         let (state, _fixture) = authenticated_app().await;
@@ -685,7 +874,6 @@ mod tests {
             (Method::GET, "/api/v1/spreadsheets/xls_1/download"),
             (Method::DELETE, "/api/v1/spreadsheets/xls_1"),
             (Method::GET, "/api/v1/media/youtube/search?q=teste"),
-            (Method::GET, "/api/v1/media/assets"),
             (Method::GET, "/api/v1/media/videos/vid_1/file"),
             (Method::DELETE, "/api/v1/media/assets/img_1"),
         ];

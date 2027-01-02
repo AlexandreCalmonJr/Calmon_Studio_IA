@@ -8,7 +8,7 @@ import {
   type PermissionAction,
   type PermissionMode,
 } from '../lib/security';
-import { Alert, Badge, Button, Card, Field, SelectInput, TextInput } from './ui';
+import { Alert, Badge, Button, Card, EmptyState, Field, SelectInput, TextInput } from './ui';
 
 const MODES: Array<{ value: PermissionMode; label: string }> = [
   { value: 'read_only', label: 'Somente leitura (plano)' },
@@ -149,6 +149,14 @@ export function ComputerUsePanel() {
         <p className="m-0 text-[12px] text-[#8C877E]" role="status">
           Carregando permissões…
         </p>
+      ) : null}
+
+      {!loading && !loadError && rules.length === 0 ? (
+        <EmptyState
+          title="Nenhum agente na matriz de permissões"
+          description="As regras de sandbox aparecem aqui quando houver agentes cadastrados no backend."
+          icon={<Laptop size={22} aria-hidden="true" />}
+        />
       ) : null}
 
       {rules.map((rule) => {
