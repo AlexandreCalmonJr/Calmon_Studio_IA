@@ -58,6 +58,7 @@ impl PythonRuntime {
         }
     }
 
+    #[cfg(test)]
     pub fn is_bundled(&self) -> bool {
         self.source == PythonSource::Bundled
     }

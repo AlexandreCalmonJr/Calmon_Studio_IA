@@ -511,6 +511,7 @@ pub fn baseline_existing_schema(
 }
 
 /// Registra schema existente sem executar DDL/DML. Exige decisão explícita.
+#[cfg(test)]
 fn baseline_existing_schema_inner(
     conn: &mut Connection,
     version: i64,

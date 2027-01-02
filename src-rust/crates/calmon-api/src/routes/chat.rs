@@ -1682,7 +1682,6 @@ struct PreparedChatStream {
     plan: crate::control_plane::orchestration::MultiAgentPlan,
     /// Papéis do primário + agentes invocados, sem repetição.
     selected_agents: Vec<String>,
-    model: String,
     requested_model: String,
     assistant_name: String,
     workspace_project_name: Option<String>,
@@ -1945,7 +1944,6 @@ async fn prepare_chat_stream(
     // A escolha do provedor é feita por turno pelo cofre/HybridRouter.
     // Preparar contexto não pode exigir runtime global carregado por ENV.
     let requested_model = turn.runtime.resolved_model.requested_model.clone();
-    let model = requested_model.clone();
     Ok(PreparedChatStream {
         input: input.clone(),
         attachments,
@@ -1953,7 +1951,6 @@ async fn prepare_chat_stream(
         turn_input,
         plan,
         selected_agents,
-        model,
         requested_model,
         assistant_name,
         workspace_project_name,
@@ -2389,7 +2386,6 @@ async fn run_chat_stream_task(
         turn_input,
         plan,
         selected_agents,
-        model: _,
         requested_model,
         assistant_name,
         workspace_project_name,

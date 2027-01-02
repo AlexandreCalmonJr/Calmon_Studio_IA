@@ -433,7 +433,6 @@ pub enum SidecarError {
     },
     Secrets(String),
     Log(String),
-    Ports(String),
     Spawn(String),
     Readiness(String),
 }
@@ -448,7 +447,6 @@ impl fmt::Display for SidecarError {
             ),
             Self::Secrets(msg) => write!(f, "falha ao preparar segredos de runtime: {msg}"),
             Self::Log(msg) => write!(f, "falha ao preparar log do backend: {msg}"),
-            Self::Ports(msg) => write!(f, "falha ao reservar portas loopback: {msg}"),
             Self::Spawn(msg) => write!(f, "falha ao iniciar o backend local: {msg}"),
             Self::Readiness(msg) => write!(f, "backend local não ficou pronto: {msg}"),
         }

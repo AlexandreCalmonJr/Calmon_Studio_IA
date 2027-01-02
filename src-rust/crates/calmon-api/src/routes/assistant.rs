@@ -1940,7 +1940,6 @@ pub fn build_actionable_mobile_notification(id: &str, title: &str, body: &str) -
 // ------------------------------------------------------- comando do assistente
 use crate::routes::chat::ChatError;
 use axum::response::sse::{Event, Sse};
-use calmon_services::provider::ChatMessage;
 use std::convert::Infallible;
 use std::time::Instant;
 use tokio::sync::mpsc;

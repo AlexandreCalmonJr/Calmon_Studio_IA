@@ -963,7 +963,7 @@ impl WorkspaceMemoryStore {
         workspaces_root_dir: impl AsRef<Path>,
         slug: &str,
         _workspace_name: &str,
-        assistant_name: Option<&str>,
+        _assistant_name: Option<&str>,
     ) -> WorkspaceMemoryResult<Self> {
         let slug = sanitize_workspace_slug(slug);
         let workspace_dir = resolve_confined_path(workspaces_root_dir.as_ref(), &[&slug])?;

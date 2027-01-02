@@ -4,6 +4,7 @@ use std::io;
 use std::net::{Ipv4Addr, TcpListener};
 
 /// Quantas vezes tentamos sortear uma porta interna antes de desistir.
+#[cfg(test)]
 const DISTINCT_PORT_ATTEMPTS: usize = 8;
 
 /// Reserva uma porta efêmera em `127.0.0.1` e a libera em seguida.
@@ -23,6 +24,7 @@ pub fn find_free_port() -> io::Result<u16> {
 /// Fase 4b: no modo frontdoor o Axum fica na porta pública e o Express na
 /// interna; as duas não podem coincidir (colisão de bind). O sorteio pode
 /// repetir, por isso há um teto de tentativas com erro explícito.
+#[cfg(test)]
 pub fn pick_distinct_port(
     public_port: u16,
     mut pick: impl FnMut() -> io::Result<u16>,

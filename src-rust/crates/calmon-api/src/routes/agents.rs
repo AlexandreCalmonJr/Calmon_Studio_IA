@@ -1743,6 +1743,9 @@ struct AgentBlueprintPackage {
     soul: String,
     memory: String,
     skill: String,
+    /// Referências são validadas ao ler o blueprint; ainda não entram na
+    /// restauração do pacote (só soul, memory e skill).
+    #[allow(dead_code)]
     references: Vec<Value>,
 }
 

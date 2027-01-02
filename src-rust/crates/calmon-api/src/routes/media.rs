@@ -27,7 +27,6 @@
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
-use crate::control_plane::gateway::ToolGateway;
 use crate::error::ApiError;
 use crate::routes::control_plane::tool_context;
 use crate::state::AppState;

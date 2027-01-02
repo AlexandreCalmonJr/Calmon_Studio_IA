@@ -3,13 +3,11 @@
 //!! ## Canais pessoais e integrações customizadas
 //! Este módulo declara as rotas de canais pessoais que ainda não tinham equivalente Rust direto.
 //!! Os handlers são stubs; a lógica completa pode ser implementada depois.
-use crate::auth::{require_session, SessionUser};
-use crate::error::ApiError;
+use crate::auth::SessionUser;
 use crate::state::AppState;
-use axum::extract::{Path, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::post;
 use axum::{Extension, Router};
 
 // Rota GET /personal-channels - listar canais pessoais

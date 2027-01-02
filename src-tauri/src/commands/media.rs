@@ -90,6 +90,7 @@ impl MediaKey {
     }
 
     /// Comandos fixos do playerctl, que controla players Linux via MPRIS/DBus.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub const fn playerctl_command(self) -> &'static str {
         match self {
             Self::Next => "next",
