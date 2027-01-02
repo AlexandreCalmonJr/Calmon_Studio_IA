@@ -24,6 +24,13 @@
 // `{presets, items}`. `GET /media/videos/:jobId` espelha o job do Node: ausente
 // → 404 no envelope literal do Express (`{error, code}`); presente → 200
 // `{job}` com o JSON exatamente como o Node serializou.
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::control_plane::gateway::ToolGateway;
+use crate::error::ApiError;
+use crate::routes::control_plane::tool_context;
+use crate::state::AppState;
 use axum::extract::{Extension, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
@@ -32,11 +39,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use calmon_contracts::{ErrorCodeBody, SpreadsheetsResponse};
 use serde_json::Value;
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
-use crate::routes::control_plane::tool_context;
-use crate::control_plane::gateway::ToolGateway;
-use crate::error::ApiError;
-use crate::state::AppState;
 // `SPREADSHEET_PRESETS` (constante estática) serializada pelo proxy.
 const SPREADSHEET_PRESETS_HEADER: &str = "x-calmon-spreadsheet-presets";
 // Specs do `spreadsheetStore` (na ordem do Map) serializadas pelo proxy.
@@ -184,7 +186,9 @@ async fn generate_image(
     if result.status.as_str() != "executed" {
         return Err(ApiError::bad_request(
             "generation_failed",
-            result.error.unwrap_or_else(|| "Falha ao gerar imagem.".to_owned()),
+            result
+                .error
+                .unwrap_or_else(|| "Falha ao gerar imagem.".to_owned()),
         ));
     }
     Ok(Json(result.output.unwrap_or(Value::Null)))
@@ -206,7 +210,9 @@ async fn generate_video(
     if result.status.as_str() != "executed" {
         return Err(ApiError::bad_request(
             "generation_failed",
-            result.error.unwrap_or_else(|| "Falha ao gerar vídeo.".to_owned()),
+            result
+                .error
+                .unwrap_or_else(|| "Falha ao gerar vídeo.".to_owned()),
         ));
     }
     Ok(Json(result.output.unwrap_or(Value::Null)))
@@ -228,7 +234,9 @@ async fn generate_music(
     if result.status.as_str() != "executed" {
         return Err(ApiError::bad_request(
             "generation_failed",
-            result.error.unwrap_or_else(|| "Falha ao gerar áudio.".to_owned()),
+            result
+                .error
+                .unwrap_or_else(|| "Falha ao gerar áudio.".to_owned()),
         ));
     }
     Ok(Json(result.output.unwrap_or(Value::Null)))
@@ -250,7 +258,9 @@ async fn generate_slides(
     if result.status.as_str() != "executed" {
         return Err(ApiError::bad_request(
             "generation_failed",
-            result.error.unwrap_or_else(|| "Falha ao gerar slides.".to_owned()),
+            result
+                .error
+                .unwrap_or_else(|| "Falha ao gerar slides.".to_owned()),
         ));
     }
     Ok(Json(result.output.unwrap_or(Value::Null)))
@@ -303,12 +313,12 @@ fn state_header<'a>(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{fixture, Fixture};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    use crate::auth::test_support::{fixture, Fixture};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const PRESETS_RAW: &str = r#"[{"id":"financeiro_mensal","title":"Controle Financeiro Mensal","sheetNames":["Receitas","Despesas"]}]"#;
     const ITEM_OLD: &str =
@@ -626,7 +636,10 @@ mod tests {
             provider == "openai:gpt-image-1" || provider == "local:studio",
             "provedor inesperado: {provider}"
         );
-        assert!(response.json["job_id"].as_str().unwrap_or("").starts_with("job_"));
+        assert!(response.json["job_id"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("job_"));
     }
 
     #[tokio::test]

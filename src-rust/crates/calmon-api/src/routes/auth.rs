@@ -55,20 +55,6 @@
 // senha, segurança local e escritas de perfil/progresso). As leituras de usuários,
 // perfis e progresso consultam `auth_users` e os snapshots SQLite READ-ONLY;
 // não dependem de projeções ou headers enviados por outro processo.
-use std::future::Future;
-use std::sync::{Arc, Mutex, OnceLock};
-use axum::extract::{Extension, Path, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::middleware;
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, put};
-use axum::{Json, Router};
-use calmon_contracts::DetailCodeError;
-use calmon_storage::{js_len, js_slice, js_to_string, js_trim, js_truthy, ReadOnlyDb};
-use serde::Deserialize;
-use serde_json::{json, Map, Value};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Row, SqlitePool};
 use crate::auth::{
     csrf_origin_guard, lookup_session, require_password_change_cleared, require_session, Role,
     SessionUser,
@@ -82,6 +68,20 @@ use crate::control_plane::password_hash::{hash_password, STORED_SEPARATOR};
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::writer::DomainWriteError;
+use axum::extract::{Extension, Path, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post, put};
+use axum::{Json, Router};
+use calmon_contracts::DetailCodeError;
+use calmon_storage::{js_len, js_slice, js_to_string, js_trim, js_truthy, ReadOnlyDb};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
+use std::future::Future;
+use std::sync::{Arc, Mutex, OnceLock};
 // `1`/`0` = `isBootstrapRequestFromLoopback(req)` calculado pelo Express.
 const LOOPBACK_HEADER: &str = "x-calmon-loopback";
 // `local`/`server` = `getDeploymentMode()` do Express (o Node é a fonte da
@@ -618,12 +618,15 @@ const LOAD_AUTH_USERS_SQL: &str =
     "SELECT username, display_name, role, is_active, created_at FROM auth_users ORDER BY rowid";
 
 async fn load_auth_users(storage: &ReadOnlyDb) -> Result<Vec<AuthUserState>, AuthRouteError> {
-    let rows = storage.fetch_all(LOAD_AUTH_USERS_SQL, &[]).await.map_err(|err| {
-        tracing::warn!(error = %err, "falha ao ler contas locais do SQLite");
-        AuthRouteError::Api(ApiError::service_unavailable(
-            "Contas locais indisponíveis no SQLite.",
-        ))
-    })?;
+    let rows = storage
+        .fetch_all(LOAD_AUTH_USERS_SQL, &[])
+        .await
+        .map_err(|err| {
+            tracing::warn!(error = %err, "falha ao ler contas locais do SQLite");
+            AuthRouteError::Api(ApiError::service_unavailable(
+                "Contas locais indisponíveis no SQLite.",
+            ))
+        })?;
     rows.into_iter()
         .map(|row| {
             let is_active: i64 = row.try_get("is_active").map_err(|err| {
@@ -633,20 +636,28 @@ async fn load_auth_users(storage: &ReadOnlyDb) -> Result<Vec<AuthUserState>, Aut
             Ok(AuthUserState {
                 username: row.try_get("username").map_err(|err| {
                     tracing::warn!(error = %err, "coluna username inválida em auth_users");
-                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                    AuthRouteError::Api(ApiError::internal(
+                        "Schema de autenticação local inválido.",
+                    ))
                 })?,
                 display_name: row.try_get("display_name").map_err(|err| {
                     tracing::warn!(error = %err, "coluna display_name inválida em auth_users");
-                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                    AuthRouteError::Api(ApiError::internal(
+                        "Schema de autenticação local inválido.",
+                    ))
                 })?,
                 role: row.try_get("role").map_err(|err| {
                     tracing::warn!(error = %err, "coluna role inválida em auth_users");
-                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                    AuthRouteError::Api(ApiError::internal(
+                        "Schema de autenticação local inválido.",
+                    ))
                 })?,
                 is_active: is_active != 0,
                 created_at: row.try_get("created_at").map_err(|err| {
                     tracing::warn!(error = %err, "coluna created_at inválida em auth_users");
-                    AuthRouteError::Api(ApiError::internal("Schema de autenticação local inválido."))
+                    AuthRouteError::Api(ApiError::internal(
+                        "Schema de autenticação local inválido.",
+                    ))
                 })?,
             })
         })
@@ -709,17 +720,22 @@ async fn local_security_enabled(pool: Option<&SqlitePool>) -> Result<bool, AuthR
             "Configuração de segurança local inválida; auto-login bloqueado.",
         )));
     }
-    value.get("enabled").and_then(Value::as_bool).ok_or_else(|| {
-        AuthRouteError::Api(ApiError::service_unavailable(
-            "Configuração de segurança local inválida; auto-login bloqueado.",
-        ))
-    })
+    value
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| {
+            AuthRouteError::Api(ApiError::service_unavailable(
+                "Configuração de segurança local inválida; auto-login bloqueado.",
+            ))
+        })
 }
 async fn load_local_security_read_only(storage: &ReadOnlyDb) -> Result<Value, AuthRouteError> {
     let row = storage
         .fetch_optional(
             LOAD_STATE_NAMESPACE_SQL,
-            &[calmon_storage::Param::Text(LOCAL_SECURITY_NAMESPACE.to_owned())],
+            &[calmon_storage::Param::Text(
+                LOCAL_SECURITY_NAMESPACE.to_owned(),
+            )],
         )
         .await
         .map_err(|err| {
@@ -809,7 +825,9 @@ async fn reject_local_security_unlock(
     if !snapshot.is_object() {
         *snapshot = Value::Object(Map::new());
     }
-    let fields = snapshot.as_object_mut().expect("snapshot convertido em objeto");
+    let fields = snapshot
+        .as_object_mut()
+        .expect("snapshot convertido em objeto");
     let attempts = fields
         .get("failedAttempts")
         .and_then(Value::as_u64)
@@ -995,23 +1013,26 @@ async fn profiles(State(state): State<AppState>) -> Result<Json<Value>, ApiError
     let storage = state.storage.as_deref().ok_or_else(|| {
         ApiError::service_unavailable("Storage SQLite não configurado para autenticação.")
     })?;
-    let users = load_auth_users(storage).await.map_err(|error| match error {
-        AuthRouteError::Api(api) => api,
-        AuthRouteError::Detail { .. } => ApiError::internal("Falha ao ler contas locais."),
-    })?;
+    let users = load_auth_users(storage)
+        .await
+        .map_err(|error| match error {
+            AuthRouteError::Api(api) => api,
+            AuthRouteError::Detail { .. } => ApiError::internal("Falha ao ler contas locais."),
+        })?;
     let profile_snapshot = load_namespace_read_only(storage, USER_PROFILES_NAMESPACE)
         .await
         .map_err(|error| match error {
             AuthRouteError::Api(api) => api,
             AuthRouteError::Detail { .. } => ApiError::internal("Falha ao ler perfis locais."),
         })?;
-    let profiles: std::collections::HashMap<String, AuthProfileState> = map_entries(&profile_snapshot)
-        .into_iter()
-        .map(|(username, value)| {
-            let profile = serde_json::from_value(value).unwrap_or_default();
-            (username, profile)
-        })
-        .collect();
+    let profiles: std::collections::HashMap<String, AuthProfileState> =
+        map_entries(&profile_snapshot)
+            .into_iter()
+            .map(|(username, value)| {
+                let profile = serde_json::from_value(value).unwrap_or_default();
+                (username, profile)
+            })
+            .collect();
     let mut seen = std::collections::HashSet::new();
     let mut cards = Vec::new();
     for user in users {
@@ -1333,10 +1354,7 @@ async fn save_learning_progress(
 fn rate_limited(detail: String) -> AuthRouteError {
     plain_error(StatusCode::TOO_MANY_REQUESTS, detail)
 }
-async fn check_auth_login_lockout(
-    pool: &SqlitePool,
-    username: &str,
-) -> Result<(), AuthRouteError> {
+async fn check_auth_login_lockout(pool: &SqlitePool, username: &str) -> Result<(), AuthRouteError> {
     let mut lockouts = load_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE).await?;
     let locked_until = lockouts
         .get(username)
@@ -1369,10 +1387,7 @@ async fn reject_password_login(
     if !lockouts.is_object() {
         lockouts = Value::Object(Map::new());
     }
-    let current = lockouts
-        .get(username)
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let current = lockouts.get(username).cloned().unwrap_or_else(|| json!({}));
     let attempts = current
         .get("failedAttempts")
         .and_then(Value::as_u64)
@@ -1384,11 +1399,16 @@ async fn reject_password_login(
         0
     };
     {
-        let fields = lockouts.as_object_mut().expect("lockouts convertido em objeto");
-        fields.insert(username.to_owned(), json!({
-            "failedAttempts": if locked_until > 0 { 0 } else { attempts },
-            "lockedUntilMs": locked_until,
-        }));
+        let fields = lockouts
+            .as_object_mut()
+            .expect("lockouts convertido em objeto");
+        fields.insert(
+            username.to_owned(),
+            json!({
+                "failedAttempts": if locked_until > 0 { 0 } else { attempts },
+                "lockedUntilMs": locked_until,
+            }),
+        );
     }
     save_namespace(pool, AUTH_LOGIN_LOCKOUT_NAMESPACE, &lockouts).await?;
     if locked_until > 0 {
@@ -1439,7 +1459,10 @@ async fn password_login(
     run_auth_write(&state, move |manager| async move {
         let pool = lease_pool(&manager)?;
         check_auth_login_lockout(pool, &username).await?;
-        let login = match manager.login_with_password(&username, &password, is_https).await {
+        let login = match manager
+            .login_with_password(&username, &password, is_https)
+            .await
+        {
             Ok(login) => login,
             Err(AuthSessionError::InvalidCredentials) => {
                 if manager.user(&username).is_some() {
@@ -1614,7 +1637,9 @@ async fn local_login(
             .ok_or_else(|| {
                 plain_error(StatusCode::SERVICE_UNAVAILABLE, "Conta local indisponível.")
             })?;
-        let created = manager.create_session_for_user(&admin, is_https).await
+        let created = manager
+            .create_session_for_user(&admin, is_https)
+            .await
             .map_err(unexpected_auth_error)?;
         Ok(AuthResponse::ok(json!({
             "status": "authenticated",
@@ -1974,7 +1999,8 @@ async fn local_security_unlock(
                     pool,
                     &mut ls,
                     "Credencial biométrica não reconhecida.",
-                ).await;
+                )
+                .await;
             }
             match current_local_challenge() {
                 Some(stored) if stored.value == challenge => {
@@ -1983,7 +2009,8 @@ async fn local_security_unlock(
                             pool,
                             &mut ls,
                             "Desafio de segurança expirado.",
-                        ).await;
+                        )
+                        .await;
                     }
                 }
                 _ => {
@@ -1991,7 +2018,8 @@ async fn local_security_unlock(
                         pool,
                         &mut ls,
                         "Desafio de segurança inválido ou expirado.",
-                    ).await;
+                    )
+                    .await;
                 }
             }
             // Uso único: consumido só depois de todas as checagens.
@@ -2005,7 +2033,9 @@ async fn local_security_unlock(
             .ok_or_else(|| {
                 plain_error(StatusCode::SERVICE_UNAVAILABLE, "Conta local indisponível.")
             })?;
-        let created = manager.create_session_for_user(&admin, is_https).await
+        let created = manager
+            .create_session_for_user(&admin, is_https)
+            .await
             .map_err(unexpected_auth_error)?;
         Ok(AuthResponse::ok(json!({
             "status": "unlocked",
@@ -2025,7 +2055,9 @@ async fn logout(
     let is_https = is_https(&headers);
     let session_id = crate::auth::session_credential(&headers);
     run_auth_write(&state, move |manager| async move {
-        let cookies = manager.logout(session_id.as_deref(), is_https).await
+        let cookies = manager
+            .logout(session_id.as_deref(), is_https)
+            .await
             .map_err(unexpected_auth_error)?;
         Ok(AuthResponse::ok(json!({ "status": "logged_out" })).with_cookies(cookies))
     })
@@ -2243,22 +2275,22 @@ async fn mobile_pair(
 }
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-    use axum::body::Body;
-    use axum::http::{header, Method, Request, StatusCode};
-    use axum::routing::post;
-    use axum::Router;
-    use http_body_util::BodyExt;
-    use serde_json::{json, Value};
-    use sqlx::Row;
-    use tower::ServiceExt;
+    use super::{iso_from_ms, local_challenge_slot, run_auth_write, AuthRouteError};
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::control_plane::password_hash::{hash_password, STORED_SEPARATOR};
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
+    use axum::body::Body;
+    use axum::http::{header, Method, Request, StatusCode};
+    use axum::routing::post;
+    use axum::Router;
     use calmon_storage::WriterCoordinator;
-    use super::{iso_from_ms, local_challenge_slot, run_auth_write, AuthRouteError};
+    use http_body_util::BodyExt;
+    use serde_json::{json, Value};
+    use sqlx::Row;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     const AUDITOR: &str = "sess-carla";
     const ADMIN_PASSWORD: &str = "AdminSenha@2026!";
@@ -2546,7 +2578,8 @@ mod tests {
             ["ana", {"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple", "avatarIcon": ""}],
             ["fb_local", {"displayName": "FB Local", "assistantName": "Local IA", "experienceMode": "simple", "avatarIcon": "F"}]
         ]);
-        let (state, _fixture) = app_with_snapshots(vec![("user_profiles", profile_snapshot)], true).await;
+        let (state, _fixture) =
+            app_with_snapshots(vec![("user_profiles", profile_snapshot)], true).await;
         let reply = send(state, "/api/v1/auth/profiles", &[]).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(
@@ -2584,7 +2617,12 @@ mod tests {
     #[tokio::test]
     async fn auth_users_lista_o_estado_do_sqlite() {
         let (state, _fixture) = app().await;
-        let reply = send(state, "/api/v1/auth/users", &[("x-calmon-session", SESSION)]).await;
+        let reply = send(
+            state,
+            "/api/v1/auth/users",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(reply.json["users"].as_array().unwrap().len(), 4);
         assert_eq!(reply.json["users"][0]["username"], "ana");
@@ -2596,9 +2634,17 @@ mod tests {
     async fn user_profile_le_do_snapshot_sqlite() {
         let snapshot = json!([["ana", {"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple"}]]);
         let (state, _fixture) = app_with_snapshots(vec![("user_profiles", snapshot)], false).await;
-        let reply = send(state, "/api/v1/user/profile", &[("x-calmon-session", SESSION)]).await;
+        let reply = send(
+            state,
+            "/api/v1/user/profile",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
         assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(reply.json, json!({"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple"}));
+        assert_eq!(
+            reply.json,
+            json!({"displayName": "Ana", "assistantName": "Ana IA", "experienceMode": "simple"})
+        );
     }
     #[tokio::test]
     async fn user_profile_sem_entrada_usa_o_default_do_express() {
@@ -2641,16 +2687,31 @@ mod tests {
     #[tokio::test]
     async fn learning_progress_le_do_snapshot_sqlite() {
         let snapshot = json!([["ana", {"completed_modules": ["m1", "m2"], "updated_at": "2026-01-01T00:00:00.000Z"}]]);
-        let (state, _fixture) = app_with_snapshots(vec![("learning_progress", snapshot)], false).await;
-        let reply = send(state, "/api/v1/learning/progress", &[("x-calmon-session", SESSION)]).await;
+        let (state, _fixture) =
+            app_with_snapshots(vec![("learning_progress", snapshot)], false).await;
+        let reply = send(
+            state,
+            "/api/v1/learning/progress",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
         assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(reply.json, json!({"completed_modules": ["m1", "m2"], "updated_at": "2026-01-01T00:00:00.000Z"}));
+        assert_eq!(
+            reply.json,
+            json!({"completed_modules": ["m1", "m2"], "updated_at": "2026-01-01T00:00:00.000Z"})
+        );
     }
     #[tokio::test]
     async fn learning_progress_nao_serve_entrada_de_outro_usuario() {
         let snapshot = json!([["ana", {"username": "carla", "completed_modules": ["m1"], "updated_at": "2026-01-01T00:00:00.000Z"}]]);
-        let (state, _fixture) = app_with_snapshots(vec![("learning_progress", snapshot)], false).await;
-        let reply = send(state, "/api/v1/learning/progress", &[("x-calmon-session", SESSION)]).await;
+        let (state, _fixture) =
+            app_with_snapshots(vec![("learning_progress", snapshot)], false).await;
+        let reply = send(
+            state,
+            "/api/v1/learning/progress",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
         assert_eq!(reply.status, StatusCode::OK);
         assert_eq!(reply.json["completed_modules"], json!([]));
     }
@@ -3299,15 +3360,10 @@ mod tests {
             "/api/v1/auth/local-security",
             &[],
             None,
-        ).await;
+        )
+        .await;
         assert_eq!(status.status, StatusCode::SERVICE_UNAVAILABLE);
-        let login = send_full(
-            state,
-            Method::POST,
-            "/api/v1/auth/local",
-            &[],
-            None,
-        ).await;
+        let login = send_full(state, Method::POST, "/api/v1/auth/local", &[], None).await;
         assert_eq!(login.status, StatusCode::SERVICE_UNAVAILABLE);
         assert!(login.set_cookie.is_empty());
     }
@@ -3582,7 +3638,8 @@ mod tests {
                 "/api/v1/auth/password-login",
                 &json_body_headers(None),
                 Some(r#"{"username":"ana","password":"senha-incorreta"}"#),
-            ).await;
+            )
+            .await;
             if attempt < 4 {
                 assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
             } else {
@@ -3603,8 +3660,11 @@ mod tests {
             Method::POST,
             "/api/v1/auth/password-login",
             &json_body_headers(None),
-            Some(&format!(r#"{{"username":"ana","password":"{ADMIN_PASSWORD}"}}"#)),
-        ).await;
+            Some(&format!(
+                r#"{{"username":"ana","password":"{ADMIN_PASSWORD}"}}"#
+            )),
+        )
+        .await;
         assert_eq!(correct.status, StatusCode::TOO_MANY_REQUESTS);
     }
 
@@ -3617,7 +3677,8 @@ mod tests {
             "/api/v1/auth/local-security/setup",
             &json_body_headers(Some(SESSION)),
             Some(r#"{"method":"password","password":"1234"}"#),
-        ).await;
+        )
+        .await;
         assert_eq!(setup.status, StatusCode::OK);
 
         for attempt in 0..5 {
@@ -3627,7 +3688,8 @@ mod tests {
                 "/api/v1/auth/local-security/unlock",
                 &json_body_headers(None),
                 Some(r#"{"password":"0000"}"#),
-            ).await;
+            )
+            .await;
             if attempt < 4 {
                 assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
             } else {
@@ -3650,7 +3712,8 @@ mod tests {
             "/api/v1/auth/local-security/unlock",
             &json_body_headers(None),
             Some(r#"{"password":"1234"}"#),
-        ).await;
+        )
+        .await;
         assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
     }
 
@@ -3881,7 +3944,15 @@ mod tests {
     }
     #[tokio::test]
     async fn local_security_escritas_nao_sao_expostas_sem_escritor() {
-        let (state, _fixture) = app().await;
+        let builder = FixtureBuilder::new().await;
+        sqlx::query(
+            "CREATE TABLE app_state_snapshots (\n                namespace TEXT PRIMARY KEY,\n                payload_json TEXT NOT NULL,\n                updated_at TEXT NOT NULL\n            )",
+        )
+        .execute(builder.pool())
+        .await
+        .unwrap();
+        let fixture = builder.finish().await;
+        let state = AppState::new("4.3.0").with_storage(fixture.db.clone());
         for (method, uri) in [
             (Method::GET, "/api/v1/auth/local-security/challenge"),
             (Method::POST, "/api/v1/auth/local-security/unlock"),

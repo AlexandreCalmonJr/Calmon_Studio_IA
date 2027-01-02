@@ -24,8 +24,13 @@
 // o corpo traz MAIS mensagens (o `first_prompt` original nunca é reescrito).
 // Sem destino de eventos o POST continua respondendo 200 (o
 // `broadcastRealtimeEvent` do Node também não falha sem clientes).
-use std::collections::HashMap;
-use std::sync::MutexGuard;
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::control_plane::clock::{Clock, SystemClock};
+use crate::error::ApiError;
+use crate::event_bridge::RealtimeEvent;
+use crate::state::AppState;
 use axum::body::Bytes;
 use axum::extract::{Extension, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -40,13 +45,8 @@ use calmon_storage::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
-};
-use crate::control_plane::clock::{Clock, SystemClock};
-use crate::error::ApiError;
-use crate::event_bridge::RealtimeEvent;
-use crate::state::AppState;
+use std::collections::HashMap;
+use std::sync::MutexGuard;
 // `serverState.agentsList` serializado pelo proxy.
 const AGENTS_HEADER: &str = "x-calmon-agents-list";
 // `serverState.skillsList` serializado pelo proxy.
@@ -726,12 +726,12 @@ fn chat_sessions_overflow(headers: &HeaderMap) -> Result<bool, ApiError> {
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const T1: &str = "2026-01-01T00:00:00.000Z";
     const T2: &str = "2026-01-02T00:00:00.000Z";

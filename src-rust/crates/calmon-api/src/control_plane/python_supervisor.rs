@@ -56,9 +56,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use calmon_services::python_worker::{
-    call_worker_route, normalize_worker_url, read_worker_token,
-    secure_worker_token_directory, secure_worker_token_file,
-    validate_worker_token_directories, PythonWorkerConfig,
+    call_worker_route, normalize_worker_url, read_worker_token, secure_worker_token_directory,
+    secure_worker_token_file, validate_worker_token_directories, PythonWorkerConfig,
     DEFAULT_PYTHON_WORKER_URL,
 };
 use serde::{Deserialize, Serialize};
@@ -190,16 +189,44 @@ pub trait HealthProbe: Send + Sync {
 // O Worker recebe somente variáveis de plataforma/recursos explicitamente
 // permitidas. Segredos de sessão, Vault, OAuth e providers nunca são herdados.
 const WORKER_ENV_ALLOWLIST: &[&str] = &[
-    "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP",
-    "SYSTEMROOT", "WINDIR", "PROGRAMDATA", "COMSPEC", "PATHEXT",
-    "LANG", "LC_ALL", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH",
-    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
-    "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
-    "DBUS_SESSION_BUS_ADDRESS", "PYTHON_WORKER_DATA_DIR", "PYTHON_WORKER_PORT",
-    "HF_HOME", "HUGGINGFACE_HUB_CACHE",
-    "TRANSFORMERS_CACHE", "TORCH_HOME", "CUDA_VISIBLE_DEVICES",
-    "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
-    "NUMEXPR_NUM_THREADS", "FFMPEG_BINARY", "ESPEAK_DATA_PATH",
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "WINDIR",
+    "PROGRAMDATA",
+    "COMSPEC",
+    "PATHEXT",
+    "LANG",
+    "LC_ALL",
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+    "XDG_RUNTIME_DIR",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "PYTHON_WORKER_DATA_DIR",
+    "PYTHON_WORKER_PORT",
+    "HF_HOME",
+    "HUGGINGFACE_HUB_CACHE",
+    "TRANSFORMERS_CACHE",
+    "TORCH_HOME",
+    "CUDA_VISIBLE_DEVICES",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "FFMPEG_BINARY",
+    "ESPEAK_DATA_PATH",
 ];
 
 fn worker_environment(
@@ -208,9 +235,7 @@ fn worker_environment(
 ) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = source
         .into_iter()
-        .filter(|(key, _)| {
-            WORKER_ENV_ALLOWLIST.contains(&key.to_ascii_uppercase().as_str())
-        })
+        .filter(|(key, _)| WORKER_ENV_ALLOWLIST.contains(&key.to_ascii_uppercase().as_str()))
         .collect();
     env.push(("PYTHONUNBUFFERED".to_owned(), "1".to_owned()));
     env.push(("INTERNAL_WORKER_TOKEN".to_owned(), token.to_owned()));
@@ -642,8 +667,9 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
         .ok_or_else(|| "Diretório do token do Python Worker inválido.".to_owned())?;
     validate_worker_token_directories(app_root)
         .map_err(|error| format!("Caminho do token do Python Worker inválido: {error}"))?;
-    std::fs::create_dir_all(parent)
-        .map_err(|error| format!("Não foi possível criar o diretório do token do Worker: {error}"))?;
+    std::fs::create_dir_all(parent).map_err(|error| {
+        format!("Não foi possível criar o diretório do token do Worker: {error}")
+    })?;
     let brain_dir = parent
         .parent()
         .ok_or_else(|| "Diretório base do token do Python Worker inválido.".to_owned())?;
@@ -651,10 +677,14 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
         let metadata = std::fs::symlink_metadata(directory)
             .map_err(|error| format!("Não foi possível inspecionar diretório do token: {error}"))?;
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return Err("O caminho do token do Python Worker contém diretório inválido ou symlink.".to_owned());
+            return Err(
+                "O caminho do token do Python Worker contém diretório inválido ou symlink."
+                    .to_owned(),
+            );
         }
-        secure_worker_token_directory(directory)
-            .map_err(|error| format!("Não foi possível restringir o acesso ao diretório do token: {error}"))?;
+        secure_worker_token_directory(directory).map_err(|error| {
+            format!("Não foi possível restringir o acesso ao diretório do token: {error}")
+        })?;
     }
     let token = random_token()?;
     let mut options = std::fs::OpenOptions::new();
@@ -673,11 +703,15 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
             if let Err(error) = persisted {
                 drop(file);
                 let _ = std::fs::remove_file(&path);
-                return Err(format!("Não foi possível persistir o token do Worker: {error}"));
+                return Err(format!(
+                    "Não foi possível persistir o token do Worker: {error}"
+                ));
             }
             if let Err(error) = secure_worker_token_file(&path) {
                 let _ = std::fs::remove_file(&path);
-                return Err(format!("Não foi possível restringir o acesso ao token do Worker: {error}"));
+                return Err(format!(
+                    "Não foi possível restringir o acesso ao token do Worker: {error}"
+                ));
             }
             Ok(token)
         }
@@ -686,13 +720,17 @@ pub fn ensure_worker_token(app_root: &Path) -> Result<String, String> {
                 .map(|metadata| metadata.file_type().is_symlink())
                 .unwrap_or(false)
             {
-                return Err("O arquivo de token do Python Worker não pode ser um symlink.".to_owned());
+                return Err(
+                    "O arquivo de token do Python Worker não pode ser um symlink.".to_owned(),
+                );
             }
             read_worker_token(app_root)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| "O token concorrente do Python Worker não pôde ser lido.".to_owned())
         }
-        Err(error) => Err(format!("Não foi possível criar o token persistente do Worker: {error}")),
+        Err(error) => Err(format!(
+            "Não foi possível criar o token persistente do Worker: {error}"
+        )),
     }
 }
 
@@ -965,7 +1003,8 @@ impl PythonSupervisor {
                 {
                     let mut shared = self.shared();
                     shared.last_error = Some(
-                        message.strip_prefix("executable_not_found: ")
+                        message
+                            .strip_prefix("executable_not_found: ")
                             .unwrap_or(&message)
                             .to_owned(),
                     );
@@ -1024,9 +1063,11 @@ impl PythonSupervisor {
                 if shared.generation != generation || shared.stopping {
                     return;
                 }
-                if shared.child.as_ref().is_some_and(|child| {
-                    matches!(child.try_wait(), ProcessExit::Running)
-                }) {
+                if shared
+                    .child
+                    .as_ref()
+                    .is_some_and(|child| matches!(child.try_wait(), ProcessExit::Running))
+                {
                     shared.state = SidecarState::Running;
                     shared.started_at = Some(now_ms());
                     shared.last_error = None;
@@ -1113,9 +1154,10 @@ impl PythonSupervisor {
             if shared.generation != generation {
                 return;
             }
-            shared.child.as_ref().is_some_and(|child| {
-                matches!(child.try_wait(), ProcessExit::Running)
-            })
+            shared
+                .child
+                .as_ref()
+                .is_some_and(|child| matches!(child.try_wait(), ProcessExit::Running))
         };
 
         if needs_termination {
@@ -1425,6 +1467,16 @@ pub(crate) mod testing {
         pub(crate) fn processes(&self) -> Vec<FakeProcess> {
             self.inner.lock().unwrap().processes.clone()
         }
+
+        /// Há algum processo vivo? Usado pela sonda automática (readiness).
+        pub(crate) fn has_running(&self) -> bool {
+            self.inner
+                .lock()
+                .unwrap()
+                .processes
+                .iter()
+                .any(|process| matches!(process.try_wait(), ProcessExit::Running))
+        }
     }
 
     impl ProcessSpawner for FakeSpawner {
@@ -1442,9 +1494,14 @@ pub(crate) mod testing {
     }
 
     /// Sonda falsa controlada pelo teste.
+    ///
+    /// Quando ligada a um `FakeSpawner` via [`FakeProbe::track`], responde
+    /// saudável enquanto houver processo vivo (como o `/health` real), salvo
+    /// override explícito com [`FakeProbe::set_healthy`].
     pub(crate) struct FakeProbe {
         healthy: AtomicBool,
         calls: AtomicUsize,
+        spawner: Mutex<Option<Arc<FakeSpawner>>>,
     }
 
     impl FakeProbe {
@@ -1452,7 +1509,13 @@ pub(crate) mod testing {
             Self {
                 healthy: AtomicBool::new(healthy),
                 calls: AtomicUsize::new(0),
+                spawner: Mutex::new(None),
             }
+        }
+
+        /// Liga a sonda à liveness do `FakeSpawner`.
+        pub(crate) fn track(&self, spawner: &Arc<FakeSpawner>) {
+            *self.spawner.lock().unwrap() = Some(spawner.clone());
         }
 
         pub(crate) fn set_healthy(&self, healthy: bool) {
@@ -1471,7 +1534,16 @@ pub(crate) mod testing {
             _timeout: Duration,
         ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            Box::pin(std::future::ready(self.healthy.load(Ordering::SeqCst)))
+            if self.healthy.load(Ordering::SeqCst) {
+                return Box::pin(std::future::ready(true));
+            }
+            let healthy = self
+                .spawner
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|spawner| spawner.has_running());
+            Box::pin(std::future::ready(healthy))
         }
     }
 
@@ -1505,6 +1577,7 @@ mod tests {
         spawner: &Arc<FakeSpawner>,
         probe: &Arc<FakeProbe>,
     ) -> PythonSupervisor {
+        probe.track(spawner);
         PythonSupervisor::with_processes(config, spawner.clone(), probe.clone())
     }
 
@@ -1582,9 +1655,13 @@ mod tests {
         );
         assert!(env.contains(&("PATH".to_owned(), "/usr/bin".to_owned())));
         assert!(env.contains(&("HOME".to_owned(), "/home/test".to_owned())));
-        assert!(env.contains(&("INTERNAL_WORKER_TOKEN".to_owned(), "worker-token".to_owned())));
+        assert!(env.contains(&(
+            "INTERNAL_WORKER_TOKEN".to_owned(),
+            "worker-token".to_owned()
+        )));
         assert!(env.iter().all(|(key, _)| !matches!(
-            key.as_str(), "KEYVAULT_MASTER_KEY" | "JWT_SECRET" | "OPENAI_API_KEY"
+            key.as_str(),
+            "KEYVAULT_MASTER_KEY" | "JWT_SECRET" | "OPENAI_API_KEY"
         )));
     }
 
@@ -1777,7 +1854,8 @@ mod tests {
             supervisor.status().state == "running"
                 && supervisor.status().restarts == 1
                 && spawner.processes().len() == 1
-        }).await;
+        })
+        .await;
 
         assert_eq!(supervisor.status().pid, Some(1_000));
         assert_eq!(supervisor.status().last_error, None);
@@ -1852,7 +1930,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let token = ensure_worker_token(dir.path()).unwrap();
         assert_eq!(token.len(), 64);
-        assert_eq!(read_worker_token(dir.path()).as_deref(), Some(token.as_str()));
+        assert_eq!(
+            read_worker_token(dir.path()).as_deref(),
+            Some(token.as_str())
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1866,11 +1947,8 @@ mod tests {
                 dir.path().join(".calmon-brain"),
                 dir.path().join(".calmon-brain").join("python-worker"),
             ] {
-                let directory_mode = std::fs::metadata(directory)
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777;
+                let directory_mode =
+                    std::fs::metadata(directory).unwrap().permissions().mode() & 0o777;
                 assert_eq!(directory_mode, 0o700);
             }
         }

@@ -95,7 +95,11 @@ fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchIte
     };
     let mut items = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for item in source_items.into_iter().flatten().take(max.saturating_mul(3)) {
+    for item in source_items
+        .into_iter()
+        .flatten()
+        .take(max.saturating_mul(3))
+    {
         let url = bounded_text(item.get("url"), 2_048);
         if !valid_result_url(&url) || !seen.insert(url.clone()) {
             continue;
@@ -105,7 +109,13 @@ fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchIte
             "brave" => item
                 .get("snippets")
                 .and_then(Value::as_array)
-                .map(|values| values.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| bounded_text(item.get("description"), 2_000))
                 .chars()
@@ -161,7 +171,10 @@ fn normalize_items(provider: &str, body: &Value, max: usize) -> Vec<WebSearchIte
 
 fn provider_error(provider: &str, status: StatusCode, body: &str) -> String {
     let safe_body: String = body.chars().take(400).collect();
-    format!("{provider} Search respondeu HTTP {}: {safe_body}", status.as_u16())
+    format!(
+        "{provider} Search respondeu HTTP {}: {safe_body}",
+        status.as_u16()
+    )
 }
 
 /// Executa uma busca em um dos adaptadores suportados.
@@ -217,7 +230,10 @@ pub async fn search(
             let first_response = request.send().await;
             if is_news
                 && first_response.as_ref().is_ok_and(|response| {
-                    matches!(response.status(), StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN)
+                    matches!(
+                        response.status(),
+                        StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN
+                    )
                 })
             {
                 // News Search depende do plano contratado. Se não estiver
@@ -247,7 +263,11 @@ pub async fn search(
             }
         }
         "tavily" => {
-            let topic = if input.topic.as_deref() == Some("news") { "news" } else { "general" };
+            let topic = if input.topic.as_deref() == Some("news") {
+                "news"
+            } else {
+                "general"
+            };
             let request = client.post(format!("{base}/search"));
             let request = if api_key.trim().is_empty() {
                 request.header("X-Tavily-Access-Mode", "keyless")
@@ -271,10 +291,7 @@ pub async fn search(
             if let Some(language) = input.language.as_deref() {
                 payload["language"] = json!(language);
             }
-            request
-                .json(&payload)
-                .send()
-                .await
+            request.json(&payload).send().await
         }
         "exa" => {
             client

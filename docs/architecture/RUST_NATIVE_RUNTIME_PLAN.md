@@ -209,7 +209,7 @@ A Etapa B já tem o primeiro corte de código na branch: o Axum sobe sem upstrea
 
 ## Atualização — backend Rust-only e portabilidade do schema SQLite (30/12/2026)
 
-O commit `e507e696376562eaef34efbbfc11fc19701d1249` removeu `server.ts` e a árvore `server/` do código ativo e adicionou módulos Rust para os pontos de entrada ainda não implementados. Isso elimina a antiga implementação Express da árvore atual, mas **não significa que o runtime desktop esteja pronto**: o launcher Tauri ainda contém o caminho legado de sidecar Node e o caminho Rust nativo permanece opt-in. A retirada definitiva desse caminho depende da paridade e do empacotamento nativo.
+O commit `e507e696376562eaef34efbbfc11fc19701d1249` removeu `server.ts` e a árvore `server/` do código ativo e adicionou módulos Rust para os pontos de entrada ainda não implementados. Isso eliminou a antiga implementação Express da árvore atual. No fechamento do P0, o launcher Tauri passou a iniciar exclusivamente o binário Rust/Axum nativo (o caminho legado de sidecar Node, `server.mjs` e o externalBin `calmon-node` foram removidos), com empacotamento Tauri validado para Windows (NSIS/MSI); builds Linux/macOS seguem dependentes desses ambientes.
 
 A cadeia histórica de migrações foi recuperada somente como fonte de compatibilidade do commit pai `a2a423342112d2df6fa2636143ef8e2092f04cca`; nenhum código Node foi restaurado ao runtime. As migrações SQL v1–v5 foram portadas sem alteração para `src-rust/crates/calmon-storage/src/schema_v1_v5.rs`. O checksum das migrações SQL simples foi ajustado para o envelope `calmon-migrations-v1` usado pelo registro histórico.
 

@@ -62,8 +62,12 @@
 // - O `(valor || 1) + 1` das versões usa a semântica do `+` do JS para número
 //   e texto; o resumo do rollback formata números como o `Number#toString`
 //   nos casos comuns (inteiros e decimais), sem os expoentes do JS.
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::control_plane::zip::{read_zip, ZipError, ZipWriter};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::body::to_bytes;
 use axum::extract::{Extension, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -75,20 +79,17 @@ use calmon_storage::{
     agent_memory_key, infer_external_provider_from_model, is_gemini_model_id,
     is_valid_agent_role_slug, js_len, js_number, js_slice, js_string, js_trim, js_truthy,
     normalize_agent_role_slug, normalize_persisted_agent_memory_entries, normalize_reference_path,
-    AgentReference, AgentsRepository, StorageError, AGENTS_LIST_NAMESPACE, AGENT_MEMORIES_NAMESPACE,
-    AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE, MAX_REFERENCE_BYTES,
+    AgentReference, AgentsRepository, StorageError, AGENTS_LIST_NAMESPACE,
+    AGENT_MEMORIES_NAMESPACE, AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE,
+    MAX_REFERENCE_BYTES,
 };
 use regex::Regex;
 use serde::Deserialize;
-use std::path::PathBuf;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
-};
-use crate::control_plane::zip::{read_zip, ZipError, ZipWriter};
-use crate::error::ApiError;
-use crate::state::AppState;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 // `serverState.agentsList` serializado pelo proxy.
 const AGENTS_HEADER: &str = "x-calmon-agents-list";
 // `Array.from(serverState.agentVersions.entries())`.
@@ -152,7 +153,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/agents/{role}/memories", get(list_agent_memories))
         .route(
             "/api/v1/agents/{role}/references/{referencePath}",
-            get(get_reference).put(save_agent_reference).delete(delete_agent_reference),
+            get(get_reference)
+                .put(save_agent_reference)
+                .delete(delete_agent_reference),
         )
         .route("/api/v1/agents/{role}/references", get(list_references))
         .route("/api/v1/agents/{role}/history", get(agent_history))
@@ -173,8 +176,14 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/agents", post(create_agent))
         .route("/api/v1/agents/{role}/skills", put(update_agent_skills))
         .route("/api/v1/agents/{role}/config", put(update_agent_config))
-        .route("/api/v1/agents/{role}/package", get(get_agent_package).put(save_agent_package))
-        .route("/api/v1/agents/{role}/package/restore", post(restore_agent_package))
+        .route(
+            "/api/v1/agents/{role}/package",
+            get(get_agent_package).put(save_agent_package),
+        )
+        .route(
+            "/api/v1/agents/{role}/package/restore",
+            post(restore_agent_package),
+        )
         .route("/api/v1/agents/{role}", axum::routing::delete(delete_agent))
         .route("/api/v1/agents/{role}/rollback", post(rollback_agent));
     if state.agents_writer.is_some() {
@@ -644,18 +653,33 @@ async fn agents_from_request(
     })?;
     Ok(agents)
 }
-async fn load_agent_projection(state: &AppState, namespace: &'static str) -> Result<Vec<Value>, AgentsError> {
+async fn load_agent_projection(
+    state: &AppState,
+    namespace: &'static str,
+) -> Result<Vec<Value>, AgentsError> {
     let storage = state.storage.as_deref().ok_or_else(|| {
-        AgentsError::Api(ApiError::service_unavailable("Storage SQLite não configurado para projeções de agentes."))
+        AgentsError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para projeções de agentes.",
+        ))
     })?;
     let path = storage.path().to_path_buf();
     tokio::task::spawn_blocking(move || -> Result<Vec<Value>, StorageError> {
         let repo = AgentsRepository::read_only(path)?;
-        Ok(repo.load_namespace::<Vec<Value>>(namespace)?.unwrap_or_default())
+        Ok(repo
+            .load_namespace::<Vec<Value>>(namespace)?
+            .unwrap_or_default())
     })
     .await
-    .map_err(|err| AgentsError::Api(ApiError::internal(format!("Tarefa de leitura de projeção de agente falhou: {err}"))))?
-    .map_err(|err| AgentsError::Api(ApiError::internal(format!("Falha ao ler projeção de agente: {err}"))))
+    .map_err(|err| {
+        AgentsError::Api(ApiError::internal(format!(
+            "Tarefa de leitura de projeção de agente falhou: {err}"
+        )))
+    })?
+    .map_err(|err| {
+        AgentsError::Api(ApiError::internal(format!(
+            "Falha ao ler projeção de agente: {err}"
+        )))
+    })
 }
 // 1. `GET /agents` — `agents_list` do header interno ou do SQLite.
 async fn list_agents(
@@ -686,10 +710,16 @@ async fn agent_versions(
 ) -> Result<Json<Value>, AgentsError> {
     let entries = match headers.get(AGENT_VERSIONS_HEADER) {
         Some(_) => parse_array(
-            state_header(&headers, AGENT_VERSIONS_HEADER, MAX_AGENT_VERSIONS_HEADER_BYTES, "invalid_agent_versions_header")?,
+            state_header(
+                &headers,
+                AGENT_VERSIONS_HEADER,
+                MAX_AGENT_VERSIONS_HEADER_BYTES,
+                "invalid_agent_versions_header",
+            )?,
             AGENT_VERSIONS_HEADER,
             "invalid_agent_versions_header",
-        ).map_err(AgentsError::Api)?,
+        )
+        .map_err(AgentsError::Api)?,
         None => load_agent_projection(&state, AGENT_VERSIONS_NAMESPACE).await?,
     };
     for entry in entries {
@@ -711,10 +741,16 @@ async fn list_agent_routes(
 ) -> Result<Json<Value>, AgentsError> {
     let routes = match headers.get(AGENT_ROUTES_HEADER) {
         Some(_) => parse_array(
-            state_header(&headers, AGENT_ROUTES_HEADER, MAX_AGENT_ROUTES_HEADER_BYTES, "invalid_agent_routes_header")?,
+            state_header(
+                &headers,
+                AGENT_ROUTES_HEADER,
+                MAX_AGENT_ROUTES_HEADER_BYTES,
+                "invalid_agent_routes_header",
+            )?,
             AGENT_ROUTES_HEADER,
             "invalid_agent_routes_header",
-        ).map_err(AgentsError::Api)?,
+        )
+        .map_err(AgentsError::Api)?,
         None => load_agent_projection(&state, AGENT_ROUTES_NAMESPACE).await?,
     };
     let owner = calmon_storage::normalize_owner_user_id(&session.username);
@@ -741,10 +777,16 @@ async fn list_agent_memories(
 ) -> Result<Json<Value>, AgentsError> {
     let entries = match headers.get(AGENT_MEMORIES_HEADER) {
         Some(_) => parse_array(
-            state_header(&headers, AGENT_MEMORIES_HEADER, MAX_AGENT_MEMORIES_HEADER_BYTES, "invalid_agent_memories_header")?,
+            state_header(
+                &headers,
+                AGENT_MEMORIES_HEADER,
+                MAX_AGENT_MEMORIES_HEADER_BYTES,
+                "invalid_agent_memories_header",
+            )?,
             AGENT_MEMORIES_HEADER,
             "invalid_agent_memories_header",
-        ).map_err(AgentsError::Api)?,
+        )
+        .map_err(AgentsError::Api)?,
         None => load_agent_projection(&state, AGENT_MEMORIES_NAMESPACE).await?,
     };
     let normalized = normalize_persisted_agent_memory_entries(&entries);
@@ -806,70 +848,150 @@ async fn save_agent_reference(
     let role = read_package_role(&role)?;
     let reference_path = read_reference_path(&reference_path)?;
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
-    let content = body.get("content_markdown").and_then(Value::as_str)
-        .ok_or_else(|| AgentsError::detail(StatusCode::BAD_REQUEST, "content_markdown é obrigatório."))?.to_owned();
+    let content = body
+        .get("content_markdown")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            AgentsError::detail(StatusCode::BAD_REQUEST, "content_markdown é obrigatório.")
+        })?
+        .to_owned();
     if content.len() > MAX_REFERENCE_BYTES as usize {
-        return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Referência excede o limite de 256 KB."));
+        return Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Referência excede o limite de 256 KB.",
+        ));
     }
-    let title = body.get("title").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-    let when_to_load = body.get("when_to_load").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    let title = body
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let when_to_load = body
+        .get("when_to_load")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
     if title.chars().count() > 200 || when_to_load.chars().count() > 500 {
-        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Título ou instrução de carregamento excede o limite."));
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Título ou instrução de carregamento excede o limite.",
+        ));
     }
     let owner = session.username.clone();
     let actor = session.username.clone();
     let role_for_read = role.clone();
     let (core, existing) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
-        let refs = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let core = repo
+            .get_agent_core(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let refs = repo
+            .list_references(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, refs))
-    }).await?;
+    })
+    .await?;
     if core.is_null() {
-        return Err(AgentsError::detail(StatusCode::NOT_FOUND, "Núcleo do especialista não encontrado."));
+        return Err(AgentsError::detail(
+            StatusCode::NOT_FOUND,
+            "Núcleo do especialista não encontrado.",
+        ));
     }
-    let was_created = !existing.iter().any(|reference| reference.path == reference_path);
-    let mut references: Vec<Value> = existing.iter().map(|reference| reference.full_json()).collect();
+    let was_created = !existing
+        .iter()
+        .any(|reference| reference.path == reference_path);
+    let mut references: Vec<Value> = existing
+        .iter()
+        .map(|reference| reference.full_json())
+        .collect();
     let new_reference = serde_json::json!({
         "path": reference_path.clone(),
         "title": title,
         "when_to_load": when_to_load,
         "content_markdown": content.clone()
     });
-    if let Some(item) = references.iter_mut().find(|item| item.get("path").and_then(Value::as_str) == Some(reference_path.as_str())) {
+    if let Some(item) = references
+        .iter_mut()
+        .find(|item| item.get("path").and_then(Value::as_str) == Some(reference_path.as_str()))
+    {
         *item = new_reference;
     } else {
         references.push(new_reference);
     }
     if references.len() > MAX_PACKAGE_REFERENCES {
-        return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Limite de 20 referências por agente atingido."));
+        return Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Limite de 20 referências por agente atingido.",
+        ));
     }
-    let total_bytes: usize = references.iter().map(|item| item.get("content_markdown").and_then(Value::as_str).unwrap_or("").len()).sum();
+    let total_bytes: usize = references
+        .iter()
+        .map(|item| {
+            item.get("content_markdown")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .len()
+        })
+        .sum();
     if total_bytes > MAX_PACKAGE_REFERENCES_BYTES {
-        return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Referências excedem o limite total de 4 MB."));
+        return Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Referências excedem o limite total de 4 MB.",
+        ));
     }
     let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
     let digest = Sha256::digest(content.as_bytes());
     let hash: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    let action = if was_created { "agent_reference.created" } else { "agent_reference.updated" };
-    let detail = audit_detail(action, &role, serde_json::json!({
-        "path": reference_path.clone(), "sha256": hash, "bytes": content.len()
-    }));
+    let action = if was_created {
+        "agent_reference.created"
+    } else {
+        "agent_reference.updated"
+    };
+    let detail = audit_detail(
+        action,
+        &role,
+        serde_json::json!({
+            "path": reference_path.clone(), "sha256": hash, "bytes": content.len()
+        }),
+    );
     let owner_for_write = actor.clone();
     let role_for_write = role.clone();
     let path_for_read = reference_path.clone();
     let (saved_core, saved_reference) = run_write_agents(&state, move |repo| {
-        let core = repo.import_agent_package_synced(
-            &owner_for_write, &role_for_write,
-            core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
-            core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
-            core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
-            &references, &workspace_dir, None, &actor, action, &detail
-        ).map_err(storage_error)?;
-        let reference = repo.get_reference(&owner_for_write, &role_for_write, &path_for_read)
+        let core = repo
+            .import_agent_package_synced(
+                &owner_for_write,
+                &role_for_write,
+                core.get("soul_markdown")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                core.get("memory_markdown")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                core.get("skill_markdown")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                &references,
+                &workspace_dir,
+                None,
+                &actor,
+                action,
+                &detail,
+            )
+            .map_err(storage_error)?;
+        let reference = repo
+            .get_reference(&owner_for_write, &role_for_write, &path_for_read)
             .map_err(storage_error)?
-            .ok_or_else(|| AgentsError::detail(StatusCode::INTERNAL_SERVER_ERROR, "Referência salva não pôde ser relida."))?;
+            .ok_or_else(|| {
+                AgentsError::detail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Referência salva não pôde ser relida.",
+                )
+            })?;
         Ok((core, reference))
-    }).await?;
+    })
+    .await?;
     let _ = saved_core;
     Ok(Json(saved_reference.summary_json()))
 }
@@ -886,37 +1008,71 @@ async fn delete_agent_reference(
     let actor = session.username.clone();
     let role_for_read = role.clone();
     let (core, existing) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
-        let refs = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let core = repo
+            .get_agent_core(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let refs = repo
+            .list_references(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, refs))
-    }).await?;
+    })
+    .await?;
     if core.is_null() {
-        return Err(AgentsError::detail(StatusCode::NOT_FOUND, "Núcleo do especialista não encontrado."));
+        return Err(AgentsError::detail(
+            StatusCode::NOT_FOUND,
+            "Núcleo do especialista não encontrado.",
+        ));
     }
-    let mut references: Vec<Value> = existing.iter().map(|reference| reference.full_json()).collect();
+    let mut references: Vec<Value> = existing
+        .iter()
+        .map(|reference| reference.full_json())
+        .collect();
     let before = references.len();
-    references.retain(|item| item.get("path").and_then(Value::as_str) != Some(reference_path.as_str()));
+    references
+        .retain(|item| item.get("path").and_then(Value::as_str) != Some(reference_path.as_str()));
     if references.len() == before {
-        return Ok(Json(serde_json::json!({ "deleted": false, "path": reference_path })));
+        return Ok(Json(
+            serde_json::json!({ "deleted": false, "path": reference_path }),
+        ));
     }
     let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
-    let detail = audit_detail("agent_reference.deleted", &role, serde_json::json!({
-        "path": reference_path.clone()
-    }));
+    let detail = audit_detail(
+        "agent_reference.deleted",
+        &role,
+        serde_json::json!({
+            "path": reference_path.clone()
+        }),
+    );
     let owner_for_write = actor.clone();
     let role_for_write = role.clone();
     let response_path = reference_path.clone();
     run_write_agents(&state, move |repo| {
         repo.import_agent_package_synced(
-            &owner_for_write, &role_for_write,
-            core.get("soul_markdown").and_then(Value::as_str).unwrap_or(""),
-            core.get("memory_markdown").and_then(Value::as_str).unwrap_or(""),
-            core.get("skill_markdown").and_then(Value::as_str).unwrap_or(""),
-            &references, &workspace_dir, None, &actor, "agent_reference.deleted", &detail
-        ).map_err(storage_error)?;
+            &owner_for_write,
+            &role_for_write,
+            core.get("soul_markdown")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+            core.get("memory_markdown")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+            core.get("skill_markdown")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+            &references,
+            &workspace_dir,
+            None,
+            &actor,
+            "agent_reference.deleted",
+            &detail,
+        )
+        .map_err(storage_error)?;
         Ok(())
-    }).await?;
-    Ok(Json(serde_json::json!({ "deleted": true, "path": response_path })))
+    })
+    .await?;
+    Ok(Json(
+        serde_json::json!({ "deleted": true, "path": response_path }),
+    ))
 }
 
 // 25. `GET /agents/:role/package/export` — ZIP armazenado com o núcleo, as
@@ -1502,7 +1658,9 @@ async fn update_agent_config(
         let index = agents
             .iter()
             .position(|agent| agent.get("role").and_then(Value::as_str) == Some(role.as_str()))
-            .ok_or_else(|| AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado."))?;
+            .ok_or_else(|| {
+                AgentsError::detail(StatusCode::NOT_FOUND, "Especialista não encontrado.")
+            })?;
 
         let mut updated = agents[index].clone();
         let fields = ["name", "mission", "preferred_model", "system_prompt"];
@@ -1511,26 +1669,41 @@ async fn update_agent_config(
                 if let Some(text) = value.as_str() {
                     let clean = text.trim();
                     if field == "name" && (clean.is_empty() || js_len(clean) < 2) {
-                        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Informe um nome válido para o especialista."));
+                        return Err(AgentsError::detail(
+                            StatusCode::BAD_REQUEST,
+                            "Informe um nome válido para o especialista.",
+                        ));
                     }
                     set_field(&mut updated, field, Value::String(clean.to_owned()));
                 } else if !value.is_null() {
-                    return Err(AgentsError::detail(StatusCode::BAD_REQUEST, format!("O campo {field} deve ser texto.")));
+                    return Err(AgentsError::detail(
+                        StatusCode::BAD_REQUEST,
+                        format!("O campo {field} deve ser texto."),
+                    ));
                 }
             }
         }
         if let Some(value) = body.get("allowed_tools") {
             let Some(items) = value.as_array() else {
-                return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "allowed_tools deve ser uma lista."));
+                return Err(AgentsError::detail(
+                    StatusCode::BAD_REQUEST,
+                    "allowed_tools deve ser uma lista.",
+                ));
             };
             let mut tools = Vec::new();
             for item in items {
                 let Some(raw) = item.as_str() else {
-                    return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Cada ferramenta deve ser texto."));
+                    return Err(AgentsError::detail(
+                        StatusCode::BAD_REQUEST,
+                        "Cada ferramenta deve ser texto.",
+                    ));
                 };
                 let clean = raw.trim().to_lowercase();
                 if clean.is_empty() || clean.len() > 80 {
-                    return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Nome de ferramenta inválido."));
+                    return Err(AgentsError::detail(
+                        StatusCode::BAD_REQUEST,
+                        "Nome de ferramenta inválido.",
+                    ));
                 }
                 let normalized = clean.replace(' ', "_");
                 if !tools.contains(&Value::String(normalized.clone())) {
@@ -1540,21 +1713,28 @@ async fn update_agent_config(
             set_field(&mut updated, "allowed_tools", Value::Array(tools));
         }
 
-        let summary = body.get("change_summary")
+        let summary = body
+            .get("change_summary")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .unwrap_or("Edição da configuração do especialista");
         let current_version = updated.get("version").and_then(Value::as_i64).unwrap_or(1);
-        set_field(&mut updated, "version", Value::from(current_version.saturating_add(1)));
+        set_field(
+            &mut updated,
+            "version",
+            Value::from(current_version.saturating_add(1)),
+        );
         let saved_at = repo.now_iso().map_err(storage_error)?;
         set_field(&mut updated, "updated_at", Value::String(saved_at.clone()));
         record_agent_version(&mut versions, &updated, summary, &saved_at);
         agents[index] = updated.clone();
-        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents)).map_err(storage_error)?;
+        repo.save_namespace(AGENTS_LIST_NAMESPACE, &Value::Array(agents))
+            .map_err(storage_error)?;
         save_versions(repo, &versions)?;
         Ok(updated)
-    }).await?;
+    })
+    .await?;
     Ok(Json(response))
 }
 const AGENT_BLUEPRINT_VERSION: i64 = 1;
@@ -1584,12 +1764,15 @@ fn agent_blueprints_root() -> Result<PathBuf, AgentsError> {
     for candidate in candidates {
         if candidate.is_dir() {
             return std::fs::canonicalize(&candidate).map_err(|error| {
-                ApiError::internal(format!("Não foi possível resolver a biblioteca de blueprints: {error}")).into()
+                ApiError::internal(format!(
+                    "Não foi possível resolver a biblioteca de blueprints: {error}"
+                ))
+                .into()
             });
         }
     }
     Err(AgentsError::Api(ApiError::service_unavailable(
-        "Biblioteca de blueprints não encontrada. Verifique CALMON_AGENT_BLUEPRINTS_DIR."
+        "Biblioteca de blueprints não encontrada. Verifique CALMON_AGENT_BLUEPRINTS_DIR.",
     )))
 }
 
@@ -1599,33 +1782,53 @@ fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsErr
     let dir = root.join(&role);
     let meta = std::fs::symlink_metadata(&dir).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
-            AgentsError::detail(StatusCode::NOT_FOUND, "Blueprint não encontrado para este especialista.")
+            AgentsError::detail(
+                StatusCode::NOT_FOUND,
+                "Blueprint não encontrado para este especialista.",
+            )
         } else {
             ApiError::internal(format!("Falha ao inspecionar blueprint: {error}")).into()
         }
     })?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(AgentsError::detail(StatusCode::NOT_FOUND, "Blueprint não encontrado para este especialista."));
+        return Err(AgentsError::detail(
+            StatusCode::NOT_FOUND,
+            "Blueprint não encontrado para este especialista.",
+        ));
     }
     let canonical_dir = std::fs::canonicalize(&dir)
         .map_err(|error| ApiError::internal(format!("Falha ao resolver blueprint: {error}")))?;
     if !canonical_dir.starts_with(&root) {
-        return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Blueprint fora da biblioteca permitida."));
+        return Err(AgentsError::detail(
+            StatusCode::FORBIDDEN,
+            "Blueprint fora da biblioteca permitida.",
+        ));
     }
     let read_required = |name: &str, limit: usize| -> Result<String, AgentsError> {
         let path = canonical_dir.join(name);
-        let meta = std::fs::symlink_metadata(&path)
-            .map_err(|error| AgentsError::detail(StatusCode::NOT_FOUND, format!("Blueprint sem {name}: {error}")))?;
+        let meta = std::fs::symlink_metadata(&path).map_err(|error| {
+            AgentsError::detail(
+                StatusCode::NOT_FOUND,
+                format!("Blueprint sem {name}: {error}"),
+            )
+        })?;
         if meta.file_type().is_symlink() || !meta.is_file() || meta.len() as usize > limit {
-            return Err(AgentsError::detail(StatusCode::UNPROCESSABLE_ENTITY, format!("Arquivo {name} do blueprint é inválido ou excede o limite.")));
+            return Err(AgentsError::detail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("Arquivo {name} do blueprint é inválido ou excede o limite."),
+            ));
         }
         let canonical = std::fs::canonicalize(&path)
             .map_err(|error| ApiError::internal(format!("Falha ao resolver {name}: {error}")))?;
         if !canonical.starts_with(&canonical_dir) {
-            return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Arquivo do blueprint fora da pasta permitida."));
+            return Err(AgentsError::detail(
+                StatusCode::FORBIDDEN,
+                "Arquivo do blueprint fora da pasta permitida.",
+            ));
         }
-        std::fs::read_to_string(canonical)
-            .map_err(|error| ApiError::internal(format!("Falha ao ler {name} do blueprint: {error}")).into())
+        std::fs::read_to_string(canonical).map_err(|error| {
+            ApiError::internal(format!("Falha ao ler {name} do blueprint: {error}")).into()
+        })
     };
     let soul = read_required("SOUL.md", MAX_SOUL_CHARS)?;
     let memory = read_required("MEMORY.md", MAX_MEMORY_CHARS)?;
@@ -1633,12 +1836,19 @@ fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsErr
     let references_dir = canonical_dir.join("references");
     if let Ok(meta) = std::fs::symlink_metadata(&references_dir) {
         if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(AgentsError::detail(StatusCode::UNPROCESSABLE_ENTITY, "Diretório references do blueprint é inválido."));
+            return Err(AgentsError::detail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Diretório references do blueprint é inválido.",
+            ));
         }
-        let resolved = std::fs::canonicalize(&references_dir)
-            .map_err(|error| ApiError::internal(format!("Falha ao resolver diretório references: {error}")))?;
+        let resolved = std::fs::canonicalize(&references_dir).map_err(|error| {
+            ApiError::internal(format!("Falha ao resolver diretório references: {error}"))
+        })?;
         if !resolved.starts_with(&canonical_dir) {
-            return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Diretório references fora do blueprint."));
+            return Err(AgentsError::detail(
+                StatusCode::FORBIDDEN,
+                "Diretório references fora do blueprint.",
+            ));
         }
     }
     let mut references = Vec::new();
@@ -1646,33 +1856,61 @@ fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsErr
     match std::fs::read_dir(&references_dir) {
         Ok(entries) => {
             for entry in entries {
-                let entry = entry.map_err(|error| ApiError::internal(format!("Falha ao listar referências do blueprint: {error}")))?;
+                let entry = entry.map_err(|error| {
+                    ApiError::internal(format!("Falha ao listar referências do blueprint: {error}"))
+                })?;
                 let path = entry.path();
-                let file_type = entry.file_type().map_err(|error| ApiError::internal(format!("Falha ao inspecionar referência do blueprint: {error}")))?;
+                let file_type = entry.file_type().map_err(|error| {
+                    ApiError::internal(format!(
+                        "Falha ao inspecionar referência do blueprint: {error}"
+                    ))
+                })?;
                 if file_type.is_symlink() {
-                    return Err(AgentsError::detail(StatusCode::UNPROCESSABLE_ENTITY, "Blueprint contém referência por link simbólico."));
+                    return Err(AgentsError::detail(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "Blueprint contém referência por link simbólico.",
+                    ));
                 }
-                if !file_type.is_file() || path.extension().and_then(|value| value.to_str()) != Some("md") {
+                if !file_type.is_file()
+                    || path.extension().and_then(|value| value.to_str()) != Some("md")
+                {
                     continue;
                 }
                 let filename = entry.file_name().to_string_lossy().into_owned();
                 let relative = format!("references/{filename}");
-                let Some(normalized) = normalize_reference_path(&relative) else { continue; };
-                let metadata = std::fs::metadata(&path).map_err(|error| ApiError::internal(format!("Falha ao ler metadados da referência: {error}")))?;
+                let Some(normalized) = normalize_reference_path(&relative) else {
+                    continue;
+                };
+                let metadata = std::fs::metadata(&path).map_err(|error| {
+                    ApiError::internal(format!("Falha ao ler metadados da referência: {error}"))
+                })?;
                 if metadata.len() > MAX_REFERENCE_BYTES as u64 {
-                    return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, format!("Referência {filename} excede 256 KB.")));
+                    return Err(AgentsError::detail(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        format!("Referência {filename} excede 256 KB."),
+                    ));
                 }
                 total_bytes = total_bytes.saturating_add(metadata.len() as usize);
-                if total_bytes > MAX_PACKAGE_REFERENCES_BYTES || references.len() >= MAX_PACKAGE_REFERENCES {
-                    return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, "Blueprint excede o limite total de referências."));
+                if total_bytes > MAX_PACKAGE_REFERENCES_BYTES
+                    || references.len() >= MAX_PACKAGE_REFERENCES
+                {
+                    return Err(AgentsError::detail(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "Blueprint excede o limite total de referências.",
+                    ));
                 }
-                let canonical = std::fs::canonicalize(&path)
-                    .map_err(|error| ApiError::internal(format!("Falha ao resolver referência: {error}")))?;
+                let canonical = std::fs::canonicalize(&path).map_err(|error| {
+                    ApiError::internal(format!("Falha ao resolver referência: {error}"))
+                })?;
                 if !canonical.starts_with(&canonical_dir) {
-                    return Err(AgentsError::detail(StatusCode::FORBIDDEN, "Referência do blueprint fora da pasta permitida."));
+                    return Err(AgentsError::detail(
+                        StatusCode::FORBIDDEN,
+                        "Referência do blueprint fora da pasta permitida.",
+                    ));
                 }
-                let content = std::fs::read_to_string(canonical)
-                    .map_err(|error| ApiError::internal(format!("Falha ao ler referência {filename}: {error}")))?;
+                let content = std::fs::read_to_string(canonical).map_err(|error| {
+                    ApiError::internal(format!("Falha ao ler referência {filename}: {error}"))
+                })?;
                 references.push(serde_json::json!({
                     "path": normalized,
                     "title": reference_title_from_markdown(&content),
@@ -1682,31 +1920,58 @@ fn read_blueprint_package(role: &str) -> Result<AgentBlueprintPackage, AgentsErr
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(ApiError::internal(format!("Falha ao abrir referências do blueprint: {error}")).into()),
+        Err(error) => {
+            return Err(ApiError::internal(format!(
+                "Falha ao abrir referências do blueprint: {error}"
+            ))
+            .into())
+        }
     }
     references.sort_by(|left, right| left["path"].as_str().cmp(&right["path"].as_str()));
-    Ok(AgentBlueprintPackage { soul, memory, skill, references })
+    Ok(AgentBlueprintPackage {
+        soul,
+        memory,
+        skill,
+        references,
+    })
 }
 
-fn agent_package_workspace_dir(state: &AppState, owner: &str, role: &str) -> Result<PathBuf, AgentsError> {
+fn agent_package_workspace_dir(
+    state: &AppState,
+    owner: &str,
+    role: &str,
+) -> Result<PathBuf, AgentsError> {
     let db_path = storage_path(state)?;
-    let data_dir = db_path.parent().ok_or_else(|| ApiError::internal("Diretório de dados SQLite inválido."))?;
+    let data_dir = db_path
+        .parent()
+        .ok_or_else(|| ApiError::internal("Diretório de dados SQLite inválido."))?;
     let data_root = std::fs::canonicalize(data_dir)
         .map_err(|error| ApiError::internal(format!("Diretório de dados indisponível: {error}")))?;
     let normalized_owner = calmon_storage::normalize_owner_user_id(owner);
     let digest = Sha256::digest(normalized_owner.as_bytes());
-    let owner_key: String = digest[..6].iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(data_root.join("workspaces").join(format!("u_{owner_key}")).join(format!("agent_{}", read_package_role(role)?)))
+    let owner_key: String = digest[..6]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(data_root
+        .join("workspaces")
+        .join(format!("u_{owner_key}"))
+        .join(format!("agent_{}", read_package_role(role)?)))
 }
 
 fn agent_package_hash(soul: &str, memory: &str, skill: &str) -> String {
     let normalize = |value: &str| {
         calmon_storage::js_trim(&value.replace("\r\n", "\n").replace('\r', "\n")).to_owned()
     };
-    let digest = Sha256::digest(format!(
-        "{}\n---\n{}\n---\n{}",
-        normalize(soul), normalize(memory), normalize(skill)
-    ).as_bytes());
+    let digest = Sha256::digest(
+        format!(
+            "{}\n---\n{}\n---\n{}",
+            normalize(soul),
+            normalize(memory),
+            normalize(skill)
+        )
+        .as_bytes(),
+    );
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("sha256:{hex}")
 }
@@ -1725,75 +1990,148 @@ async fn restore_agent_package(
     let role = read_package_role(&role)?;
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     if body.get("confirm").and_then(Value::as_bool) != Some(true) {
-        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Confirme a restauração do pacote."));
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Confirme a restauração do pacote.",
+        ));
     }
-    let raw_sections = body.get("sections").and_then(Value::as_array)
-        .ok_or_else(|| AgentsError::detail(StatusCode::BAD_REQUEST, "Informe as seções que deseja restaurar."))?;
+    let raw_sections = body
+        .get("sections")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                "Informe as seções que deseja restaurar.",
+            )
+        })?;
     let mut sections = Vec::new();
     for value in raw_sections {
         let section = value.as_str().unwrap_or("");
         if !["soul", "memory", "skill"].contains(&section) {
-            return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Seção inválida. Use soul, memory ou skill."));
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                "Seção inválida. Use soul, memory ou skill.",
+            ));
         }
         if !sections.iter().any(|existing| existing == section) {
             sections.push(section.to_owned());
         }
     }
     if sections.is_empty() {
-        return Err(AgentsError::detail(StatusCode::BAD_REQUEST, "Selecione ao menos uma seção."));
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Selecione ao menos uma seção.",
+        ));
     }
     let blueprint = read_blueprint_package(&role)?;
     let owner = session.username.clone();
     let role_for_read = role.clone();
     let (existing_core, existing_references) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
-        let references = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let core = repo
+            .get_agent_core(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let references = repo
+            .list_references(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, references))
-    }).await?;
-    let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
-    let customized_sections: Vec<String> = sections.iter().filter(|section| {
-        match section.as_str() {
+    })
+    .await?;
+    let current = |field: &str| {
+        existing_core
+            .get(field)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let customized_sections: Vec<String> = sections
+        .iter()
+        .filter(|section| match section.as_str() {
             "soul" => current("soul_markdown") != blueprint.soul,
             "memory" => current("memory_markdown") != blueprint.memory,
             "skill" => current("skill_markdown") != blueprint.skill,
             _ => false,
-        }
-    }).cloned().collect();
+        })
+        .cloned()
+        .collect();
     let force = body.get("force").and_then(Value::as_bool) == Some(true);
     if !customized_sections.is_empty() && !force {
-        return Err(AgentsError::body(StatusCode::CONFLICT, serde_json::json!({
-            "detail": "O pacote possui alterações locais. Confirme force para sobrescrever as seções selecionadas.",
-            "customized_sections": customized_sections
-        })));
+        return Err(AgentsError::body(
+            StatusCode::CONFLICT,
+            serde_json::json!({
+                "detail": "O pacote possui alterações locais. Confirme force para sobrescrever as seções selecionadas.",
+                "customized_sections": customized_sections
+            }),
+        ));
     }
-    let soul = if sections.iter().any(|section| section == "soul") { blueprint.soul.clone() } else { current("soul_markdown") };
-    let memory = if sections.iter().any(|section| section == "memory") { blueprint.memory.clone() } else { current("memory_markdown") };
-    let skill = if sections.iter().any(|section| section == "skill") { blueprint.skill.clone() } else { current("skill_markdown") };
-    let customized_after_restore = soul != blueprint.soul || memory != blueprint.memory || skill != blueprint.skill;
-    let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
+    let soul = if sections.iter().any(|section| section == "soul") {
+        blueprint.soul.clone()
+    } else {
+        current("soul_markdown")
+    };
+    let memory = if sections.iter().any(|section| section == "memory") {
+        blueprint.memory.clone()
+    } else {
+        current("memory_markdown")
+    };
+    let skill = if sections.iter().any(|section| section == "skill") {
+        blueprint.skill.clone()
+    } else {
+        current("skill_markdown")
+    };
+    let customized_after_restore =
+        soul != blueprint.soul || memory != blueprint.memory || skill != blueprint.skill;
+    let references: Vec<Value> = existing_references
+        .iter()
+        .map(|reference| reference.full_json())
+        .collect();
     let workspace_dir = agent_package_workspace_dir(&state, &session.username, &role)?;
-    let detail = audit_detail("agent_package.restored", &role, serde_json::json!({
-        "blueprint_id": role.clone(),
-        "blueprint_version": AGENT_BLUEPRINT_VERSION,
-        "sections": sections.clone(),
-        "references_preserved": references.len(),
-        "package_hash": agent_package_hash(&soul, &memory, &skill),
-        "forced": force
-    }));
+    let detail = audit_detail(
+        "agent_package.restored",
+        &role,
+        serde_json::json!({
+            "blueprint_id": role.clone(),
+            "blueprint_version": AGENT_BLUEPRINT_VERSION,
+            "sections": sections.clone(),
+            "references_preserved": references.len(),
+            "package_hash": agent_package_hash(&soul, &memory, &skill),
+            "forced": force
+        }),
+    );
     let owner_for_write = session.username.clone();
     let actor = session.username.clone();
     let role_for_write = role.clone();
     let (saved_core, saved_references) = run_write_agents(&state, move |repo| {
-        let core = repo.import_agent_package_synced(
-            &owner_for_write, &role_for_write, &soul, &memory, &skill, &references,
-            &workspace_dir,
-            Some((&role_for_write, AGENT_BLUEPRINT_VERSION, customized_after_restore)),
-            &actor, "agent_package.restored", &detail
-        ).map_err(storage_error)?;
-        let refs = repo.list_references(&owner_for_write, &role_for_write).map_err(storage_error)?;
+        let core = repo
+            .import_agent_package_synced(
+                &owner_for_write,
+                &role_for_write,
+                &soul,
+                &memory,
+                &skill,
+                &references,
+                &workspace_dir,
+                Some((
+                    &role_for_write,
+                    AGENT_BLUEPRINT_VERSION,
+                    customized_after_restore,
+                )),
+                &actor,
+                "agent_package.restored",
+                &detail,
+            )
+            .map_err(storage_error)?;
+        let refs = repo
+            .list_references(&owner_for_write, &role_for_write)
+            .map_err(storage_error)?;
         Ok((core, refs))
-    }).await?;
-    Ok(Json(package_view(&role, None, &saved_core, &saved_references)))
+    })
+    .await?;
+    Ok(Json(package_view(
+        &role,
+        None,
+        &saved_core,
+        &saved_references,
+    )))
 }
 
 // 18. Leitura do pacote local: não semeia blueprint nem altera o banco.
@@ -1806,10 +2144,15 @@ async fn get_agent_package(
     let owner = session.username;
     let role_for_read = role.clone();
     let (core, references) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
-        let references = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let core = repo
+            .get_agent_core(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let references = repo
+            .list_references(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, references))
-    }).await?;
+    })
+    .await?;
     let mut view = package_view(&role, None, &core, &references);
     if view.get("blueprint").map(Value::is_null).unwrap_or(true)
         && read_blueprint_package(&role).is_ok()
@@ -1832,13 +2175,23 @@ async fn save_agent_package(
 ) -> Result<Json<Value>, AgentsError> {
     let role = read_package_role(&role)?;
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
-    for (field, limit) in [("soul_markdown", MAX_SOUL_CHARS), ("memory_markdown", MAX_MEMORY_CHARS), ("skill_markdown", MAX_SKILL_CHARS)] {
+    for (field, limit) in [
+        ("soul_markdown", MAX_SOUL_CHARS),
+        ("memory_markdown", MAX_MEMORY_CHARS),
+        ("skill_markdown", MAX_SKILL_CHARS),
+    ] {
         if let Some(value) = body.get(field) {
             if !value.is_string() {
-                return Err(AgentsError::detail(StatusCode::BAD_REQUEST, format!("{field} deve ser texto.")));
+                return Err(AgentsError::detail(
+                    StatusCode::BAD_REQUEST,
+                    format!("{field} deve ser texto."),
+                ));
             }
             if value.as_str().unwrap_or("").chars().count() > limit {
-                return Err(AgentsError::detail(StatusCode::PAYLOAD_TOO_LARGE, format!("{field} excede o limite permitido.")));
+                return Err(AgentsError::detail(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!("{field} excede o limite permitido."),
+                ));
             }
         }
     }
@@ -1846,36 +2199,90 @@ async fn save_agent_package(
     let actor = session.username.clone();
     let role_for_read = role.clone();
     let (existing_core, existing_references) = run_read(&state, move |repo| {
-        let core = repo.get_agent_core(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
-        let references = repo.list_references(&owner, &role_for_read).map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let core = repo
+            .get_agent_core(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
+        let references = repo
+            .list_references(&owner, &role_for_read)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         Ok((core, references))
-    }).await?;
-    let current = |field: &str| existing_core.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
-    let soul = body.get("soul_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("soul_markdown"));
-    let memory = body.get("memory_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("memory_markdown"));
-    let skill = body.get("skill_markdown").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| current("skill_markdown"));
-    let references: Vec<Value> = existing_references.iter().map(|reference| reference.full_json()).collect();
+    })
+    .await?;
+    let current = |field: &str| {
+        existing_core
+            .get(field)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let soul = body
+        .get("soul_markdown")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| current("soul_markdown"));
+    let memory = body
+        .get("memory_markdown")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| current("memory_markdown"));
+    let skill = body
+        .get("skill_markdown")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| current("skill_markdown"));
+    let references: Vec<Value> = existing_references
+        .iter()
+        .map(|reference| reference.full_json())
+        .collect();
     let workspace_dir = agent_package_workspace_dir(&state, &actor, &role)?;
     let changed_sections: Vec<&str> = [
-        ("soul", "soul_markdown"), ("memory", "memory_markdown"), ("skill", "skill_markdown")
-    ].iter().filter_map(|(section, field)| body.get(*field).map(|_| *section)).collect();
-    let detail = audit_detail("agent_package.updated", &role, serde_json::json!({
-        "sections": changed_sections,
-        "references_count": references.len(),
-        "package_hash": agent_package_hash(&soul, &memory, &skill),
-        "bytes": soul.len() + memory.len() + skill.len()
-    }));
+        ("soul", "soul_markdown"),
+        ("memory", "memory_markdown"),
+        ("skill", "skill_markdown"),
+    ]
+    .iter()
+    .filter_map(|(section, field)| body.get(*field).map(|_| *section))
+    .collect();
+    let detail = audit_detail(
+        "agent_package.updated",
+        &role,
+        serde_json::json!({
+            "sections": changed_sections,
+            "references_count": references.len(),
+            "package_hash": agent_package_hash(&soul, &memory, &skill),
+            "bytes": soul.len() + memory.len() + skill.len()
+        }),
+    );
     let owner_for_write = actor.clone();
     let role_for_write = role.clone();
     let (saved_core, saved_references) = run_write_agents(&state, move |repo| {
-        let core = repo.import_agent_package_synced(
-            &owner_for_write, &role_for_write, &soul, &memory, &skill, &references,
-            &workspace_dir, None, &actor, "agent_package.updated", &detail
-        ).map_err(storage_error)?;
-        let refs = repo.list_references(&owner_for_write, &role_for_write).map_err(storage_error)?;
+        let core = repo
+            .import_agent_package_synced(
+                &owner_for_write,
+                &role_for_write,
+                &soul,
+                &memory,
+                &skill,
+                &references,
+                &workspace_dir,
+                None,
+                &actor,
+                "agent_package.updated",
+                &detail,
+            )
+            .map_err(storage_error)?;
+        let refs = repo
+            .list_references(&owner_for_write, &role_for_write)
+            .map_err(storage_error)?;
         Ok((core, refs))
-    }).await?;
-    Ok(Json(package_view(&role, None, &saved_core, &saved_references)))
+    })
+    .await?;
+    Ok(Json(package_view(
+        &role,
+        None,
+        &saved_core,
+        &saved_references,
+    )))
 }
 // 8. `PUT /agents/:role/skills` sob o lease `agents`.
 ///
@@ -2549,22 +2956,40 @@ async fn import_agent_package(
         .collect();
     let workspace_dir = agent_package_workspace_dir(&state, &owner, &role)?;
     let actor = owner.clone();
-    let detail = audit_detail("agent_package.imported", &role, serde_json::json!({
-        "files": file_names.len(),
-        "references_count": reference_values.len(),
-        "package_hash": agent_package_hash(&soul, &memory, &skill),
-        "bytes": soul.len() + memory.len() + skill.len()
-    }));
+    let detail = audit_detail(
+        "agent_package.imported",
+        &role,
+        serde_json::json!({
+            "files": file_names.len(),
+            "references_count": reference_values.len(),
+            "package_hash": agent_package_hash(&soul, &memory, &skill),
+            "bytes": soul.len() + memory.len() + skill.len()
+        }),
+    );
     let owner_for_write = owner.clone();
     let role_for_write = role.clone();
     let (core_after, references_after) = run_write_agents(&state, move |repo| {
-        let core = repo.import_agent_package_synced(
-            &owner_for_write, &role_for_write, &soul, &memory, &skill, &reference_values,
-            &workspace_dir, None, &actor, "agent_package.imported", &detail
-        ).map_err(storage_error)?;
-        let references = repo.list_references(&owner_for_write, &role_for_write).map_err(storage_error)?;
+        let core = repo
+            .import_agent_package_synced(
+                &owner_for_write,
+                &role_for_write,
+                &soul,
+                &memory,
+                &skill,
+                &reference_values,
+                &workspace_dir,
+                None,
+                &actor,
+                "agent_package.imported",
+                &detail,
+            )
+            .map_err(storage_error)?;
+        let references = repo
+            .list_references(&owner_for_write, &role_for_write)
+            .map_err(storage_error)?;
         Ok((core, references))
-    }).await?;
+    })
+    .await?;
     let view = package_view(&role, agent.as_ref(), &core_after, &references_after);
     let mut out = Map::new();
     out.insert("imported".to_owned(), Value::Bool(true));
@@ -3592,8 +4017,14 @@ async fn agent_stream(
             "requested_model".to_owned(),
             Value::String(requested_model.clone()),
         );
-        task_map.insert("model_used".to_owned(), Value::String(effective_model.clone()));
-        task_map.insert("fallback_occurred".to_owned(), Value::Bool(result.fallback_occurred));
+        task_map.insert(
+            "model_used".to_owned(),
+            Value::String(effective_model.clone()),
+        );
+        task_map.insert(
+            "fallback_occurred".to_owned(),
+            Value::Bool(result.fallback_occurred),
+        );
         task_map.insert(
             "routing_note".to_owned(),
             Value::String("Inferência OpenAI-compatible executada pelo runtime Rust.".to_owned()),
@@ -4163,16 +4594,16 @@ async fn agent_task(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::writer::DomainWriter;
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::Value;
-    use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::writer::DomainWriter;
-    use crate::{build_app, state::AppState};
     use std::sync::Arc;
     use std::time::Duration;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     struct Response {
         status: StatusCode,
@@ -5494,12 +5925,17 @@ mod tests {
         let agents = read_namespace(&fixture, "agents_list");
         assert_eq!(agents[0]["role"], "maria_teste");
         let skills = read_namespace(&fixture, "skills_list");
-        assert_eq!(skills[0]["name"], "Skill Nova");
+        let new_skill = skills
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|skill| skill["name"] == "Skill Nova")
+            .expect("skill nova criada");
         assert_eq!(
-            skills[0]["assigned_agents"],
+            new_skill["assigned_agents"],
             serde_json::json!(["maria_teste"])
         );
-        assert_eq!(skills[0]["allowed_tools"], serde_json::json!(["read_file"]));
+        assert_eq!(new_skill["allowed_tools"], serde_json::json!(["read_file"]));
         let versions = read_namespace(&fixture, "agent_versions");
         assert_eq!(versions[0][0], "maria_teste");
         assert_eq!(versions[0][1][0]["version"], 1);
@@ -5809,19 +6245,7 @@ mod tests {
         let (state, _fixture, _lease_dir) = agents_app_with_writer().await;
         for (method, uri) in [
             (Method::GET, "/api/v1/agents/tutor/core"),
-            (Method::GET, "/api/v1/agents/tutor/package"),
             (Method::PUT, "/api/v1/agents/tutor/core"),
-            (Method::PUT, "/api/v1/agents/tutor/config"),
-            (Method::PUT, "/api/v1/agents/tutor/package"),
-            (Method::POST, "/api/v1/agents/tutor/package/restore"),
-            (
-                Method::PUT,
-                "/api/v1/agents/tutor/references/references%2Fa.md",
-            ),
-            (
-                Method::DELETE,
-                "/api/v1/agents/tutor/references/references%2Fa.md",
-            ),
         ] {
             let response = send(
                 state.clone(),

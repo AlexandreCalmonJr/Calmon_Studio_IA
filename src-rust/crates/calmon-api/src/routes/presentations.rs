@@ -36,6 +36,17 @@
 // Só com `CALMON_RUST_WRITES` contendo `presentations`: lease → epoch →
 // conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a
 // flag as 8 rotas de escrita não existem aqui e o Express atende como hoje.
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::control_plane::artifact_engine::{
+    generate_structured_artifact, generate_structured_artifact_fallback, ArtifactKind,
+    StructuredArtifactInput,
+};
+use crate::control_plane::assistant_loop::AssistantRuntime;
+use crate::control_plane::presentation_export::{
+    build_presentation_pdf, build_presentation_pptx, presentation_file_slug, PresentationFileKind,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware;
@@ -49,17 +60,6 @@ use calmon_storage::{
     MAX_AI_INSTRUCTION,
 };
 use serde_json::{json, Map, Value};
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
-use crate::control_plane::artifact_engine::{
-    generate_structured_artifact, generate_structured_artifact_fallback, ArtifactKind,
-    StructuredArtifactInput,
-};
-use crate::control_plane::assistant_loop::AssistantRuntime;
-use crate::control_plane::presentation_export::{
-    build_presentation_pdf, build_presentation_pptx, presentation_file_slug, PresentationFileKind,
-};
-use crate::error::ApiError;
-use crate::state::AppState;
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.presentations_writer.is_some();
     let mut routes = Router::new()
@@ -610,26 +610,26 @@ async fn export_deck_file(
 }
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
-    use std::path::Path;
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-    use axum::body::{Body, Bytes};
-    use axum::extract::State as AxumState;
-    use axum::http::{header, Method, Request, StatusCode};
-    use axum::routing::post;
-    use axum::Router;
-    use http_body_util::BodyExt;
-    use serde_json::{json, Value};
-    use sqlx::Row;
-    use tokio::net::TcpListener;
-    use tower::ServiceExt;
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use crate::control_plane::zip::read_zip;
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
+    use axum::body::{Body, Bytes};
+    use axum::extract::State as AxumState;
+    use axum::http::{header, Method, Request, StatusCode};
+    use axum::routing::post;
+    use axum::Router;
     use calmon_storage::WriterCoordinator;
+    use http_body_util::BodyExt;
+    use serde_json::{json, Value};
+    use sqlx::Row;
+    use std::collections::VecDeque;
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use tokio::net::TcpListener;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     const PENDING_PASSWORD: &str = "sess-dora-troca";
     const BASE_DDL: &str = "CREATE TABLE app_state_snapshots (

@@ -102,12 +102,14 @@ pub fn build_app(state: AppState) -> Router {
     }
 }
 
-
 #[cfg(test)]
 mod standalone_router_tests {
     use super::build_app;
     use crate::state::AppState;
-    use axum::{body::Body, http::{Request, StatusCode}};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use tower::ServiceExt;
 
     #[tokio::test]

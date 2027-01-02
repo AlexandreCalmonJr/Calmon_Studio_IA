@@ -28,6 +28,11 @@
 // `content` já pronto; o Axum valida a URL (`isSafePublicWebUrl`) antes de
 // persistir e, em chamadas diretas, extrai o subset local de
 // texto/PDF/DOCX.
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::middleware;
@@ -46,11 +51,6 @@ use calmon_storage::{
 use serde_json::{json, Value};
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
-};
-use crate::error::ApiError;
-use crate::state::AppState;
 const FOLDERS_QUERY: &str = "\
 SELECT id, user_id, name, color_hex, icon, description, created_at, updated_at \
 FROM assistant_folders WHERE user_id = ?1 ORDER BY updated_at DESC";
@@ -1112,13 +1112,13 @@ fn js_string(value: &serde_json::Value) -> String {
 }
 #[cfg(test)]
 mod tests {
+    use super::{js_slice, round_to_5, split_paragraphs, tokenize};
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    use super::{js_slice, round_to_5, split_paragraphs, tokenize};
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     struct Response {
         status: StatusCode,
@@ -1870,10 +1870,10 @@ mod tests {
     /// defensivo de [`super::run_notebook_write`] é verificado nos handlers.
     #[tokio::test]
     async fn escritas_de_notebooks_sem_escritor_responde_503() {
+        use crate::auth::{Role, SessionUser};
         use axum::extract::{Extension, Path, State};
         use axum::response::IntoResponse;
         use axum::Json;
-        use crate::auth::{Role, SessionUser};
         fn status_of<T>(result: Result<T, super::NotebookError>) -> StatusCode {
             match result {
                 Ok(_) => StatusCode::OK,

@@ -407,8 +407,14 @@ impl KnowledgeRepository {
             if event.get("id").and_then(Value::as_str) == Some(id) {
                 if let Some(map) = event.as_object_mut() {
                     let attempts = map.get("attempts").and_then(Value::as_u64).unwrap_or(0);
-                    map.insert("attempts".to_owned(), Value::from(attempts.saturating_add(1)));
-                    map.insert("last_error".to_owned(), Value::String(error.chars().take(500).collect()));
+                    map.insert(
+                        "attempts".to_owned(),
+                        Value::from(attempts.saturating_add(1)),
+                    );
+                    map.insert(
+                        "last_error".to_owned(),
+                        Value::String(error.chars().take(500).collect()),
+                    );
                     map.insert("last_attempt_at".to_owned(), Value::String(now.to_owned()));
                     updated = true;
                 }
@@ -439,7 +445,10 @@ impl KnowledgeRepository {
                 });
             }
             let mut item = event.as_object().cloned().unwrap_or_default();
-            item.insert("id".to_owned(), Value::String(format!("rag_{}", self.random_hex(12)?)));
+            item.insert(
+                "id".to_owned(),
+                Value::String(format!("rag_{}", self.random_hex(12)?)),
+            );
             item.insert("created_at".to_owned(), Value::String(now.to_owned()));
             item.insert("attempts".to_owned(), Value::from(0));
             item.insert("last_error".to_owned(), Value::Null);
@@ -1410,11 +1419,8 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             "metadata": {"owner_user_id": "owner"}
         });
 
-        repo.index_document_with_rag(
-            &document,
-            &event,
-            "2026-12-31T00:00:00.000Z",
-        ).unwrap();
+        repo.index_document_with_rag(&document, &event, "2026-12-31T00:00:00.000Z")
+            .unwrap();
         let first = repo.load_rag_outbox().unwrap();
         assert_eq!(first.len(), 1);
         assert_eq!(repo.load_knowledge_docs().unwrap().len(), 1);
@@ -1427,19 +1433,20 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
                 "source_ref": "manual.md"
             }),
             "2026-12-31T00:00:01.000Z",
-        ).unwrap();
+        )
+        .unwrap();
         let queued = repo.load_rag_outbox().unwrap();
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0]["operation"], "delete");
 
         let id = queued[0]["id"].as_str().unwrap().to_owned();
-        assert!(repo.mark_rag_outbox_event_failed(
-            &id,
-            "worker offline",
-            "2026-12-31T00:00:02.000Z",
-        ).unwrap());
+        assert!(repo
+            .mark_rag_outbox_event_failed(&id, "worker offline", "2026-12-31T00:00:02.000Z",)
+            .unwrap());
         assert_eq!(repo.load_rag_outbox().unwrap()[0]["attempts"], 1);
-        assert!(repo.ack_rag_outbox_event(&id, "2026-12-31T00:00:03.000Z").unwrap());
+        assert!(repo
+            .ack_rag_outbox_event(&id, "2026-12-31T00:00:03.000Z")
+            .unwrap());
         assert!(repo.load_rag_outbox().unwrap().is_empty());
     }
 

@@ -37,11 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .min(i64::MAX as u128) as i64;
         let migration_path = db_path.clone();
         let report = tokio::task::spawn_blocking(move || {
-            calmon_storage::migrate_product_database_at_path(
-                &migration_path,
-                &backups_dir,
-                now_ms,
-            )
+            calmon_storage::migrate_product_database_at_path(&migration_path, &backups_dir, now_ms)
         })
         .await??;
         tracing::info!(

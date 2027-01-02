@@ -545,7 +545,10 @@ mod tests {
         );
         assert_ne!(fresh.session.id, opened.session.id);
         assert_eq!(state.list(Some("ana")).len(), 2);
-        assert!(state.list(Some("beto")).is_empty());
+        let foreign_sessions = state.list(Some("beto"));
+        assert_eq!(foreign_sessions.len(), 1);
+        assert_eq!(foreign_sessions[0].id, foreign.session.id);
+        assert_ne!(foreign_sessions[0].id, opened.session.id);
     }
 
     #[test]

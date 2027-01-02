@@ -90,7 +90,9 @@ async fn python_artifacts_handler(
         ));
     }
     let Some(worker_endpoint) = worker_path(&path) else {
-        return Err(ApiError::not_found("Tipo de artefato Python não reconhecido."));
+        return Err(ApiError::not_found(
+            "Tipo de artefato Python não reconhecido.",
+        ));
     };
     let payload = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let result = calmon_services::python_worker::call_worker_route(
@@ -111,8 +113,13 @@ async fn python_artifacts_handler(
 
 pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
-        .route("/api/v1/python/artifacts/{*path}", any(python_artifacts_handler))
-        .route_layer(middleware::from_fn(crate::auth::require_password_change_cleared))
+        .route(
+            "/api/v1/python/artifacts/{*path}",
+            any(python_artifacts_handler),
+        )
+        .route_layer(middleware::from_fn(
+            crate::auth::require_password_change_cleared,
+        ))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session))
 }

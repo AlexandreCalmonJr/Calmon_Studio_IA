@@ -791,10 +791,7 @@ impl SkillsRepository {
                 .iter()
                 .filter(|skill| {
                     skill.is_approved
-                        && skill
-                            .assigned_agents
-                            .iter()
-                            .any(|role| role == &agent.role)
+                        && skill.assigned_agents.iter().any(|role| role == &agent.role)
                 })
                 .map(|skill| skill.name.clone())
                 .collect();

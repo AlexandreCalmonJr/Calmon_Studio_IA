@@ -293,7 +293,9 @@ impl AssistantRuntime {
         let base_url = env_non_empty("CALMON_ASSISTANT_BASE_URL")?;
         let api_key = env_non_empty("CALMON_ASSISTANT_API_KEY")?;
         let model = env_non_empty("CALMON_ASSISTANT_MODEL")?;
-        let client = OpenAiClient::builder(base_url.clone(), api_key).build().ok()?;
+        let client = OpenAiClient::builder(base_url.clone(), api_key)
+            .build()
+            .ok()?;
         let max_steps = std::env::var("CALMON_ASSISTANT_MAX_STEPS")
             .ok()
             .and_then(|value| value.trim().parse::<usize>().ok())
@@ -306,7 +308,10 @@ impl AssistantRuntime {
             fallback_clients: Vec::new(),
             is_local: url::Url::parse(&base_url)
                 .ok()
-                .and_then(|url| url.host_str().map(|host| host == "localhost" || host == "127.0.0.1" || host == "::1"))
+                .and_then(|url| {
+                    url.host_str()
+                        .map(|host| host == "localhost" || host == "127.0.0.1" || host == "::1")
+                })
                 .unwrap_or(false),
         })
     }
@@ -404,23 +409,29 @@ impl ToolExecutor for EventExecutor {
                     .and_then(|value| value.as_object().cloned())
                     .unwrap_or_default();
                 let risk = crate::control_plane::agent_tool_policy::classify_native_tool_risk(
-                    &tool,
-                    &arguments,
+                    &tool, &arguments,
                 );
                 let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
                     crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
                     tool.clone(),
                     risk,
                 );
-                if let crate::control_plane::agent_tool_policy::ToolAccessDecision::Denied { code, reason } =
-                    crate::control_plane::agent_tool_policy::evaluate_agent_tool_access(Some(policy), &request)
-                {
-                    return ToolOutcome::failure(serde_json::json!({
-                        "status": "denied",
-                        "error": code.as_str(),
-                        "reason": reason,
-                        "tool": tool,
-                    }).to_string());
+                if let crate::control_plane::agent_tool_policy::ToolAccessDecision::Denied {
+                    code,
+                    reason,
+                } = crate::control_plane::agent_tool_policy::evaluate_agent_tool_access(
+                    Some(policy),
+                    &request,
+                ) {
+                    return ToolOutcome::failure(
+                        serde_json::json!({
+                            "status": "denied",
+                            "error": code.as_str(),
+                            "reason": reason,
+                            "tool": tool,
+                        })
+                        .to_string(),
+                    );
                 }
             }
             if let Some(events) = &events {
@@ -1018,13 +1029,24 @@ mod tests {
         assert_eq!(result.model_used, "modelo-liberado");
         assert!(result.fallback_occurred);
         assert_eq!(result.fallback_index, Some(0));
-        assert_eq!(result.unavailable_models, vec!["modelo-bloqueado".to_owned()]);
+        assert_eq!(
+            result.unavailable_models,
+            vec!["modelo-bloqueado".to_owned()]
+        );
         let requests = captured.lock().expect("captura");
         let models: Vec<String> = requests
             .iter()
-            .filter_map(|request| request.get("model").and_then(Value::as_str).map(str::to_owned))
+            .filter_map(|request| {
+                request
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
             .collect();
-        assert_eq!(models, vec!["modelo-bloqueado".to_owned(), "modelo-liberado".to_owned()]);
+        assert_eq!(
+            models,
+            vec!["modelo-bloqueado".to_owned(), "modelo-liberado".to_owned()]
+        );
     }
 
     fn sse(payload: Value) -> String {
@@ -1226,4 +1248,3 @@ pub async fn run_secondary_agent_consultation(
     })
     .map_err(|error| error.to_string())
 }
-

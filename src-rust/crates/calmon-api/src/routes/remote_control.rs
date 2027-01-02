@@ -74,13 +74,14 @@
 // `notification` também exigem a ponte de eventos; `system-action` só a usa
 // para o evento `approval_requested` quando ela existe. Sem a flag as rotas
 // não existem aqui e o Express atende como hoje.
-use std::fs::OpenOptions;
-use std::io::{Read, Write};
-use std::net::UdpSocket;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::control_plane::clock::base36;
+use crate::error::ApiError;
+use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
+use crate::platform::{HostControl, HostError};
+use crate::state::AppState;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -95,14 +96,13 @@ use calmon_storage::{
 };
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::control_plane::clock::base36;
-use crate::error::ApiError;
-use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
-use crate::platform::{HostControl, HostError};
-use crate::state::AppState;
+use std::fs::OpenOptions;
+use std::io::{Read, Write};
+use std::net::UdpSocket;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 // `requireRole('admin')` do Express: só o perfil `admin` acessa `/remote/*`.
 pub const ADMIN_ONLY: &[Role] = &[Role::Admin];
 // MAC inválido: mesmo texto do handler Express.
@@ -1508,24 +1508,24 @@ async fn remote_upload(
 }
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-    use axum::body::Body;
-    use axum::http::{header, HeaderMap, Method, Request, StatusCode};
-    use axum::response::IntoResponse;
-    use axum::Json;
-    use http_body_util::BodyExt;
-    use serde_json::{json, Value};
-    use sqlx::Row;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-    use tower::ServiceExt;
-    use calmon_storage::js_len;
     use super::{perform_system_action, SystemActionRunner, MAX_CLIPBOARD_UNITS};
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::event_bridge::{EventBridge, InternalToken};
     use crate::platform::{HostControl, HostError, UNSUPPORTED_DETAIL};
     use crate::{build_app, state::AppState};
+    use axum::body::Body;
+    use axum::http::{header, HeaderMap, Method, Request, StatusCode};
+    use axum::response::IntoResponse;
+    use axum::Json;
+    use calmon_storage::js_len;
+    use http_body_util::BodyExt;
+    use serde_json::{json, Value};
+    use sqlx::Row;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tower::ServiceExt;
     const ADMIN: &str = "sess-ana";
     const AUDITOR: &str = "sess-carla";
     const PENDING_PASSWORD: &str = "sess-dora-troca";

@@ -2155,8 +2155,14 @@ mod tests {
     #[tokio::test]
     async fn text_preserva_historico_apenas_na_mesma_sessao_e_usuario() {
         let assistant = Arc::new(FakeAssistant::with_replies(vec![
-            LiveAssistantReply { reply: "Olá, Junior.".to_owned(), ..LiveAssistantReply::default() },
-            LiveAssistantReply { reply: "Você perguntou seu nome.".to_owned(), ..LiveAssistantReply::default() },
+            LiveAssistantReply {
+                reply: "Olá, Junior.".to_owned(),
+                ..LiveAssistantReply::default()
+            },
+            LiveAssistantReply {
+                reply: "Você perguntou seu nome.".to_owned(),
+                ..LiveAssistantReply::default()
+            },
         ]));
         let transport = transport(noop_transcriber(), Some(assistant.clone()));
         let id = open_session(&transport, "ana").await;
@@ -2187,8 +2193,9 @@ mod tests {
             &transport,
             json!({ "type": "live.text", "payload": { "session_id": id, "prompt": "Olá" } }),
             "beto",
-        ).await;
-        assert_eq!(other_user[1]["payload"]["error"], "session_not_found");
+        )
+        .await;
+        assert_eq!(other_user[0]["payload"]["error"], "session_not_found");
     }
 
     #[tokio::test]

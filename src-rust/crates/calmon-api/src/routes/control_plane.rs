@@ -64,18 +64,6 @@
 //   por code point, idêntica para os namespaces ASCII atuais.
 // - O corpo inválido do `POST /context/redact` reproduz as mensagens do zod v4;
 //   JSON malformado é normalizado (Express `invalid_json` × rejeição do Axum).
-use std::convert::Infallible;
-use std::sync::OnceLock;
-use axum::extract::{Extension, Path, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::middleware::{self, Next};
-use axum::response::sse::{Event, Sse};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Json, Router};
-use serde::Deserialize;
-use serde_json::{json, Map, Value};
-use calmon_storage::js_truthy;
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_role, require_session, Role,
     SessionUser,
@@ -102,7 +90,19 @@ use crate::control_plane::types::{
 };
 use crate::error::ApiError;
 use crate::state::AppState;
+use axum::extract::{Extension, Path, Query, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::sse::{Event, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use calmon_services::provider::{ChatMessage, ImageAttachment};
+use calmon_storage::js_truthy;
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use std::convert::Infallible;
+use std::sync::OnceLock;
 use tokio::sync::mpsc;
 // `serverState.killSwitchActive` (`1`/`0`). Ausente = false, como no `system`.
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
@@ -2314,15 +2314,15 @@ fn redact_pii(text: &str) -> (String, Vec<&'static str>) {
 }
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
-    use axum::http::{header, Method, Request, StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::control_plane::assistant_loop::AssistantRuntime;
     use crate::{build_app, state::AppState};
+    use axum::body::Body;
+    use axum::http::{header, Method, Request, StatusCode};
     use calmon_services::provider::OpenAiClient;
+    use http_body_util::BodyExt;
     use std::sync::Arc;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     struct Response {
         status: StatusCode,

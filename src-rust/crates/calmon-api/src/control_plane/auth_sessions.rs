@@ -1296,7 +1296,9 @@ impl AuthSessionManager {
         let created = self.create_session_record(user, is_https);
         if let Some(store) = &self.store {
             let now_iso = self.clock.now_iso();
-            store.upsert_auth_user_and_session(user, &created.session, &now_iso).await?;
+            store
+                .upsert_auth_user_and_session(user, &created.session, &now_iso)
+                .await?;
         }
         Ok(created)
     }
@@ -1607,11 +1609,9 @@ impl AuthSessionManager {
         user.must_change_password = false;
         if let Some(store) = &self.store {
             let now_iso = self.clock.now_iso();
-            store.upsert_auth_user_and_revoke_sessions(
-                &user,
-                &now_iso,
-                Some(&principal.session_id),
-            ).await?;
+            store
+                .upsert_auth_user_and_revoke_sessions(&user, &now_iso, Some(&principal.session_id))
+                .await?;
         }
         {
             let mut users = lock(&self.users);
@@ -1708,7 +1708,9 @@ impl AuthSessionManager {
         let created = self.create_session_record(&user, is_https);
         if let Some(store) = &self.store {
             let now_iso = self.clock.now_iso();
-            store.upsert_auth_user_and_session(&user, &created.session, &now_iso).await?;
+            store
+                .upsert_auth_user_and_session(&user, &created.session, &now_iso)
+                .await?;
         }
         {
             let mut users = lock(&self.users);
@@ -1797,11 +1799,13 @@ impl AuthSessionManager {
         target.password_hash = hash.to_owned();
         if let Some(store) = &self.store {
             let now_iso = self.clock.now_iso();
-            store.upsert_auth_user_and_revoke_sessions(
-                &target,
-                &now_iso,
-                Some(&principal.session_id),
-            ).await?;
+            store
+                .upsert_auth_user_and_revoke_sessions(
+                    &target,
+                    &now_iso,
+                    Some(&principal.session_id),
+                )
+                .await?;
         }
         {
             let mut users = lock(&self.users);
@@ -1832,7 +1836,9 @@ impl AuthSessionManager {
             if is_active {
                 store.upsert_auth_user(&target, &now_iso).await?;
             } else {
-                store.upsert_auth_user_and_revoke_sessions(&target, &now_iso, None).await?;
+                store
+                    .upsert_auth_user_and_revoke_sessions(&target, &now_iso, None)
+                    .await?;
             }
         }
         {
@@ -2299,7 +2305,8 @@ mod tests {
             Role::Developer,
             false,
             clock.as_ref(),
-        ).unwrap();
+        )
+        .unwrap();
         sqlx::query(
             "CREATE TRIGGER reject_auth_session BEFORE INSERT ON auth_sessions
              BEGIN SELECT RAISE(ABORT, 'session write rejected'); END",
@@ -2309,12 +2316,11 @@ mod tests {
         .unwrap();
 
         assert!(manager.create_session_for_user(&user, false).await.is_err());
-        let persisted: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM auth_users WHERE username = 'atomic_user'",
-        )
-        .fetch_one(&fixture.pool)
-        .await
-        .unwrap();
+        let persisted: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM auth_users WHERE username = 'atomic_user'")
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
         assert_eq!(persisted, 0, "a conta deve sofrer rollback com a sessão");
     }
 
@@ -2437,7 +2443,10 @@ mod tests {
             .await
             .unwrap();
 
-        let cleared = manager.logout(Some(&login.session_token), false).await.unwrap();
+        let cleared = manager
+            .logout(Some(&login.session_token), false)
+            .await
+            .unwrap();
         assert_eq!(
             cleared,
             vec![

@@ -128,13 +128,7 @@ impl AssistantMetrics {
     }
 
     /// Registra telemetria agregável sem conteúdo do usuário ou segredo.
-    pub fn record_inference(
-        &self,
-        model: &str,
-        latency_ms: f64,
-        success: bool,
-        fallback: bool,
-    ) {
+    pub fn record_inference(&self, model: &str, latency_ms: f64, success: bool, fallback: bool) {
         let model = model.trim();
         if model.is_empty() || !latency_ms.is_finite() || latency_ms < 0.0 {
             return;
@@ -321,7 +315,6 @@ fn metric_number(value: Option<&Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn telemetria_por_modelo_agrega_latencia_falhas_e_failover_sem_payload() {

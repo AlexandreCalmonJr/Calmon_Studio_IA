@@ -25,9 +25,14 @@
 // contendo `knowledge`; cada uma adquire o lease, verifica o epoch, abre a
 // conexão gravável, executa em `BEGIN IMMEDIATE`, fecha e libera. Sem a flag,
 // o Express atende como hoje e o Axum não expõe as rotas.
-use std::path::{Component, Path as FsPath, PathBuf};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::body::to_bytes;
 use axum::extract::rejection::JsonRejection;
+use axum::extract::Extension;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
@@ -42,15 +47,10 @@ use calmon_storage::{
     ReadOnlyDb, StorageError, BRAIN_MEMORIES_NAMESPACE, LOAD_STATE_SQL, SECURITY_FLAGS_NAMESPACE,
 };
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use sqlx::Row;
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
-};
-use crate::error::ApiError;
-use crate::state::AppState;
-use axum::extract::Extension;
+use std::path::{Component, Path as FsPath, PathBuf};
 // Estado de assistentes/mensagens/transferências (só memória do Node).
 const FEDERATION_PEERS_HEADER: &str = "x-calmon-federation-peers";
 const FEDERATION_MESSAGES_HEADER: &str = "x-calmon-federation-messages";
@@ -109,7 +109,11 @@ fn rag_workspace_for_owner(owner_user_id: &str) -> String {
         return "default".to_owned();
     }
     let digest = Sha256::digest(owner.as_bytes());
-    let suffix: String = digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect();
+    let suffix: String = digest
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("u_{suffix}")
 }
 
@@ -119,9 +123,16 @@ async fn rag_ingest(
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, ApiError> {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
-    let name = body.get("name").and_then(Value::as_str).unwrap_or("").trim();
+    let name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let content = body.get("content").and_then(Value::as_str).unwrap_or("");
-    let category = body.get("category").and_then(Value::as_str).unwrap_or("geral");
+    let category = body
+        .get("category")
+        .and_then(Value::as_str)
+        .unwrap_or("geral");
     if name.is_empty() || content.trim().is_empty() {
         return Err(ApiError::bad_request(
             "invalid_rag_document",
@@ -146,12 +157,16 @@ async fn rag_ingest(
             let event = rag_upsert_event(&owner, &doc);
             repo.index_document_with_rag(&doc, &event, &now)?;
             Ok(())
-        }).await.map_err(|error| match error {
+        })
+        .await
+        .map_err(|error| match error {
             KnowledgeError::Api(api) => api,
             _ => ApiError::internal("Não foi possível registrar a operação RAG no SQLite."),
         })?;
         let pending = flush_rag_outbox(&state, 50).await.map_err(|_| {
-            ApiError::service_unavailable("Documento salvo, mas a fila RAG não pôde ser consultada.")
+            ApiError::service_unavailable(
+                "Documento salvo, mas a fila RAG não pôde ser consultada.",
+            )
         })?;
         let workspace = rag_workspace_for_owner(&session.username);
         let still_pending = pending.iter().any(|event| {
@@ -177,7 +192,11 @@ async fn rag_delete(
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, ApiError> {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
-    let name = body.get("name").and_then(Value::as_str).unwrap_or("").trim();
+    let name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if name.is_empty() {
         return Err(ApiError::bad_request(
             "invalid_rag_document",
@@ -191,7 +210,9 @@ async fn rag_delete(
             let now = repo.now_iso()?;
             let event = rag_delete_event(&owner, &name_owned);
             repo.delete_document_with_rag(&name_owned, &event, &now)
-        }).await.map_err(|error| match error {
+        })
+        .await
+        .map_err(|error| match error {
             KnowledgeError::Api(api) => api,
             _ => ApiError::internal("Não foi possível registrar a exclusão RAG no SQLite."),
         })?;
@@ -221,14 +242,22 @@ async fn rag_query(
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, ApiError> {
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
-    let query = body.get("query").and_then(Value::as_str).unwrap_or("").trim();
+    let query = body
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if query.is_empty() {
         return Err(ApiError::bad_request(
             "empty_rag_query",
             "Informe uma pergunta para a busca RAG.",
         ));
     }
-    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 20);
+    let limit = body
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(8)
+        .clamp(1, 20);
     let workspace = rag_workspace_for_owner(&session.username);
     if state.knowledge_writer.is_none() {
         return Err(ApiError::service_unavailable(
@@ -251,7 +280,10 @@ async fn rag_query(
         "query": query,
         "top_k": limit,
     });
-    let config = state.python_worker.as_deref().cloned()
+    let config = state
+        .python_worker
+        .as_deref()
+        .cloned()
         .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
     let result = calmon_services::python_worker::call_worker_route(
         &config,
@@ -259,9 +291,11 @@ async fn rag_query(
         "POST",
         Some(&payload),
         None,
-    ).await.ok_or_else(|| ApiError::service_unavailable(
-        "Worker Python indisponível ou recusou a consulta RAG.",
-    ))?;
+    )
+    .await
+    .ok_or_else(|| {
+        ApiError::service_unavailable("Worker Python indisponível ou recusou a consulta RAG.")
+    })?;
     Ok(Json(result))
 }
 
@@ -681,12 +715,10 @@ async fn read_rag_outbox(state: &AppState) -> Result<Vec<Value>, KnowledgeError>
         return Ok(Vec::new());
     };
     let path = writer.db_path().to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        KnowledgeRepository::read_only(path)?.load_rag_outbox()
-    })
-    .await
-    .map_err(|err| ApiError::internal(format!("Leitura da fila RAG falhou: {err}")))?
-    .map_err(storage_error)
+    tokio::task::spawn_blocking(move || KnowledgeRepository::read_only(path)?.load_rag_outbox())
+        .await
+        .map_err(|err| ApiError::internal(format!("Leitura da fila RAG falhou: {err}")))?
+        .map_err(storage_error)
 }
 
 /// Entrega operações pendentes ao Worker e confirma cada uma sob o lease
@@ -705,7 +737,10 @@ pub fn autostart_rag_outbox(state: &AppState) {
         loop {
             match flush_rag_outbox(&state, 50).await {
                 Ok(pending) if !pending.is_empty() => {
-                    tracing::debug!(pending = pending.len(), "Outbox RAG ainda possui operações pendentes");
+                    tracing::debug!(
+                        pending = pending.len(),
+                        "Outbox RAG ainda possui operações pendentes"
+                    );
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -717,10 +752,7 @@ pub fn autostart_rag_outbox(state: &AppState) {
     });
 }
 
-async fn flush_rag_outbox(
-    state: &AppState,
-    limit: usize,
-) -> Result<Vec<Value>, KnowledgeError> {
+async fn flush_rag_outbox(state: &AppState, limit: usize) -> Result<Vec<Value>, KnowledgeError> {
     if state.knowledge_writer.is_none() {
         return Ok(Vec::new());
     }
@@ -728,13 +760,26 @@ async fn flush_rag_outbox(
     if pending.is_empty() {
         return Ok(pending);
     }
-    let config = state.python_worker.as_deref().cloned()
+    let config = state
+        .python_worker
+        .as_deref()
+        .cloned()
         .unwrap_or_else(calmon_services::python_worker::PythonWorkerConfig::from_env);
     for event in pending.iter().take(limit.max(1).min(100)) {
-        let id = event.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+        let id = event
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
         let operation = event.get("operation").and_then(Value::as_str).unwrap_or("");
-        let workspace_slug = event.get("workspace_slug").and_then(Value::as_str).unwrap_or("");
-        let source_ref = event.get("source_ref").and_then(Value::as_str).unwrap_or("");
+        let workspace_slug = event
+            .get("workspace_slug")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let source_ref = event
+            .get("source_ref")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let endpoint = match operation {
             "upsert" => "/rag/ingest",
             "delete" => "/rag/delete",
@@ -757,14 +802,24 @@ async fn flush_rag_outbox(
             || workspace_slug.is_empty()
             || source_ref.is_empty()
             || endpoint.is_empty()
-            || (operation == "upsert" && payload.get("content").and_then(Value::as_str).unwrap_or("").is_empty());
+            || (operation == "upsert"
+                && payload
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .is_empty());
         if invalid {
             let event_id = id.clone();
             let _ = run_knowledge_write(state, move |repo| {
                 let now = repo.now_iso()?;
-                repo.mark_rag_outbox_event_failed(&event_id, "Evento RAG inválido; operação preservada.", &now)?;
+                repo.mark_rag_outbox_event_failed(
+                    &event_id,
+                    "Evento RAG inválido; operação preservada.",
+                    &now,
+                )?;
                 Ok(())
-            }).await;
+            })
+            .await;
             break;
         }
         let delivered = calmon_services::python_worker::call_worker_route(
@@ -773,7 +828,9 @@ async fn flush_rag_outbox(
             "POST",
             Some(&payload),
             Some(calmon_services::python_worker::LONG_TIMEOUT_MS),
-        ).await.is_some();
+        )
+        .await
+        .is_some();
         let event_id = id.clone();
         if delivered {
             let event_id_for_ack = event_id.clone();
@@ -781,7 +838,9 @@ async fn flush_rag_outbox(
                 let now = repo.now_iso()?;
                 repo.ack_rag_outbox_event(&event_id_for_ack, &now)?;
                 Ok(())
-            }).await {
+            })
+            .await
+            {
                 tracing::warn!(event_id, error = ?error, "Worker aceitou evento RAG, mas o ACK SQLite falhou; a entrega será repetida idempotentemente");
                 break;
             }
@@ -795,7 +854,8 @@ async fn flush_rag_outbox(
                     &now,
                 )?;
                 Ok(())
-            }).await;
+            })
+            .await;
             break;
         }
     }
@@ -885,7 +945,9 @@ async fn delete_document(
         event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
             && event.get("source_ref").and_then(Value::as_str) == Some(name.as_str())
     });
-    Ok(Json(json!({ "deleted": true, "rag_deleted": !still_pending, "vector_sync_pending": still_pending })))
+    Ok(Json(
+        json!({ "deleted": true, "rag_deleted": !still_pending, "vector_sync_pending": still_pending }),
+    ))
 }
 // 8. `POST /brain/memories` sob lease (201; 400 antes do lease).
 async fn create_memory(
@@ -1476,15 +1538,26 @@ async fn index_folder(
     // a operação permanece no SQLite e será retomada na próxima chamada RAG.
     let workspace = rag_workspace_for_owner(&session.username);
     let pending = flush_rag_outbox(&state, 100).await.unwrap_or_else(|_| {
-        file_refs.iter().map(|name| json!({
-            "workspace_slug": workspace.clone(),
-            "source_ref": name,
-        })).collect()
+        file_refs
+            .iter()
+            .map(|name| {
+                json!({
+                    "workspace_slug": workspace.clone(),
+                    "source_ref": name,
+                })
+            })
+            .collect()
     });
-    let rag_failed_count = pending.iter().filter(|event| {
-        event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
-            && event.get("source_ref").and_then(Value::as_str).is_some_and(|source| file_refs.iter().any(|name| name == source))
-    }).count();
+    let rag_failed_count = pending
+        .iter()
+        .filter(|event| {
+            event.get("workspace_slug").and_then(Value::as_str) == Some(workspace.as_str())
+                && event
+                    .get("source_ref")
+                    .and_then(Value::as_str)
+                    .is_some_and(|source| file_refs.iter().any(|name| name == source))
+        })
+        .count();
     let rag_indexed_count = indexed_count.saturating_sub(rag_failed_count);
     Ok(Json(json!({
         "status": "indexed",
@@ -1568,13 +1641,13 @@ fn security_flags_payload(incoming: &Value, auto_distill_enabled: bool) -> Value
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE app_state_snapshots (
@@ -2275,7 +2348,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod rag_workspace_scope_tests {
     use super::rag_workspace_for_owner;
@@ -2284,8 +2356,14 @@ mod rag_workspace_scope_tests {
     fn rag_workspace_is_stable_and_separates_owners() {
         assert_eq!(rag_workspace_for_owner("admin"), "default");
         assert_eq!(rag_workspace_for_owner(""), "default");
-        assert_eq!(rag_workspace_for_owner("ana"), rag_workspace_for_owner("ana"));
-        assert_ne!(rag_workspace_for_owner("ana"), rag_workspace_for_owner("maria"));
+        assert_eq!(
+            rag_workspace_for_owner("ana"),
+            rag_workspace_for_owner("ana")
+        );
+        assert_ne!(
+            rag_workspace_for_owner("ana"),
+            rag_workspace_for_owner("maria")
+        );
         assert!(rag_workspace_for_owner("ana").len() <= 64);
     }
 }

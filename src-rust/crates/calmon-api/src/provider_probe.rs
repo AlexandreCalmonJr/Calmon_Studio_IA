@@ -475,7 +475,9 @@ pub async fn probe_provider_streaming_support(
             }
         }
     };
-    let timeout = timeout_ms.unwrap_or(MODEL_PROBE_TIMEOUT_MS).clamp(1_000, 10_000);
+    let timeout = timeout_ms
+        .unwrap_or(MODEL_PROBE_TIMEOUT_MS)
+        .clamp(1_000, 10_000);
     let anthropic = meta.protocol == "anthropic";
     let endpoint = if anthropic {
         format!("{}/v1/messages", normalized_without_v1(&normalized))
@@ -537,28 +539,25 @@ pub async fn probe_provider_streaming_support(
                     message: "O endpoint respondeu sem Content-Type text/event-stream.".to_owned(),
                 };
             }
-            let received_chunk = tokio::time::timeout(
-                Duration::from_millis(timeout),
-                async {
-                    let mut buffered = Vec::new();
-                    loop {
-                        match response.chunk().await {
-                            Ok(Some(chunk)) if !chunk.is_empty() => {
-                                buffered.extend_from_slice(&chunk);
-                                if buffered.windows(5).any(|window| window == b"data:") {
-                                    return Ok::<bool, reqwest::Error>(true);
-                                }
-                                if buffered.len() >= 8 * 1024 {
-                                    return Ok(false);
-                                }
+            let received_chunk = tokio::time::timeout(Duration::from_millis(timeout), async {
+                let mut buffered = Vec::new();
+                loop {
+                    match response.chunk().await {
+                        Ok(Some(chunk)) if !chunk.is_empty() => {
+                            buffered.extend_from_slice(&chunk);
+                            if buffered.windows(5).any(|window| window == b"data:") {
+                                return Ok::<bool, reqwest::Error>(true);
                             }
-                            Ok(Some(_)) => continue,
-                            Ok(None) => return Ok(false),
-                            Err(error) => return Err(error),
+                            if buffered.len() >= 8 * 1024 {
+                                return Ok(false);
+                            }
                         }
+                        Ok(Some(_)) => continue,
+                        Ok(None) => return Ok(false),
+                        Err(error) => return Err(error),
                     }
-                },
-            )
+                }
+            })
             .await;
             let supported = matches!(received_chunk, Ok(Ok(true)));
             ProviderModelProbeResult {
@@ -727,12 +726,17 @@ impl ModelCapabilityProbe {
                 Self::Tools => blocks.into_iter().flatten().any(|block| {
                     block.get("type").and_then(Value::as_str) == Some("tool_use")
                         && block.get("name").and_then(Value::as_str) == Some("calmon_probe_echo")
-                        && block.get("input").and_then(|input| input.get("probe_value"))
-                            .and_then(Value::as_str) == Some("CALMON_TOOL_PROBE_OK")
+                        && block
+                            .get("input")
+                            .and_then(|input| input.get("probe_value"))
+                            .and_then(Value::as_str)
+                            == Some("CALMON_TOOL_PROBE_OK")
                 }),
                 Self::Vision => blocks.into_iter().flatten().any(|block| {
                     block.get("type").and_then(Value::as_str) == Some("text")
-                        && block.get("text").and_then(Value::as_str)
+                        && block
+                            .get("text")
+                            .and_then(Value::as_str)
                             .is_some_and(|text| text.trim().eq_ignore_ascii_case("ORANGE"))
                 }),
                 Self::StructuredOutput => false,
@@ -752,18 +756,27 @@ impl ModelCapabilityProbe {
                 .and_then(Value::as_array)
                 .and_then(|calls| calls.first())
                 .is_some_and(|call| {
-                    call.get("function").and_then(|function| function.get("name"))
-                        .and_then(Value::as_str) == Some("calmon_probe_echo")
-                        && call.get("function").and_then(|function| function.get("arguments"))
+                    call.get("function")
+                        .and_then(|function| function.get("name"))
+                        .and_then(Value::as_str)
+                        == Some("calmon_probe_echo")
+                        && call
+                            .get("function")
+                            .and_then(|function| function.get("arguments"))
                             .and_then(Value::as_str)
                             .and_then(|arguments| serde_json::from_str::<Value>(arguments).ok())
-                            .is_some_and(|arguments| arguments.get("probe_value").and_then(Value::as_str) == Some("CALMON_TOOL_PROBE_OK"))
+                            .is_some_and(|arguments| {
+                                arguments.get("probe_value").and_then(Value::as_str)
+                                    == Some("CALMON_TOOL_PROBE_OK")
+                            })
                 }),
             Self::StructuredOutput => message
                 .get("content")
                 .and_then(Value::as_str)
                 .and_then(|text| serde_json::from_str::<Value>(text).ok())
-                .is_some_and(|value| value.get("probe").and_then(Value::as_str) == Some("CALMON_JSON_PROBE_OK")),
+                .is_some_and(|value| {
+                    value.get("probe").and_then(Value::as_str) == Some("CALMON_JSON_PROBE_OK")
+                }),
             Self::Vision => message
                 .get("content")
                 .and_then(Value::as_str)
@@ -795,12 +808,17 @@ async fn probe_openai_model_capability(
         };
     };
     let anthropic = meta.protocol == "anthropic";
-    if meta.protocol != "openai_compatible" && !(anthropic && !matches!(capability, ModelCapabilityProbe::StructuredOutput)) {
+    if meta.protocol != "openai_compatible"
+        && !(anthropic && !matches!(capability, ModelCapabilityProbe::StructuredOutput))
+    {
         return ProviderModelProbeResult {
             verdict: "unknown",
             status_code: 0,
             latency_ms: 0,
-            message: format!("Probe {} ainda não possui adaptador para este protocolo.", capability.name()),
+            message: format!(
+                "Probe {} ainda não possui adaptador para este protocolo.",
+                capability.name()
+            ),
         };
     }
     if model.is_empty() || api_key.is_empty() {
@@ -822,7 +840,9 @@ async fn probe_openai_model_capability(
             }
         }
     };
-    let timeout = timeout_ms.unwrap_or(MODEL_PROBE_TIMEOUT_MS).clamp(1_000, 10_000);
+    let timeout = timeout_ms
+        .unwrap_or(MODEL_PROBE_TIMEOUT_MS)
+        .clamp(1_000, 10_000);
     let started = Instant::now();
     let endpoint = if anthropic {
         format!("{}/v1/messages", normalized_without_v1(&normalized))
@@ -849,13 +869,20 @@ async fn probe_openai_model_capability(
             let body = response.text().await.unwrap_or_default();
             let parsed = serde_json::from_str::<Value>(&body).ok();
             let supported = (200..300).contains(&status)
-                && parsed.as_ref().is_some_and(|value| capability.response_valid(value, anthropic));
-            let unsupported_hint = parsed.as_ref().and_then(|value| {
-                value.get("error")
-                    .and_then(|error| error.get("message"))
-                    .or_else(|| value.get("message"))
-                    .and_then(Value::as_str)
-            }).unwrap_or("").to_ascii_lowercase();
+                && parsed
+                    .as_ref()
+                    .is_some_and(|value| capability.response_valid(value, anthropic));
+            let unsupported_hint = parsed
+                .as_ref()
+                .and_then(|value| {
+                    value
+                        .get("error")
+                        .and_then(|error| error.get("message"))
+                        .or_else(|| value.get("message"))
+                        .and_then(Value::as_str)
+                })
+                .unwrap_or("")
+                .to_ascii_lowercase();
             let explicitly_rejected = [400, 404, 422].contains(&status)
                 && (unsupported_hint.contains("not support")
                     || unsupported_hint.contains("unsupported")
@@ -875,11 +902,20 @@ async fn probe_openai_model_capability(
                 status_code: status,
                 latency_ms: elapsed_ms(started),
                 message: if supported {
-                    format!("{} confirmado por resposta sintética válida.", capability.name())
+                    format!(
+                        "{} confirmado por resposta sintética válida.",
+                        capability.name()
+                    )
                 } else if explicitly_rejected {
-                    format!("O endpoint rejeitou explicitamente o recurso {}.", capability.name())
+                    format!(
+                        "O endpoint rejeitou explicitamente o recurso {}.",
+                        capability.name()
+                    )
                 } else {
-                    format!("{} não confirmado; resposta ambígua ou formato inesperado.", capability.name())
+                    format!(
+                        "{} não confirmado; resposta ambígua ou formato inesperado.",
+                        capability.name()
+                    )
                 },
             }
         }
@@ -900,7 +936,16 @@ pub async fn probe_provider_tools_support(
     model: &str,
     timeout_ms: Option<u64>,
 ) -> ProviderModelProbeResult {
-    probe_openai_model_capability(client, provider, api_key, base_url, model, timeout_ms, ModelCapabilityProbe::Tools).await
+    probe_openai_model_capability(
+        client,
+        provider,
+        api_key,
+        base_url,
+        model,
+        timeout_ms,
+        ModelCapabilityProbe::Tools,
+    )
+    .await
 }
 
 pub async fn probe_provider_structured_output_support(
@@ -911,7 +956,16 @@ pub async fn probe_provider_structured_output_support(
     model: &str,
     timeout_ms: Option<u64>,
 ) -> ProviderModelProbeResult {
-    probe_openai_model_capability(client, provider, api_key, base_url, model, timeout_ms, ModelCapabilityProbe::StructuredOutput).await
+    probe_openai_model_capability(
+        client,
+        provider,
+        api_key,
+        base_url,
+        model,
+        timeout_ms,
+        ModelCapabilityProbe::StructuredOutput,
+    )
+    .await
 }
 
 pub async fn probe_provider_vision_support(
@@ -922,7 +976,16 @@ pub async fn probe_provider_vision_support(
     model: &str,
     timeout_ms: Option<u64>,
 ) -> ProviderModelProbeResult {
-    probe_openai_model_capability(client, provider, api_key, base_url, model, timeout_ms, ModelCapabilityProbe::Vision).await
+    probe_openai_model_capability(
+        client,
+        provider,
+        api_key,
+        base_url,
+        model,
+        timeout_ms,
+        ModelCapabilityProbe::Vision,
+    )
+    .await
 }
 
 /// Parte HTTP de `probeProviderModelSupport` sobre uma URL já validada.
@@ -1563,17 +1626,23 @@ mod tests {
     #[test]
     fn probes_de_capacidade_nao_confirmam_resposta_incorreta() {
         let tools = ModelCapabilityProbe::Tools;
-        assert!(!tools.response_valid(&json!({
-            "choices": [{ "message": { "content": "Posso ajudar." } }]
-        }), false));
+        assert!(!tools.response_valid(
+            &json!({
+                "choices": [{ "message": { "content": "Posso ajudar." } }]
+            }),
+            false
+        ));
         let structured = ModelCapabilityProbe::StructuredOutput;
         assert!(!structured.response_valid(&json!({
             "choices": [{ "message": { "content": json!({ "probe": "valor_errado" }).to_string() } }]
         }), false));
         let vision = ModelCapabilityProbe::Vision;
-        assert!(!vision.response_valid(&json!({
-            "choices": [{ "message": { "content": "UNKNOWN" } }]
-        }), false));
+        assert!(!vision.response_valid(
+            &json!({
+                "choices": [{ "message": { "content": "UNKNOWN" } }]
+            }),
+            false
+        ));
     }
 
     #[test]

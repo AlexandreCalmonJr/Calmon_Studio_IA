@@ -31,7 +31,11 @@
 // Só com `CALMON_RUST_WRITES` contendo `packs`: lease → epoch → conexão
 // gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
 // rotas de escrita não existem aqui e o Express atende como hoje.
-use std::collections::HashMap;
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
@@ -46,11 +50,7 @@ use calmon_storage::{
     PackError, PacksRepository, StorageError,
 };
 use serde_json::{Map, Value};
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::error::ApiError;
-use crate::state::AppState;
+use std::collections::HashMap;
 pub fn router(state: AppState) -> Router<AppState> {
     // As rotas de escrita só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `packs`).
@@ -650,13 +650,13 @@ async fn uninstall_pack(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE installed_packs (

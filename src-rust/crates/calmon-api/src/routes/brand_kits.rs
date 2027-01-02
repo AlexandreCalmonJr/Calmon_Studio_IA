@@ -19,6 +19,10 @@
 // Só com `CALMON_RUST_WRITES` contendo `brand-kits`: lease → epoch → conexão
 // gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as 3
 // rotas de escrita não existem aqui e o Express atende como hoje.
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::writer::DomainWriteError;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -29,10 +33,6 @@ use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{BrandKitError, BrandKitsRepository, StorageError};
 use serde_json::{json, Map, Value};
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
-use crate::error::ApiError;
-use crate::state::AppState;
-use crate::writer::DomainWriteError;
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.brand_kits_writer.is_some();
     let mut routes = Router::new()
@@ -255,13 +255,13 @@ async fn delete_kit(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const PENDING_PASSWORD: &str = "sess-dora-troca";
     const BASE_DDL: &[&str] = &["CREATE TABLE app_state_snapshots (

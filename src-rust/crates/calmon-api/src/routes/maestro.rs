@@ -31,6 +31,12 @@
 // rotas 4/7/8 não existem aqui e o Express atende como hoje. A rota 2 não
 // grava no caminho migrado: o único `storeSemanticCache` do handler Express
 // acontece depois de um card de domínio, no ramo de conector adiado.
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::control_plane::maestro_engine::{route_maestro_command, MaestroActionKind};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::middleware;
@@ -42,12 +48,6 @@ use calmon_storage::{
     MaestroRepository, StorageError,
 };
 use serde_json::{Map, Value};
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
-};
-use crate::control_plane::maestro_engine::{route_maestro_command, MaestroActionKind};
-use crate::error::ApiError;
-use crate::state::AppState;
 // Limiar padrão de `querySemanticCache`.
 const SEMANTIC_CACHE_THRESHOLD: f64 = 0.42;
 // Defaults de `listPendingSync(userId)`.
@@ -379,13 +379,13 @@ async fn sync_queue(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE offline_semantic_cache (

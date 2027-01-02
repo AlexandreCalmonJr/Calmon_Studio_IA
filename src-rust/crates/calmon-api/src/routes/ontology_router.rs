@@ -42,8 +42,8 @@ struct OntologyStatus {
 }
 
 fn configured_sidecar_url() -> Result<Url, &'static str> {
-    let raw = std::env::var("ONTOLOGY_ANYTHING_URL")
-        .unwrap_or_else(|_| DEFAULT_ONTOLOGY_URL.to_owned());
+    let raw =
+        std::env::var("ONTOLOGY_ANYTHING_URL").unwrap_or_else(|_| DEFAULT_ONTOLOGY_URL.to_owned());
     let mut url = Url::parse(raw.trim()).map_err(|_| "ONTOLOGY_ANYTHING_URL inválida.")?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err("O sidecar de ontologia precisa usar HTTP ou HTTPS.");
@@ -77,7 +77,9 @@ fn http_client() -> Result<reqwest::Client, ApiError> {
         // Impede que um sidecar local redirecione a chamada para destinos externos.
         .redirect(Policy::none())
         .build()
-        .map_err(|_| ApiError::internal("Não foi possível preparar o cliente do sidecar de ontologia."))
+        .map_err(|_| {
+            ApiError::internal("Não foi possível preparar o cliente do sidecar de ontologia.")
+        })
 }
 
 pub fn router(state: AppState) -> Router<AppState> {
@@ -153,9 +155,12 @@ fn decoded_base64_len(value: &str) -> Option<usize> {
 }
 
 fn validate_extract_payload(value: Value) -> Result<Value, ApiError> {
-    let object = value
-        .as_object()
-        .ok_or_else(|| ApiError::bad_request("invalid_ontology_payload", "O corpo precisa ser um objeto JSON."))?;
+    let object = value.as_object().ok_or_else(|| {
+        ApiError::bad_request(
+            "invalid_ontology_payload",
+            "O corpo precisa ser um objeto JSON.",
+        )
+    })?;
     let filename = object
         .get("filename")
         .and_then(Value::as_str)
@@ -168,13 +173,24 @@ fn validate_extract_payload(value: Value) -> Result<Value, ApiError> {
                 && !value.contains('\\')
                 && !value.contains('\0')
         })
-        .ok_or_else(|| ApiError::bad_request("invalid_ontology_filename", "Informe um nome de arquivo válido (máximo 255 bytes, sem caminho)."))?;
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "invalid_ontology_filename",
+                "Informe um nome de arquivo válido (máximo 255 bytes, sem caminho).",
+            )
+        })?;
     let data = object
         .get("data_base64")
         .and_then(Value::as_str)
-        .ok_or_else(|| ApiError::bad_request("invalid_ontology_data", "data_base64 é obrigatório."))?;
-    let decoded_len = decoded_base64_len(data)
-        .ok_or_else(|| ApiError::bad_request("invalid_ontology_base64", "data_base64 não contém Base64 válido."))?;
+        .ok_or_else(|| {
+            ApiError::bad_request("invalid_ontology_data", "data_base64 é obrigatório.")
+        })?;
+    let decoded_len = decoded_base64_len(data).ok_or_else(|| {
+        ApiError::bad_request(
+            "invalid_ontology_base64",
+            "data_base64 não contém Base64 válido.",
+        )
+    })?;
     if decoded_len > MAX_DECODED_BYTES {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -183,18 +199,29 @@ fn validate_extract_payload(value: Value) -> Result<Value, ApiError> {
         ));
     }
     if let Some(mime) = object.get("mime_type") {
-        if !mime.is_null()
-            && (!mime.is_string() || mime.as_str().unwrap_or_default().len() > 160)
-        {
-            return Err(ApiError::bad_request("invalid_ontology_mime_type", "mime_type inválido."));
+        if !mime.is_null() && (!mime.is_string() || mime.as_str().unwrap_or_default().len() > 160) {
+            return Err(ApiError::bad_request(
+                "invalid_ontology_mime_type",
+                "mime_type inválido.",
+            ));
         }
     }
     if let Some(options) = object.get("options") {
         if !options.is_null() && !options.is_object() {
-            return Err(ApiError::bad_request("invalid_ontology_options", "options precisa ser um objeto JSON."));
+            return Err(ApiError::bad_request(
+                "invalid_ontology_options",
+                "options precisa ser um objeto JSON.",
+            ));
         }
-        if serde_json::to_vec(options).map(|bytes| bytes.len()).unwrap_or(usize::MAX) > 16 * 1024 {
-            return Err(ApiError::bad_request("invalid_ontology_options", "options excede 16 KiB."));
+        if serde_json::to_vec(options)
+            .map(|bytes| bytes.len())
+            .unwrap_or(usize::MAX)
+            > 16 * 1024
+        {
+            return Err(ApiError::bad_request(
+                "invalid_ontology_options",
+                "options excede 16 KiB.",
+            ));
         }
     }
     // Normaliza apenas o filename; preserva os demais campos opcionais do contrato.
@@ -206,22 +233,28 @@ fn validate_extract_payload(value: Value) -> Result<Value, ApiError> {
 }
 
 async fn extract_ontology(body: Bytes) -> Result<Json<Value>, ApiError> {
-    let payload: Value = serde_json::from_slice(&body)
-        .map_err(|_| ApiError::bad_request("invalid_ontology_payload", "O corpo da extração precisa ser JSON válido."))?;
+    let payload: Value = serde_json::from_slice(&body).map_err(|_| {
+        ApiError::bad_request(
+            "invalid_ontology_payload",
+            "O corpo da extração precisa ser JSON válido.",
+        )
+    })?;
     let payload = validate_extract_payload(payload)?;
     let base = configured_sidecar_url().map_err(|detail| {
         ApiError::service_unavailable(format!("Sidecar de ontologia indisponível: {detail}"))
     })?;
-    let endpoint = base
-        .join("v1/ontology/extract")
-        .map_err(|_| ApiError::internal("Não foi possível montar a URL do sidecar de ontologia."))?;
+    let endpoint = base.join("v1/ontology/extract").map_err(|_| {
+        ApiError::internal("Não foi possível montar a URL do sidecar de ontologia.")
+    })?;
     let client = http_client()?;
     let response = client
         .post(endpoint)
         .json(&payload)
         .send()
         .await
-        .map_err(|_| ApiError::service_unavailable("Sidecar de ontologia offline ou indisponível."))?;
+        .map_err(|_| {
+            ApiError::service_unavailable("Sidecar de ontologia offline ou indisponível.")
+        })?;
     let status = response.status();
     if !status.is_success() {
         return Err(ApiError::new(
@@ -242,11 +275,13 @@ async fn extract_ontology(body: Bytes) -> Result<Json<Value>, ApiError> {
     }
     let mut response = response;
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "ontology_response_read_failed", "Falha ao ler a resposta do sidecar."))?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "ontology_response_read_failed",
+            "Falha ao ler a resposta do sidecar.",
+        )
+    })? {
         if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
             return Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,

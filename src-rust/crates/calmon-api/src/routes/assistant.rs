@@ -77,7 +77,18 @@
 // rotas de escrita não existem aqui e o Express atende como hoje. O cofre PIN
 // grava uma tabela de segurança e por isso usa o lease `security`, com a
 // mesma sequência.
-use std::collections::HashMap;
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::control_plane::automation_executor::{
+    execute_automation_rule, AutomationActionKind, AutomationExecutionResult,
+    AutomationExecutorDeps, AutomationExecutorError, AutomationRunStatus, ExecuteAutomationInput,
+    OfflineEntityType, OutboxAckStatus, OutboxInsert,
+};
+use crate::control_plane::clock::{format_iso_ms, system_now_ms, FixedClock};
+use crate::error::ApiError;
+use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
+use crate::state::AppState;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -91,18 +102,7 @@ use calmon_storage::{
 };
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::control_plane::automation_executor::{
-    execute_automation_rule, AutomationActionKind, AutomationExecutionResult,
-    AutomationExecutorDeps, AutomationExecutorError, AutomationRunStatus, ExecuteAutomationInput,
-    OfflineEntityType, OutboxAckStatus, OutboxInsert,
-};
-use crate::control_plane::clock::{format_iso_ms, system_now_ms, FixedClock};
-use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
-use crate::error::ApiError;
-use crate::state::AppState;
+use std::collections::HashMap;
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.assistant_writer.is_some();
     let security_writes_enabled = state.security_writer.is_some();
@@ -144,7 +144,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/assistant/notifications", get(notifications_list))
         .route("/api/v1/assistant/timers", get(timers_list))
         .route("/api/v1/assistant/timers", post(timer_create))
-        .route("/api/v1/assistant/timers/{id}", axum::routing::delete(timer_cancel))
+        .route(
+            "/api/v1/assistant/timers/{id}",
+            axum::routing::delete(timer_cancel),
+        )
         .route("/api/v1/assistant/timers/dispatch", post(timer_dispatch))
         .route("/api/v1/assistant/automations", get(automations_list))
         .route("/api/v1/assistant/automations/runs", get(automation_runs))
@@ -215,13 +218,14 @@ pub fn autostart_timer_daemon(state: &AppState) {
             ticker.tick().await;
             let now_iso = format_iso_ms(system_now_ms());
             let timer_now_iso = now_iso.clone();
-            let due = match run_write(&state, move |repo| repo.claim_due_timers(&timer_now_iso)).await {
-                Ok(items) => items,
-                Err(error) => {
-                    tracing::warn!(error = %error, "falha ao verificar timers vencidos");
-                    continue;
-                }
-            };
+            let due =
+                match run_write(&state, move |repo| repo.claim_due_timers(&timer_now_iso)).await {
+                    Ok(items) => items,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "falha ao verificar timers vencidos");
+                        continue;
+                    }
+                };
             for timer in due {
                 let owner = timer
                     .get("userId")
@@ -245,13 +249,14 @@ pub fn autostart_timer_daemon(state: &AppState) {
                 }
             }
 
-            let due_reminders = match run_write(&state, move |repo| repo.claim_due_reminders(&now_iso)).await {
-                Ok(items) => items,
-                Err(error) => {
-                    tracing::warn!(error = %error, "falha ao verificar lembretes vencidos");
-                    continue;
-                }
-            };
+            let due_reminders =
+                match run_write(&state, move |repo| repo.claim_due_reminders(&now_iso)).await {
+                    Ok(items) => items,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "falha ao verificar lembretes vencidos");
+                        continue;
+                    }
+                };
             for reminder in due_reminders {
                 let owner = reminder
                     .get("userId")
@@ -312,7 +317,11 @@ impl std::fmt::Display for AssistantError {
         match self {
             Self::Api(error) => write!(formatter, "{}", error.detail),
             Self::InvalidJson => formatter.write_str("JSON inválido."),
-            Self::Validation(fields) => write!(formatter, "Validação inválida: {}", Value::Object(fields.clone())),
+            Self::Validation(fields) => write!(
+                formatter,
+                "Validação inválida: {}",
+                Value::Object(fields.clone())
+            ),
             Self::Express { status, body } => write!(formatter, "HTTP {status}: {body}"),
         }
     }
@@ -622,12 +631,10 @@ async fn lock_command() -> Json<Value> {
 fn parse_timer_duration_seconds(prompt: &str, fallback_minutes: i64) -> i64 {
     static MINUTES: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
     static SECONDS: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
-    let minutes_re = MINUTES.get_or_init(|| {
-        regex::Regex::new(r"(\d{1,3})\s*(?:min|minuto|minutos|m\b)").ok()
-    });
-    let seconds_re = SECONDS.get_or_init(|| {
-        regex::Regex::new(r"(\d{1,5})\s*(?:seg|segundo|segundos|s\b)").ok()
-    });
+    let minutes_re =
+        MINUTES.get_or_init(|| regex::Regex::new(r"(\d{1,3})\s*(?:min|minuto|minutos|m\b)").ok());
+    let seconds_re =
+        SECONDS.get_or_init(|| regex::Regex::new(r"(\d{1,5})\s*(?:seg|segundo|segundos|s\b)").ok());
     let normalized = prompt.to_lowercase();
     let minutes = minutes_re
         .as_ref()
@@ -642,7 +649,10 @@ fn parse_timer_duration_seconds(prompt: &str, fallback_minutes: i64) -> i64 {
     if minutes.is_none() && seconds.is_none() {
         return fallback_minutes.clamp(1, 180).saturating_mul(60);
     }
-    let total = minutes.unwrap_or(0).saturating_mul(60).saturating_add(seconds.unwrap_or(0));
+    let total = minutes
+        .unwrap_or(0)
+        .saturating_mul(60)
+        .saturating_add(seconds.unwrap_or(0));
     if total == 0 && minutes.is_some() {
         60
     } else {
@@ -681,7 +691,8 @@ async fn create_timer_from_prompt(
     }
     let now_ms = system_now_ms();
     let created_at = format_iso_ms(now_ms);
-    let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
+    let scheduled_for =
+        format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
     let owner = session.username.clone();
     let timer = run_write(state, move |repo| {
         repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
@@ -703,7 +714,10 @@ async fn timer_dispatch(
     body: Bytes,
 ) -> Result<Json<Value>, AssistantError> {
     let value = parse_json_body(&headers, &body)?;
-    let prompt = value.get("prompt").and_then(Value::as_str).unwrap_or_default();
+    let prompt = value
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if prompt.trim().is_empty() || prompt.len() > 8_000 {
         return Err(AssistantError::wrapped(
             StatusCode::BAD_REQUEST,
@@ -742,7 +756,12 @@ async fn timer_create(
     let duration_seconds = value
         .get("seconds")
         .and_then(Value::as_i64)
-        .or_else(|| value.get("minutes").and_then(Value::as_i64).map(|minutes| minutes.saturating_mul(60)))
+        .or_else(|| {
+            value
+                .get("minutes")
+                .and_then(Value::as_i64)
+                .map(|minutes| minutes.saturating_mul(60))
+        })
         .unwrap_or(0);
     if !(1..=10_800).contains(&duration_seconds) {
         return Err(AssistantError::wrapped(
@@ -753,7 +772,8 @@ async fn timer_create(
     }
     let now_ms = system_now_ms();
     let created_at = format_iso_ms(now_ms);
-    let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
+    let scheduled_for =
+        format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
     let owner = session.username;
     let timer = run_write(&state, move |repo| {
         repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
@@ -1918,12 +1938,12 @@ pub fn build_actionable_mobile_notification(id: &str, title: &str, body: &str) -
     })
 }
 // ------------------------------------------------------- comando do assistente
-use std::convert::Infallible;
-use std::time::Instant;
+use crate::routes::chat::ChatError;
 use axum::response::sse::{Event, Sse};
 use calmon_services::provider::ChatMessage;
+use std::convert::Infallible;
+use std::time::Instant;
 use tokio::sync::mpsc;
-use crate::routes::chat::ChatError;
 // Entrada validada do `AssistantCommandSchema`.
 #[derive(Debug, Clone)]
 pub(crate) struct AssistantCommandInput {
@@ -2092,7 +2112,11 @@ async fn dispatch_local_maestro_intent(
             || normalized.contains("adicionar na lista")
             || normalized.contains("adicionar à lista")
             || normalized.contains("adicionar a lista");
-        let kind = if is_list_item { "list_item" } else { "reminder" };
+        let kind = if is_list_item {
+            "list_item"
+        } else {
+            "reminder"
+        };
         let content_re = regex::Regex::new(
             r"(?i)(?:me\s+lembra(?:r)?\s+de|lembre-me\s+de|lembra-me\s+de|anotar|lista\s+de\s+compras|adicionar\s+(?:na|à|a)\s+lista(?:\s+de\s+compras)?)\s+(.+)$"
         ).map_err(|error| error.to_string())?;
@@ -2107,14 +2131,19 @@ async fn dispatch_local_maestro_intent(
         }
 
         let schedule_re = regex::Regex::new(
-            r"(?i)\b(?:em|daqui a)\s+(\d{1,4})\s*(segundos?|s|minutos?|min|horas?|h)\b"
-        ).map_err(|error| error.to_string())?;
+            r"(?i)\b(?:em|daqui a)\s+(\d{1,4})\s*(segundos?|s|minutos?|min|horas?|h)\b",
+        )
+        .map_err(|error| error.to_string())?;
         let delay_seconds = schedule_re.captures(prompt).and_then(|captures| {
             let amount = captures.get(1)?.as_str().parse::<i64>().ok()?;
             let unit = captures.get(2)?.as_str().to_lowercase();
-            let multiplier = if unit.starts_with('h') { 3_600 }
-                else if unit.starts_with('m') { 60 }
-                else { 1 };
+            let multiplier = if unit.starts_with('h') {
+                3_600
+            } else if unit.starts_with('m') {
+                60
+            } else {
+                1
+            };
             Some(amount.saturating_mul(multiplier).clamp(1, 2_592_000))
         });
         let body = if delay_seconds.is_some() {
@@ -2134,7 +2163,12 @@ async fn dispatch_local_maestro_intent(
         let scheduled_for = delay_seconds
             .map(|seconds| format_iso_ms(now_ms.saturating_add(seconds.saturating_mul(1_000))));
         let owner = session.username.clone();
-        let title = if is_list_item { "Item da lista" } else { "Lembrete" }.to_owned();
+        let title = if is_list_item {
+            "Item da lista"
+        } else {
+            "Lembrete"
+        }
+        .to_owned();
         let kind = kind.to_owned();
         let body_for_reply = body.clone();
         let item = run_write(state, move |repo| {
@@ -2152,7 +2186,10 @@ async fn dispatch_local_maestro_intent(
         let reply = if is_list_item {
             format!("Adicionei à sua lista: {body_for_reply}")
         } else if let Some(seconds) = delay_seconds {
-            format!("Lembrete agendado para daqui a {}.", format_timer_duration(seconds))
+            format!(
+                "Lembrete agendado para daqui a {}.",
+                format_timer_duration(seconds)
+            )
         } else {
             format!("Lembrete salvo: {body_for_reply}")
         };
@@ -2188,19 +2225,26 @@ async fn dispatch_local_maestro_intent(
         let normalized = prompt.to_lowercase();
         let action = if route.action_kind == MaestroActionKind::AlexaVolume {
             let direction = if ["silenciar", "silencie", "mutar", "mudo", "mute"]
-                .iter().any(|term| normalized.contains(term))
+                .iter()
+                .any(|term| normalized.contains(term))
             {
                 "mute"
-            } else if ["abaixar", "abaixe", "diminuir", "diminua", "baixar", "reduzir"]
-                .iter().any(|term| normalized.contains(term))
+            } else if [
+                "abaixar", "abaixe", "diminuir", "diminua", "baixar", "reduzir",
+            ]
+            .iter()
+            .any(|term| normalized.contains(term))
             {
                 "down"
             } else if ["aumentar", "aumente", "subir", "mais alto", "volume alto"]
-                .iter().any(|term| normalized.contains(term))
+                .iter()
+                .any(|term| normalized.contains(term))
             {
                 "up"
             } else {
-                return Err("Informe se deseja aumentar, diminuir ou silenciar o volume.".to_owned());
+                return Err(
+                    "Informe se deseja aumentar, diminuir ou silenciar o volume.".to_owned(),
+                );
             };
             json!({"type": "volume", "direction": direction})
         } else if route.action_kind == MaestroActionKind::AlexaApp {
@@ -2221,16 +2265,46 @@ async fn dispatch_local_maestro_intent(
             };
             json!({"type": "openApp", "target": target})
         } else {
-            let key = if ["proxima musica", "próxima música", "proxima faixa", "próxima faixa", "pular musica", "pular música", "pular faixa", "avancar musica", "avançar música", "faixa seguinte"]
-                .iter().any(|term| normalized.contains(term))
+            let key = if [
+                "proxima musica",
+                "próxima música",
+                "proxima faixa",
+                "próxima faixa",
+                "pular musica",
+                "pular música",
+                "pular faixa",
+                "avancar musica",
+                "avançar música",
+                "faixa seguinte",
+            ]
+            .iter()
+            .any(|term| normalized.contains(term))
             {
                 "next"
-            } else if ["musica anterior", "música anterior", "faixa anterior", "voltar musica", "voltar música", "voltar faixa"]
-                .iter().any(|term| normalized.contains(term))
+            } else if [
+                "musica anterior",
+                "música anterior",
+                "faixa anterior",
+                "voltar musica",
+                "voltar música",
+                "voltar faixa",
+            ]
+            .iter()
+            .any(|term| normalized.contains(term))
             {
                 "prev"
-            } else if ["pausar", "pausa", "continuar", "retomar", "play pause", "play/pause", "parar musica", "parar música"]
-                .iter().any(|term| normalized.contains(term))
+            } else if [
+                "pausar",
+                "pausa",
+                "continuar",
+                "retomar",
+                "play pause",
+                "play/pause",
+                "parar musica",
+                "parar música",
+            ]
+            .iter()
+            .any(|term| normalized.contains(term))
             {
                 "play_pause"
             } else {
@@ -2323,7 +2397,8 @@ async fn dispatch_local_maestro_intent(
 
     let now_ms = system_now_ms();
     let created_at = format_iso_ms(now_ms);
-    let scheduled_for = format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
+    let scheduled_for =
+        format_iso_ms(now_ms.saturating_add(duration_seconds.saturating_mul(1_000)));
     let owner = session.username.clone();
     let timer = run_write(state, move |repo| {
         repo.create_timer(&owner, duration_seconds, &scheduled_for, &created_at)
@@ -2391,12 +2466,9 @@ pub(crate) async fn run_assistant_command(
     stream_events: Option<mpsc::UnboundedSender<Value>>,
 ) -> Result<AssistantCommandOutcome, String> {
     use crate::control_plane::assistant_llm::{
-        generate_assistant_reply, GenerateAssistantReplyInput,
-        ToolStepEvent, ToolStepPhase,
+        generate_assistant_reply, GenerateAssistantReplyInput, ToolStepEvent, ToolStepPhase,
     };
-    use crate::control_plane::assistant_loop::{
-        OrchestrationAgent, OrchestrationSummary,
-    };
+    use crate::control_plane::assistant_loop::{OrchestrationAgent, OrchestrationSummary};
     use crate::control_plane::orchestration::{
         is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
         PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
@@ -2464,12 +2536,16 @@ pub(crate) async fn run_assistant_command(
     });
     let orchestration_summary = OrchestrationSummary {
         mode: plan.mode.as_str().to_owned(),
-        invoked_agents: plan.invoked_agents.iter().map(|agent| OrchestrationAgent {
-            role: agent.role.clone(),
-            name: agent.name.clone(),
-            proper_name: agent.proper_name.clone(),
-            handle: agent.handle.clone(),
-        }).collect(),
+        invoked_agents: plan
+            .invoked_agents
+            .iter()
+            .map(|agent| OrchestrationAgent {
+                role: agent.role.clone(),
+                name: agent.name.clone(),
+                proper_name: agent.proper_name.clone(),
+                handle: agent.handle.clone(),
+            })
+            .collect(),
         steps: plan.steps.clone(),
         summary: plan.summary.clone(),
     };
@@ -2521,7 +2597,12 @@ pub(crate) async fn run_assistant_command(
     )
     .await
     .filter(|runtime| privacy_mode != "air_gapped" || runtime.is_local)
-    .or_else(|| state.assistant_loop.clone().filter(|runtime| privacy_mode != "air_gapped" || runtime.is_local))
+    .or_else(|| {
+        state
+            .assistant_loop
+            .clone()
+            .filter(|runtime| privacy_mode != "air_gapped" || runtime.is_local)
+    })
     .ok_or_else(|| format!("Nenhum provedor elegível para o agente {primary_role}."))?;
     let runtime = configured_runtime.as_ref().clone();
     let model = runtime.model.clone();
@@ -2542,7 +2623,12 @@ pub(crate) async fn run_assistant_command(
         );
     if matches!(
         primary_role,
-        "calmon_master" | "maestro" | "research" | "researcher" | "research_analyst" | "news_analyst"
+        "calmon_master"
+            | "maestro"
+            | "research"
+            | "researcher"
+            | "research_analyst"
+            | "news_analyst"
     ) {
         search_tool_grants.push("web_search".to_owned());
     }
@@ -2564,7 +2650,11 @@ pub(crate) async fn run_assistant_command(
         multi_agent_notes.push(format!(
             "Plano de Multi-Orquestração ({}):\n{}",
             plan.mode.as_str(),
-            plan.steps.iter().map(|step| format!("- {step}")).collect::<Vec<_>>().join("\n")
+            plan.steps
+                .iter()
+                .map(|step| format!("- {step}"))
+                .collect::<Vec<_>>()
+                .join("\n")
         ));
         for spec in &secondary_specs {
             let display = spec
@@ -2968,15 +3058,17 @@ async fn assistant_command_stream(
 }
 #[cfg(test)]
 mod tests {
+    use super::{
+        live_assistant_reply, parse_timer_duration_seconds, try_local_deterministic_dispatch,
+    };
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::auth::{Role, SessionUser};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::auth::{Role, SessionUser};
-    use crate::{build_app, state::AppState};
-    use super::{live_assistant_reply, parse_timer_duration_seconds, try_local_deterministic_dispatch};
     #[test]
     fn maestro_resolve_calculo_sem_runtime_llm() {
         let outcome = try_local_deterministic_dispatch("quanto é 20% de 50", None)
@@ -3148,7 +3240,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
-        fallback_clients: Vec::new(),
+                fallback_clients: Vec::new(),
                 is_local: false,
             },
         ));
@@ -3229,7 +3321,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
-        fallback_clients: Vec::new(),
+                fallback_clients: Vec::new(),
                 is_local: false,
             },
         ));
@@ -3263,7 +3355,7 @@ mod tests {
                 client,
                 model: "test-model".to_owned(),
                 max_steps: 2,
-        fallback_clients: Vec::new(),
+                fallback_clients: Vec::new(),
                 is_local: false,
             },
         ));
@@ -3361,7 +3453,10 @@ mod tests {
         assert_eq!(response.json["streamActive"], 1);
         assert_eq!(response.json["providerTelemetry"]["sample_count"], 1);
         assert_eq!(response.json["providerTelemetry"]["fallback_total"], 1);
-        assert_eq!(response.json["providerTelemetry"]["models"]["test-model"]["requests"], 1);
+        assert_eq!(
+            response.json["providerTelemetry"]["models"]["test-model"]["requests"],
+            1
+        );
         assert_eq!(
             response.json["prometheus"],
             concat!(
@@ -3422,10 +3517,19 @@ mod tests {
     #[test]
     fn timer_parser_respeita_minutos_segundos_e_duracao_mista() {
         assert_eq!(parse_timer_duration_seconds("timer de 30 segundos", 25), 30);
-        assert_eq!(parse_timer_duration_seconds("timer de 1 minuto e 30 segundos", 25), 90);
-        assert_eq!(parse_timer_duration_seconds("temporizador de 2 minutos", 25), 120);
+        assert_eq!(
+            parse_timer_duration_seconds("timer de 1 minuto e 30 segundos", 25),
+            90
+        );
+        assert_eq!(
+            parse_timer_duration_seconds("temporizador de 2 minutos", 25),
+            120
+        );
         assert_eq!(parse_timer_duration_seconds("timer", 25), 1_500);
-        assert_eq!(parse_timer_duration_seconds("timer de 500 minutos", 25), 10_800);
+        assert_eq!(
+            parse_timer_duration_seconds("timer de 500 minutos", 25),
+            10_800
+        );
     }
 
     #[tokio::test]

@@ -128,7 +128,9 @@ pub fn fingerprint(path: impl AsRef<Path>) -> Result<DatabaseFingerprint, Storag
     fingerprint_connection(&conn)
 }
 
-pub(crate) fn fingerprint_connection(conn: &Connection) -> Result<DatabaseFingerprint, StorageError> {
+pub(crate) fn fingerprint_connection(
+    conn: &Connection,
+) -> Result<DatabaseFingerprint, StorageError> {
     let user_version = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let mut schema_hash = FNV_OFFSET_BASIS;
     {
@@ -164,7 +166,11 @@ pub(crate) fn fingerprint_connection(conn: &Connection) -> Result<DatabaseFinger
         tables.insert(table, TableFingerprint { rows, digest: hash });
     }
 
-    Ok(DatabaseFingerprint { user_version, schema_digest: schema_hash, tables })
+    Ok(DatabaseFingerprint {
+        user_version,
+        schema_digest: schema_hash,
+        tables,
+    })
 }
 
 /// Verifica um backup já gerado: integridade completa + manifesto.
@@ -255,9 +261,33 @@ pub fn backup_verified(
         });
     }
 
-    let source_fingerprint = fingerprint_connection(source)?;
-    let literal = dest.to_string_lossy().replace('\'', "''");
-    source.execute_batch(&format!("VACUUM INTO '{literal}'"))?;
+    // Fingerprint e cópia usam a MESMA transação de leitura: em WAL, o leitor
+    // mantém o snapshot enquanto o escritor concorrente segue commitando, e
+    // o backup via API do SQLite copia exatamente esse snapshot (VACUUM INTO
+    // não pode rodar dentro de transação e podia capturar um estado posterior).
+    let source_fingerprint = {
+        let tx = source.unchecked_transaction()?;
+        let fingerprint = fingerprint_connection(source)?;
+        let mut dest_conn = Connection::open_with_flags(
+            dest,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        dest_conn.busy_timeout(Duration::from_millis(5_000))?;
+        {
+            let backup = rusqlite::backup::Backup::new(&tx, &mut dest_conn)?;
+            backup.run_to_completion(64, Duration::from_millis(10), None)?;
+        }
+        // O backup copia o cabeçalho WAL da origem; converte a cópia para um
+        // arquivo autocontido (sem `-wal`/`-shm`).
+        dest_conn.query_row("PRAGMA journal_mode=DELETE", [], |row| {
+            row.get::<_, String>(0)
+        })?;
+        drop(dest_conn);
+        tx.commit()?;
+        fingerprint
+    };
 
     let mut report = verify_backup(dest)?;
     let backup_fingerprint = fingerprint(dest)?;
@@ -565,7 +595,10 @@ fn quarantine_files_at(
         moved.push((path.to_path_buf(), dest));
     }
 
-    Ok(moved.into_iter().map(|(_, quarantined)| quarantined).collect())
+    Ok(moved
+        .into_iter()
+        .map(|(_, quarantined)| quarantined)
+        .collect())
 }
 
 #[cfg(test)]
@@ -776,7 +809,6 @@ mod tests {
         }));
     }
 
-
     #[test]
     fn falha_parcial_na_quarentena_tenta_restaurar_arquivos_ja_movidos() {
         let dir = tempfile::tempdir().unwrap();
@@ -791,13 +823,8 @@ mod tests {
         let blocked_destination = backups.join("corrupted-wal-123-brain.db-wal");
         std::fs::create_dir(&blocked_destination).unwrap();
 
-        let err = quarantine_files_at(
-            &backups,
-            &[db.clone(), wal.clone()],
-            "corrupted-wal",
-            123,
-        )
-        .unwrap_err();
+        let err = quarantine_files_at(&backups, &[db.clone(), wal.clone()], "corrupted-wal", 123)
+            .unwrap_err();
 
         assert!(matches!(err, StorageError::Io { .. }), "{err:?}");
         assert_eq!(std::fs::read(&db).unwrap(), b"database");

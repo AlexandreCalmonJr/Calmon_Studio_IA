@@ -16,14 +16,14 @@ export default defineConfig({
     port: 5174,
     host: '127.0.0.1',
     proxy: {
-      // O Axum público encaminha rotas adiadas ao Express interno.
+      // Proxy para o backend Rust/Axum (porta configurável por VITE_API_PROXY_TARGET).
       '/api': {
         target: apiProxyTarget,
         // Mantém o Host/Origin do navegador (ex.: 127.0.0.1:5174) para o
         // guard CSRF/Origin do backend aceitar a origem local de dev.
         changeOrigin: false,
       },
-      // A mesma frontdoor recebe o upgrade e encaminha o WebSocket ao Express.
+      // O mesmo backend recebe o upgrade e atende o WebSocket /ws.
       '/ws': {
         target: websocketProxyTarget,
         ws: true,

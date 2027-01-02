@@ -2,29 +2,58 @@ import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 
+const ROOT = path.resolve(import.meta.dirname, '..');
+const FRONTEND_PORT = 3099;
+const BACKEND_PORT = 3000;
+const DATA_DIR = path.join(os.tmpdir(), `calmon-e2e-${Date.now()}`);
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'E2EAdminPassword123!';
+// Todos os domínios de escrita nativos habilitados, como no desktop empacotado.
+const RUST_WRITES =
+  'skills,notebooks,workflows,workspace,knowledge,packs,maestro,remote-control,studios,studio-extensions,agents,chat,security,auth,voice,assistant,brain,integrations,models,brand-kits,presentations';
+
+// Specs do frontend oficial usam FRONTEND_URL (default 5174); no harness E2E
+// o Vite do frontend-server roda em 3099.
+process.env.FRONTEND_SERVER_URL ||= `http://127.0.0.1:${FRONTEND_PORT}`;
+
 export default defineConfig({
   testDir: '../tests/e2e',
   timeout: 45_000,
   retries: 0,
   workers: 1,
   use: {
-    baseURL: 'http://127.0.0.1:3099',
+    baseURL: `http://127.0.0.1:${FRONTEND_PORT}`,
     headless: true,
   },
-  webServer: {
-    command: 'npx tsx server.ts',
-    cwd: path.resolve(import.meta.dirname, '..'),
-    url: 'http://127.0.0.1:3099/api/v1/system/health',
-    timeout: 30_000,
-    reuseExistingServer: false,
-    env: {
-      HOST: '127.0.0.1',
-      PORT: '3099',
-      NODE_ENV: 'production',
-      SQLITE_DATA_DIR: path.join(os.tmpdir(), `calmon-e2e-${Date.now()}`),
-      // Conta admin determinística para os testes E2E (sem troca de senha obrigatória).
-      ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD || 'E2EAdminPassword123!',
+  webServer: [
+    {
+      // Backend único do produto: binário Rust/Axum com SQLite novo por execução.
+      command: 'cargo run -p calmon-api --manifest-path src-rust/Cargo.toml',
+      cwd: ROOT,
+      url: `http://127.0.0.1:${BACKEND_PORT}/api/v1/system/health`,
+      timeout: 180_000,
+      reuseExistingServer: false,
+      env: {
+        CALMON_AXUM_PORT: String(BACKEND_PORT),
+        CALMON_AXUM_STANDALONE: '1',
+        CALMON_SQLITE_AUTO_MIGRATE: '1',
+        CALMON_ENABLE_PYTHON_WORKER: '0',
+        CALMON_RUST_WRITES: RUST_WRITES,
+        SQLITE_DATA_DIR: DATA_DIR,
+        ADMIN_PASSWORD,
+        JWT_SECRET: '0123456789abcdef'.repeat(4),
+        KEYVAULT_MASTER_KEY: 'fedcba9876543210'.repeat(4),
+      },
     },
-  },
+    {
+      // Frontend Vite de desenvolvimento com proxy /api e /ws para o Axum.
+      command: `npx vite --host 127.0.0.1 --port ${FRONTEND_PORT} --strictPort`,
+      cwd: path.join(ROOT, 'frontend-server'),
+      url: `http://127.0.0.1:${FRONTEND_PORT}`,
+      timeout: 60_000,
+      reuseExistingServer: false,
+      env: {
+        VITE_API_PROXY_TARGET: `http://127.0.0.1:${BACKEND_PORT}`,
+      },
+    },
+  ],
 });
-

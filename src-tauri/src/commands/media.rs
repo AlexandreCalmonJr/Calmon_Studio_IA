@@ -7,9 +7,9 @@ use tauri::WebviewWindow;
 
 use crate::commands::error::DesktopError;
 use crate::commands::spawn_fixed_powershell;
+use crate::security::ipc_guard;
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
-use crate::security::ipc_guard;
 
 /// Direções de volume aceitas (paridade com `calmon:set-system-volume`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,7 +188,10 @@ async fn run_mpris_media_key(key: MediaKey) -> MediaKeyResult {
         Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => MediaKeyResult {
             ok: false,
             key: key.as_str().to_string(),
-            reason: Some("playerctl não está instalado. Instale o pacote playerctl para habilitar MPRIS.".to_string()),
+            reason: Some(
+                "playerctl não está instalado. Instale o pacote playerctl para habilitar MPRIS."
+                    .to_string(),
+            ),
         },
         Ok(Err(error)) => MediaKeyResult {
             ok: false,
@@ -228,7 +231,9 @@ pub async fn media_key(window: WebviewWindow, key: String) -> Result<MediaKeyRes
         Ok(MediaKeyResult {
             ok: false,
             key: key.as_str().to_string(),
-            reason: Some("Controle de mídia nativo ainda não disponível neste sistema.".to_string()),
+            reason: Some(
+                "Controle de mídia nativo ainda não disponível neste sistema.".to_string(),
+            ),
         })
     }
 }

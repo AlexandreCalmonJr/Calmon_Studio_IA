@@ -5,10 +5,10 @@ use calmon_storage::{ReadOnlyDb, WriterCoordinator};
 
 use crate::control_plane::assistant_loop::AssistantRuntime;
 use crate::control_plane::assistant_metrics::AssistantMetrics;
+use crate::control_plane::audit::AuditSink;
 use crate::control_plane::clock::{OsIdSource, SystemClock};
 use crate::control_plane::domains::FirstDomainState;
 use crate::control_plane::gateway::ToolGateway;
-use crate::control_plane::audit::AuditSink;
 use crate::control_plane::realtime::RealtimeHub;
 use crate::control_plane::registry::CapabilityRegistry;
 use crate::event_bridge::{EventBridge, EventBridgeError, InternalToken, RealtimeEvent};
@@ -88,30 +88,43 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
     // Busca web fica no mesmo gateway de ferramentas dos agentes. A chave é
     // decifrada sob demanda e limitada ao proprietário do ToolContext.
     let search_db_path = db_path.clone();
-    let search_rate_limits = Arc::new(Mutex::new(
-        std::collections::HashMap::<String, Vec<std::time::Instant>>::new(),
-    ));
+    let search_rate_limits = Arc::new(Mutex::new(std::collections::HashMap::<
+        String,
+        Vec<std::time::Instant>,
+    >::new()));
     let web_search_handler: crate::control_plane::gateway::CapabilityHandler =
         Arc::new(move |input, capability| {
             let db_path = search_db_path.clone();
             let rate_limits = search_rate_limits.clone();
             Box::pin(async move {
-                let query = input.get("query").and_then(serde_json::Value::as_str)
-                    .unwrap_or("").trim().to_owned();
+                let query = input
+                    .get("query")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
                 if query.is_empty() || query.chars().count() > 600 {
                     return Err("A consulta deve conter entre 1 e 600 caracteres.".to_owned());
                 }
-                let requested_provider = input.get("provider")
-                    .and_then(serde_json::Value::as_str).map(str::to_owned);
+                let requested_provider = input
+                    .get("provider")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
                 let requested_provider_for_lookup = requested_provider.clone();
                 let owner = capability.tool.user_id.clone();
                 {
                     let now = std::time::Instant::now();
-                    let mut limits = rate_limits.lock().unwrap_or_else(|poison| poison.into_inner());
+                    let mut limits = rate_limits
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner());
                     let bucket = limits.entry(owner.clone()).or_default();
-                    bucket.retain(|timestamp| now.duration_since(*timestamp) < std::time::Duration::from_secs(60));
+                    bucket.retain(|timestamp| {
+                        now.duration_since(*timestamp) < std::time::Duration::from_secs(60)
+                    });
                     if bucket.len() >= 12 {
-                        return Err("Limite de pesquisa dos agentes: 12 consultas por minuto.".to_owned());
+                        return Err(
+                            "Limite de pesquisa dos agentes: 12 consultas por minuto.".to_owned()
+                        );
                     }
                     bucket.push(now);
                 }
@@ -122,7 +135,8 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
                     };
                     let repo = calmon_storage::ModelsRepository::read_only(db_path)
                         .map_err(|error| error.to_string())?;
-                    let records = repo.list_active_encrypted_provider_vault_records(&owner)
+                    let records = repo
+                        .list_active_encrypted_provider_vault_records(&owner)
                         .map_err(|error| error.to_string())?;
                     let mut credentials = Vec::new();
                     for record in records {
@@ -132,10 +146,16 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
                         if meta.protocol != "web_search" {
                             continue;
                         }
-                        if requested_provider_for_lookup.as_deref().is_some_and(|wanted| wanted != record.provider.as_str()) {
+                        if requested_provider_for_lookup
+                            .as_deref()
+                            .is_some_and(|wanted| wanted != record.provider.as_str())
+                        {
                             continue;
                         }
-                        let Ok(api_key) = calmon_storage::decrypt_provider_secret(&record.encrypted_api_key, &key) else {
+                        let Ok(api_key) = calmon_storage::decrypt_provider_secret(
+                            &record.encrypted_api_key,
+                            &key,
+                        ) else {
                             continue;
                         };
                         if api_key.trim().is_empty() {
@@ -147,12 +167,7 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
                         ) else {
                             continue;
                         };
-                        credentials.push((
-                            record.provider,
-                            api_key,
-                            base_url,
-                            record.is_default,
-                        ));
+                        credentials.push((record.provider, api_key, base_url, record.is_default));
                     }
                     Ok::<_, String>(credentials)
                 })
@@ -164,7 +179,10 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
                     .or_else(|| credentials.first())
                     .cloned()
                     .or_else(|| {
-                        if requested_provider.as_deref().map_or(true, |provider| provider == "tavily") {
+                        if requested_provider
+                            .as_deref()
+                            .map_or(true, |provider| provider == "tavily")
+                        {
                             Some((
                                 "tavily".to_owned(),
                                 String::new(),
@@ -175,7 +193,9 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
                             None
                         }
                     })
-                    .ok_or_else(|| "Nenhum provedor de busca ativo foi encontrado no cofre.".to_owned())?;
+                    .ok_or_else(|| {
+                        "Nenhum provedor de busca ativo foi encontrado no cofre.".to_owned()
+                    })?;
                 let client = reqwest::Client::builder()
                     .timeout(std::time::Duration::from_secs(20))
                     .connect_timeout(std::time::Duration::from_secs(5))
@@ -189,12 +209,25 @@ fn default_gateway(coordinator: Arc<WriterCoordinator>) -> (Arc<ToolGateway>, Fi
                     &chosen.1,
                     &calmon_services::web_search::WebSearchRequest {
                         query,
-                        max_results: input.get("max_results").and_then(serde_json::Value::as_u64).map(|value| value as usize),
-                        topic: input.get("topic").and_then(serde_json::Value::as_str).map(str::to_owned),
-                        country: input.get("country").and_then(serde_json::Value::as_str).map(str::to_owned),
-                        language: input.get("language").and_then(serde_json::Value::as_str).map(str::to_owned),
+                        max_results: input
+                            .get("max_results")
+                            .and_then(serde_json::Value::as_u64)
+                            .map(|value| value as usize),
+                        topic: input
+                            .get("topic")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned),
+                        country: input
+                            .get("country")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned),
+                        language: input
+                            .get("language")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned),
                     },
-                ).await?;
+                )
+                .await?;
                 serde_json::to_value(result).map_err(|error| error.to_string())
             })
         });

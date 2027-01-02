@@ -363,12 +363,11 @@ impl ChatRepository {
 
     /// Lista tarefas persistidas, substituindo a projeção transitória de tasksList.
     pub fn list_task_payloads(&self, limit: usize) -> Result<Vec<Value>, StorageError> {
-        let mut statement = self.conn.prepare(
-            "SELECT payload_json FROM app_tasks ORDER BY created_at DESC LIMIT ?1",
-        )?;
-        let rows = statement.query_map([limit.clamp(1, 1000) as i64], |row| {
-            row.get::<_, String>(0)
-        })?;
+        let mut statement = self
+            .conn
+            .prepare("SELECT payload_json FROM app_tasks ORDER BY created_at DESC LIMIT ?1")?;
+        let rows =
+            statement.query_map([limit.clamp(1, 1000) as i64], |row| row.get::<_, String>(0))?;
         let mut tasks = Vec::new();
         for row in rows {
             if let Ok(value) = serde_json::from_str::<Value>(&row?) {
@@ -386,7 +385,11 @@ impl ChatRepository {
         owner_user_id: &str,
     ) -> Result<bool, StorageError> {
         let owner = js_slice(
-            if owner_user_id.is_empty() { LEGACY_OWNER_USER_ID } else { owner_user_id },
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
             64,
         );
         let changed = self.conn.execute(
@@ -408,7 +411,11 @@ impl ChatRepository {
         limit: usize,
     ) -> Result<Vec<Value>, StorageError> {
         let owner = js_slice(
-            if owner_user_id.is_empty() { LEGACY_OWNER_USER_ID } else { owner_user_id },
+            if owner_user_id.is_empty() {
+                LEGACY_OWNER_USER_ID
+            } else {
+                owner_user_id
+            },
             64,
         );
         let mut statement = self.conn.prepare(
@@ -1803,10 +1810,15 @@ mod tests {
         ).unwrap();
 
         assert_eq!(repo.list_task_payloads(250).unwrap().len(), 2);
-        let ana = repo.list_task_payloads_for_session("s1", "ana", 50).unwrap();
+        let ana = repo
+            .list_task_payloads_for_session("s1", "ana", 50)
+            .unwrap();
         assert_eq!(ana.len(), 1);
         assert_eq!(ana[0]["id"], "t1");
-        assert!(repo.list_task_payloads_for_session("s3", "ana", 50).unwrap().is_empty());
+        assert!(repo
+            .list_task_payloads_for_session("s3", "ana", 50)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

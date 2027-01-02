@@ -353,11 +353,12 @@ pub async fn generate_assistant_reply(
                     Some(policy) => declarations
                         .into_iter()
                         .filter(|spec| {
-                            let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
-                                crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
-                                spec.name.clone(),
-                                crate::control_plane::types::RiskLevel::Read,
-                            );
+                            let request =
+                                crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
+                                    crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
+                                    spec.name.clone(),
+                                    crate::control_plane::types::RiskLevel::Read,
+                                );
                             crate::control_plane::agent_tool_policy::is_tool_in_allowed_list(
                                 &policy.allowed_tools,
                                 &request,
@@ -583,8 +584,7 @@ impl ToolExecutor for AssistantToolExecutor {
                     .and_then(|value| value.as_object().cloned())
                     .unwrap_or_default();
                 let risk = crate::control_plane::agent_tool_policy::classify_native_tool_risk(
-                    &tool,
-                    &arguments,
+                    &tool, &arguments,
                 );
                 let request = crate::control_plane::agent_tool_policy::ToolAccessRequest::new(
                     crate::control_plane::agent_tool_policy::ToolAccessKind::Native,
@@ -595,13 +595,20 @@ impl ToolExecutor for AssistantToolExecutor {
                     Some(policy),
                     &request,
                 );
-                if let crate::control_plane::agent_tool_policy::ToolAccessDecision::Denied { code, reason } = decision {
-                    return ToolOutcome::failure(serde_json::json!({
-                        "status": "denied",
-                        "error": code.as_str(),
-                        "reason": reason,
-                        "tool": tool,
-                    }).to_string());
+                if let crate::control_plane::agent_tool_policy::ToolAccessDecision::Denied {
+                    code,
+                    reason,
+                } = decision
+                {
+                    return ToolOutcome::failure(
+                        serde_json::json!({
+                            "status": "denied",
+                            "error": code.as_str(),
+                            "reason": reason,
+                            "tool": tool,
+                        })
+                        .to_string(),
+                    );
                 }
             }
             if let Some(callback) = &callback {

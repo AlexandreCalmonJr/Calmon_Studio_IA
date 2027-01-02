@@ -210,9 +210,19 @@ fn base_url(provider: &str) -> String {
         .to_owned()
 }
 
-fn model_for(kind: &str, provider: &str, detected: &[String], enabled: &[String], default_model: &str) -> String {
+fn model_for(
+    kind: &str,
+    provider: &str,
+    detected: &[String],
+    enabled: &[String],
+    default_model: &str,
+) -> String {
     // 1. Tentar modelo da lista enabled (preferencial) ou detected do cofre
-    let candidates = if !enabled.is_empty() { enabled } else { detected };
+    let candidates = if !enabled.is_empty() {
+        enabled
+    } else {
+        detected
+    };
     if !candidates.is_empty() {
         if let Some(chosen) = select_model_for_kind(kind, candidates) {
             return chosen;
@@ -260,7 +270,15 @@ fn model_for(kind: &str, provider: &str, detected: &[String], enabled: &[String]
 fn select_model_for_kind(kind: &str, models: &[String]) -> Option<String> {
     let keywords: &[&str] = match kind {
         "image" => &[
-            "dall", "flux", "stable", "sdxl", "sd_", "sd-", "image", "midjourney", "imagen",
+            "dall",
+            "flux",
+            "stable",
+            "sdxl",
+            "sd_",
+            "sd-",
+            "image",
+            "midjourney",
+            "imagen",
             "hidream",
         ],
         "video" => &["sora", "video", "wan", "cogvideo", "runway", "kling"],
@@ -273,9 +291,32 @@ fn select_model_for_kind(kind: &str, models: &[String]) -> Option<String> {
             .iter()
             .filter(|m| {
                 let l = m.to_lowercase();
-                !["dall", "flux", "stable", "sdxl", "sd_", "sd-", "image", "midjourney", "imagen", "hidream", "sora", "video", "wan", "cogvideo", "runway", "kling", "tts", "speech", "kokoro", "voice", "audio", "whisper"]
-                    .iter()
-                    .any(|kw| l.contains(kw))
+                ![
+                    "dall",
+                    "flux",
+                    "stable",
+                    "sdxl",
+                    "sd_",
+                    "sd-",
+                    "image",
+                    "midjourney",
+                    "imagen",
+                    "hidream",
+                    "sora",
+                    "video",
+                    "wan",
+                    "cogvideo",
+                    "runway",
+                    "kling",
+                    "tts",
+                    "speech",
+                    "kokoro",
+                    "voice",
+                    "audio",
+                    "whisper",
+                ]
+                .iter()
+                .any(|kw| l.contains(kw))
             })
             .collect();
         if let Some(m) = non_media.first() {
@@ -302,7 +343,11 @@ fn provider_label(
     default_model: &str,
 ) -> String {
     match provider {
-        Some(p) => format!("{}:{}", p, model_for(kind, p, detected, enabled, default_model)),
+        Some(p) => format!(
+            "{}:{}",
+            p,
+            model_for(kind, p, detected, enabled, default_model)
+        ),
         None => "local:studio".to_owned(),
     }
 }
@@ -339,10 +384,59 @@ async fn run_generation(
     };
 
     let result = match kind.as_str() {
-        "image" => generate_image(&client, &api_key, &provider, &base_url, &detected, &enabled, &default_model, &prompt, &aspect_ratio).await,
-        "music" => generate_music(&client, &api_key, &provider, &base_url, &detected, &enabled, &default_model, &prompt).await,
-        "video" => generate_video(&client, &api_key, &provider, &base_url, &detected, &enabled, &default_model, &prompt).await,
-        "slides" => generate_slides(&client, &api_key, &provider, &base_url, &detected, &enabled, &default_model, &prompt).await,
+        "image" => {
+            generate_image(
+                &client,
+                &api_key,
+                &provider,
+                &base_url,
+                &detected,
+                &enabled,
+                &default_model,
+                &prompt,
+                &aspect_ratio,
+            )
+            .await
+        }
+        "music" => {
+            generate_music(
+                &client,
+                &api_key,
+                &provider,
+                &base_url,
+                &detected,
+                &enabled,
+                &default_model,
+                &prompt,
+            )
+            .await
+        }
+        "video" => {
+            generate_video(
+                &client,
+                &api_key,
+                &provider,
+                &base_url,
+                &detected,
+                &enabled,
+                &default_model,
+                &prompt,
+            )
+            .await
+        }
+        "slides" => {
+            generate_slides(
+                &client,
+                &api_key,
+                &provider,
+                &base_url,
+                &detected,
+                &enabled,
+                &default_model,
+                &prompt,
+            )
+            .await
+        }
         _ => Err("kind desconhecido".to_owned()),
     };
 
@@ -456,7 +550,10 @@ async fn generate_image(
     if provider == "huggingface" {
         let model = model_for("image", provider, detected, enabled, default_model);
         let url = std::env::var("HF_IMAGE_ENDPOINT").unwrap_or_else(|_| {
-            format!("https://router.huggingface.co/hf-inference/models/{}", model)
+            format!(
+                "https://router.huggingface.co/hf-inference/models/{}",
+                model
+            )
         });
         let (width, height) = match aspect_ratio {
             "16:9" => (1024i64, 576i64),
@@ -613,7 +710,10 @@ async fn generate_video(
     if provider == "huggingface" {
         let model = model_for("video", provider, detected, enabled, default_model);
         let url = std::env::var("HF_VIDEO_ENDPOINT").unwrap_or_else(|_| {
-            format!("https://router.huggingface.co/hf-inference/models/{}", model)
+            format!(
+                "https://router.huggingface.co/hf-inference/models/{}",
+                model
+            )
         });
         let body = json!({ "inputs": prompt });
         let resp = client
@@ -731,7 +831,9 @@ async fn create_media_job(
         }
         let key = calmon_storage::vault_key_from_env().ok()?;
         let repo = calmon_storage::ModelsRepository::read_only(&db_path).ok()?;
-        let records = repo.list_active_encrypted_provider_vault_records(&owner).ok()?;
+        let records = repo
+            .list_active_encrypted_provider_vault_records(&owner)
+            .ok()?;
         // Prefere o provedor padrão; senão o primeiro ativo compatível.
         let mut candidates: Vec<&calmon_storage::EncryptedVaultRecord> =
             records.iter().filter(|r| r.is_default).collect();
@@ -745,13 +847,16 @@ async fn create_media_job(
             if meta.protocol != "openai_compatible" {
                 continue;
             }
-            let Ok(api_key) = calmon_storage::decrypt_provider_secret(&rec.encrypted_api_key, &key) else {
+            let Ok(api_key) = calmon_storage::decrypt_provider_secret(&rec.encrypted_api_key, &key)
+            else {
                 continue;
             };
             if api_key.trim().is_empty() {
                 continue;
             }
-            let Ok(base_url) = calmon_storage::validate_provider_base_url(&rec.provider, &rec.base_url) else {
+            let Ok(base_url) =
+                calmon_storage::validate_provider_base_url(&rec.provider, &rec.base_url)
+            else {
                 continue;
             };
             return Some((
@@ -772,7 +877,14 @@ async fn create_media_job(
     let resolved = if let Some(cred) = vault_cred {
         Some(cred)
     } else if let Some((key, prov)) = creative_api_key() {
-        Some((key, prov.to_owned(), base_url(prov), vec![], vec![], String::new()))
+        Some((
+            key,
+            prov.to_owned(),
+            base_url(prov),
+            vec![],
+            vec![],
+            String::new(),
+        ))
     } else {
         None
     };
@@ -785,7 +897,10 @@ async fn create_media_job(
     );
     let id = ctx.ids.make_id("job", ctx.now_ms(), 3);
     let mut metadata = Map::new();
-    metadata.insert("aspect_ratio".to_owned(), Value::String(aspect_ratio.clone()));
+    metadata.insert(
+        "aspect_ratio".to_owned(),
+        Value::String(aspect_ratio.clone()),
+    );
     metadata.insert(
         "estimated_cost_usd".to_owned(),
         json_number(estimated_cost_usd),
@@ -811,7 +926,8 @@ async fn create_media_job(
     // Geração real em segundo plano quando houver chave de API.
     // Em ambientes sem runtime (testes unitários) a tarefa não é agendada
     // e o job permanece em "queued".
-    if let Some((api_key, provider, base_url, detected, enabled, default_model)) = resolved.clone() {
+    if let Some((api_key, provider, base_url, detected, enabled, default_model)) = resolved.clone()
+    {
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             let state = state.clone();
             let job_id = job.id.clone();

@@ -90,25 +90,8 @@ pub use knowledge::{
     distill_conversation_to_memory, embedding_value, js_number, json_number, parse_namespace_array,
     search_brain_memories, search_knowledge_documents, tokenize_semantic_text, DistillInput,
     KnowledgeRepository, MemoryOwner, MemorySearchOptions, BRAIN_MEMORIES_NAMESPACE,
-    KNOWLEDGE_RAG_OUTBOX_NAMESPACE,
-    EMBEDDING_DIMS, KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES,
-    SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
-};
-pub use migrations::{run_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
-#[cfg(test)]
-pub use migrations::baseline_existing_schema;
-#[cfg(any(test, feature = "writer"))]
-pub use migrations::run_product_migrations;
-#[cfg(feature = "writer")]
-pub use migrations::{
-    migrate_product_database_at_path, migrate_product_database_with_backup,
-    ProductMigrationExecution,
-};
-#[cfg(any(test, feature = "writer"))]
-pub use migrations::baseline_product_schema_after_backup;
-pub use product_migrations_v6_v12::{
-    AddedColumn, GuardedIndex, ProductMigration, Retention,
-    PRODUCT_SCHEMA_MIGRATION_V13, PRODUCT_SCHEMA_MIGRATIONS_V6_V12,
+    EMBEDDING_DIMS, KNOWLEDGE_DOCS_NAMESPACE, KNOWLEDGE_RAG_OUTBOX_NAMESPACE, LOAD_STATE_SQL,
+    MAX_PERSISTED_MEMORIES, SECURITY_FLAGS_NAMESPACE, UPSERT_KNOWLEDGE_DOC_SQL,
 };
 pub use maestro::{
     build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
@@ -116,6 +99,18 @@ pub use maestro::{
     CacheHit, CacheRow, MaestroRepository, TrigramVec, MAESTRO_PLAYBOOKS_JSON,
     SEMANTIC_CACHE_STOPWORDS,
 };
+#[cfg(test)]
+pub use migrations::baseline_existing_schema;
+#[cfg(any(test, feature = "writer"))]
+pub use migrations::baseline_product_schema_after_backup;
+#[cfg(any(test, feature = "writer"))]
+pub use migrations::run_product_migrations;
+#[cfg(feature = "writer")]
+pub use migrations::{
+    migrate_product_database_at_path, migrate_product_database_with_backup,
+    ProductMigrationExecution,
+};
+pub use migrations::{run_migrations, Migration, MigrationReport, PRODUCT_SCHEMA_MIGRATIONS_V1_V5};
 pub use models::{
     external_provider, external_provider_name, normalize_provider_id, validate_provider_base_url,
     ExternalProviderMeta, ModelsRepository, ProviderVaultKeyRow, EXTERNAL_PROVIDER_IDS,
@@ -142,15 +137,19 @@ pub use presentations::{
     MAX_PRESENTATION_THEME, MAX_SLIDE_NOTES, MAX_SLIDE_TITLE, PRESENTATION_DECKS_NAMESPACE,
     SLIDE_LAYOUTS,
 };
+pub use product_migrations_v6_v12::{
+    AddedColumn, GuardedIndex, ProductMigration, Retention, PRODUCT_SCHEMA_MIGRATIONS_V6_V12,
+    PRODUCT_SCHEMA_MIGRATION_V13,
+};
 pub use query::{validate_read_query, Param};
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 pub use recovery::backup_verified;
-#[cfg(any(test, feature = "test-writable"))]
-pub use recovery::{open_with_quarantine, open_writable, QuarantineOutcome};
 pub use recovery::{
     fingerprint, inspect_integrity, verify_backup, BackupReport, DatabaseFingerprint,
     IntegrityReport, TableFingerprint,
 };
+#[cfg(any(test, feature = "test-writable"))]
+pub use recovery::{open_with_quarantine, open_writable, QuarantineOutcome};
 pub use security::{
     SecurityRepository, PERMISSIONS_MATRIX_NAMESPACE, PERMISSION_ACTIONS, PERMISSION_MODES,
     SENTINEL_INCIDENTS_NAMESPACE,

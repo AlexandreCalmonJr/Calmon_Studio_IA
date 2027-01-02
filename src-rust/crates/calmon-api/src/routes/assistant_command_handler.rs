@@ -3,14 +3,14 @@
 //!! ## Rotas restantes do comando do assistente
 //! Este módulo declara as rotas que ainda não tinham equivalente Rust direto.
 //!! Os handlers são stubs; a lógica completa pode ser implementada depois.
+use crate::auth::{require_session, SessionUser};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Extension, Router};
-use crate::auth::{require_session, SessionUser};
-use crate::error::ApiError;
-use crate::state::AppState;
 
 // Rota POST /assistant/command - comando unificado do assistente
 // (extraído de assistantCommandHandler.ts)

@@ -271,7 +271,9 @@ impl DomainWriter {
         if let Err(err) = guard.check() {
             let release = lease.release();
             if let Err(release_error) = release {
-                return Err(DomainWriteError::Write(WriteError::from_lease(release_error)));
+                return Err(DomainWriteError::Write(WriteError::from_lease(
+                    release_error,
+                )));
             }
             return Err(DomainWriteError::Write(WriteError::from_lease(err)));
         }

@@ -18,8 +18,9 @@
 // handler Express quando a flag está ligada. As 2 rotas de leitura recebem o
 // estado atual do Node por headers internos injetados pelo proxy
 // (`server.ts`), com teto de tamanho e validação; nada é truncado.
-use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -32,9 +33,8 @@ use calmon_storage::{
     SkillsRepository, StorageError,
 };
 use serde_json::{json, Value};
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
-use crate::error::ApiError;
-use crate::state::AppState;
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 // Lista completa de habilidades serializada pelo proxy (JSON em ASCII).
 const SKILLS_LIST_HEADER: &str = "x-calmon-skills-list";
 // Estado do "ponytail" serializado pelo proxy.
@@ -624,17 +624,17 @@ fn maybe_crash_in_transaction(repo: &SkillsRepository) {
 }
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-    use axum::body::Body;
-    use axum::http::{header, Method, Request, StatusCode};
-    use http_body_util::BodyExt;
-    use sqlx::Row;
-    use tower::ServiceExt;
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
+    use axum::body::Body;
+    use axum::http::{header, Method, Request, StatusCode};
     use calmon_storage::WriterCoordinator;
+    use http_body_util::BodyExt;
+    use sqlx::Row;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     // Headers HTTP só aceitam ASCII: os testes usam conteúdo sem acentos para
     // comparar o corpo byte a byte (o proxy real escapa não-ASCII como \uXXXX).

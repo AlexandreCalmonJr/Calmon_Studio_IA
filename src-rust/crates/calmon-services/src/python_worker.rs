@@ -197,8 +197,8 @@ mod windows_token_acl {
         SDDL_REVISION_1, SE_FILE_OBJECT,
     };
     use windows_sys::Win32::Security::{
-        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        PROTECTED_DACL_SECURITY_INFORMATION,
+        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
     };
 
     pub(super) fn apply(path: &Path, directory: bool) -> io::Result<()> {
@@ -214,7 +214,10 @@ mod windows_token_acl {
         // SAFETY: strings UTF-16 terminadas em NUL e ponteiro de saída válido.
         let converted = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl_w.as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut(),
+                sddl_w.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                null_mut(),
             )
         };
         if converted == 0 || descriptor.is_null() {
@@ -416,7 +419,9 @@ async fn call_worker_raw_inner(
     }
     let mut response = request.send().await.ok()?;
     if !response.status().is_success()
-        || response.content_length().is_some_and(|size| size > MAX_WORKER_RESPONSE_BYTES as u64)
+        || response
+            .content_length()
+            .is_some_and(|size| size > MAX_WORKER_RESPONSE_BYTES as u64)
     {
         return None;
     }

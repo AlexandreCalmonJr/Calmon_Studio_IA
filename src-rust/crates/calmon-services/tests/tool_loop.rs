@@ -376,8 +376,7 @@ async fn failover_usa_alternativa_antes_de_tokens_e_preserva_modelo() {
         &primary,
         request(),
         &executor,
-        ToolLoopOptions::default()
-            .fallbacks(vec![(backup, "backup-model".to_owned())]),
+        ToolLoopOptions::default().fallbacks(vec![(backup, "backup-model".to_owned())]),
     )
     .await
     .unwrap();

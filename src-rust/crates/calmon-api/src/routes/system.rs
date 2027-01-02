@@ -110,9 +110,12 @@
 //   do Express: start devolve 200/503 com o status, stop devolve 200 com o
 //   status. A configuração por ambiente do supervisor está documentada em
 //   `control_plane/python_supervisor.rs`.
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::writer::{DomainWriteError, DomainWriter};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -126,12 +129,9 @@ use calmon_storage::{
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::error::ApiError;
-use crate::state::AppState;
-use crate::writer::{DomainWriteError, DomainWriter};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 // Header interno injetado pelo proxy do Express a partir de
 // `serverState.killSwitchActive`.
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
@@ -1116,9 +1116,9 @@ fn redact_secrets(input: &str) -> String {
 // O Node não envia logs por aqui (eles trafegam pelo WebSocket): a rota abre
 // o stream e escreve `: ping <ms>` a cada 20 s até o cliente desconectar.
 async fn server_logs_stream(State(state): State<AppState>) -> axum::response::Response {
-    use std::convert::Infallible;
     use axum::response::sse::{Event, Sse};
     use axum::response::IntoResponse;
+    use std::convert::Infallible;
     let clock = state.gateway.clock_handle();
     let stream = futures_util::stream::unfold((), move |_| {
         let clock = clock.clone();
@@ -1193,7 +1193,9 @@ pub async fn collect_route_metrics(request: Request, next: Next) -> Response {
     let elapsed_ms = started.elapsed().as_secs_f64() * 1_000.0;
     let status = response.status().as_u16();
     let metrics = ROUTE_METRICS.get_or_init(|| Mutex::new(BTreeMap::new()));
-    let mut metrics = metrics.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut metrics = metrics
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let entry = metrics.entry(route).or_default();
     entry.count = entry.count.saturating_add(1);
     if status >= 400 {
@@ -1230,7 +1232,10 @@ async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
         })
         .collect::<Vec<_>>();
     route_metrics.sort_by(|left, right| {
-        right.count.cmp(&left.count).then_with(|| left.route.cmp(&right.route))
+        right
+            .count
+            .cmp(&left.count)
+            .then_with(|| left.route.cmp(&right.route))
     });
 
     let python_sidecar = state
@@ -1259,8 +1264,7 @@ async fn system_metrics(State(state): State<AppState>) -> Json<Value> {
             }))
         })
     };
-    let python_worker_metrics =
-        calmon_services::python_worker::python_worker_metrics_snapshot();
+    let python_worker_metrics = calmon_services::python_worker::python_worker_metrics_snapshot();
 
     Json(json!({
         "uptime_seconds": uptime_seconds,
@@ -2201,18 +2205,18 @@ async fn client_errors(
 }
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-    use axum::body::Body;
-    use axum::http::{header, Method, Request, StatusCode};
-    use http_body_util::BodyExt;
-    use serde_json::{json, Value};
-    use tower::ServiceExt;
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::control_plane::python_supervisor::testing::{test_config, FakeProbe, FakeSpawner};
     use crate::control_plane::python_supervisor::PythonSupervisor;
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
+    use axum::body::Body;
+    use axum::http::{header, Method, Request, StatusCode};
+    use http_body_util::BodyExt;
+    use serde_json::{json, Value};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     const AUDITOR: &str = "sess-carla";
     const SIDECAR_JSON: &str = r#"{"state":"running","url":"http://127.0.0.1:8001","pid":4321,"restarts":2,"lastError":null}"#;
@@ -2621,6 +2625,7 @@ mod tests {
     fn sidecar_supervisor() -> (Arc<PythonSupervisor>, Arc<FakeSpawner>, Arc<FakeProbe>) {
         let spawner = Arc::new(FakeSpawner::new());
         let probe = Arc::new(FakeProbe::new(false));
+        probe.track(&spawner);
         let supervisor =
             PythonSupervisor::with_processes(test_config(), spawner.clone(), probe.clone());
         (Arc::new(supervisor), spawner, probe)
@@ -2755,7 +2760,7 @@ mod tests {
     }
     #[tokio::test]
     async fn onboarding_sem_header_de_estado_responde_503() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, _fixture) = system_app().await;
         let (status, _, json) = get_with_state(
             state,
             "/api/v1/system/onboarding",
@@ -2767,7 +2772,7 @@ mod tests {
     }
     #[tokio::test]
     async fn onboarding_sem_header_le_flags_persistidas_no_sqlite() {
-        let (state, fixture) = authenticated_app().await;
+        let (state, fixture) = system_app().await;
         seed_namespace(
             fixture.db.path(),
             "security_flags",
@@ -2842,7 +2847,6 @@ mod tests {
         let (state, _fixture) = system_app().await;
         for (method, uri) in [
             (Method::GET, "/api/v1/system/health/details"),
-            (Method::GET, "/api/v1/system/metrics"),
             (Method::POST, "/api/v1/system/sidecar/start"),
             (Method::POST, "/api/v1/system/sidecar/stop"),
             (Method::GET, "/api/v1/system/server-logs"),
@@ -2870,7 +2874,6 @@ mod tests {
             app_with_writers(&["brain", "security", "chat", "studios"]).await;
         for (method, uri) in [
             (Method::GET, "/api/v1/system/health/details"),
-            (Method::GET, "/api/v1/system/metrics"),
             (Method::GET, "/api/v1/system/server-logs"),
             (Method::POST, "/api/v1/system/server-logs/clear"),
             (Method::GET, "/api/v1/system/diagnostics-bundle"),

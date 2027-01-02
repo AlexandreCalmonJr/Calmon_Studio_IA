@@ -95,7 +95,18 @@
 // perfis e 30 transcrições por usuário: ao passar, **400** de limite (nada é
 // descartado em silêncio). `speed` é clampado em 0.75–1.8 e o máximo de um
 // perfil default por usuário é mantido no mesmo lease (e por índice parcial).
-use std::sync::MutexGuard;
+use crate::auth::{
+    csrf_origin_guard, lookup_session, require_password_change_cleared, require_session,
+    SessionUser,
+};
+use crate::control_plane::clock::{
+    base36, format_iso_ms, parse_iso_ms, system_now_ms, IdSource, OsIdSource,
+};
+use crate::control_plane::zip::ZipWriter;
+use crate::error::ApiError;
+use crate::event_bridge::RealtimeEvent;
+use crate::state::{AppState, CompanionState};
+use crate::writer::DomainWriteError;
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Extension, Json, Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -111,18 +122,7 @@ use calmon_storage::{
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
-use crate::auth::{
-    csrf_origin_guard, lookup_session, require_password_change_cleared, require_session,
-    SessionUser,
-};
-use crate::control_plane::clock::{
-    base36, format_iso_ms, parse_iso_ms, system_now_ms, IdSource, OsIdSource,
-};
-use crate::control_plane::zip::ZipWriter;
-use crate::error::ApiError;
-use crate::event_bridge::RealtimeEvent;
-use crate::state::{AppState, CompanionState};
-use crate::writer::DomainWriteError;
+use std::sync::MutexGuard;
 const ASSISTANT_NAME_HEADER: &str = "x-calmon-assistant-name";
 const USER_NAME_HEADER: &str = "x-calmon-user-name";
 const LOCAL_HOUR_HEADER: &str = "x-calmon-local-hour";
@@ -573,7 +573,10 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
         .unwrap_or_else(|| json!({}));
     let stt_reported = sidecar_stt.get("installed").is_some();
     let stt_installed = sidecar_stt.get("installed").map(js_truthy).unwrap_or(false);
-    let stt_loaded = sidecar_stt.get("model_loaded").map(js_truthy).unwrap_or(false);
+    let stt_loaded = sidecar_stt
+        .get("model_loaded")
+        .map(js_truthy)
+        .unwrap_or(false);
     let stt_model = sidecar_stt
         .get("model")
         .filter(|value| !js_trim(&js_string(value)).is_empty())
@@ -3414,13 +3417,13 @@ async fn now_iso(state: &AppState) -> Result<String, ApiError> {
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     struct Response {
         status: StatusCode,
@@ -4032,7 +4035,10 @@ mod tests {
         );
         assert_eq!(response.json["localStatus"]["kokoro_local"], "online");
         assert_eq!(response.json["localStatus"]["piper_local"], "configurado");
-        assert_eq!(response.json["localStatus"]["stt_faster_whisper"], "instalado_nao_validado");
+        assert_eq!(
+            response.json["localStatus"]["stt_faster_whisper"],
+            "instalado_nao_validado"
+        );
         assert_eq!(response.json["localStatus"]["stt_model"], "base");
         assert_eq!(response.json["manifest"].as_array().unwrap().len(), 2);
         let keys: Vec<&str> = response

@@ -34,15 +34,6 @@
 // e o contrato Express × Axum compara os dois lados byte a byte, impedindo
 // divergência silenciosa. O Axum aplica os mesmos cortes de leitura do Express:
 // `workflowRuns` em 20 e `recentRoundtables` em 6.
-use axum::extract::{Extension, Path, RawQuery, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::middleware;
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
-use axum::{Json, Router};
-use calmon_contracts::{DetailCodeError, OfficeStateResponse, WorkflowsResponse};
-use calmon_storage::{BrainRepository, WorkflowError, WorkflowsRepository};
-use serde_json::Value;
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
@@ -54,6 +45,15 @@ use crate::control_plane::artifact_engine::{
 use crate::control_plane::domains::text::{is_js_whitespace, slice_utf16};
 use crate::error::ApiError;
 use crate::state::AppState;
+use axum::extract::{Extension, Path, RawQuery, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::middleware;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use calmon_contracts::{DetailCodeError, OfficeStateResponse, WorkflowsResponse};
+use calmon_storage::{BrainRepository, WorkflowError, WorkflowsRepository};
+use serde_json::Value;
 // `Array.from(serverState.officeAgentStatuses.values())` serializado pelo proxy.
 const OFFICE_STATUSES_HEADER: &str = "x-calmon-office-statuses";
 // `serverState.activeRoundtable` (`RoundtableSession | null`) serializado pelo proxy.
@@ -138,9 +138,7 @@ async fn list_workflows(
         Ok::<_, calmon_storage::StorageError>((repo.load_workflows()?, repo.load_runs()?))
     })
     .await
-    .map_err(|error| {
-        ApiError::internal(format!("Tarefa de leitura de workflows falhou: {error}"))
-    })?
+    .map_err(|error| ApiError::internal(format!("Tarefa de leitura de workflows falhou: {error}")))?
     .map_err(|error| {
         tracing::warn!(error = %error, "falha ao ler workflows do SQLite");
         ApiError::internal("Falha ao consultar os workflows persistidos.")
@@ -809,8 +807,8 @@ pub(crate) async fn execute_saved_workflow(
                         } else {
                             agent.role.as_str()
                         };
-                        let requested_auto = agent.preferred_model.is_empty()
-                            || agent.preferred_model == "auto";
+                        let requested_auto =
+                            agent.preferred_model.is_empty() || agent.preferred_model == "auto";
                         // Runtime do ambiente primeiro; sem ele, a IA configurada
                         // no cofre do usuário (mesma resolução do chat).
                         let (selected_runtime, from_env) = match runtime.as_ref() {
@@ -1611,6 +1609,11 @@ async fn generate_artifact(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
+    use crate::control_plane::assistant_loop::AssistantRuntime;
+    use crate::control_plane::turn_context::TurnAgent;
+    use crate::control_plane::workflow_runs::ActiveWorkflowRuns;
+    use crate::{build_app, state::AppState};
     use axum::body::{Body, Bytes};
     use axum::extract::State as AxumState;
     use axum::http::{header, Method, Request, StatusCode};
@@ -1621,11 +1624,6 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use tokio::net::TcpListener;
     use tower::ServiceExt;
-    use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
-    use crate::control_plane::assistant_loop::AssistantRuntime;
-    use crate::control_plane::turn_context::TurnAgent;
-    use crate::control_plane::workflow_runs::ActiveWorkflowRuns;
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const WORKFLOWS_RAW: &str =
         r#"[{"id":"wf_b","title":"Fluxo B"},{"id":"wf_a","title":"Fluxo A"}]"#;
@@ -1733,7 +1731,7 @@ mod tests {
     }
     #[tokio::test]
     async fn workflows_com_sessao_valida_devolve_envelope_byte_a_byte() {
-        let (state, fixture) = authenticated_app().await;
+        let (state, fixture) = workflow_app().await;
         let runs = runs_json(21);
         let workflows: Vec<serde_json::Value> = serde_json::from_str(WORKFLOWS_RAW).unwrap();
         let runs_value: Vec<serde_json::Value> = serde_json::from_str(&runs).unwrap();
@@ -1766,7 +1764,7 @@ mod tests {
     }
     #[tokio::test]
     async fn workflows_aplicam_o_limit_da_query_como_o_express() {
-        let (state, fixture) = authenticated_app().await;
+        let (state, fixture) = workflow_app().await;
         let runs = runs_json(21);
         let workflows: Vec<serde_json::Value> = serde_json::from_str(WORKFLOWS_RAW).unwrap();
         let runs_value: Vec<serde_json::Value> = serde_json::from_str(&runs).unwrap();
@@ -1925,7 +1923,13 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.json["statuses"][0]["agent_role"], "atlas");
         assert_eq!(response.json["active_roundtable"], serde_json::Value::Null);
-        assert_eq!(response.json["recent_roundtables"].as_array().unwrap().len(), 6);
+        assert_eq!(
+            response.json["recent_roundtables"]
+                .as_array()
+                .unwrap()
+                .len(),
+            6
+        );
     }
     #[tokio::test]
     async fn office_state_sem_header_de_mesa_ativa_responde_503() {
@@ -1969,7 +1973,7 @@ mod tests {
     }
     #[tokio::test]
     async fn workflows_com_cookie_de_sessao_nao_exige_csrf_em_get() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, _fixture) = workflow_app().await;
         let response = request(
             state,
             Method::GET,

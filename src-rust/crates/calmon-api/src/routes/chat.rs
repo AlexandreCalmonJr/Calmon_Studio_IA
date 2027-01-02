@@ -57,25 +57,6 @@
 // gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Lease ocupado →
 // 503 `writer_busy`; epoch antigo → 409 `stale_epoch`; coordenador → 503
 // `writer_lease_error`; SQLite → 500.
-use std::collections::BTreeMap;
-use std::convert::Infallible;
-use std::path::{Path as FsPath, PathBuf};
-use std::time::Instant;
-use axum::extract::{Extension, Json, Path, RawQuery, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::middleware;
-use axum::response::sse::{Event, Sse};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::Router;
-use calmon_services::provider::{ChatMessage, ImageAttachment};
-use calmon_storage::{
-    js_len, js_slice, js_trim, map_tasks_list, AgentRunStep, ChatRepository, ChatSessionPatch,
-    DurableRunsRepository, PersistChatTurnInput, RecordSandboxSessionInput, RecordUsageLedgerInput,
-    StorageError, UpsertTaskRecordInput,
-};
-use serde_json::{Map, Value};
-use tokio::sync::mpsc;
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
@@ -99,6 +80,25 @@ use crate::control_plane::turn_context::{
 use crate::error::ApiError;
 use crate::routes::control_plane::tool_context;
 use crate::state::AppState;
+use axum::extract::{Extension, Json, Path, RawQuery, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware;
+use axum::response::sse::{Event, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::Router;
+use calmon_services::provider::{ChatMessage, ImageAttachment};
+use calmon_storage::{
+    js_len, js_slice, js_trim, map_tasks_list, AgentRunStep, ChatRepository, ChatSessionPatch,
+    DurableRunsRepository, PersistChatTurnInput, RecordSandboxSessionInput, RecordUsageLedgerInput,
+    StorageError, UpsertTaskRecordInput,
+};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::path::{Path as FsPath, PathBuf};
+use std::time::Instant;
+use tokio::sync::mpsc;
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.chat_writer.is_some();
     let mut session_routes = Router::new()
@@ -456,7 +456,8 @@ async fn get_session(
                 }
             }
         }
-    }).await?;
+    })
+    .await?;
 
     let Some(detail) = detail else {
         if has_messages {
@@ -478,11 +479,23 @@ async fn get_session(
     };
 
     let mut out = Map::new();
-    out.insert("session_id".to_owned(), Value::String(detail.record.session_id));
+    out.insert(
+        "session_id".to_owned(),
+        Value::String(detail.record.session_id),
+    );
     out.insert("title".to_owned(), Value::String(detail.record.title));
     out.insert("pinned".to_owned(), Value::Bool(detail.record.pinned));
-    out.insert("folder_id".to_owned(), detail.record.folder_id.map_or(Value::Null, Value::String));
-    out.insert("studio_project_id".to_owned(), detail.record.studio_project_id.map_or(Value::Null, Value::String));
+    out.insert(
+        "folder_id".to_owned(),
+        detail.record.folder_id.map_or(Value::Null, Value::String),
+    );
+    out.insert(
+        "studio_project_id".to_owned(),
+        detail
+            .record
+            .studio_project_id
+            .map_or(Value::Null, Value::String),
+    );
     out.insert("settings".to_owned(), detail.record.settings);
     out.insert("tasks".to_owned(), Value::Array(tasks));
     out.insert("messages".to_owned(), Value::Array(detail.messages));
@@ -1692,7 +1705,11 @@ fn apply_orchestration_settings(
     let Some(config) = settings.get("orchestration").and_then(Value::as_object) else {
         return;
     };
-    if !config.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
+    if !config
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         return;
     }
     let requested_roles: Vec<String> = config
@@ -1727,7 +1744,11 @@ fn apply_orchestration_settings(
     if invoked.len() < 2 {
         return;
     }
-    let mode = match config.get("mode").and_then(Value::as_str).unwrap_or("sequential") {
+    let mode = match config
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("sequential")
+    {
         "parallel" => OrchestrationMode::Parallel,
         "roundtable" => OrchestrationMode::Roundtable,
         "deep_research" => OrchestrationMode::DeepResearch,
@@ -1741,15 +1762,25 @@ fn apply_orchestration_settings(
     let mut steps: Vec<String> = Vec::new();
     match mode {
         OrchestrationMode::Roundtable => {
-            steps.push(format!("{assistant_name} convocou Mesa Redonda com: {names_list}"));
+            steps.push(format!(
+                "{assistant_name} convocou Mesa Redonda com: {names_list}"
+            ));
             for (index, agent) in invoked.iter().enumerate() {
-                steps.push(format!("Rodada {}: parecer especializado de {}", index + 1, agent.display_name()));
+                steps.push(format!(
+                    "Rodada {}: parecer especializado de {}",
+                    index + 1,
+                    agent.display_name()
+                ));
             }
-            steps.push(format!("Veredito consolidado por {assistant_name} e registro no Segundo Cérebro"));
+            steps.push(format!(
+                "Veredito consolidado por {assistant_name} e registro no Segundo Cérebro"
+            ));
         }
         OrchestrationMode::DeepResearch => {
             steps.push("Decomposição da pesquisa em 3 frentes investigativas".to_owned());
-            steps.push(format!("Varredura web verificada com citações ({names_list})"));
+            steps.push(format!(
+                "Varredura web verificada com citações ({names_list})"
+            ));
             steps.push("Síntese estruturada e destilação automática no Segundo Cérebro".to_owned());
         }
         OrchestrationMode::Parallel | OrchestrationMode::Sequential => {
@@ -1759,7 +1790,12 @@ fn apply_orchestration_settings(
                 format!("Encadeamento sequencial coordenado por {assistant_name}: {names_list}")
             });
             for (index, agent) in invoked.iter().enumerate() {
-                steps.push(format!("Etapa {}: {} ({})", index + 1, agent.display_name(), agent.name));
+                steps.push(format!(
+                    "Etapa {}: {} ({})",
+                    index + 1,
+                    agent.display_name(),
+                    agent.name
+                ));
             }
         }
         OrchestrationMode::Single => {}
@@ -1775,7 +1811,10 @@ fn apply_orchestration_settings(
     plan.steps = steps;
     plan.summary = summary;
     if mode == OrchestrationMode::DeepResearch
-        || plan.invoked_agents.iter().any(|agent| agent.role == "research_analyst")
+        || plan
+            .invoked_agents
+            .iter()
+            .any(|agent| agent.role == "research_analyst")
     {
         plan.enable_web_search = true;
     }
@@ -2359,10 +2398,8 @@ async fn run_chat_stream_task(
         merged_settings,
     } = prepared;
     // O runtime do cofre resolve o modelo concreto; nunca enviar `auto` ao provedor.
-    let model = crate::control_plane::assistant_loop::runtime_model_for(
-        &requested_model,
-        &runtime.model,
-    );
+    let model =
+        crate::control_plane::assistant_loop::runtime_model_for(&requested_model, &runtime.model);
     let agent = turn.agent.clone();
     let agent_display_name = if agent.proper_name.is_empty() {
         agent.name.clone()
@@ -2807,16 +2844,20 @@ async fn run_chat_stream_task(
         Some(session_id.clone()),
         None,
     );
-    let policy_source = crate::control_plane::agent_tool_policy::AgentToolPolicySource::from(
-        &final_turn.agent,
-    );
+    let policy_source =
+        crate::control_plane::agent_tool_policy::AgentToolPolicySource::from(&final_turn.agent);
     let mut extra_allowed_tools =
         crate::control_plane::agent_tool_policy::active_skill_allowed_tools(
             &final_turn.runtime.skills_used,
         );
     if matches!(
         final_turn.agent.role.as_str(),
-        "calmon_master" | "maestro" | "research" | "researcher" | "research_analyst" | "news_analyst"
+        "calmon_master"
+            | "maestro"
+            | "research"
+            | "researcher"
+            | "research_analyst"
+            | "news_analyst"
     ) {
         extra_allowed_tools.push("web_search".to_owned());
     }
@@ -3257,7 +3298,9 @@ async fn run_chat_stream_task(
     } else {
         plan_steps.push("Executado com persona e diretivas do especialista".to_owned());
     }
-    plan_steps.push(format!("Execução CLOUD via {effective_model} em {latency_ms} ms"));
+    plan_steps.push(format!(
+        "Execução CLOUD via {effective_model} em {latency_ms} ms"
+    ));
     plan_steps.push("Resposta validada".to_owned());
     let mut task_map = Map::new();
     task_map.insert("task_id".to_owned(), Value::String(task_id.clone()));
@@ -3301,12 +3344,18 @@ async fn run_chat_stream_task(
         "requested_model".to_owned(),
         Value::String(requested_model.clone()),
     );
-    task_map.insert("model_used".to_owned(), Value::String(effective_model.clone()));
+    task_map.insert(
+        "model_used".to_owned(),
+        Value::String(effective_model.clone()),
+    );
     task_map.insert(
         "model_source".to_owned(),
         Value::String(turn.runtime.resolved_model.source.clone()),
     );
-    task_map.insert("fallback_occurred".to_owned(), Value::Bool(fallback_occurred));
+    task_map.insert(
+        "fallback_occurred".to_owned(),
+        Value::Bool(fallback_occurred),
+    );
     task_map.insert(
         "skills_used".to_owned(),
         serde_json::to_value(&turn.runtime.skills_used).unwrap_or(Value::Array(Vec::new())),
@@ -3571,14 +3620,9 @@ async fn preflight(
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa do preflight falhou: {err}")))?
     .map_err(storage_error)?;
-    let runtime = crate::routes::models::resolve_chat_runtime(
-        &state,
-        &owner,
-        None,
-        Some("maestro"),
-        false,
-    )
-    .await;
+    let runtime =
+        crate::routes::models::resolve_chat_runtime(&state, &owner, None, Some("maestro"), false)
+            .await;
     let ready = runtime.is_some();
     let default_model = runtime
         .map(|runtime| runtime.model.clone())
@@ -4051,13 +4095,13 @@ fn optional_model(object: &Map<String, Value>, key: &str) -> Result<Option<Strin
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     struct Response {
         status: StatusCode,
@@ -4385,12 +4429,24 @@ mod tests {
              VALUES ('t1', 's1', 'fazer', 'completed', '{\"task_id\":\"t1\"}', '2026-01-01T00:00:00.000Z')",
             [],
         ).unwrap();
-        let response = send(state.clone(), Method::GET, "/api/v1/chat/sessions/s1",
-            &[("x-calmon-session", SESSION)], None).await;
+        let response = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/chat/sessions/s1",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["tasks"], json!([{"task_id":"t1"}]));
-        let other = send(state, Method::GET, "/api/v1/chat/sessions/s3",
-            &[("x-calmon-session", SESSION)], None).await;
+        let other = send(
+            state,
+            Method::GET,
+            "/api/v1/chat/sessions/s3",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
         assert_eq!(other.status, StatusCode::NOT_FOUND);
         assert_eq!(other.json["code"], "not_found");
     }
@@ -4425,8 +4481,14 @@ mod tests {
     #[tokio::test]
     async fn busca_do_owner_e_lista_tasks_direto_do_sqlite() {
         let (state, fixture) = chat_app().await;
-        let found = send(state.clone(), Method::GET, "/api/v1/chat/search?query=resposta",
-            &[("x-calmon-session", SESSION)], None).await;
+        let found = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/chat/search?query=resposta",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
         assert_eq!(found.status, StatusCode::OK);
         assert_eq!(found.json.as_array().unwrap().len(), 1);
         let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
@@ -4435,8 +4497,14 @@ mod tests {
              VALUES ('t1', 's1', 'fazer', 'completed', '{\"task_id\":\"t1\",\"user_prompt\":\"fazer\",\"status\":\"completed\"}', '2026-01-01T00:00:00.000Z')",
             [],
         ).unwrap();
-        let tasks = send(state, Method::GET, "/api/v1/tasks",
-            &[("x-calmon-session", SESSION)], None).await;
+        let tasks = send(
+            state,
+            Method::GET,
+            "/api/v1/tasks",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
         assert_eq!(tasks.status, StatusCode::OK);
         assert_eq!(tasks.json[0]["id"], "t1");
         assert_eq!(tasks.json[0]["is_completed"], true);
@@ -4879,12 +4947,32 @@ mod tests {
             .expect("agente de teste")
         };
         let agents = vec![
-            agent("calmon_master", "Maestro Orquestrador", "Maestro", "@maestro"),
-            agent("software_architect", "Arquiteto de Software", "Vega", "@vega"),
-            agent("sentinel_security", "Segurança & Auditoria", "Kira", "@kira"),
+            agent(
+                "calmon_master",
+                "Maestro Orquestrador",
+                "Maestro",
+                "@maestro",
+            ),
+            agent(
+                "software_architect",
+                "Arquiteto de Software",
+                "Vega",
+                "@vega",
+            ),
+            agent(
+                "sentinel_security",
+                "Segurança & Auditoria",
+                "Kira",
+                "@kira",
+            ),
             agent("ux_ui_designer", "Designer UX/UI", "Lia", "@lia"),
             agent("research_analyst", "Pesquisa & Análise", "Atlas", "@atlas"),
-            agent("presentation_creator", "Slides & Apresentações", "Dante", "@dante"),
+            agent(
+                "presentation_creator",
+                "Slides & Apresentações",
+                "Dante",
+                "@dante",
+            ),
         ];
         let mut settings = serde_json::Map::new();
         settings.insert(
@@ -4911,10 +4999,14 @@ mod tests {
         assert_eq!(plan.mode, OrchestrationMode::Roundtable);
         assert_eq!(plan.invoked_agents.len(), 6);
         assert_eq!(plan.invoked_agents[0].role, "calmon_master");
-        let secondary = select_secondary_agents(&plan, "calmon_master", DEFAULT_SECONDARY_AGENT_LIMIT);
+        let secondary =
+            select_secondary_agents(&plan, "calmon_master", DEFAULT_SECONDARY_AGENT_LIMIT);
         assert_eq!(secondary.len(), 5);
         assert_eq!(
-            secondary.iter().map(|agent| agent.role.as_str()).collect::<Vec<_>>(),
+            secondary
+                .iter()
+                .map(|agent| agent.role.as_str())
+                .collect::<Vec<_>>(),
             vec![
                 "software_architect",
                 "sentinel_security",
@@ -4925,16 +5017,16 @@ mod tests {
         );
     }
     // ---- `POST /chat/stream` (SSE) contra um provedor falso ----
-    use std::collections::VecDeque;
-    use std::sync::{Arc, Mutex};
+    use crate::control_plane::assistant_loop::AssistantRuntime;
     use axum::body::Bytes;
     use axum::extract::State as AxumState;
     use axum::response::Response as AxumResponse;
     use axum::routing::post as axum_post;
     use axum::Router as AxumRouter;
-    use tokio::net::TcpListener;
-    use crate::control_plane::assistant_loop::AssistantRuntime;
     use calmon_services::provider::OpenAiClient;
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+    use tokio::net::TcpListener;
     #[derive(Clone)]
     struct FakeProvider {
         scripts: Arc<Mutex<VecDeque<String>>>,
@@ -5236,7 +5328,7 @@ mod tests {
         server.abort();
     }
     #[tokio::test]
-    async fn stream_nao_existe_sem_runtime() {
+    async fn stream_sem_runtime_responde_503_provider_unavailable() {
         let (state, _fixture) = runs_app().await;
         let response = send(
             state,
@@ -5246,7 +5338,8 @@ mod tests {
             Some(r#"{"prompt":"oi"}"#),
         )
         .await;
-        assert_eq!(response.status, StatusCode::NOT_FOUND);
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "provider_unavailable");
     }
     // ---- chat síncrono, comparação e preflight ----
     #[tokio::test]
@@ -5276,7 +5369,7 @@ mod tests {
         assert_eq!(sem_runtime.json["gemini_configured"], false);
         assert_eq!(sem_runtime.json["ollama_connected"], false);
         assert_eq!(sem_runtime.json["external_providers_count"], 1);
-        assert_eq!(sem_runtime.json["default_model"], "gemini-4-hydrogen");
+        assert_eq!(sem_runtime.json["default_model"], "auto");
         assert!(sem_runtime.json["guidance"]
             .as_str()
             .unwrap()

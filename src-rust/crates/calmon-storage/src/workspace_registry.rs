@@ -70,7 +70,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
 use crate::agents::normalize_owner_user_id;
@@ -85,8 +85,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[cfg(any(test, feature = "test-writable", feature = "writer"))]
-use rusqlite::OptionalExtension;
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 use sha2::{Digest, Sha256};
 
@@ -387,15 +385,16 @@ impl WorkspaceRegistry {
     ) -> WorkspaceRegistryResult<crate::workspace_memory::WorkspaceMemoryStore> {
         let clean = crate::workspace_memory::sanitize_workspace_slug(slug);
         let owner = owner_user_id.map(normalize_owner_user_id);
-        let row = self.conn.query_row(
-            SELECT_WORKSPACE_BY_SLUG_SQL,
-            params![clean],
-            |row| Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-            )),
-        ).optional()?;
+        let row = self
+            .conn
+            .query_row(SELECT_WORKSPACE_BY_SLUG_SQL, params![clean], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .optional()?;
         let Some((row_slug, name, row_owner)) = row else {
             return Err(WorkspaceRegistryError::WorkspaceNotFound { slug: clean });
         };
@@ -404,12 +403,14 @@ impl WorkspaceRegistry {
                 return Err(WorkspaceRegistryError::WorkspaceNotFound { slug: clean });
             }
         }
-        Ok(crate::workspace_memory::WorkspaceMemoryStore::open_read_only(
-            &self.workspaces_dir,
-            &row_slug,
-            &name,
-            Some(self.assistant_name.as_str()),
-        )?)
+        Ok(
+            crate::workspace_memory::WorkspaceMemoryStore::open_read_only(
+                &self.workspaces_dir,
+                &row_slug,
+                &name,
+                Some(self.assistant_name.as_str()),
+            )?,
+        )
     }
 
     /// Abre somente para leitura o workspace ativo de um dono.

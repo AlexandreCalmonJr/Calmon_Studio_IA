@@ -127,8 +127,21 @@
 // mesma auditoria do Express. Sem a chave mestre
 // (`KEYVAULT_MASTER_KEY`/`JWT_SECRET`) a rota responde 503; o Node cairia num
 // seed efêmero.
-use std::convert::Infallible;
-use std::time::Instant;
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::control_plane::assistant_loop::AssistantRuntime;
+use crate::error::ApiError;
+use crate::provider_probe::{
+    fetch_ollama_local_models, now_iso as probe_now_iso, probe_client,
+    probe_provider_model_support, probe_provider_streaming_support,
+    probe_provider_structured_output_support, probe_provider_tools_support,
+    probe_provider_vision_support, test_external_provider_connection,
+    test_gemini_server_connection, url_host, OllamaLocalModel, OllamaProbe as OllamaTagsProbe,
+    ProviderTestResult, GEMINI_BASE_URL,
+};
+use crate::state::AppState;
+use crate::writer::DomainWriteError;
 use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Json, Path, Query, State};
@@ -137,7 +150,6 @@ use axum::middleware;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
-use reqwest::redirect::Policy;
 use axum::Router;
 use calmon_contracts::{
     AgentRecommendationSummary, CuratedHfModel, DetectProviderResponse, JsNumber,
@@ -155,27 +167,15 @@ use calmon_storage::{
     ReadOnlyDb, StorageError, UpsertProviderVaultKeyInput, VaultRepoError, VaultRepository,
     EXTERNAL_PROVIDER_IDS, VAULT_COOKIE_MAX_AGE_SECONDS, VAULT_COOKIE_NAME,
 };
+use futures_util::stream;
+use reqwest::redirect::Policy;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use futures_util::stream;
+use sqlx::Row;
+use std::convert::Infallible;
+use std::time::Instant;
 use tokio::sync::mpsc;
 use url::Url;
-use sqlx::Row;
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::control_plane::assistant_loop::AssistantRuntime;
-use crate::error::ApiError;
-use crate::provider_probe::{
-    fetch_ollama_local_models, now_iso as probe_now_iso, probe_client,
-    probe_provider_model_support, probe_provider_streaming_support, probe_provider_tools_support,
-    probe_provider_structured_output_support, probe_provider_vision_support,
-    test_external_provider_connection, test_gemini_server_connection,
-    url_host,
-    OllamaLocalModel, OllamaProbe as OllamaTagsProbe, ProviderTestResult, GEMINI_BASE_URL,
-};
-use crate::state::AppState;
-use crate::writer::DomainWriteError;
 // `serverState.providerConnectivity.huggingface_connected` (`0|1`).
 pub const HF_CONNECTED_HEADER: &str = "x-calmon-hf-connected";
 // Perfil de hardware ativo serializado pelo proxy.
@@ -214,10 +214,25 @@ fn auto_cloud_candidate_allowed(record: &EncryptedVaultRecord, model: &str) -> b
 fn agent_model_domain(agent_role: Option<&str>) -> &'static str {
     let role = agent_role.unwrap_or_default().to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|needle| role.contains(needle));
-    if has(&["math", "matem", "fisica", "quimica", "science", "ciencia", "scientist"]) {
+    if has(&[
+        "math",
+        "matem",
+        "fisica",
+        "quimica",
+        "science",
+        "ciencia",
+        "scientist",
+    ]) {
         "math"
     } else if has(&[
-        "security", "sentinel", "cyber", "audit", "privacy", "soc_", "incident", "threat",
+        "security",
+        "sentinel",
+        "cyber",
+        "audit",
+        "privacy",
+        "soc_",
+        "incident",
+        "threat",
         "identity_access",
     ]) {
         "security"
@@ -227,8 +242,17 @@ fn agent_model_domain(agent_role: Option<&str>) -> &'static str {
     ]) {
         "research"
     } else if has(&[
-        "design", "ux", "imag", "slide", "presentation", "creative", "video", "conteudo",
-        "content", "brand", "marca",
+        "design",
+        "ux",
+        "imag",
+        "slide",
+        "presentation",
+        "creative",
+        "video",
+        "conteudo",
+        "content",
+        "brand",
+        "marca",
     ]) {
         "design"
     } else if has(&[
@@ -237,8 +261,23 @@ fn agent_model_domain(agent_role: Option<&str>) -> &'static str {
     ]) {
         "study"
     } else if has(&[
-        "code", "coder", "coding", "developer", "backend", "frontend", "software", "program",
-        "devops", "qa_", "test", "app", "automation", "network", "infra", "data_engineer", "cloud",
+        "code",
+        "coder",
+        "coding",
+        "developer",
+        "backend",
+        "frontend",
+        "software",
+        "program",
+        "devops",
+        "qa_",
+        "test",
+        "app",
+        "automation",
+        "network",
+        "infra",
+        "data_engineer",
+        "cloud",
     ]) {
         "coding"
     } else {
@@ -284,46 +323,130 @@ fn is_chat_capable_model(model: &str) -> bool {
 fn model_family_score(name: &str, domain: &str) -> i32 {
     let table: &[(&str, i32)] = match domain {
         "security" => &[
-            ("kimi", 36), ("qwen", 28), ("ultra", 26), ("glm", 18), ("nano-omni", 16),
-            ("step-5", 15), ("lightning", 12), ("minimax", 10), ("inkling-2-small", 9),
-            ("gemma-3-12b", 7), ("super-vl", 6), ("inkling-2-mini", 6), ("bolt", 5),
-            ("gemma-3-4b", 4), ("starcoder", 3), ("laguna", 2),
+            ("kimi", 36),
+            ("qwen", 28),
+            ("ultra", 26),
+            ("glm", 18),
+            ("nano-omni", 16),
+            ("step-5", 15),
+            ("lightning", 12),
+            ("minimax", 10),
+            ("inkling-2-small", 9),
+            ("gemma-3-12b", 7),
+            ("super-vl", 6),
+            ("inkling-2-mini", 6),
+            ("bolt", 5),
+            ("gemma-3-4b", 4),
+            ("starcoder", 3),
+            ("laguna", 2),
         ],
         "research" => &[
-            ("kimi", 34), ("qwen", 28), ("ultra", 26), ("glm", 18), ("step-5", 16),
-            ("nano-omni", 14), ("lightning", 12), ("minimax", 10), ("inkling-2-small", 9),
-            ("gemma-3-12b", 7), ("super-vl", 6), ("inkling-2-mini", 6), ("bolt", 5),
-            ("gemma-3-4b", 4), ("starcoder", 3), ("laguna", 2),
+            ("kimi", 34),
+            ("qwen", 28),
+            ("ultra", 26),
+            ("glm", 18),
+            ("step-5", 16),
+            ("nano-omni", 14),
+            ("lightning", 12),
+            ("minimax", 10),
+            ("inkling-2-small", 9),
+            ("gemma-3-12b", 7),
+            ("super-vl", 6),
+            ("inkling-2-mini", 6),
+            ("bolt", 5),
+            ("gemma-3-4b", 4),
+            ("starcoder", 3),
+            ("laguna", 2),
         ],
         "math" => &[
-            ("qwen", 34), ("kimi", 30), ("ultra", 26), ("glm", 18), ("nano-omni", 15),
-            ("step-5", 13), ("lightning", 12), ("minimax", 10), ("gemma-3-12b", 8),
-            ("inkling-2-small", 8), ("super-vl", 5), ("inkling-2-mini", 6), ("bolt", 5),
-            ("gemma-3-4b", 5), ("starcoder", 4), ("laguna", 2),
+            ("qwen", 34),
+            ("kimi", 30),
+            ("ultra", 26),
+            ("glm", 18),
+            ("nano-omni", 15),
+            ("step-5", 13),
+            ("lightning", 12),
+            ("minimax", 10),
+            ("gemma-3-12b", 8),
+            ("inkling-2-small", 8),
+            ("super-vl", 5),
+            ("inkling-2-mini", 6),
+            ("bolt", 5),
+            ("gemma-3-4b", 5),
+            ("starcoder", 4),
+            ("laguna", 2),
         ],
         "coding" => &[
-            ("qwen", 36), ("laguna", 30), ("kimi", 22), ("ultra", 20), ("glm", 17),
-            ("step-5", 14), ("lightning", 13), ("starcoder", 12), ("minimax", 10),
-            ("inkling-2-small", 9), ("gemma-3-12b", 8), ("inkling-2-mini", 7),
-            ("bolt", 6), ("nano-omni", 6), ("super-vl", 5), ("gemma-3-4b", 4),
+            ("qwen", 36),
+            ("laguna", 30),
+            ("kimi", 22),
+            ("ultra", 20),
+            ("glm", 17),
+            ("step-5", 14),
+            ("lightning", 13),
+            ("starcoder", 12),
+            ("minimax", 10),
+            ("inkling-2-small", 9),
+            ("gemma-3-12b", 8),
+            ("inkling-2-mini", 7),
+            ("bolt", 6),
+            ("nano-omni", 6),
+            ("super-vl", 5),
+            ("gemma-3-4b", 4),
         ],
         "design" => &[
-            ("gemma-3-12b", 28), ("super-vl", 26), ("minimax", 18), ("glm", 17),
-            ("step-5", 14), ("lightning", 13), ("qwen", 11), ("gemma-3-4b", 11),
-            ("kimi", 10), ("inkling-2-small", 8), ("inkling-2-mini", 8), ("bolt", 7),
-            ("ultra", 7), ("nano-omni", 6), ("laguna", 4), ("starcoder", 2),
+            ("gemma-3-12b", 28),
+            ("super-vl", 26),
+            ("minimax", 18),
+            ("glm", 17),
+            ("step-5", 14),
+            ("lightning", 13),
+            ("qwen", 11),
+            ("gemma-3-4b", 11),
+            ("kimi", 10),
+            ("inkling-2-small", 8),
+            ("inkling-2-mini", 8),
+            ("bolt", 7),
+            ("ultra", 7),
+            ("nano-omni", 6),
+            ("laguna", 4),
+            ("starcoder", 2),
         ],
         "study" => &[
-            ("gemma-3-12b", 28), ("gemma-3-4b", 22), ("minimax", 18), ("lightning", 17),
-            ("bolt", 13), ("glm", 13), ("step-5", 11), ("kimi", 10), ("qwen", 10),
-            ("ultra", 8), ("inkling-2-small", 8), ("inkling-2-mini", 8), ("nano-omni", 7),
-            ("super-vl", 5), ("laguna", 3), ("starcoder", 2),
+            ("gemma-3-12b", 28),
+            ("gemma-3-4b", 22),
+            ("minimax", 18),
+            ("lightning", 17),
+            ("bolt", 13),
+            ("glm", 13),
+            ("step-5", 11),
+            ("kimi", 10),
+            ("qwen", 10),
+            ("ultra", 8),
+            ("inkling-2-small", 8),
+            ("inkling-2-mini", 8),
+            ("nano-omni", 7),
+            ("super-vl", 5),
+            ("laguna", 3),
+            ("starcoder", 2),
         ],
         _ => &[
-            ("kimi", 30), ("qwen", 28), ("ultra", 24), ("glm", 20), ("step-5", 17),
-            ("minimax", 15), ("lightning", 14), ("bolt", 9), ("gemma-3-12b", 9),
-            ("inkling-2-small", 9), ("nano-omni", 8), ("inkling-2-mini", 8),
-            ("super-vl", 6), ("gemma-3-4b", 5), ("laguna", 4), ("starcoder", 3),
+            ("kimi", 30),
+            ("qwen", 28),
+            ("ultra", 24),
+            ("glm", 20),
+            ("step-5", 17),
+            ("minimax", 15),
+            ("lightning", 14),
+            ("bolt", 9),
+            ("gemma-3-12b", 9),
+            ("inkling-2-small", 9),
+            ("nano-omni", 8),
+            ("inkling-2-mini", 8),
+            ("super-vl", 6),
+            ("gemma-3-4b", 5),
+            ("laguna", 4),
+            ("starcoder", 3),
         ],
     };
     table
@@ -344,41 +467,63 @@ fn automatic_model_score(model: &str, agent_role: Option<&str>) -> i32 {
         value = match domain {
             "coding" => {
                 let mut score = 0;
-                if has(&["coder", "code", "codestral", "devstral"]) { score += 12; }
-                if has(&["reason", "thinking", "deepseek-r1", "qwen3"]) { score += 3; }
+                if has(&["coder", "code", "codestral", "devstral"]) {
+                    score += 12;
+                }
+                if has(&["reason", "thinking", "deepseek-r1", "qwen3"]) {
+                    score += 3;
+                }
                 score
             }
             "security" | "research" | "math" => {
                 let mut score = 0;
-                if has(&["reason", "thinking", "pro", "opus", "sonnet", "deepseek-r1", "qwen3"]) { score += 10; }
-                if has(&["coder", "code"]) { score -= 2; }
+                if has(&[
+                    "reason",
+                    "thinking",
+                    "pro",
+                    "opus",
+                    "sonnet",
+                    "deepseek-r1",
+                    "qwen3",
+                ]) {
+                    score += 10;
+                }
+                if has(&["coder", "code"]) {
+                    score -= 2;
+                }
                 score
             }
             "design" => {
                 let mut score = 0;
-                if has(&["vision", "multimodal", "omni", "pro", "flash"]) { score += 9; }
+                if has(&["vision", "multimodal", "omni", "pro", "flash"]) {
+                    score += 9;
+                }
                 score
             }
             _ => {
                 let mut score = 0;
-                if has(&["pro", "reason", "thinking", "sonnet", "opus"]) { score += 7; }
-                if has(&["flash", "fast", "mini", "lite", "haiku"]) { score += 2; }
+                if has(&["pro", "reason", "thinking", "sonnet", "opus"]) {
+                    score += 7;
+                }
+                if has(&["flash", "fast", "mini", "lite", "haiku"]) {
+                    score += 2;
+                }
                 score
             }
         };
     }
-    if has(&["preview", "experimental", "deprecated"]) { value -= 3; }
-    if has(&["free"]) { value -= 1; }
+    if has(&["preview", "experimental", "deprecated"]) {
+        value -= 3;
+    }
+    if has(&["free"]) {
+        value -= 1;
+    }
     value
 }
 
 /// Retorna true somente quando um probe real confirmou geração de texto para
 /// a conexão e o modelo exatos. Capacidades não testadas permanecem desconhecidas.
-fn has_verified_text_generation(
-    evidence: &Value,
-    key_id: &str,
-    model: &str,
-) -> bool {
+fn has_verified_text_generation(evidence: &Value, key_id: &str, model: &str) -> bool {
     evidence
         .get("models")
         .and_then(Value::as_array)
@@ -386,13 +531,17 @@ fn has_verified_text_generation(
         .flatten()
         .any(|entry| {
             entry.get("key_id").and_then(Value::as_str) == Some(key_id)
-                && entry.get("model").and_then(Value::as_str)
+                && entry
+                    .get("model")
+                    .and_then(Value::as_str)
                     .map(|candidate| candidate.eq_ignore_ascii_case(model))
                     .unwrap_or(false)
-                && entry.get("evidence")
+                && entry
+                    .get("evidence")
                     .and_then(|value| value.get("capabilities"))
                     .and_then(|value| value.get("text_generation"))
-                    .and_then(Value::as_str) == Some("supported")
+                    .and_then(Value::as_str)
+                    == Some("supported")
         })
 }
 
@@ -410,13 +559,17 @@ fn has_explicit_capability_verdict(
         .flatten()
         .any(|entry| {
             entry.get("key_id").and_then(Value::as_str) == Some(key_id)
-                && entry.get("model").and_then(Value::as_str)
+                && entry
+                    .get("model")
+                    .and_then(Value::as_str)
                     .map(|candidate| candidate.eq_ignore_ascii_case(model))
                     .unwrap_or(false)
-                && entry.get("evidence")
+                && entry
+                    .get("evidence")
                     .and_then(|value| value.get("capabilities"))
                     .and_then(|value| value.get(capability))
-                    .and_then(Value::as_str) == Some(verdict)
+                    .and_then(Value::as_str)
+                    == Some(verdict)
         })
 }
 
@@ -458,23 +611,31 @@ fn automatic_models_for_agent(
         && (allow_paid || default_model.to_ascii_lowercase().ends_with(":free"))
         && is_chat_capable_model(default_model)
         && !has_explicit_capability_verdict(
-            capability_evidence, &record.key_id, default_model, "tools", "unsupported",
+            capability_evidence,
+            &record.key_id,
+            default_model,
+            "tools",
+            "unsupported",
         )
         && !has_explicit_capability_verdict(
-            capability_evidence, &record.key_id, default_model, "text_generation", "unsupported",
+            capability_evidence,
+            &record.key_id,
+            default_model,
+            "text_generation",
+            "unsupported",
         )
     {
         candidates.push(default_model.to_owned());
     }
-    let is_default_model = |model: &str| {
-        !default_model.is_empty() && model.eq_ignore_ascii_case(default_model)
-    };
+    let is_default_model =
+        |model: &str| !default_model.is_empty() && model.eq_ignore_ascii_case(default_model);
     candidates.sort_by(|left, right| {
         automatic_model_score(right, agent_role)
             .cmp(&automatic_model_score(left, agent_role))
             .then_with(|| {
-                has_verified_text_generation(capability_evidence, &record.key_id, right)
-                    .cmp(&has_verified_text_generation(capability_evidence, &record.key_id, left))
+                has_verified_text_generation(capability_evidence, &record.key_id, right).cmp(
+                    &has_verified_text_generation(capability_evidence, &record.key_id, left),
+                )
             })
             .then_with(|| is_default_model(right).cmp(&is_default_model(left)))
             .then_with(|| left.cmp(right))
@@ -509,15 +670,21 @@ pub(crate) async fn record_unavailable_chat_models(
             .list_all_encrypted_provider_vault_records(&owner)
             .map_err(|err| ModelsError::Api(storage_error(err)))?;
         for model in &wanted {
-            let Some(record) = records.iter().filter(|record| record.is_active).find(|record| {
-                record.default_model.trim().eq_ignore_ascii_case(model)
-                    || record.detected_models.iter().any(|candidate| {
-                        candidate.trim().eq_ignore_ascii_case(model)
-                    })
-                    || record.enabled_models.iter().any(|candidate| {
-                        candidate.trim().eq_ignore_ascii_case(model)
-                    })
-            }) else {
+            let Some(record) = records
+                .iter()
+                .filter(|record| record.is_active)
+                .find(|record| {
+                    record.default_model.trim().eq_ignore_ascii_case(model)
+                        || record
+                            .detected_models
+                            .iter()
+                            .any(|candidate| candidate.trim().eq_ignore_ascii_case(model))
+                        || record
+                            .enabled_models
+                            .iter()
+                            .any(|candidate| candidate.trim().eq_ignore_ascii_case(model))
+                })
+            else {
                 continue;
             };
             let Some(provider_id) = normalize_provider_id(&record.provider) else {
@@ -568,7 +735,26 @@ pub(crate) async fn resolve_chat_runtime(
     agent_role: Option<&str>,
     require_local: bool,
 ) -> Option<std::sync::Arc<AssistantRuntime>> {
-    let requested = requested_model.map(str::trim).filter(|model| !model.is_empty());
+    let requested = requested_model
+        .map(str::trim)
+        .filter(|model| !model.is_empty());
+    // Runtime injetado explicitamente no estado (testes e execução programática)
+    // vence a resolução pelo cofre quando o modelo pedido é automático ou igual
+    // ao runtime injetado. Sem injeção, o cofre por usuário decide.
+    let automatic = requested.is_none_or(|model| {
+        matches!(
+            model.to_ascii_lowercase().as_str(),
+            "auto" | "auto_hybrid" | "online" | "gemini"
+        )
+    });
+    if let Some(runtime) = state.assistant_loop.clone() {
+        if automatic
+            || !require_local
+                && requested.is_some_and(|model| model.eq_ignore_ascii_case(&runtime.model))
+        {
+            return Some(runtime);
+        }
+    }
     // Em Air-Gapped, a origem local é comprovada pelo probe de /api/tags e
     // pela URL loopback. Nunca confiar apenas no sufixo do nome do modelo.
     let ollama_base = std::env::var("OLLAMA_BASE_URL")
@@ -588,17 +774,26 @@ pub(crate) async fn resolve_chat_runtime(
             .timeout(std::time::Duration::from_secs(7))
             .build()
             .ok()?;
-        let probe_base = ollama_base.trim_end_matches('/')
+        let probe_base = ollama_base
+            .trim_end_matches('/')
             .strip_suffix("/v1")
             .unwrap_or(ollama_base.trim_end_matches('/'));
-        let probe = crate::provider_probe::fetch_ollama_local_models(&probe_client, probe_base).await;
+        let probe =
+            crate::provider_probe::fetch_ollama_local_models(&probe_client, probe_base).await;
         if !probe.reachable || probe.models.is_empty() {
             return None;
         }
-        let explicit_local = requested
-            .filter(|wanted| !matches!(wanted.to_ascii_lowercase().as_str(), "auto" | "auto_hybrid" | "online" | "gemini"));
+        let explicit_local = requested.filter(|wanted| {
+            !matches!(
+                wanted.to_ascii_lowercase().as_str(),
+                "auto" | "auto_hybrid" | "online" | "gemini"
+            )
+        });
         let selected = if let Some(wanted) = explicit_local {
-            probe.models.iter().find(|candidate| candidate.name.eq_ignore_ascii_case(wanted))?
+            probe
+                .models
+                .iter()
+                .find(|candidate| candidate.name.eq_ignore_ascii_case(wanted))?
         } else {
             probe.models.first()?
         };
@@ -608,7 +803,9 @@ pub(crate) async fn resolve_chat_runtime(
         } else {
             format!("{}/v1", ollama_base.trim_end_matches('/'))
         };
-        let client = OpenAiClient::builder(base, "ollama".to_owned()).build().ok()?;
+        let client = OpenAiClient::builder(base, "ollama".to_owned())
+            .build()
+            .ok()?;
         return Some(std::sync::Arc::new(AssistantRuntime {
             client,
             model,
@@ -678,7 +875,9 @@ pub(crate) async fn resolve_chat_runtime(
     let key = vault_key().ok();
     let (records, capability_evidence) = tokio::task::spawn_blocking(move || {
         let repo = ModelsRepository::read_only(path).ok()?;
-        let records = repo.list_active_encrypted_provider_vault_records(&owner).ok()?;
+        let records = repo
+            .list_active_encrypted_provider_vault_records(&owner)
+            .ok()?;
         // Evidência é consultiva: registro ausente/corrompido nunca pode
         // indisponibilizar credenciais válidas nem bloquear o chat.
         let evidence = repo
@@ -745,8 +944,23 @@ pub(crate) async fn resolve_chat_runtime(
                 }
             } else {
                 automatic_model_score(&model, agent_role) * 10
-                    + if has_verified_text_generation(&capability_evidence, &record.key_id, &model) { 3 } else { 0 }
-                    + if has_explicit_capability_verdict(&capability_evidence, &record.key_id, &model, "tools", "supported") { 2 } else { 0 }
+                    + if has_verified_text_generation(&capability_evidence, &record.key_id, &model)
+                    {
+                        3
+                    } else {
+                        0
+                    }
+                    + if has_explicit_capability_verdict(
+                        &capability_evidence,
+                        &record.key_id,
+                        &model,
+                        "tools",
+                        "supported",
+                    ) {
+                        2
+                    } else {
+                        0
+                    }
                     + if listed { 1 } else { 0 }
                     + if default_match { 1 } else { 0 }
             };
@@ -760,7 +974,9 @@ pub(crate) async fn resolve_chat_runtime(
         }
     }
     vault_candidates.sort_by(|left, right| {
-        right.0.cmp(&left.0)
+        right
+            .0
+            .cmp(&left.0)
             .then_with(|| right.1.cmp(&left.1))
             .then_with(|| left.2.cmp(&right.2))
             .then_with(|| left.4.cmp(&right.4))
@@ -775,30 +991,32 @@ pub(crate) async fn resolve_chat_runtime(
         }
     }
 
-    let (client, model, fallback_clients) = if let Some((client, model)) = resolved_clients.first().cloned() {
-        let fallbacks = if explicit.is_none() {
-            resolved_clients.into_iter().skip(1).take(5).collect()
+    let (client, model, fallback_clients) =
+        if let Some((client, model)) = resolved_clients.first().cloned() {
+            let fallbacks = if explicit.is_none() {
+                resolved_clients.into_iter().skip(1).take(5).collect()
+            } else {
+                Vec::new()
+            };
+            (client, model, fallbacks)
         } else {
-            Vec::new()
+            let credential = EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
+                external_provider(provider).filter(|meta| meta.protocol == "openai_compatible")?;
+                get_env_provider_credential(provider).map(|credential| ResolvedCredential {
+                    provider: (*provider).to_owned(),
+                    api_key: credential.api_key,
+                    base_url: credential.base_url,
+                    model: credential.model,
+                })
+            })?;
+            let model = explicit
+                .map(str::to_owned)
+                .unwrap_or_else(|| credential.model.clone());
+            let client = OpenAiClient::builder(credential.base_url, credential.api_key)
+                .build()
+                .ok()?;
+            (client, model, Vec::new())
         };
-        (client, model, fallbacks)
-    } else {
-        let credential = EXTERNAL_PROVIDER_IDS.iter().find_map(|provider| {
-            external_provider(provider)
-                .filter(|meta| meta.protocol == "openai_compatible")?;
-            get_env_provider_credential(provider).map(|credential| ResolvedCredential {
-                provider: (*provider).to_owned(),
-                api_key: credential.api_key,
-                base_url: credential.base_url,
-                model: credential.model,
-            })
-        })?;
-        let model = explicit.map(str::to_owned).unwrap_or_else(|| credential.model.clone());
-        let client = OpenAiClient::builder(credential.base_url, credential.api_key)
-            .build()
-            .ok()?;
-        (client, model, Vec::new())
-    };
 
     Some(std::sync::Arc::new(AssistantRuntime {
         client,
@@ -832,7 +1050,10 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(test_hybrid_config),
         )
         .route("/api/v1/models/vault/{keyId}/test", post(test_vault_key))
-        .route("/api/v1/models/vault/{keyId}/capabilities", get(vault_key_capabilities));
+        .route(
+            "/api/v1/models/vault/{keyId}/capabilities",
+            get(vault_key_capabilities),
+        );
     if state.models_writer.is_some() {
         vault_routes = vault_routes
             .route("/api/v1/models/vault", post(create_vault_key))
@@ -865,10 +1086,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/models/huggingface/curated",
             get(curated_huggingface),
         )
-        .route(
-            "/api/v1/models/huggingface/search",
-            get(search_huggingface),
-        )
+        .route("/api/v1/models/huggingface/search", get(search_huggingface))
         .route(
             "/api/v1/models/huggingface/install",
             post(install_huggingface),
@@ -1044,12 +1262,19 @@ async fn search_huggingface(
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|_| ApiError::service_unavailable("Hugging Face indisponível ou sem resposta dentro do prazo."))?;
+        .map_err(|_| {
+            ApiError::service_unavailable(
+                "Hugging Face indisponível ou sem resposta dentro do prazo.",
+            )
+        })?;
     if !response.status().is_success() {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "huggingface_search_failed",
-            format!("Hugging Face respondeu HTTP {}.", response.status().as_u16()),
+            format!(
+                "Hugging Face respondeu HTTP {}.",
+                response.status().as_u16()
+            ),
         ));
     }
     if response
@@ -1064,11 +1289,13 @@ async fn search_huggingface(
     }
     let mut response = response;
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "huggingface_response_read_failed", "Falha ao ler a resposta do Hugging Face."))?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "huggingface_response_read_failed",
+            "Falha ao ler a resposta do Hugging Face.",
+        )
+    })? {
         if bytes.len().saturating_add(chunk.len()) > 2 * 1024 * 1024 {
             return Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,
@@ -1087,18 +1314,19 @@ async fn search_huggingface(
     })?;
     let items = payload
         .as_array()
-        .ok_or_else(|| ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "invalid_huggingface_response",
-            "Hugging Face retornou um formato inesperado.",
-        ))?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "invalid_huggingface_response",
+                "Hugging Face retornou um formato inesperado.",
+            )
+        })?
         .iter()
         .filter_map(|item| map_hf_search_result(item.clone()))
         .take(limit)
         .collect();
     Ok(Json(items))
 }
-
 
 fn normalize_hf_model_tag(raw: &str) -> Option<String> {
     let value = raw.trim();
@@ -1146,10 +1374,12 @@ async fn install_huggingface(
     let raw_tag = payload
         .get("model_tag")
         .and_then(Value::as_str)
-        .ok_or_else(|| ModelsError::Api(ApiError::bad_request(
-            "invalid_hf_model_tag",
-            "model_tag é obrigatório.",
-        )))?;
+        .ok_or_else(|| {
+            ModelsError::Api(ApiError::bad_request(
+                "invalid_hf_model_tag",
+                "model_tag é obrigatório.",
+            ))
+        })?;
     let model_tag = normalize_hf_model_tag(raw_tag).ok_or_else(|| {
         ModelsError::Api(ApiError::bad_request(
             "invalid_hf_model_tag",
@@ -1166,7 +1396,9 @@ async fn install_huggingface(
 
     let ollama_base = active_ollama_url(&state, &headers).await?;
     let mut ollama_url = Url::parse(&ollama_base).map_err(|_| {
-        ModelsError::Api(ApiError::service_unavailable("URL do Ollama configurada é inválida."))
+        ModelsError::Api(ApiError::service_unavailable(
+            "URL do Ollama configurada é inválida.",
+        ))
     })?;
     if !matches!(ollama_url.scheme(), "http" | "https")
         || !ollama_url.username().is_empty()
@@ -1184,20 +1416,29 @@ async fn install_huggingface(
         .timeout(std::time::Duration::from_secs(60 * 60))
         .redirect(Policy::none())
         .build()
-        .map_err(|_| ModelsError::Api(ApiError::internal("Não foi possível preparar o cliente Ollama.")))?;
+        .map_err(|_| {
+            ModelsError::Api(ApiError::internal(
+                "Não foi possível preparar o cliente Ollama.",
+            ))
+        })?;
     let upstream = client
         .post(ollama_url)
         .json(&json!({ "model": model_tag, "stream": true }))
         .send()
         .await
-        .map_err(|_| ModelsError::Api(ApiError::service_unavailable(
-            "Não foi possível conectar ao Ollama para instalar o modelo.",
-        )))?;
+        .map_err(|_| {
+            ModelsError::Api(ApiError::service_unavailable(
+                "Não foi possível conectar ao Ollama para instalar o modelo.",
+            ))
+        })?;
     if !upstream.status().is_success() {
         return Err(ModelsError::Api(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "ollama_pull_failed",
-            format!("Ollama respondeu HTTP {} ao iniciar a instalação.", upstream.status().as_u16()),
+            format!(
+                "Ollama respondeu HTTP {} ao iniciar a instalação.",
+                upstream.status().as_u16()
+            ),
         )));
     }
 
@@ -1228,13 +1469,23 @@ async fn install_huggingface(
                     }
                 };
                 if let Some(error) = event.get("error").and_then(Value::as_str) {
-                    let _ = sender.send(Event::default().data(json!({
-                        "status": "error",
-                        "message": error
-                    }).to_string())).await;
+                    let _ = sender
+                        .send(
+                            Event::default().data(
+                                json!({
+                                    "status": "error",
+                                    "message": error
+                                })
+                                .to_string(),
+                            ),
+                        )
+                        .await;
                     return;
                 }
-                let status = event.get("status").and_then(Value::as_str).unwrap_or("working");
+                let status = event
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("working");
                 let progress = match (
                     event.get("completed").and_then(Value::as_f64),
                     event.get("total").and_then(Value::as_f64),
@@ -1254,7 +1505,11 @@ async fn install_huggingface(
                     "message": message,
                     "progress": progress
                 });
-                if sender.send(Event::default().data(outgoing.to_string())).await.is_err() {
+                if sender
+                    .send(Event::default().data(outgoing.to_string()))
+                    .await
+                    .is_err()
+                {
                     return;
                 }
                 if status == "success" {
@@ -1270,7 +1525,10 @@ async fn install_huggingface(
         }
     });
     let events = stream::unfold(receiver, |mut receiver| async move {
-        receiver.recv().await.map(|event| (Ok::<Event, Infallible>(event), receiver))
+        receiver
+            .recv()
+            .await
+            .map(|event| (Ok::<Event, Infallible>(event), receiver))
     });
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }
@@ -1360,9 +1618,9 @@ async fn read_state_snapshot(
     let Some(row) = row else {
         return Ok(None);
     };
-    let raw: String = row.try_get("payload_json").map_err(|err| {
-        ApiError::internal(format!("Falha ao ler {namespace} do SQLite: {err}"))
-    })?;
+    let raw: String = row
+        .try_get("payload_json")
+        .map_err(|err| ApiError::internal(format!("Falha ao ler {namespace} do SQLite: {err}")))?;
     Ok(serde_json::from_str(&raw).ok())
 }
 // `GET /api/v1/models/agent-recommendations`.
@@ -2448,7 +2706,8 @@ pub(crate) async fn web_search_credentials(
             if api_key.trim().is_empty() {
                 continue;
             }
-            let Ok(base_url) = validate_provider_base_url(&record.provider, &record.base_url) else {
+            let Ok(base_url) = validate_provider_base_url(&record.provider, &record.base_url)
+            else {
                 continue;
             };
             credentials.push(WebSearchCredential {
@@ -2523,7 +2782,8 @@ fn resolve_default_credential(
 ) -> Option<ResolvedCredential> {
     if let Some(record) = default_db {
         if let Some(provider) = normalize_provider_id(&record.provider) {
-            if external_provider(provider).is_some_and(|meta| meta.protocol == "openai_compatible") {
+            if external_provider(provider).is_some_and(|meta| meta.protocol == "openai_compatible")
+            {
                 if let Some(credential) = credential_from_record(provider, record, key) {
                     return Some(credential);
                 }
@@ -2536,7 +2796,9 @@ fn resolve_default_credential(
     {
         for entry in entries.values() {
             if entry.get("isDefault").map(js_truthy).unwrap_or(false)
-                && entry.get("provider").and_then(Value::as_str)
+                && entry
+                    .get("provider")
+                    .and_then(Value::as_str)
                     .and_then(external_provider)
                     .is_some_and(|meta| meta.protocol == "openai_compatible")
             {
@@ -3120,7 +3382,9 @@ async fn test_hybrid_config(
         let probe = fetch_ollama_local_models(&client, &base_url).await;
         return Ok(Json(ollama_probe_payload(&probe)));
     }
-    if let Some(provider_id) = normalize_provider_id(&provider_name) {
+    if let Some(provider_id) =
+        normalize_provider_id(&provider_name).filter(|provider| *provider != "gemini")
+    {
         if external_provider(provider_id).is_some_and(|meta| meta.protocol == "web_search") {
             return Ok(Json(serde_json::json!({
                 "success": false,
@@ -3911,32 +4175,65 @@ async fn test_vault_key(
         )
         .await;
         let streaming_probe = if probe.verdict == "supported" {
-            Some(probe_provider_streaming_support(
-                &client,
-                &provider,
-                &plain_key,
-                Some(&base_url),
-                &default_model,
-                Some(5_000),
-            ).await)
+            Some(
+                probe_provider_streaming_support(
+                    &client,
+                    &provider,
+                    &plain_key,
+                    Some(&base_url),
+                    &default_model,
+                    Some(5_000),
+                )
+                .await,
+            )
         } else {
             None
         };
         let tools_probe = if probe.verdict == "supported" {
-            Some(probe_provider_tools_support(
-                &client, &provider, &plain_key, Some(&base_url), &default_model, Some(5_000),
-            ).await)
-        } else { None };
+            Some(
+                probe_provider_tools_support(
+                    &client,
+                    &provider,
+                    &plain_key,
+                    Some(&base_url),
+                    &default_model,
+                    Some(5_000),
+                )
+                .await,
+            )
+        } else {
+            None
+        };
         let structured_probe = if probe.verdict == "supported" {
-            Some(probe_provider_structured_output_support(
-                &client, &provider, &plain_key, Some(&base_url), &default_model, Some(5_000),
-            ).await)
-        } else { None };
+            Some(
+                probe_provider_structured_output_support(
+                    &client,
+                    &provider,
+                    &plain_key,
+                    Some(&base_url),
+                    &default_model,
+                    Some(5_000),
+                )
+                .await,
+            )
+        } else {
+            None
+        };
         let vision_probe = if probe.verdict == "supported" {
-            Some(probe_provider_vision_support(
-                &client, &provider, &plain_key, Some(&base_url), &default_model, Some(5_000),
-            ).await)
-        } else { None };
+            Some(
+                probe_provider_vision_support(
+                    &client,
+                    &provider,
+                    &plain_key,
+                    Some(&base_url),
+                    &default_model,
+                    Some(5_000),
+                )
+                .await,
+            )
+        } else {
+            None
+        };
         let meta = external_provider(&provider);
         Some((
             default_model.clone(),
@@ -4140,7 +4437,9 @@ async fn models_inventory(
                 Some(enabled) if !enabled.is_empty() => enabled.iter().map(js_list_item).collect(),
                 _ => {
                     let mut list: Vec<String> = Vec::new();
-                    if let Some(default_model) = item.get("default_model").filter(|value| js_truthy(value)) {
+                    if let Some(default_model) =
+                        item.get("default_model").filter(|value| js_truthy(value))
+                    {
                         list.push(js_string(default_model));
                     }
                     if let Some(detected) = item.get("detected_models").and_then(Value::as_array) {
@@ -4148,7 +4447,9 @@ async fn models_inventory(
                             let candidate = js_trim(&js_list_item(value)).to_owned();
                             if !candidate.is_empty()
                                 && is_chat_capable_model(&candidate)
-                                && !list.iter().any(|model| model.eq_ignore_ascii_case(&candidate))
+                                && !list
+                                    .iter()
+                                    .any(|model| model.eq_ignore_ascii_case(&candidate))
                             {
                                 list.push(candidate);
                             }
@@ -5440,9 +5741,11 @@ fn to_fixed_1(value: f64) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::{auto_cloud_candidate_allowed, automatic_models_for_agent, has_explicit_capability_verdict, map_hf_search_result, normalize_hf_model_tag};
+    use super::{
+        auto_cloud_candidate_allowed, automatic_models_for_agent, has_explicit_capability_verdict,
+        map_hf_search_result, normalize_hf_model_tag,
+    };
     use calmon_storage::EncryptedVaultRecord;
-
 
     #[test]
     fn huggingface_model_tags_are_confined_to_hub_references() {
@@ -5467,7 +5770,8 @@ mod tests {
             "likes": 7,
             "pipeline_tag": "text-generation",
             "tags": ["gguf"]
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(mapped["model_tag"], "hf.co/owner/model-gguf");
         assert_eq!(mapped["display_name"], "owner/model-gguf");
         assert_eq!(mapped["downloads"], 120);
@@ -5574,8 +5878,13 @@ mod tests {
             }]
         });
         let models = automatic_models_for_agent(&record, Some("sentinel_security"), &evidence);
-        assert!(!models.iter().any(|model| model == "moonshotai/kimi-k3.1-pro"));
-        assert_eq!(models.first().map(String::as_str), Some("qwen/qwen4-35b-a3b"));
+        assert!(!models
+            .iter()
+            .any(|model| model == "moonshotai/kimi-k3.1-pro"));
+        assert_eq!(
+            models.first().map(String::as_str),
+            Some("qwen/qwen4-35b-a3b")
+        );
     }
 
     #[test]
@@ -5593,33 +5902,49 @@ mod tests {
             }]
         });
         assert!(has_explicit_capability_verdict(
-            &evidence, "key", "model-a", "tools", "unsupported"
+            &evidence,
+            "key",
+            "model-a",
+            "tools",
+            "unsupported"
         ));
         assert!(!has_explicit_capability_verdict(
-            &evidence, "key", "model-a", "tools", "supported"
+            &evidence,
+            "key",
+            "model-a",
+            "tools",
+            "supported"
         ));
         assert!(!has_explicit_capability_verdict(
-            &evidence, "other-key", "model-a", "tools", "unsupported"
+            &evidence,
+            "other-key",
+            "model-a",
+            "tools",
+            "unsupported"
         ));
         assert!(!has_explicit_capability_verdict(
-            &evidence, "key", "model-b", "tools", "unsupported"
+            &evidence,
+            "key",
+            "model-b",
+            "tools",
+            "unsupported"
         ));
     }
 
-    use axum::body::Body;
-    use axum::http::{header, HeaderMap, Method, Request, StatusCode};
-    use http_body_util::BodyExt;
-    use std::sync::Arc;
-    use std::time::Duration;
-    use tower::ServiceExt;
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
+    use axum::body::Body;
+    use axum::http::{header, HeaderMap, Method, Request, StatusCode};
     use calmon_storage::{
         decrypt_provider_secret, encrypt_provider_secret, mask_api_key, seal_vault_cookie_envelope,
         unseal_vault_cookie_envelope, vault_key_from_env, UpsertProviderVaultKeyInput,
         VaultRepository, WriterCoordinator, WriterMode,
     };
+    use http_body_util::BodyExt;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     const CURATED: &str = "/api/v1/models/huggingface/curated";
     const HARDWARE: &str = "/api/v1/models/hardware";
@@ -6110,10 +6435,7 @@ mod tests {
         .await;
         assert_eq!(missing_flag.status, StatusCode::OK, "{}", missing_flag.body);
         assert_eq!(missing_flag.json.as_array().unwrap().len(), 6);
-        assert_eq!(
-            missing_flag.json[0]["id"],
-            "Qwen/Qwen2.5-Coder-7B-Instruct"
-        );
+        assert_eq!(missing_flag.json[0]["id"], "Qwen/Qwen2.5-Coder-7B-Instruct");
         let missing_profile = send(
             state.clone(),
             Method::GET,
@@ -6577,7 +6899,7 @@ mod tests {
             "calmon_provider_vault"
         );
         let providers = response.json["providers"].as_array().unwrap();
-        assert_eq!(providers.len(), 8);
+        assert_eq!(providers.len(), super::EXTERNAL_PROVIDER_IDS.len());
         let openai = providers
             .iter()
             .find(|provider| provider["provider"] == "openai")
@@ -7633,14 +7955,14 @@ mod tests {
         );
     }
     // ---- `POST /models/arena` contra um provedor SSE falso ----
-    use std::sync::Mutex;
+    use crate::control_plane::assistant_loop::AssistantRuntime;
     use axum::body::Bytes as AxumBytes;
     use axum::extract::State as AxumState;
     use axum::routing::post as axum_post;
     use axum::Router as AxumRouter;
-    use tokio::net::TcpListener;
-    use crate::control_plane::assistant_loop::AssistantRuntime;
     use calmon_services::provider::OpenAiClient;
+    use std::sync::Mutex;
+    use tokio::net::TcpListener;
     #[derive(Clone, Default)]
     struct ArenaProvider {
         captured: Arc<Mutex<Vec<serde_json::Value>>>,

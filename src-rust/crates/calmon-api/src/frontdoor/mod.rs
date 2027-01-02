@@ -119,14 +119,8 @@ impl FrontdoorConfig {
     /// O modo standalone não exige upstream: rotas ausentes recebem 501.
     /// O modo frontdoor legado só é ativado com upstream válido.
     pub fn from_env() -> Option<Self> {
-        let standalone = std::env::var("CALMON_AXUM_STANDALONE")
-            .ok()
-            .as_deref()
-            == Some("1");
-        let frontdoor = std::env::var("CALMON_AXUM_FRONTDOOR")
-            .ok()
-            .as_deref()
-            == Some("1");
+        let standalone = std::env::var("CALMON_AXUM_STANDALONE").ok().as_deref() == Some("1");
+        let frontdoor = std::env::var("CALMON_AXUM_FRONTDOOR").ok().as_deref() == Some("1");
         if !standalone && !frontdoor {
             return None;
         }

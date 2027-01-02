@@ -681,7 +681,11 @@ impl AssistantRepository {
         created_at: &str,
     ) -> Result<Value, StorageError> {
         let owner = js_slice(user_id, 64);
-        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let owner = if owner.is_empty() {
+            "admin"
+        } else {
+            owner.as_str()
+        };
         let id = format!("timer_{}", uuid_slice(&self.conn)?);
         let rounded_minutes = duration_seconds.saturating_add(59) / 60;
         let title = format!("Timer de {rounded_minutes} min");
@@ -722,14 +726,26 @@ impl AssistantRepository {
         created_at: &str,
     ) -> Result<Value, StorageError> {
         if !matches!(kind, "reminder" | "list_item") {
-            return Err(StorageError::InvalidData("tipo de item do assistente inválido".to_owned()));
+            return Err(StorageError::InvalidData(
+                "tipo de item do assistente inválido".to_owned(),
+            ));
         }
         let owner = js_slice(user_id, 64);
-        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let owner = if owner.is_empty() {
+            "admin"
+        } else {
+            owner.as_str()
+        };
         let title = title.trim();
         let body = body.trim();
-        if title.is_empty() || title.chars().count() > 120 || body.is_empty() || body.chars().count() > 2_000 {
-            return Err(StorageError::InvalidData("título ou conteúdo do item inválido".to_owned()));
+        if title.is_empty()
+            || title.chars().count() > 120
+            || body.is_empty()
+            || body.chars().count() > 2_000
+        {
+            return Err(StorageError::InvalidData(
+                "título ou conteúdo do item inválido".to_owned(),
+            ));
         }
         let id = format!("item_{}", uuid_slice(&self.conn)?);
         let tx = ImmediateTx::begin(&self.conn)?;
@@ -738,7 +754,20 @@ impl AssistantRepository {
              (id, user_id, kind, title, body, source_type, source_id, dedupe_key,
               status, scheduled_for, created_at, delivered_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?3, ?1, NULL, 'unread', ?6, ?7, ?8)",
-            params![id, owner, kind, title, body, scheduled_for, created_at, if scheduled_for.is_none() { Some(created_at) } else { None }],
+            params![
+                id,
+                owner,
+                kind,
+                title,
+                body,
+                scheduled_for,
+                created_at,
+                if scheduled_for.is_none() {
+                    Some(created_at)
+                } else {
+                    None
+                }
+            ],
         )?;
         tx.commit()?;
         Ok(serde_json::json!({
@@ -776,7 +805,9 @@ impl AssistantRepository {
                 }))
             })?;
             let mut out = Vec::new();
-            for row in rows { out.push(row?); }
+            for row in rows {
+                out.push(row?);
+            }
             out
         };
         for reminder in &due {
@@ -805,7 +836,11 @@ impl AssistantRepository {
             return Ok(Vec::new());
         }
         let owner = js_slice(user_id, 64);
-        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let owner = if owner.is_empty() {
+            "admin"
+        } else {
+            owner.as_str()
+        };
         let mut statement = self.conn.prepare_cached(
             "SELECT id, title, body, status, scheduled_for, created_at, delivered_at
              FROM assistant_intent_notifications
@@ -834,7 +869,11 @@ impl AssistantRepository {
     /// Cancela somente timers ainda não disparados e pertencentes ao usuário.
     pub fn cancel_timer(&self, user_id: &str, id: &str) -> Result<bool, StorageError> {
         let owner = js_slice(user_id, 64);
-        let owner = if owner.is_empty() { "admin" } else { owner.as_str() };
+        let owner = if owner.is_empty() {
+            "admin"
+        } else {
+            owner.as_str()
+        };
         let tx = ImmediateTx::begin(&self.conn)?;
         let changed = self.conn.execute(
             "UPDATE assistant_intent_notifications
@@ -1569,9 +1608,7 @@ mod tests {
             .claim_due_timers("2099-01-01T00:04:59.999Z")
             .unwrap()
             .is_empty());
-        let due = repo
-            .claim_due_timers("2099-01-01T00:05:00.000Z")
-            .unwrap();
+        let due = repo.claim_due_timers("2099-01-01T00:05:00.000Z").unwrap();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0]["id"], json!(id));
         assert_eq!(
@@ -1580,7 +1617,10 @@ mod tests {
                 .len(),
             0
         );
-        assert_eq!(repo.list_timers("ana").unwrap()[0]["delivered_at"], json!("2099-01-01T00:05:00.000Z"));
+        assert_eq!(
+            repo.list_timers("ana").unwrap()[0]["delivered_at"],
+            json!("2099-01-01T00:05:00.000Z")
+        );
         assert_eq!(repo.list_notifications("ana", "unread").unwrap().len(), 1);
         assert_eq!(repo.list_notifications("ana", "all").unwrap().len(), 1);
 
@@ -1627,12 +1667,24 @@ mod tests {
                 "2099-01-01T00:00:00.000Z",
             )
             .unwrap();
-        assert!(repo.list_notifications("ana", "all").unwrap().iter().all(|item| item["id"] != reminder["id"]));
-        assert!(repo.claim_due_reminders("2099-01-01T00:04:59.999Z").unwrap().is_empty());
-        let due = repo.claim_due_reminders("2099-01-01T00:05:00.000Z").unwrap();
+        assert!(repo
+            .list_notifications("ana", "all")
+            .unwrap()
+            .iter()
+            .all(|item| item["id"] != reminder["id"]));
+        assert!(repo
+            .claim_due_reminders("2099-01-01T00:04:59.999Z")
+            .unwrap()
+            .is_empty());
+        let due = repo
+            .claim_due_reminders("2099-01-01T00:05:00.000Z")
+            .unwrap();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0]["id"], reminder["id"]);
-        assert!(repo.claim_due_reminders("2099-01-01T00:06:00.000Z").unwrap().is_empty());
+        assert!(repo
+            .claim_due_reminders("2099-01-01T00:06:00.000Z")
+            .unwrap()
+            .is_empty());
         assert_eq!(repo.list_notifications("ana", "all").unwrap().len(), 2);
     }
 

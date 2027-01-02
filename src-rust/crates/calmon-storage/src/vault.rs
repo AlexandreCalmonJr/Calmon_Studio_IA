@@ -18,7 +18,10 @@ use crate::StorageError;
 /// Namespace opaco por usuário para evidências de capacidade; evita expor o identificador no namespace SQLite.
 pub(crate) fn provider_model_capability_namespace(owner_user_id: &str) -> String {
     let digest = Sha256::digest(owner_user_id.as_bytes());
-    let suffix = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let suffix = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     format!("provider_model_capabilities_{suffix}")
 }
 
@@ -563,7 +566,8 @@ impl VaultRepository {
         let namespace = provider_model_capability_namespace(&owner);
         let now = self.now_iso()?;
         let tx = crate::write_support::ImmediateTx::begin(&self.conn)?;
-        let existing: Option<String> = self.conn
+        let existing: Option<String> = self
+            .conn
             .query_row(
                 "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
                 [&namespace],
@@ -581,9 +585,11 @@ impl VaultRepository {
         let models = payload
             .get_mut("models")
             .and_then(Value::as_array_mut)
-            .ok_or_else(|| StorageError::InvalidPath(
-                "Registro de capacidades persistido não possui a lista models esperada.".into(),
-            ))?;
+            .ok_or_else(|| {
+                StorageError::InvalidPath(
+                    "Registro de capacidades persistido não possui a lista models esperada.".into(),
+                )
+            })?;
         models.retain(|entry| {
             entry.get("key_id").and_then(Value::as_str) != Some(key_id)
                 || entry.get("model").and_then(Value::as_str) != Some(model)
@@ -836,23 +842,41 @@ mod tests {
             "probe": { "kind": "minimal_chat_completion", "status_code": 200, "latency_ms": 42 }
         });
         repo.record_provider_model_capability_evidence(
-            "ana", "session_groq", "groq", "llama-3.3-70b", &evidence,
-        ).unwrap();
+            "ana",
+            "session_groq",
+            "groq",
+            "llama-3.3-70b",
+            &evidence,
+        )
+        .unwrap();
         repo.record_provider_model_capability_evidence(
-            "bruno", "session_groq", "groq", "llama-3.3-70b", &evidence,
-        ).unwrap();
+            "bruno",
+            "session_groq",
+            "groq",
+            "llama-3.3-70b",
+            &evidence,
+        )
+        .unwrap();
 
         let ana_namespace = super::provider_model_capability_namespace("ana");
         let bruno_namespace = super::provider_model_capability_namespace("bruno");
         assert_ne!(ana_namespace, bruno_namespace);
-        let ana_payload: String = repo.connection().query_row(
-            "SELECT payload_json FROM app_state_snapshots WHERE namespace=?1",
-            [&ana_namespace], |row| row.get(0),
-        ).unwrap();
-        let bruno_payload: String = repo.connection().query_row(
-            "SELECT payload_json FROM app_state_snapshots WHERE namespace=?1",
-            [&bruno_namespace], |row| row.get(0),
-        ).unwrap();
+        let ana_payload: String = repo
+            .connection()
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace=?1",
+                [&ana_namespace],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let bruno_payload: String = repo
+            .connection()
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace=?1",
+                [&bruno_namespace],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert!(ana_payload.contains("llama-3.3-70b"));
         assert!(bruno_payload.contains("llama-3.3-70b"));
         let audit_count: i64 = repo.connection().query_row(

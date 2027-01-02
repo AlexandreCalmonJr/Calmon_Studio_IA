@@ -143,7 +143,10 @@ impl Drop for AgentPackageDirectoryStage {
 
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 fn agent_fs_error(path: &Path, source: std::io::Error) -> StorageError {
-    StorageError::Io { path: path.to_path_buf(), source }
+    StorageError::Io {
+        path: path.to_path_buf(),
+        source,
+    }
 }
 
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
@@ -158,27 +161,43 @@ fn stage_agent_package_directory(
 ) -> Result<AgentPackageDirectoryStage, StorageError> {
     use std::io::Write;
     let role = normalize_agent_role_slug(role);
-    let owner_dir = target.parent().ok_or_else(|| StorageError::InvalidData("Diretório pai do pacote inválido.".to_owned()))?;
-    let workspaces_dir = owner_dir.parent().ok_or_else(|| StorageError::InvalidData("Raiz de workspaces inválida.".to_owned()))?;
-    std::fs::create_dir_all(workspaces_dir).map_err(|source| agent_fs_error(workspaces_dir, source))?;
-    let workspaces_meta = std::fs::symlink_metadata(workspaces_dir).map_err(|source| agent_fs_error(workspaces_dir, source))?;
+    let owner_dir = target
+        .parent()
+        .ok_or_else(|| StorageError::InvalidData("Diretório pai do pacote inválido.".to_owned()))?;
+    let workspaces_dir = owner_dir
+        .parent()
+        .ok_or_else(|| StorageError::InvalidData("Raiz de workspaces inválida.".to_owned()))?;
+    std::fs::create_dir_all(workspaces_dir)
+        .map_err(|source| agent_fs_error(workspaces_dir, source))?;
+    let workspaces_meta = std::fs::symlink_metadata(workspaces_dir)
+        .map_err(|source| agent_fs_error(workspaces_dir, source))?;
     if workspaces_meta.file_type().is_symlink() || !workspaces_meta.is_dir() {
-        return Err(StorageError::InvalidData("Raiz de workspaces não pode ser link simbólico.".to_owned()));
+        return Err(StorageError::InvalidData(
+            "Raiz de workspaces não pode ser link simbólico.".to_owned(),
+        ));
     }
     std::fs::create_dir_all(owner_dir).map_err(|source| agent_fs_error(owner_dir, source))?;
-    let owner_meta = std::fs::symlink_metadata(owner_dir).map_err(|source| agent_fs_error(owner_dir, source))?;
+    let owner_meta =
+        std::fs::symlink_metadata(owner_dir).map_err(|source| agent_fs_error(owner_dir, source))?;
     if owner_meta.file_type().is_symlink() || !owner_meta.is_dir() {
-        return Err(StorageError::InvalidData("Diretório do proprietário inválido.".to_owned()));
+        return Err(StorageError::InvalidData(
+            "Diretório do proprietário inválido.".to_owned(),
+        ));
     }
     let had_target = match std::fs::symlink_metadata(target) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() =>
-            return Err(StorageError::InvalidData("Diretório do pacote contém link ou tipo de arquivo não permitido.".to_owned())),
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return Err(StorageError::InvalidData(
+                "Diretório do pacote contém link ou tipo de arquivo não permitido.".to_owned(),
+            ))
+        }
         Ok(_) => true,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
         Err(source) => return Err(agent_fs_error(target, source)),
     };
-    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_nanos()).unwrap_or(0);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or(0);
     let stage_path = owner_dir.join(format!(".agent_{role}-stage-{nonce:x}"));
     let backup_path = owner_dir.join(format!(".agent_{role}-backup-{nonce:x}"));
     std::fs::create_dir(&stage_path).map_err(|source| agent_fs_error(&stage_path, source))?;
@@ -193,32 +212,43 @@ fn stage_agent_package_directory(
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|source| agent_fs_error(parent, source))?;
         }
-        let mut file = std::fs::File::create(&path).map_err(|source| agent_fs_error(&path, source))?;
-        file.write_all(content.as_bytes()).map_err(|source| agent_fs_error(&path, source))?;
-        file.sync_all().map_err(|source| agent_fs_error(&path, source))?;
+        let mut file =
+            std::fs::File::create(&path).map_err(|source| agent_fs_error(&path, source))?;
+        file.write_all(content.as_bytes())
+            .map_err(|source| agent_fs_error(&path, source))?;
+        file.sync_all()
+            .map_err(|source| agent_fs_error(&path, source))?;
         Ok(())
     };
     let result = (|| {
         write("SOUL.md", soul)?;
         write("MEMORY.md", memory)?;
         write("SKILL.md", skill)?;
-        let new_paths: std::collections::HashSet<String> = references.iter().map(|item| item.path.clone()).collect();
+        let new_paths: std::collections::HashSet<String> =
+            references.iter().map(|item| item.path.clone()).collect();
         for old_path in old_reference_paths {
-            let Some(normalized) = normalize_reference_path(old_path) else { continue; };
+            let Some(normalized) = normalize_reference_path(old_path) else {
+                continue;
+            };
             if !new_paths.contains(&normalized) {
                 let stale = stage_path.join(&normalized);
                 match std::fs::symlink_metadata(&stale) {
-                    Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() =>
-                        return Err(StorageError::InvalidData("Referência no workspace contém link ou arquivo inválido.".to_owned())),
-                    Ok(_) => std::fs::remove_file(&stale).map_err(|source| agent_fs_error(&stale, source))?,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                    Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+                        return Err(StorageError::InvalidData(
+                            "Referência no workspace contém link ou arquivo inválido.".to_owned(),
+                        ))
+                    }
+                    Ok(_) => std::fs::remove_file(&stale)
+                        .map_err(|source| agent_fs_error(&stale, source))?,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(source) => return Err(agent_fs_error(&stale, source)),
                 }
             }
         }
         for reference in references {
-            let path = normalize_reference_path(&reference.path)
-                .ok_or_else(|| StorageError::InvalidData("Caminho de referência inválido no pacote.".to_owned()))?;
+            let path = normalize_reference_path(&reference.path).ok_or_else(|| {
+                StorageError::InvalidData("Caminho de referência inválido no pacote.".to_owned())
+            })?;
             write(&path, &reference.content_markdown)?;
         }
         Ok(())
@@ -228,28 +258,41 @@ fn stage_agent_package_directory(
         return Err(error);
     }
     Ok(AgentPackageDirectoryStage {
-        target: target.to_path_buf(), stage: stage_path, backup: backup_path,
-        had_target, activated: false
+        target: target.to_path_buf(),
+        stage: stage_path,
+        backup: backup_path,
+        had_target,
+        activated: false,
     })
 }
 
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 fn copy_agent_directory(source: &Path, target: &Path) -> Result<(), StorageError> {
-    for entry in std::fs::read_dir(source).map_err(|source_error| agent_fs_error(source, source_error))? {
+    for entry in
+        std::fs::read_dir(source).map_err(|source_error| agent_fs_error(source, source_error))?
+    {
         let entry = entry.map_err(|source_error| agent_fs_error(source, source_error))?;
         let source_path = entry.path();
         let target_path = target.join(entry.file_name());
-        let kind = entry.file_type().map_err(|source_error| agent_fs_error(&source_path, source_error))?;
+        let kind = entry
+            .file_type()
+            .map_err(|source_error| agent_fs_error(&source_path, source_error))?;
         if kind.is_symlink() {
-            return Err(StorageError::InvalidData("O workspace do agente contém link simbólico; sincronização bloqueada.".to_owned()));
+            return Err(StorageError::InvalidData(
+                "O workspace do agente contém link simbólico; sincronização bloqueada.".to_owned(),
+            ));
         }
         if kind.is_dir() {
-            std::fs::create_dir(&target_path).map_err(|source_error| agent_fs_error(&target_path, source_error))?;
+            std::fs::create_dir(&target_path)
+                .map_err(|source_error| agent_fs_error(&target_path, source_error))?;
             copy_agent_directory(&source_path, &target_path)?;
         } else if kind.is_file() {
-            std::fs::copy(&source_path, &target_path).map_err(|source_error| agent_fs_error(&target_path, source_error))?;
+            std::fs::copy(&source_path, &target_path)
+                .map_err(|source_error| agent_fs_error(&target_path, source_error))?;
         } else {
-            return Err(StorageError::InvalidData("O workspace do agente contém arquivo especial não permitido.".to_owned()));
+            return Err(StorageError::InvalidData(
+                "O workspace do agente contém arquivo especial não permitido.".to_owned(),
+            ));
         }
     }
     Ok(())
@@ -258,12 +301,23 @@ fn copy_agent_directory(source: &Path, target: &Path) -> Result<(), StorageError
 #[cfg(any(test, feature = "test-writable", feature = "writer"))]
 fn agent_audit_id(owner: &str, role: &str, action: &str, detail: &str) -> String {
     use sha2::{Digest, Sha256};
-    let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+    let elapsed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
     let now = elapsed.as_millis();
-    let seed = format!("{}:{owner}:{role}:{action}:{detail}:{}", elapsed.as_nanos(), std::process::id());
+    let seed = format!(
+        "{}:{owner}:{role}:{action}:{detail}:{}",
+        elapsed.as_nanos(),
+        std::process::id()
+    );
     let digest = Sha256::digest(seed.as_bytes());
-    format!("aud_{now:x}_{}", digest[..8].iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+    format!(
+        "aud_{now:x}_{}",
+        digest[..8]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 /// `normalizeOwnerUserId`: trim e admin local como dono do legado.
@@ -578,22 +632,28 @@ impl AgentsRepository {
     ) -> Result<AgentReference, StorageError> {
         let owner = js_slice(&normalize_owner_user_id(owner_user_id), 64);
         let role = normalize_agent_role_slug(agent_role);
-        let path = normalize_reference_path(raw_path)
-            .ok_or_else(|| StorageError::InvalidData("Caminho de referência inválido.".to_owned()))?;
+        let path = normalize_reference_path(raw_path).ok_or_else(|| {
+            StorageError::InvalidData("Caminho de referência inválido.".to_owned())
+        })?;
         if content_markdown.len() > MAX_REFERENCE_BYTES as usize {
-            return Err(StorageError::InvalidData("Referência excede o limite de 256 KB.".to_owned()));
+            return Err(StorageError::InvalidData(
+                "Referência excede o limite de 256 KB.".to_owned(),
+            ));
         }
         let tx = ImmediateTx::begin(&self.conn)?;
         let count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM agent_references WHERE owner_user_id = ?1 AND agent_role = ?2",
-            params![owner, role], |row| row.get(0)
+            params![owner, role],
+            |row| row.get(0),
         )?;
         let exists: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM agent_references WHERE owner_user_id = ?1 AND agent_role = ?2 AND path = ?3)",
             params![owner, role, path], |row| row.get(0)
         )?;
         if !exists && count >= MAX_REFERENCES_PER_AGENT {
-            return Err(StorageError::InvalidData("Limite de 20 referências por agente atingido.".to_owned()));
+            return Err(StorageError::InvalidData(
+                "Limite de 20 referências por agente atingido.".to_owned(),
+            ));
         }
         let now = self.now_iso()?;
         let existing = self.conn.query_row(
@@ -602,7 +662,9 @@ impl AgentsRepository {
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
         ).optional()?;
         let (id, skill_slug, created_at) = existing.unwrap_or((
-            new_reference_id(&path, self.now_ms()?), String::new(), now.clone()
+            new_reference_id(&path, self.now_ms()?),
+            String::new(),
+            now.clone(),
         ));
         let title = js_slice(title.trim(), 200);
         let when_to_load = js_slice(when_to_load.trim(), 500);
@@ -620,8 +682,9 @@ impl AgentsRepository {
                 content_hash, content_markdown.len() as i64, created_at, now]
         )?;
         tx.commit()?;
-        self.get_reference(&owner, &role, &path)?
-            .ok_or_else(|| StorageError::InvalidData("Referência salva não pôde ser relida.".to_owned()))
+        self.get_reference(&owner, &role, &path)?.ok_or_else(|| {
+            StorageError::InvalidData("Referência salva não pôde ser relida.".to_owned())
+        })
     }
 
     /// Remove referência limitada ao dono e papel autenticados.
@@ -1176,7 +1239,12 @@ impl AgentsRepository {
         let role = normalize_agent_role_slug(agent_role);
         let tx = ImmediateTx::begin(&self.conn)?;
         let result = self.import_agent_package_inner(
-            &owner, &role, soul_markdown, memory_markdown, skill_markdown, references
+            &owner,
+            &role,
+            soul_markdown,
+            memory_markdown,
+            skill_markdown,
+            references,
         )?;
         tx.commit()?;
         Ok(result)
@@ -1193,24 +1261,36 @@ impl AgentsRepository {
         references: &[Value],
     ) -> Result<Value, StorageError> {
         if references.len() > MAX_REFERENCES_PER_AGENT as usize {
-            return Err(StorageError::InvalidData("Limite de 20 referências por agente atingido.".to_owned()));
+            return Err(StorageError::InvalidData(
+                "Limite de 20 referências por agente atingido.".to_owned(),
+            ));
         }
         let mut seen_paths = std::collections::HashSet::new();
         let mut total_reference_bytes = 0usize;
         for reference in references {
             let raw_path = reference.get("path").and_then(Value::as_str).unwrap_or("");
-            let path = normalize_reference_path(raw_path)
-                .ok_or_else(|| StorageError::InvalidData("Caminho de referência inválido.".to_owned()))?;
+            let path = normalize_reference_path(raw_path).ok_or_else(|| {
+                StorageError::InvalidData("Caminho de referência inválido.".to_owned())
+            })?;
             if !seen_paths.insert(path) {
-                return Err(StorageError::InvalidData("O pacote contém caminhos de referência duplicados.".to_owned()));
+                return Err(StorageError::InvalidData(
+                    "O pacote contém caminhos de referência duplicados.".to_owned(),
+                ));
             }
-            let content = reference.get("content_markdown").and_then(Value::as_str).unwrap_or("");
+            let content = reference
+                .get("content_markdown")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if content.len() > MAX_REFERENCE_BYTES as usize {
-                return Err(StorageError::InvalidData("Referência excede o limite de 256 KB.".to_owned()));
+                return Err(StorageError::InvalidData(
+                    "Referência excede o limite de 256 KB.".to_owned(),
+                ));
             }
             total_reference_bytes = total_reference_bytes.saturating_add(content.len());
             if total_reference_bytes > 4 * 1024 * 1024 {
-                return Err(StorageError::InvalidData("Referências excedem o limite total de 4 MB.".to_owned()));
+                return Err(StorageError::InvalidData(
+                    "Referências excedem o limite total de 4 MB.".to_owned(),
+                ));
             }
         }
         let now = self.now_iso()?;
@@ -1292,7 +1372,12 @@ impl AgentsRepository {
         let previous_references = self.list_references(&owner, &role)?;
         let tx = ImmediateTx::begin(&self.conn)?;
         let core = self.import_agent_package_inner(
-            &owner, &role, soul_markdown, memory_markdown, skill_markdown, references
+            &owner,
+            &role,
+            soul_markdown,
+            memory_markdown,
+            skill_markdown,
+            references,
         )?;
         if let Some((blueprint_id, version, customized)) = blueprint {
             let now = self.now_iso()?;
@@ -1307,10 +1392,18 @@ impl AgentsRepository {
             )?;
         }
         let current_references = self.list_references(&owner, &role)?;
-        let old_paths: Vec<String> = previous_references.iter().map(|item| item.path.clone()).collect();
+        let old_paths: Vec<String> = previous_references
+            .iter()
+            .map(|item| item.path.clone())
+            .collect();
         let stage = stage_agent_package_directory(
-            workspace_dir, &role, soul_markdown, memory_markdown, skill_markdown,
-            &old_paths, &current_references
+            workspace_dir,
+            &role,
+            soul_markdown,
+            memory_markdown,
+            skill_markdown,
+            &old_paths,
+            &current_references,
         )?;
         let audit_id = agent_audit_id(&owner, &role, audit_action, audit_detail);
         self.conn.execute(
@@ -1327,7 +1420,8 @@ impl AgentsRepository {
             return Err(error);
         }
         stage.finalize()?;
-        self.get_agent_core(&owner, &role).map(|value| if value.is_null() { core } else { value })
+        self.get_agent_core(&owner, &role)
+            .map(|value| if value.is_null() { core } else { value })
     }
 
     /// Substitui as referências do dono+papel pelas importadas (UPSERT do Node).
@@ -1839,17 +1933,38 @@ mod tests {
             content_markdown: "conteúdo B".to_owned(),
         };
         let mut stage = stage_agent_package_directory(
-            &target, "tutor", "soul novo", "memory novo", "skill novo",
-            &["references/a.md".to_owned()], &[reference]
-        ).unwrap();
+            &target,
+            "tutor",
+            "soul novo",
+            "memory novo",
+            "skill novo",
+            &["references/a.md".to_owned()],
+            &[reference],
+        )
+        .unwrap();
         stage.activate().unwrap();
-        assert_eq!(std::fs::read_to_string(target.join("SOUL.md")).unwrap(), "soul novo");
-        assert_eq!(std::fs::read_to_string(target.join("references/b.md")).unwrap(), "conteúdo B");
+        assert_eq!(
+            std::fs::read_to_string(target.join("SOUL.md")).unwrap(),
+            "soul novo"
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.join("references/b.md")).unwrap(),
+            "conteúdo B"
+        );
         assert!(!target.join("references/a.md").exists());
-        assert_eq!(std::fs::read_to_string(target.join("nota-local.txt")).unwrap(), "preservar");
+        assert_eq!(
+            std::fs::read_to_string(target.join("nota-local.txt")).unwrap(),
+            "preservar"
+        );
         stage.rollback().unwrap();
-        assert_eq!(std::fs::read_to_string(target.join("SOUL.md")).unwrap(), "soul antigo");
-        assert_eq!(std::fs::read_to_string(target.join("references/a.md")).unwrap(), "referência antiga");
+        assert_eq!(
+            std::fs::read_to_string(target.join("SOUL.md")).unwrap(),
+            "soul antigo"
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.join("references/a.md")).unwrap(),
+            "referência antiga"
+        );
         assert!(!target.join("references/b.md").exists());
     }
 

@@ -487,16 +487,16 @@ impl WorkspaceRepository {
             .cloned()
             .unwrap_or_else(|| Value::String(String::new()));
 
-        let file = match files
-            .iter_mut()
-            .find(|file| {
-                matches!(file.get("path"), Some(Value::String(path)) if path == file_path)
-                    && file.get("project_id").and_then(Value::as_str) == Some(project_id)
-            })
-        {
+        let file = match files.iter_mut().find(|file| {
+            matches!(file.get("path"), Some(Value::String(path)) if path == file_path)
+                && file.get("project_id").and_then(Value::as_str) == Some(project_id)
+        }) {
             Some(existing) => {
                 let object = existing.as_object_mut().expect("ide file é objeto");
-                object.insert("project_id".to_owned(), Value::String(project_id.to_owned()));
+                object.insert(
+                    "project_id".to_owned(),
+                    Value::String(project_id.to_owned()),
+                );
                 object.insert("content".to_owned(), Value::String(content.to_owned()));
                 object.insert("updated_at".to_owned(), Value::String(now.to_owned()));
                 existing.clone()
@@ -979,8 +979,12 @@ CREATE TABLE app_state_snapshots (
         assert_eq!(second_project_file["file"]["project_id"], "p2");
         let files = repo.load_ide_files().unwrap();
         assert_eq!(files.len(), 2);
-        assert!(files.iter().any(|file| file["project_id"] == "p1" && file["content"] == "const a = 1;"));
-        assert!(files.iter().any(|file| file["project_id"] == "p2" && file["content"] == "const b = 2;"));
+        assert!(files
+            .iter()
+            .any(|file| file["project_id"] == "p1" && file["content"] == "const a = 1;"));
+        assert!(files
+            .iter()
+            .any(|file| file["project_id"] == "p2" && file["content"] == "const b = 2;"));
 
         let error = repo
             .write_project_file(WriteProjectFileInput {

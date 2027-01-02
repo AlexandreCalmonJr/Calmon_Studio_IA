@@ -2247,11 +2247,8 @@ mod tests {
             "@vega @kira @lia @atlas @dante avaliem o projeto",
             &PlanMultiAgentOptions::default(),
         );
-        let secondary = select_secondary_agents(
-            &plan,
-            "calmon_master",
-            DEFAULT_SECONDARY_AGENT_LIMIT,
-        );
+        let secondary =
+            select_secondary_agents(&plan, "calmon_master", DEFAULT_SECONDARY_AGENT_LIMIT);
         assert_eq!(secondary.len(), 5);
         assert!(DEFAULT_SECONDARY_AGENT_LIMIT > 3);
         assert_eq!(

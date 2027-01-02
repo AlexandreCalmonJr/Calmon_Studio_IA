@@ -3,8 +3,12 @@
 // - telemetria: `app_state_snapshots['telemetry_records']`;
 // - projetos e arquivos IDE: namespaces `workspace_projects` e `ide_files`.
 // Caminhos são resolvidos pelo projeto persistido/runtime local; datas usam o fuso do SO.
-use std::path::{Component, Path as FsPath, PathBuf};
-use std::sync::OnceLock;
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::error::ApiError;
+use crate::routes::auth::now_iso;
+use crate::state::AppState;
 use axum::extract::{Path, RawQuery, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
@@ -12,17 +16,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use calmon_storage::{
-    js_slice, js_string, js_to_fixed, js_truthy, json_number, AgentsRepository,
-    ChatRepository, WorkspaceRepository,
+    js_slice, js_string, js_to_fixed, js_truthy, json_number, AgentsRepository, ChatRepository,
+    WorkspaceRepository,
 };
 use regex::Regex;
 use serde_json::{json, Map, Value};
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::error::ApiError;
-use crate::routes::auth::now_iso;
-use crate::state::AppState;
+use std::path::{Component, Path as FsPath, PathBuf};
+use std::sync::OnceLock;
 const CLOUD_REFERENCE_USD_PER_1K_TOKENS: f64 = 0.005;
 const BRL_PER_USD: f64 = 5.4;
 const HOURS_SAVED_PER_TASK: f64 = 0.42;
@@ -224,9 +224,14 @@ async fn executive_report(
 const TELEMETRY_RECORDS_NAMESPACE: &str = "telemetry_records";
 
 async fn load_workspace_inputs(state: &AppState) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
-    let path = state.storage.as_deref().ok_or_else(|| {
-        ApiError::service_unavailable("Storage SQLite não configurado para intelligence.")
-    })?.path().to_path_buf();
+    let path = state
+        .storage
+        .as_deref()
+        .ok_or_else(|| {
+            ApiError::service_unavailable("Storage SQLite não configurado para intelligence.")
+        })?
+        .path()
+        .to_path_buf();
     tokio::task::spawn_blocking(move || {
         let repo = WorkspaceRepository::read_only(path)?;
         Ok::<_, calmon_storage::StorageError>((repo.load_projects()?, repo.load_ide_files()?))
@@ -237,9 +242,14 @@ async fn load_workspace_inputs(state: &AppState) -> Result<(Vec<Value>, Vec<Valu
 }
 
 async fn load_roi_inputs(state: &AppState) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
-    let path = state.storage.as_deref().ok_or_else(|| {
-        ApiError::service_unavailable("Storage SQLite não configurado para intelligence.")
-    })?.path().to_path_buf();
+    let path = state
+        .storage
+        .as_deref()
+        .ok_or_else(|| {
+            ApiError::service_unavailable("Storage SQLite não configurado para intelligence.")
+        })?
+        .path()
+        .to_path_buf();
     tokio::task::spawn_blocking(move || {
         let chat = ChatRepository::read_only(path.clone())?;
         let tasks = chat.list_task_payloads(1_000)?;
@@ -251,7 +261,11 @@ async fn load_roi_inputs(state: &AppState) -> Result<(Vec<Value>, Vec<Value>), A
     })
     .await
     .map_err(|error| ApiError::internal(format!("Leitura de produtividade falhou: {error}")))?
-    .map_err(|error| ApiError::internal(format!("Falha ao ler tarefas/telemetria do SQLite: {error}")))
+    .map_err(|error| {
+        ApiError::internal(format!(
+            "Falha ao ler tarefas/telemetria do SQLite: {error}"
+        ))
+    })
 }
 // ------------------------------------------------------------------ ambiente local
 /// Raiz de leitura do projeto: caminho absoluto persistido e existente; caso
@@ -274,9 +288,17 @@ fn local_offset_minutes() -> Result<i64, ApiError> {
 
     #[repr(C)]
     struct LocalTm {
-        _tm_sec: c_int, _tm_min: c_int, _tm_hour: c_int, _tm_mday: c_int,
-        _tm_mon: c_int, _tm_year: c_int, _tm_wday: c_int, _tm_yday: c_int,
-        _tm_isdst: c_int, tm_gmtoff: c_long, _tm_zone: *const c_char,
+        _tm_sec: c_int,
+        _tm_min: c_int,
+        _tm_hour: c_int,
+        _tm_mday: c_int,
+        _tm_mon: c_int,
+        _tm_year: c_int,
+        _tm_wday: c_int,
+        _tm_yday: c_int,
+        _tm_isdst: c_int,
+        tm_gmtoff: c_long,
+        _tm_zone: *const c_char,
     }
     extern "C" {
         fn time(timer: *mut c_long) -> c_long;
@@ -286,23 +308,25 @@ fn local_offset_minutes() -> Result<i64, ApiError> {
     let mut local: LocalTm = unsafe { std::mem::zeroed() };
     let converted = unsafe { localtime_r(&timestamp, &mut local) };
     if converted.is_null() {
-        return Err(ApiError::internal("Não foi possível consultar o fuso horário local do sistema."));
+        return Err(ApiError::internal(
+            "Não foi possível consultar o fuso horário local do sistema.",
+        ));
     }
     Ok(-(local.tm_gmtoff as i64) / 60)
 }
 
 #[cfg(windows)]
 fn local_offset_minutes() -> Result<i64, ApiError> {
-    use windows_sys::Win32::System::Time::{
-        GetTimeZoneInformation, TIME_ZONE_INFORMATION,
-    };
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
     // Valores documentados da enum TIME_ZONE_ID do Win32.
     const TIME_ZONE_ID_STANDARD: u32 = 1;
     const TIME_ZONE_ID_DAYLIGHT: u32 = 2;
     let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
     let status = unsafe { GetTimeZoneInformation(&mut info) };
     if status == u32::MAX {
-        return Err(ApiError::internal("Não foi possível consultar o fuso horário local do Windows."));
+        return Err(ApiError::internal(
+            "Não foi possível consultar o fuso horário local do Windows.",
+        ));
     }
     let seasonal_bias = match status {
         TIME_ZONE_ID_DAYLIGHT => info.DaylightBias,
@@ -565,10 +589,12 @@ fn scan_project(project: &Value, ide_files: &[Value], root: &FsPath) -> ScanResu
         .and_then(Value::as_array)
         .map(|items| items.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    for relative in declared.into_iter().take(MAX_SCANNED_FILES) {
+    let mut has_safe_declared = false;
+    for relative in declared.iter().take(MAX_SCANNED_FILES) {
         let Some(absolute) = resolve_safe_project_file_path(root, relative) else {
             continue;
         };
+        has_safe_declared = true;
         let Ok(metadata) = std::fs::metadata(&absolute) else {
             continue;
         };
@@ -583,6 +609,11 @@ fn scan_project(project: &Value, ide_files: &[Value], root: &FsPath) -> ScanResu
     }
     if scan.files_read > 0 {
         scan.source = ScanSource::WorkspaceFiles;
+        return scan;
+    }
+    // Projeto com arquivos declarados, mas todos recusados pelo guard de
+    // caminho: não há fallback para a IDE (ficaria metadata com 0 arquivos).
+    if !declared.is_empty() && !has_safe_declared {
         return scan;
     }
     for file in ide_files.iter().take(MAX_SCANNED_FILES) {
@@ -1023,13 +1054,13 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 }
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
-    use axum::http::{header, Request, StatusCode};
-    use serde_json::Value;
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
+    use axum::body::Body;
+    use axum::http::{header, Request, StatusCode};
+    use http_body_util::BodyExt;
+    use serde_json::Value;
+    use tower::ServiceExt;
     const SESSION: &str = "sess-ana";
     const NON_ADMIN_SESSION: &str = "sess-carla";
     struct Response {
@@ -1069,8 +1100,11 @@ mod tests {
                 namespace TEXT PRIMARY KEY,
                 payload_json TEXT NOT NULL,
                 updated_at TEXT NOT NULL
-            )"
-        ).execute(builder.pool()).await.unwrap();
+            )",
+        )
+        .execute(builder.pool())
+        .await
+        .unwrap();
         sqlx::query(
             "CREATE TABLE app_tasks (
                 task_id TEXT PRIMARY KEY,
@@ -1079,8 +1113,11 @@ mod tests {
                 status TEXT NOT NULL DEFAULT 'completed',
                 payload_json TEXT NOT NULL,
                 created_at TEXT NOT NULL
-            )"
-        ).execute(builder.pool()).await.unwrap();
+            )",
+        )
+        .execute(builder.pool())
+        .await
+        .unwrap();
         let fixture = builder.finish().await;
         seed_namespace(&fixture, "workspace_projects", PROJECTS);
         seed_namespace(&fixture, "ide_files", IDE_FILES);
@@ -1091,28 +1128,44 @@ mod tests {
 
     fn seed_namespace(fixture: &Fixture, namespace: &str, payload: &str) {
         let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
-        repo.connection().execute(
-            "INSERT OR REPLACE INTO app_state_snapshots (namespace, payload_json, updated_at)
+        repo.connection()
+            .execute(
+                "INSERT OR REPLACE INTO app_state_snapshots (namespace, payload_json, updated_at)
              VALUES (?1, ?2, '2026-01-01T00:00:00.000Z')",
-            (namespace, payload),
-        ).unwrap();
+                (namespace, payload),
+            )
+            .unwrap();
     }
 
     fn seed_tasks(fixture: &Fixture, payload: &str) {
         let tasks: Vec<Value> = serde_json::from_str(payload).unwrap();
         let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
-        repo.connection().execute("DELETE FROM app_tasks", []).unwrap();
+        repo.connection()
+            .execute("DELETE FROM app_tasks", [])
+            .unwrap();
         for (index, task) in tasks.iter().enumerate() {
-            let task_id = task.get("task_id").or_else(|| task.get("id"))
-                .and_then(Value::as_str).map(str::to_owned)
-                .unwrap_or_else(|| format!("roi-task-{index}"));
-            let prompt = task.get("user_prompt").or_else(|| task.get("prompt"))
-                .and_then(Value::as_str).unwrap_or_default();
-            let status = task.get("status").and_then(Value::as_str)
+            let task_id = task
+                .get("task_id")
+                .or_else(|| task.get("id"))
+                .and_then(Value::as_str)
                 .map(str::to_owned)
-                .unwrap_or_else(|| if task.get("is_completed") == Some(&Value::Bool(true)) {
-                    "completed".to_owned()
-                } else { "pending".to_owned() });
+                .unwrap_or_else(|| format!("roi-task-{index}"));
+            let prompt = task
+                .get("user_prompt")
+                .or_else(|| task.get("prompt"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let status = task
+                .get("status")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    if task.get("is_completed") == Some(&Value::Bool(true)) {
+                        "completed".to_owned()
+                    } else {
+                        "pending".to_owned()
+                    }
+                });
             let created_at = format!("2026-01-01T00:00:{index:02}.000Z");
             let payload_json = serde_json::to_string(task).unwrap();
             repo.connection().execute(
@@ -1143,9 +1196,7 @@ mod tests {
         let response = request(
             state,
             "/api/v1/intelligence/productivity-roi",
-            &[
-                ("x-calmon-session", NON_ADMIN_SESSION),
-            ],
+            &[("x-calmon-session", NON_ADMIN_SESSION)],
         )
         .await;
         assert_eq!(response.status, StatusCode::FORBIDDEN);
@@ -1211,7 +1262,8 @@ mod tests {
             state,
             "/api/v1/intelligence/productivity-roi",
             &[("x-calmon-session", SESSION)],
-        ).await;
+        )
+        .await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["total_tasks_completed"], 0);
         assert_eq!(response.json["total_inferences"], 0);
@@ -1226,10 +1278,17 @@ mod tests {
         std::fs::write(
             dir.path().join(file),
             "// comentário\nexport const x = 1; // TODO ajustar\n",
-        ).unwrap();
+        )
+        .unwrap();
         (dir, file)
     }
-    fn seed_project(fixture: &Fixture, id: &str, name: &str, root: &std::path::Path, files: &[&str]) {
+    fn seed_project(
+        fixture: &Fixture,
+        id: &str,
+        name: &str,
+        root: &std::path::Path,
+        files: &[&str],
+    ) {
         let payload = serde_json::json!([{
             "id": id,
             "name": name,
@@ -1257,7 +1316,13 @@ mod tests {
     async fn tech_debt_le_arquivos_pela_raiz_persistida_do_projeto() {
         let (state, fixture) = authenticated_app().await;
         let (_dir, file) = temp_workspace();
-        seed_project(&fixture, "proj-a", "Projeto A", _dir.path(), &[file, "nao-existe.ts"]);
+        seed_project(
+            &fixture,
+            "proj-a",
+            "Projeto A",
+            _dir.path(),
+            &[file, "nao-existe.ts"],
+        );
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/proj-a",
@@ -1277,7 +1342,13 @@ mod tests {
     async fn tech_debt_cai_para_ide_files_quando_o_disco_nao_tem_arquivos() {
         let (state, fixture) = authenticated_app().await;
         let (_dir, _file) = temp_workspace();
-        seed_project(&fixture, "proj-b", "B", _dir.path(), &["nao-existe-a.ts", "nao-existe-b.ts"]);
+        seed_project(
+            &fixture,
+            "proj-b",
+            "B",
+            _dir.path(),
+            &["nao-existe-a.ts", "nao-existe-b.ts"],
+        );
         let response = request(
             state,
             "/api/v1/intelligence/tech-debt/proj-b",
@@ -1328,7 +1399,8 @@ mod tests {
             state,
             "/api/v1/intelligence/tech-debt/proj-a",
             &[("x-calmon-session", SESSION)],
-        ).await;
+        )
+        .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
         assert_eq!(response.json["error"]["code"], "project_not_found");
     }

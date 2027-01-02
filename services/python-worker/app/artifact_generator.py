@@ -37,7 +37,9 @@ def capabilities() -> dict[str, bool]:
         "notebook": True,
         "chart": has("PIL"),
         "dashboard": True,
-        "document": has("docx"),
+        # Sempre disponível: usa python-docx quando instalado e cai para Markdown
+        # determinístico caso contrário.
+        "document": True,
         "video": ffmpeg_binary() is not None,
     }
 

@@ -47,7 +47,9 @@
 // as rotas de escrita não existem aqui e o Express atende como hoje. O
 // `integrationSecrets` (token puro) é memória do Express: o proxy espelha o
 // token recebido depois de um 2xx, porque o Axum nunca grava o segredo.
-use std::cmp::Ordering;
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -56,9 +58,7 @@ use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{IntegrationsError, IntegrationsRepository};
 use serde_json::{json, Map, Value};
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
-use crate::error::ApiError;
-use crate::state::AppState;
+use std::cmp::Ordering;
 // Lista de conectores serializada pelo proxy (JSON em ASCII).
 const INTEGRATION_CONNECTORS_HEADER: &str = "x-calmon-integration-connectors";
 // `providerConnectivity.huggingface_connected` (`0|1`), mesma semântica do
@@ -226,13 +226,11 @@ async fn list_integrations(
             .as_deref()
             .map(|storage| storage.path().to_path_buf())
             .ok_or_else(|| {
-                ApiError::service_unavailable(
-                    "Storage SQLite não configurado para integrações.",
-                )
+                ApiError::service_unavailable("Storage SQLite não configurado para integrações.")
             })?;
         let loaded = tokio::task::spawn_blocking(move || {
-            let repo = IntegrationsRepository::read_only(path)
-                .map_err(|error| error.to_string())?;
+            let repo =
+                IntegrationsRepository::read_only(path).map_err(|error| error.to_string())?;
             let connectors = repo
                 .load_connectors()
                 .map_err(|error| error.to_string())?
@@ -466,13 +464,13 @@ async fn delete_context_set(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const BASE_DDL: &[&str] = &["CREATE TABLE app_state_snapshots (
             namespace TEXT PRIMARY KEY,
@@ -589,8 +587,10 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(missing.json["code"], "service_unavailable");
+        // Sem os headers do proxy, a leitura usa o snapshot SQLite semeado.
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json["connectors"][0]["id"], "github");
+        assert_eq!(missing.json["context_sets"][0]["id"], "ctx_1");
         let invalid = send(
             state,
             Method::GET,

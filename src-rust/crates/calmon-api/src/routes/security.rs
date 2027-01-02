@@ -42,10 +42,11 @@
 // Só com `CALMON_RUST_WRITES` contendo `security`: lease → epoch → conexão
 // gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
 // rotas de escrita não existem aqui e o Express atende como hoje.
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -59,11 +60,10 @@ use calmon_storage::{
 };
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::error::ApiError;
-use crate::state::AppState;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 const NETWORK_ISOLATED_HEADER: &str = "x-calmon-network-isolated";
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
 const PENDING_APPROVALS_HEADER: &str = "x-calmon-pending-approvals";
@@ -324,9 +324,7 @@ async fn read_json_array_snapshot(
 ) -> Result<Vec<Value>, ApiError> {
     use sqlx::Row;
     let storage = state.storage.as_deref().ok_or_else(|| {
-        ApiError::service_unavailable(format!(
-            "Storage SQLite não configurado para {namespace}."
-        ))
+        ApiError::service_unavailable(format!("Storage SQLite não configurado para {namespace}."))
     })?;
     let row = storage
         .fetch_optional(
@@ -1221,13 +1219,13 @@ async fn sentinel_vault(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const MATRIX: &str = r#"[{"agent_role":"coding_agent","agent_name":"Engenheiro de Codigo","proper_name":"Dante","mode":"ask_approval","folder_scope":"workspace/src","capabilities":{"read":true,"create":true,"modify_diff":true,"run_terminal":true,"network":false,"integrations":true},"updated_at":"2026-01-01T00:00:00.000Z"}]"#;
     const FLAGS: &str = r#"{"networkIsolated":false,"killSwitchActive":false,"vaultLocked":true,"piiShieldEnabled":true,"quarantinedAgents":[],"onboardingCompleted":false,"brainAutoDistill":true}"#;

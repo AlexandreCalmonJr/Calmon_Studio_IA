@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -90,10 +91,12 @@ def test_token_falha_fechado_quando_nao_pode_ler(monkeypatch, tmp_path: Path) ->
 def test_token_falha_fechado_quando_nao_pode_persistir(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.delenv("INTERNAL_WORKER_TOKEN", raising=False)
 
-    def deny_write(_self, *args, **kwargs):
+    def deny_create(*_args, **_kwargs):
         raise PermissionError("gravação negada")
 
-    monkeypatch.setattr(Path, "write_text", deny_write)
+    # O token é criado com `os.open(..., O_CREAT | O_EXCL)`; simula falha nessa
+    # primitiva real de persistência.
+    monkeypatch.setattr(os, "open", deny_create)
     try:
         config.load_or_create_worker_token(tmp_path)
     except RuntimeError as exc:

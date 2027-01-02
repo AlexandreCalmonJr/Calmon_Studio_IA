@@ -53,6 +53,13 @@
 // Só com `CALMON_RUST_WRITES` contendo `studio-extensions`: lease → epoch →
 // conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag
 // as 17 rotas de escrita não existem aqui e o Express atende como hoje.
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::control_plane::clock::system_now_ms;
+use crate::control_plane::redaction::redact_secrets;
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::middleware;
@@ -66,13 +73,6 @@ use calmon_storage::{
     PGVECTOR_MIGRATION_SQL, PGVECTOR_SCHEMA_VERSION,
 };
 use serde_json::{json, Map, Value};
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
-};
-use crate::control_plane::clock::system_now_ms;
-use crate::control_plane::redaction::redact_secrets;
-use crate::error::ApiError;
-use crate::state::AppState;
 // Instrução de sistema do inline edit (mesma do Node).
 const INLINE_EDIT_SYSTEM: &str = "Você é o editor inline do Canvas do Calmon Studio. Retorne exclusivamente o código ou texto transformado, limpo e pronto para substituição direta.";
 // Mensagem do `runHybridInference` do Node quando não há provedor de IA.
@@ -1629,13 +1629,13 @@ async fn favorite_preference(
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const SESSION_AUDITOR: &str = "sess-carla";
     const BASE_DDL: &[&str] = &[
@@ -2383,8 +2383,10 @@ mod tests {
     }
     // ------------------------------------------------ inline-edit (IA)
     mod inline_edit {
-        use std::collections::VecDeque;
-        use std::sync::{Arc, Mutex};
+        use super::{send, studio_app, studio_writer, SESSION};
+        use crate::auth::{Role, SessionUser};
+        use crate::control_plane::assistant_loop::AssistantRuntime;
+        use crate::routes::studio_extensions::inline_edit;
         use axum::body::{Body, Bytes};
         use axum::extract::{Extension, State};
         use axum::http::{Method, StatusCode};
@@ -2394,11 +2396,9 @@ mod tests {
         use calmon_services::provider::OpenAiClient;
         use http_body_util::BodyExt;
         use serde_json::{json, Value};
+        use std::collections::VecDeque;
+        use std::sync::{Arc, Mutex};
         use tokio::net::TcpListener;
-        use super::{send, studio_app, studio_writer, SESSION};
-        use crate::auth::{Role, SessionUser};
-        use crate::control_plane::assistant_loop::AssistantRuntime;
-        use crate::routes::studio_extensions::inline_edit;
         /// Provedor SSE falso: devolve um roteiro por chamada e captura o corpo.
         #[derive(Clone)]
         struct FakeProvider {
@@ -2668,7 +2668,9 @@ mod tests {
     }
     // ------------------------------------------- documentos de projeto (RAG)
     mod project_documents {
-        use std::sync::{Arc, Mutex};
+        use super::{send, studio_app, studio_app_with, studio_writer, SESSION};
+        use crate::auth::{Role, SessionUser};
+        use crate::routes::studio_extensions::add_project_document;
         use axum::body::Bytes;
         use axum::extract::{Extension, Path, State};
         use axum::http::{Method, StatusCode};
@@ -2677,10 +2679,8 @@ mod tests {
         use axum::{Json, Router};
         use http_body_util::BodyExt;
         use serde_json::{json, Value};
+        use std::sync::{Arc, Mutex};
         use tokio::net::TcpListener;
-        use super::{send, studio_app, studio_app_with, studio_writer, SESSION};
-        use crate::auth::{Role, SessionUser};
-        use crate::routes::studio_extensions::add_project_document;
         const PROJECT_P1: &str = "INSERT INTO studio_projects (id, owner_user_id, name, description, system_instructions, default_model, default_agent_role, color, created_at, updated_at)
              VALUES ('p1', 'ana', 'Projeto', 'desc', 'instruções', 'modelo', 'calmon_master', '#3b82f6', '2026-01-01', '2026-01-05')";
         /// Worker falso de embeddings: devolve um vetor de 384 dimensões por

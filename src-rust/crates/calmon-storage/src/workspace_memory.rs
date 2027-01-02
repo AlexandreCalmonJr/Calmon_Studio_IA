@@ -128,13 +128,19 @@ pub(crate) fn migrate_workspace_databases(
             path: workspaces_root.to_path_buf(),
             source,
         })?;
-        let file_type = entry.file_type().map_err(|source| crate::StorageError::Io {
-            path: entry.path(),
-            source,
-        })?;
-        if !file_type.is_dir() { continue; }
+        let file_type = entry
+            .file_type()
+            .map_err(|source| crate::StorageError::Io {
+                path: entry.path(),
+                source,
+            })?;
+        if !file_type.is_dir() {
+            continue;
+        }
         let db_path = entry.path().join(DB_FILENAME);
-        if !db_path.is_file() { continue; }
+        if !db_path.is_file() {
+            continue;
+        }
 
         let mut conn = Connection::open_with_flags(
             &db_path,
@@ -169,15 +175,25 @@ pub(crate) fn migrate_workspace_databases(
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis();
-            let slug: String = entry.file_name().to_string_lossy().chars()
-                .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+            let slug: String = entry
+                .file_name()
+                .to_string_lossy()
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                        ch
+                    } else {
+                        '_'
+                    }
+                })
                 .collect();
             let backup_dir = backups_root.join("workspaces");
             fs::create_dir_all(&backup_dir).map_err(|source| crate::StorageError::Io {
                 path: backup_dir.clone(),
                 source,
             })?;
-            let backup_path = backup_dir.join(format!("{}-pre-v1-{stamp}-{}.db", slug, std::process::id()));
+            let backup_path =
+                backup_dir.join(format!("{}-pre-v1-{stamp}-{}.db", slug, std::process::id()));
             crate::backup_verified(&conn, &backup_path)?;
         }
 
@@ -199,10 +215,56 @@ pub(crate) fn migrate_workspace_databases(
 
 fn workspace_schema_is_complete(db: &Connection) -> Result<bool, rusqlite::Error> {
     let required: &[(&str, &[&str])] = &[
-        ("memory_entries", &["id","workspace_slug","scope","title","content","source","tags_json","confidence","created_at","updated_at"]),
-        ("markdown_memory_files", &["workspace_slug","filename","content_hash","size_bytes","synced_at"]),
-        ("memory_chunks", &["chunk_id","workspace_slug","source_type","source_ref","heading","content","content_hash","token_estimate","updated_at"]),
-        ("memory_embeddings", &["chunk_id","model","dimensions","vector_blob","content_hash","updated_at"]),
+        (
+            "memory_entries",
+            &[
+                "id",
+                "workspace_slug",
+                "scope",
+                "title",
+                "content",
+                "source",
+                "tags_json",
+                "confidence",
+                "created_at",
+                "updated_at",
+            ],
+        ),
+        (
+            "markdown_memory_files",
+            &[
+                "workspace_slug",
+                "filename",
+                "content_hash",
+                "size_bytes",
+                "synced_at",
+            ],
+        ),
+        (
+            "memory_chunks",
+            &[
+                "chunk_id",
+                "workspace_slug",
+                "source_type",
+                "source_ref",
+                "heading",
+                "content",
+                "content_hash",
+                "token_estimate",
+                "updated_at",
+            ],
+        ),
+        (
+            "memory_embeddings",
+            &[
+                "chunk_id",
+                "model",
+                "dimensions",
+                "vector_blob",
+                "content_hash",
+                "updated_at",
+            ],
+        ),
     ];
     for (table, columns) in required {
         let exists: bool = db.query_row(
@@ -210,44 +272,80 @@ fn workspace_schema_is_complete(db: &Connection) -> Result<bool, rusqlite::Error
             [table],
             |row| row.get(0),
         )?;
-        if !exists { return Ok(false); }
+        if !exists {
+            return Ok(false);
+        }
         let sql = format!("PRAGMA table_info(\"{}\")", table);
         let mut statement = db.prepare(&sql)?;
-        let names = statement.query_map([], |row| row.get::<_, String>(1))?
+        let names = statement
+            .query_map([], |row| row.get::<_, String>(1))?
             .collect::<Result<std::collections::HashSet<_>, _>>()?;
-        if !columns.iter().all(|column| names.contains(*column)) { return Ok(false); }
+        if !columns.iter().all(|column| names.contains(*column)) {
+            return Ok(false);
+        }
     }
-    for object in ["memory_chunks_fts","idx_memory_entries_scope","idx_memory_chunks_source"] {
-        let kind = if object.ends_with("_fts") { "table" } else { "index" };
+    for object in [
+        "memory_chunks_fts",
+        "idx_memory_entries_scope",
+        "idx_memory_chunks_source",
+    ] {
+        let kind = if object.ends_with("_fts") {
+            "table"
+        } else {
+            "index"
+        };
         let exists: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type=?1 AND name=?2)",
             rusqlite::params![kind, object],
             |row| row.get(0),
         )?;
-        if !exists { return Ok(false); }
+        if !exists {
+            return Ok(false);
+        }
     }
-    let fts_sql: Option<String> = db.query_row(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='memory_chunks_fts'",
-        [],
-        |row| row.get(0),
-    ).optional()?;
-    if !fts_sql.as_deref().is_some_and(|sql| sql.to_ascii_lowercase().contains("using fts5")) {
+    let fts_sql: Option<String> = db
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='memory_chunks_fts'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if !fts_sql
+        .as_deref()
+        .is_some_and(|sql| sql.to_ascii_lowercase().contains("using fts5"))
+    {
         return Ok(false);
     }
     let mut fts_info = db.prepare("PRAGMA table_info(\"memory_chunks_fts\")")?;
-    let fts_columns = fts_info.query_map([], |row| row.get::<_, String>(1))?
+    let fts_columns = fts_info
+        .query_map([], |row| row.get::<_, String>(1))?
         .collect::<Result<std::collections::HashSet<_>, _>>()?;
-    if !["chunk_id","workspace_slug","source_ref","heading","content"]
-        .iter().all(|column| fts_columns.contains(*column)) {
+    if ![
+        "chunk_id",
+        "workspace_slug",
+        "source_ref",
+        "heading",
+        "content",
+    ]
+    .iter()
+    .all(|column| fts_columns.contains(*column))
+    {
         return Ok(false);
     }
     for (index, expected) in [
-        ("idx_memory_entries_scope", &["workspace_slug","scope","updated_at"][..]),
-        ("idx_memory_chunks_source", &["workspace_slug","source_type","source_ref"][..]),
+        (
+            "idx_memory_entries_scope",
+            &["workspace_slug", "scope", "updated_at"][..],
+        ),
+        (
+            "idx_memory_chunks_source",
+            &["workspace_slug", "source_type", "source_ref"][..],
+        ),
     ] {
         let sql = format!("PRAGMA index_info(\"{}\")", index);
         let mut info = db.prepare(&sql)?;
-        let columns = info.query_map([], |row| row.get::<_, String>(2))?
+        let columns = info
+            .query_map([], |row| row.get::<_, String>(2))?
             .collect::<Result<Vec<_>, _>>()?;
         let actual = columns.iter().map(String::as_str).collect::<Vec<_>>();
         if actual.as_slice() != expected {
@@ -873,16 +971,19 @@ impl WorkspaceMemoryStore {
         if !workspace_dir.is_dir() || !db_path.is_file() {
             return Err(WorkspaceMemoryError::Io {
                 path: db_path,
-                source: std::io::Error::new(std::io::ErrorKind::NotFound, "Workspace existente não encontrado."),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "Workspace existente não encontrado.",
+                ),
             });
         }
         let conn = Connection::open_with_flags(
             &db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let schema_version: i64 =
+            conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if schema_version != 1 || !workspace_schema_is_complete(&conn)? {
             return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
                 format!(
@@ -927,10 +1028,9 @@ impl WorkspaceMemoryStore {
                 | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let schema_version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if database_existed
-            && (schema_version != 1 || !workspace_schema_is_complete(&conn)?)
-        {
+        let schema_version: i64 =
+            conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if database_existed && (schema_version != 1 || !workspace_schema_is_complete(&conn)?) {
             return Err(WorkspaceMemoryError::Storage(crate::StorageError::InvalidPath(
                 format!(
                     "Workspace {} ainda não corresponde ao schema v1; execute o bootstrap antes de abrir para escrita.",
@@ -1692,8 +1792,11 @@ mod tests {
             );
         }
         assert!(store.db_path().ends_with("state.db"));
-        let schema_version: i64 = store.connection().unwrap()
-            .pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let schema_version: i64 = store
+            .connection()
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
         assert_eq!(schema_version, 1);
 
         let files = store.get_markdown_files().unwrap();
@@ -2231,19 +2334,29 @@ mod tests {
             conn.execute_batch(
                 "CREATE TABLE legacy_notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
                  INSERT INTO legacy_notes(body) VALUES('preservar');",
-            ).unwrap();
+            )
+            .unwrap();
         }
         let backups = dir.path().join("backups");
         let migrated = migrate_workspace_databases(&root, &backups).unwrap();
         assert_eq!(migrated, vec![db_path.clone()]);
-        assert!(backups.join("workspaces").read_dir().unwrap().next().is_some());
+        assert!(backups
+            .join("workspaces")
+            .read_dir()
+            .unwrap()
+            .next()
+            .is_some());
 
         let conn = Connection::open(&db_path).unwrap();
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
         assert_eq!(version, 1);
-        let body: String = conn.query_row(
-            "SELECT body FROM legacy_notes WHERE id=1", [], |row| row.get(0),
-        ).unwrap();
+        let body: String = conn
+            .query_row("SELECT body FROM legacy_notes WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
         assert_eq!(body, "preservar");
         assert!(workspace_schema_is_complete(&conn).unwrap());
     }
@@ -2257,14 +2370,16 @@ mod tests {
         let db_path = workspace.join(DB_FILENAME);
         {
             let conn = Connection::open(&db_path).unwrap();
-            conn.execute_batch("CREATE TABLE legacy_notes(id INTEGER); PRAGMA user_version=2;").unwrap();
+            conn.execute_batch("CREATE TABLE legacy_notes(id INTEGER); PRAGMA user_version=2;")
+                .unwrap();
         }
         let error = migrate_workspace_databases(&root, &dir.path().join("backups")).unwrap_err();
         assert!(error.to_string().contains("mais novo"));
         let conn = Connection::open(&db_path).unwrap();
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
         assert_eq!(version, 2);
         assert!(!workspace_schema_is_complete(&conn).unwrap());
     }
-
 }

@@ -7,7 +7,7 @@ Documentação completa do projeto dividida por camada, pasta e arquivo.
 | Pasta | Arquivo | Conteúdo |
 | :--- | :--- | :--- |
 | `fluxos/` | [fluxos-principais.md](./fluxos/fluxos-principais.md) | Fluxos de Boot, Auth/Cofre/RBAC, Chat/RAG/Tool Loop, Voz/Maestro e Mobile/Remote (com diagramas Mermaid). |
-| `servidor/` | [servidor-e-rotas.md](./servidor/servidor-e-rotas.md) | `server.ts`, configs raiz (`package.json`, `Dockerfile`, `docker-compose.yml`), `server/routes/`, `server/state/` e `server/services/`. |
+| `servidor/` | [servidor-e-rotas.md](./servidor/servidor-e-rotas.md) | Backend Rust/Axum (`src-rust/crates/calmon-api`), launcher Tauri 2, SQLite e contratos de integração atuais (Express removido no P0). |
 | `backend/` | [agentes-provedores-seguranca.md](./backend/agentes-provedores-seguranca.md) | `server/agents/`, `providers/`, `security/`, `maestro/`, `media/`, `mobile/`, `notebooks/`, `studios/`, `integrations/`, `system/`, `voice/`. |
 | `banco-de-dados/` | [SQLite, vetores e identidade local](./banco-de-dados/sqlite-pgvector-firebase.md) | `server/brain/` (`models.ts`, `sqliteBrainStore.ts`, `repos/*`, `workspaceMemoryStore.ts`, `pgvectorSchema.ts`) e identidade/perfis locais no SQLite. |
 | `infra/` | [infraestrutura-e-microsservicos.md](./infra/infraestrutura-e-microsservicos.md) | `server/infra/` (DB, Redis, S3, Docker Sandbox, MCP, Cron/Canais), `server/python_sidecar/`, `services/python-worker/` e `services/go-gateway/`. |

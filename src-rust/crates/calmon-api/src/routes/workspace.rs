@@ -47,6 +47,11 @@
 // (`resolveSafeProjectFilePath`), hard-block de segredos/bancos, Vault Lock e
 // allowlist de extensões (`normalizeSafeIdePath`, usada por `ide/apply`).
 // `GET /workspace/projects/:id/export-zip` é servido pelo Axum (ZIP armazenado).
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
 use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -60,11 +65,6 @@ use calmon_storage::{
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use crate::auth::{
-    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
-};
-use crate::error::ApiError;
-use crate::state::AppState;
 // `serverState.workspaceProjects`.
 const WORKSPACE_PROJECTS_HEADER: &str = "x-calmon-workspace-projects";
 // `Array.from(serverState.projectMemories.entries())`.
@@ -148,7 +148,11 @@ async fn list_projects(
                 MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
                 "invalid_workspace_projects_header",
             )?;
-            parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?
+            parse_array(
+                raw,
+                WORKSPACE_PROJECTS_HEADER,
+                "invalid_workspace_projects_header",
+            )?
         }
         None => load_workspace_projects_from_storage(&state).await?,
     };
@@ -167,7 +171,11 @@ async fn project_memory(
                 MAX_PROJECT_MEMORIES_HEADER_BYTES,
                 "invalid_project_memories_header",
             )?;
-            parse_array(raw, PROJECT_MEMORIES_HEADER, "invalid_project_memories_header")?
+            parse_array(
+                raw,
+                PROJECT_MEMORIES_HEADER,
+                "invalid_project_memories_header",
+            )?
         }
         None => load_project_memories_from_storage(&state).await?,
     };
@@ -194,7 +202,11 @@ async fn git_history(
                 MAX_IDE_CHECKPOINTS_HEADER_BYTES,
                 "invalid_ide_checkpoints_header",
             )?;
-            parse_array(raw, IDE_CHECKPOINTS_HEADER, "invalid_ide_checkpoints_header")?
+            parse_array(
+                raw,
+                IDE_CHECKPOINTS_HEADER,
+                "invalid_ide_checkpoints_header",
+            )?
         }
         None => load_workspace_checkpoints_from_storage(&state).await?,
     };
@@ -233,8 +245,17 @@ async fn preview(
 ) -> Result<Html<String>, ApiError> {
     let projects = match headers.get(WORKSPACE_PROJECTS_HEADER) {
         Some(_) => {
-            let raw = state_header(&headers, WORKSPACE_PROJECTS_HEADER, MAX_WORKSPACE_PROJECTS_HEADER_BYTES, "invalid_workspace_projects_header")?;
-            parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?
+            let raw = state_header(
+                &headers,
+                WORKSPACE_PROJECTS_HEADER,
+                MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
+                "invalid_workspace_projects_header",
+            )?;
+            parse_array(
+                raw,
+                WORKSPACE_PROJECTS_HEADER,
+                "invalid_workspace_projects_header",
+            )?
         }
         None => load_workspace_projects_from_storage(&state).await?,
     };
@@ -277,10 +298,16 @@ async fn load_project_memories_from_storage(state: &AppState) -> Result<Vec<Valu
         ApiError::service_unavailable("Storage SQLite não configurado para memórias do workspace.")
     })?;
     let path = storage.path().to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
-        let repo = WorkspaceRepository::read_only(path)?;
-        Ok(repo.load_memories()?.into_iter().map(|(key, value)| json!([key, value])).collect())
-    })
+    tokio::task::spawn_blocking(
+        move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+            let repo = WorkspaceRepository::read_only(path)?;
+            Ok(repo
+                .load_memories()?
+                .into_iter()
+                .map(|(key, value)| json!([key, value]))
+                .collect())
+        },
+    )
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de memórias falhou: {err}")))?
     .map_err(|err| ApiError::internal(format!("Falha ao ler memórias do workspace: {err}")))
@@ -288,13 +315,17 @@ async fn load_project_memories_from_storage(state: &AppState) -> Result<Vec<Valu
 
 async fn load_workspace_checkpoints_from_storage(state: &AppState) -> Result<Vec<Value>, ApiError> {
     let storage = state.storage.as_deref().ok_or_else(|| {
-        ApiError::service_unavailable("Storage SQLite não configurado para checkpoints do workspace.")
+        ApiError::service_unavailable(
+            "Storage SQLite não configurado para checkpoints do workspace.",
+        )
     })?;
     let path = storage.path().to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
-        let repo = WorkspaceRepository::read_only(path)?;
-        repo.load_checkpoints()
-    })
+    tokio::task::spawn_blocking(
+        move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+            let repo = WorkspaceRepository::read_only(path)?;
+            repo.load_checkpoints()
+        },
+    )
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura de checkpoints falhou: {err}")))?
     .map_err(|err| ApiError::internal(format!("Falha ao ler checkpoints do workspace: {err}")))
@@ -305,10 +336,12 @@ async fn load_workspace_ide_files_from_storage(state: &AppState) -> Result<Vec<V
         ApiError::service_unavailable("Storage SQLite não configurado para arquivos da IDE.")
     })?;
     let path = storage.path().to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<Vec<Value>, calmon_storage::StorageError> {
-        let repo = WorkspaceRepository::read_only(path)?;
-        repo.load_ide_files()
-    })
+    tokio::task::spawn_blocking(
+        move || -> Result<Vec<Value>, calmon_storage::StorageError> {
+            let repo = WorkspaceRepository::read_only(path)?;
+            repo.load_ide_files()
+        },
+    )
     .await
     .map_err(|err| ApiError::internal(format!("Tarefa de leitura dos arquivos IDE falhou: {err}")))?
     .map_err(|err| ApiError::internal(format!("Falha ao ler arquivos IDE: {err}")))
@@ -380,7 +413,11 @@ async fn ide_workspace(
                 MAX_IDE_CHECKPOINTS_HEADER_BYTES,
                 "invalid_ide_checkpoints_header",
             )?;
-            parse_array(raw, IDE_CHECKPOINTS_HEADER, "invalid_ide_checkpoints_header")?
+            parse_array(
+                raw,
+                IDE_CHECKPOINTS_HEADER,
+                "invalid_ide_checkpoints_header",
+            )?
         }
         None => load_workspace_checkpoints_from_storage(&state).await?,
     };
@@ -429,13 +466,10 @@ async fn project_file(
         }
         None => Vec::new(),
     };
-    if let Some(file) = files
-        .iter()
-        .find(|file| {
-            matches!(file.get("path"), Some(Value::String(path)) if path == &file_path)
-                && file.get("project_id").and_then(Value::as_str) == Some(id.as_str())
-        })
-    {
+    if let Some(file) = files.iter().find(|file| {
+        matches!(file.get("path"), Some(Value::String(path)) if path == &file_path)
+            && file.get("project_id").and_then(Value::as_str) == Some(id.as_str())
+    }) {
         // `res.json({path, content, source})`: chave com valor `undefined` é omitida.
         let mut body = serde_json::Map::new();
         body.insert(
@@ -456,7 +490,11 @@ async fn project_file(
                 MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
                 "invalid_workspace_projects_header",
             )?;
-            parse_array(raw, WORKSPACE_PROJECTS_HEADER, "invalid_workspace_projects_header")?
+            parse_array(
+                raw,
+                WORKSPACE_PROJECTS_HEADER,
+                "invalid_workspace_projects_header",
+            )?
         }
         None => load_workspace_projects_from_storage(&state).await?,
     };
@@ -1858,10 +1896,13 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
         .iter()
         .find(|project| project.get("id").and_then(Value::as_str) == Some(id.as_str()))
     else {
-        return (StatusCode::NOT_FOUND, Json(json!({
-            "error": "project_not_found",
-            "detail": "Projeto não encontrado no Workspace."
-        })))
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "project_not_found",
+                "detail": "Projeto não encontrado no Workspace."
+            })),
+        )
             .into_response();
     };
     let project_name = project
@@ -1924,12 +1965,12 @@ async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Re
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     #[tokio::test]
     async fn ide_propose_gera_diff_e_bloqueia_por_permissao() {
@@ -2109,7 +2150,10 @@ mod tests {
         let entries = crate::control_plane::zip::read_zip(&bytes).unwrap();
         let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
         assert!(names.contains(&"src/a.ts"), "{names:?}");
-        assert!(!names.contains(&"src/segredo-outro-projeto.ts"), "{names:?}");
+        assert!(
+            !names.contains(&"src/segredo-outro-projeto.ts"),
+            "{names:?}"
+        );
         assert!(names.contains(&"README.calmon.md"));
         // Segredo bloqueado pelo `isProtectedSecretPath`.
         assert!(!names.contains(&".env"));
@@ -2308,7 +2352,7 @@ mod tests {
     }
     #[tokio::test]
     async fn headers_invalidos_ausentes_e_acima_do_teto() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, _fixture) = workspace_app().await;
         let auth = ("x-calmon-session", SESSION);
         let missing = send(
             state.clone(),
@@ -2318,8 +2362,9 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(missing.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(missing.json["code"], "service_unavailable");
+        // Sem o header do proxy, a leitura usa o snapshot SQLite.
+        assert_eq!(missing.status, StatusCode::OK);
+        assert_eq!(missing.json[0]["id"], "p1");
         let invalid = send(
             state.clone(),
             Method::GET,
@@ -2677,7 +2722,7 @@ mod tests {
     }
     #[tokio::test]
     async fn project_file_le_do_ide_store_e_do_disco_com_guardas() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, _fixture) = workspace_app().await;
         let project_dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(project_dir.path().join("docs")).unwrap();
         std::fs::write(project_dir.path().join("docs").join("a.md"), "olá mundo").unwrap();
@@ -2690,7 +2735,7 @@ mod tests {
             ("X-Calmon-Workspace-Projects", projects.as_str()),
             (
                 "X-Calmon-Ide-Files",
-                r#"[{"path":"src/ide.ts","content":"const x = 1;"}]"#,
+                r#"[{"project_id":"p1","path":"src/ide.ts","content":"const x = 1;"}]"#,
             ),
             ("X-Calmon-Vault-Locked", "0"),
         ];
@@ -2769,6 +2814,8 @@ mod tests {
         .await;
         assert_eq!(not_found.status, StatusCode::NOT_FOUND);
         assert_eq!(not_found.json["error"]["code"], "file_not_found");
+        // Sem headers do proxy, usa o snapshot SQLite: p1 existe e o arquivo
+        // ausente devolve 404.
         let no_state = send(
             state.clone(),
             Method::GET,
@@ -2777,7 +2824,8 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(no_state.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(no_state.status, StatusCode::NOT_FOUND);
+        assert_eq!(no_state.json["error"]["code"], "file_not_found");
         let unauthenticated = send(
             state,
             Method::GET,
@@ -3019,7 +3067,7 @@ mod tests {
     /// `GET .../file` é leitura e agora existe (responde 503 sem os headers).
     #[tokio::test]
     async fn dominio_workspace_adiado_nao_e_exposto_no_axum() {
-        let (state, _fixture) = authenticated_app().await;
+        let (state, _fixture) = workspace_app().await;
         let deferred: &[(Method, &str, StatusCode)] = &[
             (
                 Method::POST,
@@ -3072,7 +3120,8 @@ mod tests {
                 assert_eq!(response.json["code"], "not_found", "{method} {uri}");
             }
         }
-        // Migrada como leitura: sem os headers internos o Axum responde 503.
+        // Migrada como leitura: sem os headers internos a rota cai no snapshot
+        // SQLite e responde 404 quando o arquivo não existe no projeto.
         let file = send(
             state,
             Method::GET,
@@ -3081,7 +3130,7 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(file.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(file.json["code"], "service_unavailable");
+        assert_eq!(file.status, StatusCode::NOT_FOUND);
+        assert_eq!(file.json["error"]["code"], "file_not_found");
     }
 }

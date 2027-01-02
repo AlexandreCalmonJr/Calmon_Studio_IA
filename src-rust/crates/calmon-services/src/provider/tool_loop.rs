@@ -306,7 +306,9 @@ where
                 }
                 let mut last_error = first_error;
                 let mut connected = None;
-                for (candidate_index, (fallback_client, fallback_model)) in options.fallbacks.iter().enumerate() {
+                for (candidate_index, (fallback_client, fallback_model)) in
+                    options.fallbacks.iter().enumerate()
+                {
                     let fallback_request = round_request.clone().model(fallback_model.clone());
                     match fallback_client.stream_chat(fallback_request).await {
                         Ok(stream) => {
@@ -581,8 +583,12 @@ mod failover_policy_tests {
 
     #[test]
     fn failover_somente_para_falhas_transitorias_antes_do_stream() {
-        assert!(retryable_before_stream(&ProviderError::Network("connect".into())));
-        assert!(retryable_before_stream(&ProviderError::Timeout("headers".into())));
+        assert!(retryable_before_stream(&ProviderError::Network(
+            "connect".into()
+        )));
+        assert!(retryable_before_stream(&ProviderError::Timeout(
+            "headers".into()
+        )));
         assert!(retryable_before_stream(&ProviderError::Http {
             status: 429,
             message: "rate limited".into(),

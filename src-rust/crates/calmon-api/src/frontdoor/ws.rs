@@ -116,7 +116,11 @@ pub(crate) async fn proxy_ws(State(state): State<AppState>, req: Request<Body>) 
     if state.native_ws {
         return serve_native(state, req).await;
     }
-    if state.frontdoor.as_ref().is_some_and(|config| config.upstream.is_none()) {
+    if state
+        .frontdoor
+        .as_ref()
+        .is_some_and(|config| config.upstream.is_none())
+    {
         return (
             StatusCode::NOT_IMPLEMENTED,
             axum::Json(json!({
@@ -913,7 +917,12 @@ async fn tunnel(
     headers: HeaderMap,
     on_upgrade: OnUpgrade,
 ) -> io::Result<Response<Body>> {
-    let upstream_target = config.upstream.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Axum standalone não possui upstream"))?;
+    let upstream_target = config.upstream.as_ref().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotConnected,
+            "Axum standalone não possui upstream",
+        )
+    })?;
     let mut upstream = tokio::time::timeout(config.connect_timeout, upstream_target.connect())
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timeout"))??;
@@ -1267,9 +1276,11 @@ mod tests {
             )
             .await
             .unwrap();
+        let thinking = next_json(&mut client, &mut socket).await;
+        assert_eq!(thinking["type"], "live.thinking");
         let unavailable = next_json(&mut client, &mut socket).await;
         assert_eq!(unavailable["type"], "live.error");
-        assert_eq!(unavailable["payload"]["error"], "assistant_unavailable");
+        assert_eq!(unavailable["payload"]["error"], "assistant_failed");
 
         client
             .write_text(

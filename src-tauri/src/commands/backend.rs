@@ -34,7 +34,9 @@ async fn initialize_dev(app: AppHandle) {
     let state = app.state::<AppState>();
     let endpoint = resolve_dev_endpoint();
     state.set_starting(&endpoint);
-    log::info!("Modo dev: aguardando o backend Rust/Axum em {endpoint}. Inicie-o com `npm run axum:dev`." );
+    log::info!(
+        "Modo dev: aguardando o backend Rust/Axum em {endpoint}. Inicie-o com `npm run axum:dev`."
+    );
 
     match wait_for_readiness(&endpoint, READY_TIMEOUT).await {
         Ok(()) => {

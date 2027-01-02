@@ -213,19 +213,6 @@
 // Só com `CALMON_RUST_WRITES` contendo `brain`: lease → epoch → conexão
 // gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
 // rotas de escrita não existem aqui e o Express atende como hoje.
-use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
-use axum::middleware;
-use axum::response::IntoResponse;
-use axum::routing::{delete, get, patch, post, put};
-use axum::{Extension, Json, Router};
-use calmon_contracts::DetailCodeError;
-use calmon_storage::{
-    js_encode_uri_component, js_len, js_slice, js_string, js_trim, js_truthy, AppendRunStepInput,
-    BrainError, BrainRepository, CreateAgentRunInput, DurableRunsRepository,
-    RecordSandboxSessionInput, StorageError, UpdateAgentRunPatch,
-};
-use serde_json::{json, Map, Value};
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
@@ -241,6 +228,19 @@ use crate::control_plane::mcp_supervisor::{
 use crate::control_plane::sandbox::{self, SandboxConfig, SandboxDriver, StdProcessRunner};
 use crate::error::ApiError;
 use crate::state::AppState;
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware;
+use axum::response::IntoResponse;
+use axum::routing::{delete, get, patch, post, put};
+use axum::{Extension, Json, Router};
+use calmon_contracts::DetailCodeError;
+use calmon_storage::{
+    js_encode_uri_component, js_len, js_slice, js_string, js_trim, js_truthy, AppendRunStepInput,
+    BrainError, BrainRepository, CreateAgentRunInput, DurableRunsRepository,
+    RecordSandboxSessionInput, StorageError, UpdateAgentRunPatch,
+};
+use serde_json::{json, Map, Value};
 pub fn router(state: AppState) -> Router<AppState> {
     // As rotas de escrita só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `brain`).
@@ -1517,26 +1517,39 @@ async fn run_workspace_registry_read_only<T, F>(
 ) -> Result<Result<T, calmon_storage::WorkspaceRegistryError>, BrainRouteError>
 where
     T: Send + 'static,
-    F: FnOnce(&calmon_storage::WorkspaceRegistry) -> Result<T, calmon_storage::WorkspaceRegistryError>
-        + Send + 'static,
+    F: FnOnce(
+            &calmon_storage::WorkspaceRegistry,
+        ) -> Result<T, calmon_storage::WorkspaceRegistryError>
+        + Send
+        + 'static,
 {
     let db_path = storage_path(state)?;
-    let workspaces_dir = db_path.parent().unwrap_or(std::path::Path::new(".")).join("workspaces");
+    let workspaces_dir = db_path
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("workspaces");
     let outcome = tokio::task::spawn_blocking(move || {
         let conn = rusqlite::Connection::open_with_flags(
             &db_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        ).map_err(calmon_storage::StorageError::from)?;
+        )
+        .map_err(calmon_storage::StorageError::from)?;
         conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000;")
             .map_err(calmon_storage::StorageError::from)?;
         let registry = calmon_storage::WorkspaceRegistry::new(conn, &workspaces_dir);
         op(&registry)
     })
     .await
-    .map_err(|err| ApiError::internal(format!("Tarefa read-only do registro de workspaces falhou: {err}")))?;
+    .map_err(|err| {
+        ApiError::internal(format!(
+            "Tarefa read-only do registro de workspaces falhou: {err}"
+        ))
+    })?;
     match outcome {
         Ok(value) => Ok(Ok(value)),
-        Err(error) => Err(BrainRouteError::Api(ApiError::internal(format!("Falha no registro de workspaces: {error}")))),
+        Err(error) => Err(BrainRouteError::Api(ApiError::internal(format!(
+            "Falha no registro de workspaces: {error}"
+        )))),
     }
 }
 // `getActiveWorkspaceStore().getIndexStats()` como JSON, em conexão read-only.
@@ -1769,9 +1782,10 @@ fn route_failure_text(error: BrainRouteError, fallback: &str) -> String {
 // `brain`; falhas caem no 500 do Express (sem `try/catch` no Node).
 async fn active_workspace_row(state: &AppState, owner: &str) -> Result<Value, BrainRouteError> {
     let owner = owner.to_owned();
-    let outcome =
-        run_workspace_registry_read_only(state, move |registry| registry.get_active_workspace(&owner))
-            .await?;
+    let outcome = run_workspace_registry_read_only(state, move |registry| {
+        registry.get_active_workspace(&owner)
+    })
+    .await?;
     outcome
         .map(|workspace| serde_json::to_value(workspace).unwrap_or(Value::Null))
         .map_err(|error| BrainRouteError::Body {
@@ -2113,7 +2127,7 @@ async fn save_memory_markdown(
             session_id,
             "memory.markdown_save_reindex",
             move || async move {
-                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                run_active_workspace_store_writable(&task_state, &task_owner, move |store| {
                     let saved = store
                         .save_markdown_file(filename, &content)
                         .map_err(|error| error.to_string())?;
@@ -2231,7 +2245,7 @@ async fn create_memory_entry(
             format!("memory:{active_slug}"),
             "memory.entry_add",
             move || async move {
-                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                run_active_workspace_store_writable(&task_state, &task_owner, move |store| {
                     let created = store
                         .add_memory_entry(calmon_storage::AddMemoryEntryInput {
                             scope,
@@ -2313,7 +2327,7 @@ async fn delete_memory_entry(
             format!("memory:{active_slug}"),
             "memory.entry_delete",
             move || async move {
-                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                run_active_workspace_store_writable(&task_state, &task_owner, move |store| {
                     let deleted = store
                         .delete_memory_entry(&task_id)
                         .map_err(|error| error.to_string())?;
@@ -3044,23 +3058,76 @@ where
     F: FnOnce(&calmon_storage::WorkspaceMemoryStore) -> Result<T, String> + Send + 'static,
 {
     let db_path = storage_path(state)?;
-    let workspaces_dir = db_path.parent().unwrap_or(std::path::Path::new(".")).join("workspaces");
+    let workspaces_dir = db_path
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("workspaces");
     let owner = owner.to_owned();
     let outcome = tokio::task::spawn_blocking(move || {
         let conn = rusqlite::Connection::open_with_flags(
             &db_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        ).map_err(|error| error.to_string())?;
+        )
+        .map_err(|error| error.to_string())?;
         conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000;")
             .map_err(|error| error.to_string())?;
         let registry = calmon_storage::WorkspaceRegistry::new(conn, &workspaces_dir);
-        let store = registry.get_active_workspace_store_read_only(&owner)
+        let store = registry
+            .get_active_workspace_store_read_only(&owner)
             .map_err(|error| error.to_string())?;
         op(&store)
     })
     .await
-    .map_err(|err| ApiError::internal(format!("Tarefa read-only do workspace ativo falhou: {err}")))?;
+    .map_err(|err| {
+        ApiError::internal(format!("Tarefa read-only do workspace ativo falhou: {err}"))
+    })?;
     outcome.map_err(worker_error)
+}
+// Executa `op` gravável com o `WorkspaceMemoryStore` ativo aberto sob o lease
+// `brain` (usado pelas lanes seriais que alteram `state.db`/Markdown).
+async fn run_active_workspace_store_writable<T, F>(
+    state: &AppState,
+    owner: &str,
+    op: F,
+) -> Result<T, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&calmon_storage::WorkspaceMemoryStore) -> Result<T, String> + Send + 'static,
+{
+    let Some(writer) = state.brain_writer.clone() else {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust do cérebro não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    };
+    let workspaces_dir = workspaces_dir(state)?;
+    let owner = owner.to_owned();
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(move |db_path| -> Result<T, String> {
+            let registry = calmon_storage::WorkspaceRegistry::open(db_path, &workspaces_dir)
+                .map_err(|error| error.to_string())?;
+            let store = registry
+                .get_active_workspace_store(&owner)
+                .map_err(|error| error.to_string())?;
+            op(&store)
+        })
+    })
+    .await
+    .map_err(|err| {
+        BrainRouteError::Api(ApiError::internal(format!(
+            "Tarefa de escrita do workspace ativo falhou: {err}"
+        )))
+    })?;
+    match outcome {
+        Ok(value) => Ok(value),
+        Err(crate::writer::DomainWriteError::Domain(message)) => Err(BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": message }),
+        }),
+        Err(crate::writer::DomainWriteError::Write(err)) => {
+            Err(BrainRouteError::Api(err.into_api_error("brain")))
+        }
+    }
 }
 // 21. `POST /python/extract-facts`.
 ///
@@ -3156,7 +3223,7 @@ async fn python_extract_facts(
             format!("hermes:{workspace_slug}"),
             "python.extract_facts",
             move || async move {
-                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                run_active_workspace_store_writable(&task_state, &task_owner, move |store| {
                     let mut saved = Vec::new();
                     for (fact, vector, dimensions) in vectorized {
                         let scope = match fact.get("scope").and_then(Value::as_str) {
@@ -3244,6 +3311,12 @@ async fn python_reindex(
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, BrainRouteError> {
     use calmon_storage::{ChunkInsertInput, SourceType};
+    if state.brain_writer.is_none() {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust do cérebro não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    }
     let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
     let owner = session.username.clone();
     let requested_session = body
@@ -3351,7 +3424,7 @@ async fn python_reindex(
             session_id,
             "python.hybrid_reindex",
             move || async move {
-                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                run_active_workspace_store_writable(&task_state, &task_owner, move |store| {
                     let mut total_chunks = 0_usize;
                     for (filename, chunks) in prepared_markdown {
                         total_chunks += store
@@ -6160,14 +6233,14 @@ async fn import_brain_pack(
 }
 #[cfg(test)]
 mod tests {
+    use super::parse_masked_postgres_url;
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
-    use super::parse_masked_postgres_url;
     const SESSION: &str = "sess-ana";
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE brain_identity (
@@ -7202,7 +7275,13 @@ mod tests {
     /// `ChatRepository` (o mesmo banco do fixture) e garante a raiz de
     /// workspaces em `<tempdir>/workspaces`, como o `workspacesDir` do Node.
     fn seed_workspace(fixture: &Fixture, slug: &str, owner: &str, name: &str, is_active: bool) {
-        std::fs::create_dir_all(fixture._dir.path().join("workspaces")).unwrap();
+        let workspaces_root = fixture._dir.path().join("workspaces");
+        std::fs::create_dir_all(&workspaces_root).unwrap();
+        // Cria o `state.db` no schema v1 (`user_version=1`) e semeia os três
+        // Markdown + entrada inicial, como o runtime faz ao abrir um perfil.
+        let mut store =
+            calmon_storage::WorkspaceMemoryStore::open(&workspaces_root, slug, name, None).unwrap();
+        store.close();
         let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
         let subdir = format!("workspaces/{slug}");
         let active = if is_active { "1" } else { "0" };
@@ -7214,10 +7293,6 @@ mod tests {
                 [slug, owner, name, subdir.as_str(), active],
             )
             .unwrap();
-        let workspace_dir = fixture._dir.path().join("workspaces").join(slug);
-        std::fs::create_dir_all(&workspace_dir).unwrap();
-        let workspace_db = rusqlite::Connection::open(workspace_dir.join("state.db")).unwrap();
-        workspace_db.execute_batch(calmon_storage::WORKSPACE_SQLITE_DDL).unwrap();
     }
     /// App com escritor `brain` e a raiz de workspaces do fixture (o lease
     /// devolvido precisa viver até o fim do teste).
@@ -7767,7 +7842,7 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn memoria_sem_escritor_responde_503_nas_leituras() {
+    async fn memoria_le_sem_escritor_e_escrita_sem_flag_responde_404() {
         let (state, fixture) = brain_app().await;
         seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
         let auth = [("x-calmon-session", SESSION)];
@@ -7775,9 +7850,9 @@ mod tests {
             "/api/v1/brain/memory/markdown",
             "/api/v1/brain/memory/entries",
         ] {
+            // Leitura usa o store em modo read-only e funciona sem o lease brain.
             let response = send(state.clone(), Method::GET, uri, &auth, None).await;
-            assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
-            assert_eq!(response.json["code"], "service_unavailable");
+            assert_eq!(response.status, StatusCode::OK, "{uri}");
         }
         // Escritas continuam sem rota sem a flag (o Express atende).
         let put = send(
@@ -10066,7 +10141,8 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             "/api/v1/brain/schema",
             &[],
             None,
-        ).await;
+        )
+        .await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized.json["code"], "unauthorized");
         ensure_core_tables(&fixture);
@@ -10075,14 +10151,19 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.json["mode"], "local_sqlite");
         assert_eq!(response.json["schema_version"], "2.3.0");
-        assert!(response.json["storage_path"].as_str().unwrap().ends_with("brain.db"));
+        assert!(response.json["storage_path"]
+            .as_str()
+            .unwrap()
+            .ends_with("brain.db"));
         assert!(response.json["journal_mode"].is_string());
         assert!(response.json["db_size_bytes"].is_u64());
         let tables = response.json["tables"].as_array().unwrap();
         assert_eq!(tables.len(), super::CORE_SQLITE_TABLES.len() + 4);
         assert_eq!(tables[0]["table"], "brain_identity");
         assert_eq!(tables[0]["rows"], 1);
-        assert!(tables.iter().any(|item| item["table"] == "workspace.memory_entries"));
+        assert!(tables
+            .iter()
+            .any(|item| item["table"] == "workspace.memory_entries"));
     }
     #[tokio::test]
     async fn activate_profile_sob_lease_marca_ativo_e_audita() {

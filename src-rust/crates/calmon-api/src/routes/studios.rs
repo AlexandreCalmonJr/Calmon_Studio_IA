@@ -61,9 +61,11 @@
 // responder 503 sem o escritor. A do rascunho só cria a cópia
 // `draft_<slug>-<hex>.db` e aplica DDL nela DENTRO do lease de `studios`. A
 // origem é aberta somente leitura (backup do SQLite) e nunca recebe DDL.
-use std::path::{Path as FsPath, PathBuf};
-use std::sync::OnceLock;
-use std::time::Instant;
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::control_plane::zip::{ZipError, ZipWriter};
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::writer::DomainWriteError;
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{header, header::HeaderName, HeaderMap, HeaderValue, StatusCode};
@@ -76,11 +78,9 @@ use calmon_storage::{
     StudiosRepository,
 };
 use serde_json::{json, Map, Value};
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
-use crate::control_plane::zip::{ZipError, ZipWriter};
-use crate::error::ApiError;
-use crate::state::AppState;
-use crate::writer::DomainWriteError;
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::OnceLock;
+use std::time::Instant;
 // Teto do estado `mockEndpoints` em header (o Axum valida o mesmo limite).
 const MAX_MOCK_ENDPOINTS_HEADER_BYTES: usize = 12_288;
 const MOCK_ENDPOINTS_HEADER: HeaderName = HeaderName::from_static("x-calmon-mock-endpoints");
@@ -3600,13 +3600,13 @@ fn base64_decode(text: &str) -> Option<Vec<u8>> {
 }
 #[cfg(test)]
 mod tests {
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
     use tower::ServiceExt;
-    use crate::auth::test_support::{Fixture, FixtureBuilder};
-    use crate::{build_app, state::AppState};
     const SESSION: &str = "sess-ana";
     const BASE_DDL: &[&str] = &[
         "CREATE TABLE coding_session_messages (

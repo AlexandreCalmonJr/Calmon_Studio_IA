@@ -128,7 +128,9 @@ pub(crate) async fn dispatch(State(state): State<AppState>, req: Request, next: 
 
     let coordinator_503 = matches!(
         response.extensions().get::<crate::error::ApiErrorCode>(),
-        Some(crate::error::ApiErrorCode("writer_busy" | "writer_lease_error"))
+        Some(crate::error::ApiErrorCode(
+            "writer_busy" | "writer_lease_error"
+        ))
     );
     let should_fallback = !proxied
         && response.status() == StatusCode::SERVICE_UNAVAILABLE
@@ -267,7 +269,12 @@ async fn proxy_http(
     body: Body,
     peer: Option<SocketAddr>,
 ) -> io::Result<Response<Body>> {
-    let upstream_target = config.upstream.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Axum standalone não possui upstream"))?;
+    let upstream_target = config.upstream.as_ref().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotConnected,
+            "Axum standalone não possui upstream",
+        )
+    })?;
     let mut upstream = tokio::time::timeout(config.connect_timeout, upstream_target.connect())
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timeout"))??;

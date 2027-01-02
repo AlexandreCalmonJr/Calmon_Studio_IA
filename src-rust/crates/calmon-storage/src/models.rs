@@ -711,7 +711,8 @@ impl ModelsRepository {
         owner_user_id: &str,
     ) -> Result<serde_json::Value, StorageError> {
         let namespace = crate::vault::provider_model_capability_namespace(owner_user_id);
-        let raw: Option<String> = self.conn
+        let raw: Option<String> = self
+            .conn
             .query_row(
                 "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
                 [namespace],
@@ -942,11 +943,18 @@ mod tests {
         assert_eq!(default.key_id, "session_openai");
         assert!(default.is_default && default.is_active);
 
-        let active = repo.list_active_encrypted_provider_vault_records("ana").unwrap();
+        let active = repo
+            .list_active_encrypted_provider_vault_records("ana")
+            .unwrap();
         assert_eq!(active.len(), 3);
         assert_eq!(active[0].key_id, "session_openai");
-        assert!(active.iter().all(|record| record.owner_user_id == "ana" && record.is_active));
-        assert!(repo.list_active_encrypted_provider_vault_records("ninguem").unwrap().is_empty());
+        assert!(active
+            .iter()
+            .all(|record| record.owner_user_id == "ana" && record.is_active));
+        assert!(repo
+            .list_active_encrypted_provider_vault_records("ninguem")
+            .unwrap()
+            .is_empty());
         assert_eq!(
             repo.get_default_encrypted_provider_vault_record("beto")
                 .unwrap()

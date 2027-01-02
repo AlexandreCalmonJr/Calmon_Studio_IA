@@ -1,6 +1,8 @@
 # Calmon Studio
 
-**Calmon Studio** é uma plataforma **Local-First** de IA e orquestração multi-agente com workspace estilo Manus, banco SQLite WAL embarcado (com opção de escala para PostgreSQL + `pgvector` e Redis), suporte a modelos locais via **Ollama** (incluindo a persona **Calmon IA**) e provedores em nuvem (**NVIDIA NIM, Google Gemini, OpenAI, Anthropic, DeepSeek, Groq, OpenRouter**).
+**Calmon Studio** é uma plataforma **Local-First** de IA e orquestração multi-agente com workspace estilo Manus, banco SQLite WAL embarcado, suporte a modelos locais via **Ollama** (incluindo a persona **Calmon IA**) e provedores em nuvem (**NVIDIA NIM, Google Gemini, OpenAI, Anthropic, DeepSeek, Groq, OpenRouter**).
+
+Arquitetura-alvo: **desktop Tauri 2 (Wry) → frontend React + TypeScript → backend Rust/Axum → Python Worker** (somente para IA, RAG, embeddings, voz e processamento especializado). Aplicação single-user e local-first. Node.js existe apenas como ferramenta de build do frontend.
 
 ---
 
@@ -11,11 +13,12 @@
 - **Chat & Workspace Vivo:** Painel lateral com linha do tempo por etapa, checkpoints duráveis, retomada pós-queda, replay, renderização inline de mídia e visualização/download de artefatos.
 - **Estúdio Criativo Multi-Provedor:** Geração de imagens, vídeos, áudio/TTS, documentos e apresentações sem exclusividade de provedor — compatível com **NVIDIA NIM**, **Google Gemini**, **OpenAI** e endpoints configurados.
 - **Geração Real de Documentos:**
-  - Planilhas **`.xlsx`** (ExcelJS com fórmulas reais) e **`.csv`** (100% offline).
-  - Apresentações **`.pptx`** e relatórios **`.pdf`** (pptxgenjs / jsPDF).
-- **Importador de Skills Multi-Skill (`npx skills add`):** Importe pacotes `SKILL.md` de repositórios GitHub simples ou multi-skill (ex.: `npx skills add NVIDIA/skills --skill rag-blueprint`) direto para seus agentes e Context Sets.
+  - Planilhas **`.xlsx`** e **`.csv`**.
+  - Apresentações **`.pptx`** e relatórios **`.pdf`**.
+  - Documentos `.docx` ou Markdown, notebooks `.ipynb`, gráficos, dashboards HTML, imagens e animações.
+- **Importador de Skills Multi-Skill:** Importe pacotes `SKILL.md` de repositórios GitHub simples ou multi-skill direto para seus agentes e Context Sets.
 - **Segurança & Multi-Usuário:** Sessões persistentes em SQLite com cookies `HttpOnly`, cofre **AES-256-GCM**, proteção CSRF, RBAC (`admin`, `developer`, `auditor`), rate limiting e auditoria.
-- **Ecossistema Extensível:** Pacotes modulares, registry remoto (`PACK_REGISTRY_URL`), supervisor MCP (`stdio` / HTTP), agendador persistente e conectores de canais (Telegram, Discord, Slack, WhatsApp).
+- **Ecossistema Extensível:** Pacotes modulares, supervisor MCP (`stdio` / HTTP), agendador persistente e conectores de canais.
 
 ---
 
@@ -49,36 +52,42 @@ Limites, voz e ferramentas do Modo Assistente seguem contratos fixos:
 
 ## Desenvolvimento Local (Linux / macOS / Windows)
 
-**Pré-requisitos:** Node.js `>= 22.0.0` (usa `node:sqlite` nativo).
+**Pré-requisitos:** Rust estável (`cargo`), Node.js `>= 22` (apenas build do frontend) e Python `3.11+` para o Worker.
 
 ```bash
-# 1. Instalar dependências
+# 1. Instalar dependências do frontend e ferramentas
 npm install
 npm ci --prefix frontend-server
 
 # 2. Copiar variáveis de ambiente (opcional em dev)
 cp .env.example .env
 
-# 3. Rodar backend + frontend principal em desenvolvimento
-npm run dev
+# 3. Rodar o backend Rust/Axum em 127.0.0.1:4310 (terminal 1)
+npm run axum:dev
+
+# 4. Rodar o frontend principal em 127.0.0.1:5174 (terminal 2)
+npm run dev:frontend-server
 ```
 
-Acesse `http://127.0.0.1:5174`.
+Acesse `http://127.0.0.1:5174`. Para abrir o shell desktop com o backend Rust nativo:
+
+```bash
+npm run desktop:dev
+```
 
 ### Scripts úteis
 
 | Comando | Descrição |
 |---|---|
-| `npm run dev` | Inicia Axum como backend público, frontend em `5174` e Express interno como fallback |
-| `npm run dev:legacy` | Inicia o backend Express diretamente, com a interface antiga da raiz (temporário) |
-| `npm run dev:frontdoor` | Inicia Axum público e Express interno, sem o frontend Vite |
+| `npm run dev` | Abre o shell Tauri em modo desenvolvimento |
+| `npm run dev:frontend-server` | Inicia o frontend Vite oficial (`frontend-server`) em `5174` |
 | `npm run axum:dev` | Roda o `calmon-api` (Axum) diretamente |
 | `npm run axum:test` | Roda os testes do workspace Rust |
-| `npm run typecheck` | Verifica TypeScript (`tsc --noEmit`) |
-| `npm test` | Executa a suíte Node e os contratos locais |
-| `npm run build` | Compila frontend React para `dist/` |
-| `npm run build:server` | Empacota backend para `dist-server/server.mjs` |
-| `npm run desktop:dev` | Abre o shell Tauri com Axum como backend público |
+| `npm run typecheck` | Verifica TypeScript do frontend oficial |
+| `npm run lint` | Typecheck + lint de CSS, tokens de design e acessibilidade |
+| `npm run build` | Compila o frontend React para `dist/` |
+| `npm run test:python` | Executa os testes do Worker Python |
+| `npm run desktop:dev` | Abre o shell Tauri com Axum como backend |
 | `npm run desktop:win` | Gera instaladores NSIS e MSI (Windows) |
 | `npm run desktop:linux` | Gera AppImage e DEB (Linux) |
 | `npm run desktop:mac` | Gera DMG (macOS) |
@@ -98,31 +107,22 @@ O modelo `calmon-ia:latest` aparecerá automaticamente na lista de modelos locai
 
 ---
 
-## Modo Produção com Docker (Opcional)
-
-Para rodar com **PostgreSQL 16 (`pgvector`) + Redis 7 + Python Worker**:
-
-```bash
-cp .env.example .env
-# Defina POSTGRES_PASSWORD e JWT_SECRET no .env
-docker compose --profile python-worker up -d
-```
-
----
-
 ## Arquitetura de Pastas
 
 ```text
-├── src-tauri/              # Shell Desktop Tauri 2 (alvo 4.0)
+├── src-tauri/              # Shell Desktop Tauri 2 (inicia somente calmon-api + Python Worker)
 ├── src-rust/               # Backend Rust/Axum (calmon-api, storage, services, contracts)
-├── server/
-│   ├── brain/              # SQLite WAL, migrations e repositórios em repos/
-│   ├── infra/              # Adaptadores Postgres, Redis, S3/GCS, Sandbox, MCP e Canais
-│   ├── routes/             # Routers Express por domínio (/api/v1/*)
-│   └── state/              # Gerenciamento modular de sessão, hardware e telemetria
-├── src/                    # UI antiga + módulos compartilhados ainda usados pelo backend
-├── frontend-server/        # Frontend principal (Tailwind v4), servido em dev e empacotado
-└── services/               # Workers poliglotas opcionais (Python FastAPI / Go Gateway)
+│   └── crates/
+│       ├── calmon-api/     # Rotas HTTP, control plane, frontdoor, auth
+│       ├── calmon-storage/ # SQLite, migrações, repositórios, writers/leases
+│       ├── calmon-services/# Clientes de provedores, Python Worker, tool loop
+│       └── calmon-contracts/
+├── frontend-server/        # Frontend oficial (React + TypeScript + Tailwind v4)
+├── services/
+│   ├── python-worker/      # Worker Python (FastAPI) para IA, RAG, voz e artefatos
+│   └── go-gateway/         # Gateway opcional
+├── scripts/                # Ferramentas de build, lint e contratos
+└── docs/                   # Documentação e auditorias
 ```
 
-> **Escopo:** aplicativo somente desktop (Windows, Linux, macOS), empacotado exclusivamente com Tauri. O app mobile será um projeto separado; Android/Capacitor e Electron foram removidos deste repositório.
+> **Escopo:** aplicativo somente desktop (Windows, Linux, macOS), empacotado exclusivamente com Tauri. O app mobile será um projeto separado. Node.js não é backend operacional; Express foi removido do runtime. `frontend-antigo/` é legado e não é o frontend oficial.

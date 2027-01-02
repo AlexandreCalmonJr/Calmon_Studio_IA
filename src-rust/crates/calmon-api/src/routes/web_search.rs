@@ -13,7 +13,9 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -46,7 +48,9 @@ fn search_client() -> Result<reqwest::Client, ApiError> {
         .connect_timeout(std::time::Duration::from_secs(5))
         .user_agent("CalmonStudio/4.0 WebSearch")
         .build()
-        .map_err(|error| ApiError::service_unavailable(format!("Cliente HTTP de busca indisponível: {error}")))
+        .map_err(|error| {
+            ApiError::service_unavailable(format!("Cliente HTTP de busca indisponível: {error}"))
+        })
 }
 
 pub fn router(state: AppState) -> Router<AppState> {
@@ -65,8 +69,11 @@ async fn list_providers(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
 ) -> Result<Json<Value>, ApiError> {
-    let credentials = crate::routes::models::web_search_credentials(&state, &session.username).await?;
-    let has_tavily_key = credentials.iter().any(|credential| credential.provider == "tavily");
+    let credentials =
+        crate::routes::models::web_search_credentials(&state, &session.username).await?;
+    let has_tavily_key = credentials
+        .iter()
+        .any(|credential| credential.provider == "tavily");
     let mut providers = credentials
         .into_iter()
         .map(|credential| {
@@ -109,31 +116,64 @@ async fn search_web(
             "A consulta deve conter entre 1 e 600 caracteres.",
         ));
     }
-    if body.topic.as_deref().is_some_and(|topic| !matches!(topic, "general" | "news")) {
-        return Err(ApiError::bad_request("invalid_search_topic", "O tópico deve ser general ou news."));
+    if body
+        .topic
+        .as_deref()
+        .is_some_and(|topic| !matches!(topic, "general" | "news"))
+    {
+        return Err(ApiError::bad_request(
+            "invalid_search_topic",
+            "O tópico deve ser general ou news.",
+        ));
     }
-    if body.country.as_deref().is_some_and(|country| country.len() != 2) {
-        return Err(ApiError::bad_request("invalid_search_country", "O país deve usar um código ISO de duas letras."));
+    if body
+        .country
+        .as_deref()
+        .is_some_and(|country| country.len() != 2)
+    {
+        return Err(ApiError::bad_request(
+            "invalid_search_country",
+            "O país deve usar um código ISO de duas letras.",
+        ));
     }
-    if body.language.as_deref().is_some_and(|language| !(2..=8).contains(&language.len())) {
-        return Err(ApiError::bad_request("invalid_search_language", "O idioma deve ter entre 2 e 8 caracteres."));
+    if body
+        .language
+        .as_deref()
+        .is_some_and(|language| !(2..=8).contains(&language.len()))
+    {
+        return Err(ApiError::bad_request(
+            "invalid_search_language",
+            "O idioma deve ter entre 2 e 8 caracteres.",
+        ));
     }
-    let credentials = crate::routes::models::web_search_credentials(&state, &session.username).await?;
+    let credentials =
+        crate::routes::models::web_search_credentials(&state, &session.username).await?;
     let chosen = if let Some(provider) = body.provider.as_deref() {
         if !ALLOWED_PROVIDERS.contains(&provider) {
-            return Err(ApiError::bad_request("invalid_search_provider", "Provedor de busca inválido."));
+            return Err(ApiError::bad_request(
+                "invalid_search_provider",
+                "Provedor de busca inválido.",
+            ));
         }
-        credentials.into_iter().find(|item| item.provider == provider)
+        credentials
+            .into_iter()
+            .find(|item| item.provider == provider)
             .or_else(|| (provider == "tavily").then(keyless_tavily))
     } else if credentials.is_empty() {
         Some(keyless_tavily())
     } else {
         let ordered = credentials;
-        ordered.iter().find(|item| item.is_default).cloned().or_else(|| ordered.into_iter().next())
+        ordered
+            .iter()
+            .find(|item| item.is_default)
+            .cloned()
+            .or_else(|| ordered.into_iter().next())
     }
-    .ok_or_else(|| ApiError::service_unavailable(
+    .ok_or_else(|| {
+        ApiError::service_unavailable(
         "Nenhum provedor de busca ativo foi encontrado no cofre. Configure Brave, Tavily ou Exa.",
-    ))?;
+    )
+    })?;
 
     let client = search_client()?;
     let result = calmon_services::web_search::search(
@@ -161,11 +201,18 @@ async fn test_provider(
     Extension(session): Extension<SessionUser>,
     Path(key_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let credentials = crate::routes::models::web_search_credentials(&state, &session.username).await?;
+    let credentials =
+        crate::routes::models::web_search_credentials(&state, &session.username).await?;
     let chosen = credentials
         .into_iter()
         .find(|item| item.key_id == key_id)
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "search_key_not_found", "Chave de busca não encontrada ou inativa."))?;
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                "search_key_not_found",
+                "Chave de busca não encontrada ou inativa.",
+            )
+        })?;
     let client = search_client()?;
     let started = std::time::Instant::now();
     let result = calmon_services::web_search::search(
