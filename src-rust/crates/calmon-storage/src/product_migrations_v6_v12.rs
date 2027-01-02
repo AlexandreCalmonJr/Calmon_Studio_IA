@@ -6,6 +6,7 @@
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
+#[cfg(any(test, feature = "writer"))]
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -44,6 +45,7 @@ pub struct ProductMigration {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg(any(test, feature = "writer"))]
 struct ChecksumPayload<'a> {
     format: &'static str,
     version: i64,
@@ -58,6 +60,7 @@ struct ChecksumPayload<'a> {
 
 impl ProductMigration {
     /// SHA-256 compatível com o JSON canônico do registro TypeScript histórico.
+    #[cfg(any(test, feature = "writer"))]
     pub(crate) fn checksum(&self) -> Result<String, serde_json::Error> {
         let payload = ChecksumPayload {
             format: "calmon-migrations-v1",

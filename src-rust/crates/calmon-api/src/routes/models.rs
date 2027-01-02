@@ -6246,7 +6246,7 @@ mod tests {
     /// Mantém o ambiente limpo e serializa os testes que dependem disso.
     struct CleanedProviderEnv {
         // Drop antes do `_guard`: as variáveis voltam com o lock ainda preso.
-        restore: EnvRestore,
+        _restore: EnvRestore,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     fn clean_provider_env() -> CleanedProviderEnv {
@@ -6275,7 +6275,7 @@ mod tests {
             std::env::remove_var(name);
         }
         CleanedProviderEnv {
-            restore: EnvRestore(saved),
+            _restore: EnvRestore(saved),
             _guard: guard,
         }
     }

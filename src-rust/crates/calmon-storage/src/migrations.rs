@@ -41,6 +41,7 @@ impl Migration {
 }
 
 include!("schema_v1_v5.rs");
+#[cfg(any(test, feature = "writer"))]
 use crate::product_migrations_v6_v12::{
     PRODUCT_SCHEMA_MIGRATIONS_V6_V12 as PRODUCT_MIGRATIONS_V6_V12, PRODUCT_SCHEMA_MIGRATION_V13,
 };

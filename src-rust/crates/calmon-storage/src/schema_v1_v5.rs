@@ -645,6 +645,7 @@ pub const PRODUCT_SCHEMA_MIGRATIONS_V1_V5: &[Migration] = &[
 ];
 
 /// Reconhece as migrações históricas v1-v5 sem executar DDL/DML.
+#[cfg(any(test, feature = "writer"))]
 pub(crate) fn product_migration_v1_v5_is_applied(
     db: &rusqlite::Connection,
     version: i64,
@@ -725,6 +726,7 @@ pub(crate) fn product_migration_v1_v5_is_applied(
     Ok(true)
 }
 
+#[cfg(any(test, feature = "writer"))]
 fn product_table_exists(db: &rusqlite::Connection, table: &str) -> Result<bool, rusqlite::Error> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
@@ -733,6 +735,7 @@ fn product_table_exists(db: &rusqlite::Connection, table: &str) -> Result<bool, 
     )
 }
 
+#[cfg(any(test, feature = "writer"))]
 fn product_object_exists(
     db: &rusqlite::Connection,
     kind: &str,
@@ -745,6 +748,7 @@ fn product_object_exists(
     )
 }
 
+#[cfg(any(test, feature = "writer"))]
 fn product_has_columns(
     db: &rusqlite::Connection,
     table: &str,

@@ -3837,7 +3837,7 @@ mod tests {
         });
         let (state, _fixture) = voice_app().await;
         let state = worker_state(state, &format!("http://{address}"));
-        for (body, expected) in [
+        for (body, _expected) in [
             (r#"{"text":"Olá","model":"kokoro_local"}"#, "pf_dora"),
             (
                 r#"{"text":"Olá","model":"kokoro_local","voice":"female_1"}"#,

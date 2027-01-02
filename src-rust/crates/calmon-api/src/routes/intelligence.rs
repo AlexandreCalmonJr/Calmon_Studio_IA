@@ -1066,7 +1066,6 @@ mod tests {
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
-        body: String,
         json: serde_json::Value,
     }
     async fn request(state: AppState, uri: &str, headers: &[(&str, &str)]) -> Response {
@@ -1089,7 +1088,6 @@ mod tests {
         Response {
             status,
             content_type,
-            body,
             json,
         }
     }
